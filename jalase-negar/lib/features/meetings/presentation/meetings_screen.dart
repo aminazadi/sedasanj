@@ -12,6 +12,7 @@ import '../../../app/widgets/ss_widgets.dart';
 import '../../../core/providers.dart';
 import '../../../core/utils/format.dart';
 import '../../models/application/models_controller.dart';
+import '../../plans/data/billing_models.dart';
 import '../../recording/application/recorder_controller.dart';
 import '../../settings/application/connection_controller.dart';
 import '../../upload/upload_controller.dart';
@@ -134,13 +135,25 @@ class _MeetingsScreenState extends ConsumerState<MeetingsScreen> {
     }
     if (idsKey == null || total == null) return const _SkeletonList();
     if (total == 0) {
-      return SsEmptyState(
-        title: 'هنوز جلسه‌ای ضبط نشده است',
-        hint: 'اولین جلسهٔ خود را ضبط کنید تا متن آن اینجا ظاهر شود',
-        action: FilledButton.icon(
-          onPressed: () => context.push('/record'),
-          icon: const Icon(Icons.mic_none, size: 18),
-          label: const Text('ضبط اولین جلسه'),
+      // Keep the plan strip and the sign-in/credit notices visible on a fresh
+      // account: the empty state used to replace the whole scroll view.
+      return RefreshIndicator(
+        onRefresh: () => ref.refresh(meetingsProvider.future),
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          children: [
+            const _Header(),
+            const SizedBox(height: 24),
+            SsEmptyState(
+              title: 'هنوز جلسه‌ای ضبط نشده است',
+              hint: 'اولین جلسهٔ خود را ضبط کنید تا متن آن اینجا ظاهر شود',
+              action: FilledButton.icon(
+                onPressed: () => context.push('/record'),
+                icon: const Icon(Icons.mic_none, size: 18),
+                label: const Text('ضبط اولین جلسه'),
+              ),
+            ),
+          ],
         ),
       );
     }
@@ -411,6 +424,7 @@ class _Header extends ConsumerWidget {
         child: _SignInNotice(),
       );
     }
+    final usage = personal ? ref.watch(usageProvider).value : null;
     String? notice;
     String? actionLabel;
     String? actionRoute;
@@ -441,12 +455,18 @@ class _Header extends ConsumerWidget {
             'اعتبار سازمان تمام شده است؛ در پنل صداسنج شارژ کنید تا ارسال ادامه یابد.';
       }
     }
-    if (notice == null && date == null) return const SizedBox.shrink();
+    if (notice == null && date == null && usage == null) {
+      return const SizedBox.shrink();
+    }
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (usage != null) ...[
+            _CreditStrip(usage: usage),
+            if (date != null || notice != null) const SizedBox(height: 8),
+          ],
           if (date != null) ...[
             _DateFilterChip(date),
             if (notice != null) const SizedBox(height: 8),
@@ -463,6 +483,69 @@ class _Header extends ConsumerWidget {
                     },
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// One line of plan context above the list: how much processing time is left
+/// and a way to top up. Hidden for organizations and signed-out devices.
+class _CreditStrip extends StatelessWidget {
+  const _CreditStrip({required this.usage});
+
+  final UsageInfo usage;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = SsColors.of(context);
+    final fraction = usage.planHours <= 0
+        ? (usage.exhausted ? 0.0 : 1.0)
+        : usage.remainingHours / usage.planHours;
+    final low = !usage.unlimited && fraction <= 0.2;
+    final tone = usage.exhausted
+        ? colors.danger
+        : low
+        ? colors.warning
+        : colors.primary;
+    final label = usage.unlimited
+        ? 'اعتبار نامحدود'
+        : usage.exhausted
+        ? 'اعتبار تمام شده'
+        : '${formatHours(usage.remainingHours)} ساعت اعتبار';
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: () => context.push('/plans'),
+        child: Ink(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          decoration: BoxDecoration(
+            color: tone.withValues(alpha: 0.06),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: tone.withValues(alpha: 0.35)),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.bolt_outlined, size: 18, color: tone),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  label,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: tone,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              Text(
+                usage.exhausted || low ? 'خرید ساعت' : 'مدیریت',
+                style: theme.textTheme.bodySmall?.copyWith(color: tone),
+              ),
+              Icon(Icons.chevron_left, size: 18, color: tone),
+            ],
+          ),
+        ),
       ),
     );
   }
