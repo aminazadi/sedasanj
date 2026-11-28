@@ -18,6 +18,7 @@ from app.errors import ApiError
 from app.models import (
     ApiKey,
     AudioObject,
+    Invoice,
     JalaseOutputType,
     Meeting,
     MeetingChunk,
@@ -25,6 +26,8 @@ from app.models import (
     MeetingDocumentVersion,
     MeetingSegment,
     Order,
+    OrderItem,
+    PaymentAttempt,
     Plan,
     PlanVersion,
     Subscription,
@@ -41,6 +44,7 @@ from app.services import (
     commerce,
     document_docx,
     document_pdf,
+    entitlements,
     jalase_accounts,
     jalase_billing,
     jalase_links,
@@ -247,8 +251,9 @@ async def me(principal: MeetingsKeyDep) -> dict[str, object]:
 
 @router.patch("/me")
 async def update_me(payload: ProfileUpdate, principal: MeetingsKeyDep) -> dict[str, object]:
-    assert principal.user_id is not None
-    async with control_session_scope() as session:
+    assert principal.user_id is not None and principal.tenant_id is not None
+    # The name is shown by GET /me, which reads the tenant's own copy of the user.
+    async with session_scope(principal.tenant_id) as session:
         user = await session.get(User, principal.user_id, with_for_update=True)
         if user is None:
             raise ApiError("unauthorized", "user no longer exists")
@@ -902,6 +907,57 @@ async def list_token_packages(principal: MeetingsKeyDep) -> list[dict[str, objec
     ]
 
 
+@router.get("/payment-methods")
+async def payment_methods(
+    principal: MeetingsKeyDep, amount_toman: int | None = Query(default=None, ge=0)
+) -> list[dict[str, object]]:
+    """Gateways the buyer may choose for this amount. Personal accounts have no panel."""
+    await _personal(principal)
+    return await payments.available_methods(amount_toman)
+
+
+@router.get("/subscription")
+async def get_subscription(principal: MeetingsKeyDep) -> dict[str, object]:
+    """The current term, its end date and the price of the next manual renewal."""
+    tenant_id, _ = await _personal(principal)
+    async with session_scope(tenant_id) as session:
+        value = await entitlements.effective(session, tenant_id)
+        per_hour = await platform.jalase_tokens_per_hour(session)
+        row = (
+            await session.execute(
+                select(Subscription, Plan, PlanVersion)
+                .join(PlanVersion, PlanVersion.id == Subscription.plan_version_id)
+                .join(Plan, Plan.id == PlanVersion.plan_id)
+                .where(Subscription.tenant_id == tenant_id)
+                .order_by(Subscription.created_at.desc())
+                .limit(1)
+            )
+        ).first()
+    if row is None:
+        return {"status": "missing", "plan": None}
+    subscription, plan, version = row
+    now = datetime.now(UTC)
+    end = subscription.period_end
+    days_left = max(0, (end - now).days) if end else 0
+    return {
+        "status": value.status,
+        "plan": {"code": plan.code, "name": plan.name},
+        "billing_period": subscription.billing_period,
+        "period_start": subscription.period_start,
+        "period_end": end,
+        "days_left": days_left,
+        "cancel_at_period_end": subscription.cancel_at_period_end,
+        "renew_price_toman": version.monthly_price_toman,
+        "can_renew": bool(plan.sellable and plan.active),
+        "monthly_hours": jalase_billing.to_hours(
+            version.llm_monthly_tokens or 0,
+            per_hour,
+        )
+        if version.llm_monthly_tokens
+        else None,
+    }
+
+
 @router.post("/orders", status_code=status.HTTP_201_CREATED)
 async def create_plan_order(
     payload: OrderCreate,
@@ -1024,12 +1080,60 @@ async def pay_order(
             payload={"order_id": str(order.id), "gateway": attempt.gateway},
             ip=client_ip(request),
         )
-        return {"payment_id": str(attempt.id), "redirect_url": redirect["url"]}
+        return {
+            "payment_id": str(attempt.id),
+            "redirect_url": redirect["url"],
+            "redirect": redirect,
+        }
+
+
+@router.get("/orders")
+async def list_orders(
+    principal: MeetingsKeyDep,
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=20, ge=1, le=50),
+) -> dict[str, object]:
+    """The buyer's own orders, newest first, with the invoice id when one exists."""
+    tenant_id, _ = await _personal(principal)
+    async with session_scope(tenant_id) as session:
+        total = int(
+            (
+                await session.execute(
+                    select(func.count(Order.id)).where(Order.tenant_id == tenant_id)
+                )
+            ).scalar_one()
+        )
+        rows = (
+            await session.execute(
+                select(Order, Invoice.id)
+                .outerjoin(Invoice, Invoice.order_id == Order.id)
+                .where(Order.tenant_id == tenant_id)
+                .order_by(Order.created_at.desc())
+                .offset(offset)
+                .limit(limit)
+            )
+        ).all()
+    return {
+        "total": total,
+        "items": [
+            {
+                "id": str(order.id),
+                "number": order.number,
+                "kind": order.kind,
+                "status": order.status,
+                "amount_toman": order.amount_toman,
+                "created_at": order.created_at,
+                "paid_at": order.paid_at,
+                "invoice_id": str(invoice_id) if invoice_id else None,
+            }
+            for order, invoice_id in rows
+        ],
+    }
 
 
 @router.get("/orders/{order_id}")
 async def order_status(order_id: UUID, principal: MeetingsKeyDep) -> dict[str, object]:
-    """Poll after the payment page closes: the order is `paid` once the gateway confirms."""
+    """Full receipt: line items, tax, invoice and the payment that settled the order."""
     tenant_id, _ = await _personal(principal)
     async with session_scope(tenant_id) as session:
         order = (
@@ -1039,13 +1143,69 @@ async def order_status(order_id: UUID, principal: MeetingsKeyDep) -> dict[str, o
         ).scalar_one_or_none()
         if order is None:
             raise ApiError("not_found", "سفارش پیدا نشد؛ صفحه را تازه کنید.")
-        return {
-            "id": str(order.id),
-            "kind": order.kind,
-            "status": order.status,
-            "amount_toman": order.amount_toman,
-            "paid_at": order.paid_at,
-        }
+        items = (
+            (await session.execute(select(OrderItem).where(OrderItem.order_id == order.id)))
+            .scalars()
+            .all()
+        )
+        invoice = (
+            await session.execute(select(Invoice).where(Invoice.order_id == order.id))
+        ).scalar_one_or_none()
+        attempt = (
+            await session.execute(
+                select(PaymentAttempt)
+                .where(PaymentAttempt.order_id == order.id)
+                .order_by(
+                    (PaymentAttempt.status == "verified").desc(),
+                    PaymentAttempt.created_at.desc(),
+                )
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+    tax_toman = invoice.tax_toman if invoice is not None else 0
+    return {
+        "id": str(order.id),
+        "number": order.number,
+        "kind": order.kind,
+        "status": order.status,
+        "amount_toman": order.amount_toman,
+        "tax_toman": tax_toman,
+        "paid_at": order.paid_at,
+        "needs_attention": any(
+            (item.metadata_json or {}).get("fulfilment") == "needs_attention" for item in items
+        ),
+        "items": [
+            {
+                "kind": item.kind,
+                "description": item.description,
+                "quantity": item.quantity,
+                "unit_price_toman": item.unit_price_toman,
+                "total_toman": item.total_toman,
+            }
+            for item in items
+        ],
+        "invoice": None
+        if invoice is None
+        else {
+            "id": str(invoice.id),
+            "number": invoice.number,
+            "amount_toman": invoice.amount_toman,
+            "net_toman": invoice.net_toman,
+            "tax_toman": invoice.tax_toman,
+            "tax_percent": invoice.tax_percent,
+            "issued_at": invoice.issued_at,
+        },
+        "payment": None
+        if attempt is None
+        else {
+            "gateway": attempt.gateway,
+            "gateway_label": payments.gateway_label(attempt.gateway),
+            "status": attempt.status,
+            "ref_id": attempt.ref_id,
+            "card_pan": attempt.card_pan,
+            "failure_code": attempt.failure_code,
+        },
+    }
 
 
 # ---- progress, badges and friend invites --------------------------------------------------

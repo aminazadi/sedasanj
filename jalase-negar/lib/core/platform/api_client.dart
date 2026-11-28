@@ -134,6 +134,8 @@ class PersonalProfile {
     this.monthlyMinutes,
     this.usage,
     this.accountId = '',
+    this.displayName,
+    this.mobile,
   });
 
   final UsageInfo? usage;
@@ -141,6 +143,10 @@ class PersonalProfile {
   final String? planName;
   final int? monthlyMinutes;
   final String accountId;
+  final String? displayName;
+
+  /// Masked by the server (e.g. «۰۹۱۲***۴۵۶۷»).
+  final String? mobile;
 }
 
 /// One input the admin asked for in a category (shown as a form field).
@@ -683,15 +689,31 @@ class ApiClient implements MeetingUploadApi, SpeakerSyncApi {
       final body = res.data!;
       final plan = body['plan'] as Map?;
       final usage = body['usage'];
+      final user = body['user'] as Map?;
       return PersonalProfile(
         remainingSeconds: (body['remaining_seconds'] as num?)?.toInt() ?? 0,
         planName: plan?['name'] as String?,
         monthlyMinutes: (plan?['monthly_minutes'] as num?)?.toInt(),
         usage: usage is Map<String, dynamic> ? UsageInfo.fromJson(usage) : null,
         accountId: (body['tenant_id'] ?? '') as String,
+        displayName: user?['display_name'] as String?,
+        mobile: user?['mobile'] as String?,
       );
     } on DioException catch (e) {
       throw mapDioError(e);
+    }
+  }
+
+  /// Changes the name shown on the account and invoices.
+  Future<String> updateDisplayName(String displayName) async {
+    try {
+      final res = await _dio.patch<Map<String, dynamic>>(
+        '/v1/jalase-negar/me',
+        data: {'display_name': displayName},
+      );
+      return res.data!['display_name'] as String;
+    } on DioException catch (e) {
+      throw mapMessageError(e);
     }
   }
 
@@ -842,6 +864,60 @@ class ApiClient implements MeetingUploadApi, SpeakerSyncApi {
         '/v1/jalase-negar/orders/$orderId',
       );
       return OrderStatus(status: (res.data!['status'] ?? '') as String);
+    } on DioException catch (e) {
+      throw mapMessageError(e);
+    }
+  }
+
+  /// The current monthly term, its end date and the price of a manual renewal.
+  Future<SubscriptionInfo> subscription() async {
+    try {
+      final res = await _dio.get<Map<String, dynamic>>(
+        '/v1/jalase-negar/subscription',
+      );
+      return SubscriptionInfo.fromJson(res.data!);
+    } on DioException catch (e) {
+      throw mapMessageError(e);
+    }
+  }
+
+  /// The person's own purchases, newest first.
+  Future<OrdersPage> orders({int offset = 0, int limit = 20}) async {
+    try {
+      final res = await _dio.get<Map<String, dynamic>>(
+        '/v1/jalase-negar/orders',
+        queryParameters: {'offset': offset, 'limit': limit},
+      );
+      return OrdersPage.fromJson(res.data!);
+    } on DioException catch (e) {
+      throw mapMessageError(e);
+    }
+  }
+
+  /// One order with its lines, invoice and the payment that settled it.
+  Future<OrderReceipt> orderReceipt(String orderId) async {
+    try {
+      final res = await _dio.get<Map<String, dynamic>>(
+        '/v1/jalase-negar/orders/$orderId',
+      );
+      return OrderReceipt.fromJson(res.data!);
+    } on DioException catch (e) {
+      throw mapMessageError(e);
+    }
+  }
+
+  /// Gateways that can take this amount right now, so checkout can offer a
+  /// real choice instead of relying on the server's default.
+  Future<List<PaymentMethodInfo>> paymentMethods({int? amountToman}) async {
+    try {
+      final res = await _dio.get<List<dynamic>>(
+        '/v1/jalase-negar/payment-methods',
+        queryParameters: {if (amountToman != null) 'amount_toman': amountToman},
+      );
+      return [
+        for (final raw in res.data ?? const [])
+          PaymentMethodInfo.fromJson(raw as Map<String, dynamic>),
+      ];
     } on DioException catch (e) {
       throw mapMessageError(e);
     }

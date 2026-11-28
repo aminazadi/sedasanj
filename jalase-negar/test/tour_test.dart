@@ -81,6 +81,9 @@ void main() {
     expect(find.byType(TourOverlay), findsNothing);
     expect(db.settings.values, ['1']);
 
+    await tester.tap(find.byType(DrawerButton));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
     await _tap(tester, 'راهنما');
     final replay = find.text('راهنمای تعاملی');
     expect(replay, findsOneWidget);

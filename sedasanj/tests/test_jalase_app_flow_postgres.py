@@ -24,7 +24,7 @@ from app.models import (
 from app.routers import jalase_negar_app
 from app.routers.meetings import create_session
 from app.schemas import MeetingSessionIn
-from app.services import jalase_accounts
+from app.services import commerce, jalase_accounts, payments
 
 pytestmark = requires_postgres
 
@@ -42,6 +42,9 @@ TABLES = (
     "jalase_earned_achievements",
     "jalase_xp_events",
     "token_grants",
+    "invoices",
+    "order_items",
+    "orders",
     "subscriptions",
     "users",
 )
@@ -175,3 +178,106 @@ async def test_a_deleted_account_leaves_no_active_key(created: list[UUID]) -> No
         assert (await session.get(Tenant, tenant_id)).status == "deleted"  # type: ignore[union-attr]
         user = await session.get(User, user_id)
         assert user is not None and user.mobile_number is None
+
+
+async def test_the_order_list_and_receipt_carry_the_invoice_and_tax(
+    created: list[UUID],
+) -> None:
+    tenant_id, user_id = await personal(created)
+    buyer = principal(tenant_id, user_id)
+    async with db.session_scope(staff=True) as session:
+        tenant = await session.get(Tenant, tenant_id)
+        user = await session.get(User, user_id)
+        assert tenant is not None and user is not None
+        order = await commerce.create_subscription_order(
+            session,
+            tenant=tenant,
+            plan_code="jn_bronze",
+            period="monthly",
+            extra_operators=0,
+            customer_name="سارا",
+            customer_email=user.email,
+            customer_mobile=user.mobile_number or "",
+            invoice_profile={},
+            idempotency_key=uuid4().hex,
+            product="jalase_negar",
+        )
+        await session.flush()
+        order_id = order.id
+        amount = order.amount_toman
+        await payments.fulfill_order(session, order)
+
+    listing = await jalase_negar_app.list_orders(buyer, offset=0, limit=20)  # type: ignore[arg-type]
+    assert listing["total"] == 1
+    listed = listing["items"][0]  # type: ignore[index]
+    assert (listed["id"], listed["status"], listed["amount_toman"]) == (
+        str(order_id),
+        "paid",
+        amount,
+    )
+    assert listed["invoice_id"]
+
+    receipt = await jalase_negar_app.order_status(order_id, buyer)  # type: ignore[arg-type]
+    assert receipt["status"] == "paid"
+    assert receipt["items"] and receipt["items"][0]["kind"] == "subscription"  # type: ignore[index]
+    invoice = receipt["invoice"]
+    assert isinstance(invoice, dict)
+    assert invoice["tax_toman"] == receipt["tax_toman"]
+    assert invoice["amount_toman"] == receipt["amount_toman"]
+
+
+async def test_the_subscription_view_offers_a_manual_monthly_renewal(
+    created: list[UUID],
+) -> None:
+    tenant_id, user_id = await personal(created)
+    buyer = principal(tenant_id, user_id)
+    async with db.session_scope(staff=True) as session:
+        tenant = await session.get(Tenant, tenant_id)
+        user = await session.get(User, user_id)
+        assert tenant is not None and user is not None
+        order = await commerce.create_subscription_order(
+            session,
+            tenant=tenant,
+            plan_code="jn_silver",
+            period="monthly",
+            extra_operators=0,
+            customer_name="سارا",
+            customer_email=user.email,
+            customer_mobile=user.mobile_number or "",
+            invoice_profile={},
+            idempotency_key=uuid4().hex,
+            product="jalase_negar",
+        )
+        await session.flush()
+        await payments.fulfill_order(session, order)
+
+    view = await jalase_negar_app.get_subscription(buyer)  # type: ignore[arg-type]
+    assert view["plan"] == {"code": "jn_silver", "name": "جلسه‌نگار نقره‌ای"}
+    assert view["status"] == "active"
+    assert view["renew_price_toman"] == 480_000
+    assert view["monthly_hours"] == 40.0
+    days_left = view["days_left"]
+    assert isinstance(days_left, int) and 27 <= days_left <= 32
+    assert view["can_renew"] is True
+    assert view["cancel_at_period_end"] is False
+
+
+async def test_payment_methods_can_be_listed_before_an_amount_is_known(
+    created: list[UUID],
+) -> None:
+    tenant_id, user_id = await personal(created)
+    buyer = principal(tenant_id, user_id)
+
+    # The app asks this before it has built the order, so the amount is optional.
+    methods = await jalase_negar_app.payment_methods(buyer, None)  # type: ignore[arg-type]
+    assert isinstance(methods, list)
+    for method in methods:
+        assert set(method) == {
+            "code",
+            "name",
+            "description",
+            "min_toman",
+            "max_toman",
+            "available",
+            "sandbox",
+        }

@@ -2,6 +2,9 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../features/account/presentation/account_screen.dart';
+import '../features/account/presentation/order_receipt_screen.dart';
+import '../features/account/presentation/orders_screen.dart';
 import '../features/app_lock/application/app_lock_providers.dart';
 import '../features/app_lock/presentation/app_lock_screen.dart';
 import '../features/auth/presentation/login_screen.dart';
@@ -73,6 +76,24 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/guide',
             builder: (context, state) => const GuideScreen(),
+          ),
+          GoRoute(
+            path: '/account',
+            builder: (context, state) => const AccountScreen(),
+            routes: [
+              GoRoute(
+                path: 'orders',
+                builder: (context, state) => const OrdersScreen(),
+                routes: [
+                  GoRoute(
+                    path: ':id',
+                    builder: (context, state) => OrderReceiptScreen(
+                      orderId: state.pathParameters['id']!,
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ),
           GoRoute(
             path: '/people',

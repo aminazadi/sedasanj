@@ -114,6 +114,321 @@ class OrderStatus {
   bool get closed => status == 'canceled' || status == 'failed';
 }
 
+/// The personal account's current term and what the next manual renewal costs.
+/// Nothing renews by itself: [periodEnd] is when the plan hours stop until the
+/// person pays again.
+class SubscriptionInfo {
+  const SubscriptionInfo({
+    required this.status,
+    this.planCode,
+    this.planName,
+    this.billingPeriod,
+    this.periodEnd,
+    this.daysLeft,
+    this.cancelAtPeriodEnd = false,
+    this.renewPriceToman = 0,
+    this.canRenew = false,
+    this.monthlyHours = 0,
+  });
+
+  factory SubscriptionInfo.fromJson(Map<String, dynamic> json) {
+    final plan = json['plan'] as Map?;
+    return SubscriptionInfo(
+      status: (json['status'] ?? 'missing') as String,
+      planCode: plan?['code'] as String?,
+      planName: plan?['name'] as String?,
+      billingPeriod: json['billing_period'] as String?,
+      periodEnd: json['period_end'] is String
+          ? DateTime.tryParse(json['period_end'] as String)
+          : null,
+      daysLeft: (json['days_left'] as num?)?.toInt(),
+      cancelAtPeriodEnd: json['cancel_at_period_end'] == true,
+      renewPriceToman: (json['renew_price_toman'] as num?)?.toInt() ?? 0,
+      canRenew: json['can_renew'] == true,
+      monthlyHours: _hours(json['monthly_hours']),
+    );
+  }
+
+  final String status;
+  final String? planCode;
+  final String? planName;
+  final String? billingPeriod;
+  final DateTime? periodEnd;
+  final int? daysLeft;
+  final bool cancelAtPeriodEnd;
+  final int renewPriceToman;
+  final bool canRenew;
+  final double monthlyHours;
+
+  bool get missing => status == 'missing';
+  bool get usable => status == 'active' || status == 'trialing';
+  bool get inGrace => status == 'grace';
+
+  String get statusLabel => switch (status) {
+    'active' => 'فعال',
+    'trialing' => 'دورهٔ آزمایشی',
+    'grace' => 'مهلت تمدید',
+    'expired' => 'منقضی',
+    'canceled' => 'لغوشده',
+    'pending_payment' => 'در انتظار پرداخت',
+    _ => 'بدون اشتراک',
+  };
+}
+
+class OrderSummary {
+  const OrderSummary({
+    required this.id,
+    required this.number,
+    required this.kind,
+    required this.status,
+    required this.amountToman,
+    this.createdAt,
+    this.paidAt,
+    this.invoiceId,
+  });
+
+  factory OrderSummary.fromJson(Map<String, dynamic> json) => OrderSummary(
+    id: json['id'] as String,
+    number: (json['number'] ?? '') as String,
+    kind: (json['kind'] ?? '') as String,
+    status: (json['status'] ?? '') as String,
+    amountToman: (json['amount_toman'] as num?)?.toInt() ?? 0,
+    createdAt: json['created_at'] is String
+        ? DateTime.tryParse(json['created_at'] as String)
+        : null,
+    paidAt: json['paid_at'] is String
+        ? DateTime.tryParse(json['paid_at'] as String)
+        : null,
+    invoiceId: json['invoice_id'] as String?,
+  );
+
+  final String id;
+  final String number;
+  final String kind;
+  final String status;
+  final int amountToman;
+  final DateTime? createdAt;
+  final DateTime? paidAt;
+  final String? invoiceId;
+
+  bool get paid => status == 'paid';
+  bool get payable => status == 'draft' || status == 'pending_payment';
+
+  String get kindLabel => switch (kind) {
+    'subscription' => 'پلن ماهانه',
+    'token_pack' => 'ساعت اضافه',
+    _ => kind,
+  };
+
+  String get statusLabel => switch (status) {
+    'draft' => 'در انتظار پرداخت',
+    'pending_payment' => 'در انتظار پرداخت',
+    'paid' => 'پرداخت‌شده',
+    'canceled' => 'لغوشده',
+    'partially_refunded' => 'بازپرداخت جزئی',
+    'refunded' => 'بازپرداخت‌شده',
+    _ => status,
+  };
+}
+
+class OrdersPage {
+  const OrdersPage({required this.total, required this.items});
+
+  factory OrdersPage.fromJson(Map<String, dynamic> json) => OrdersPage(
+    total: (json['total'] as num?)?.toInt() ?? 0,
+    items: [
+      for (final raw in (json['items'] as List? ?? const []))
+        OrderSummary.fromJson(raw as Map<String, dynamic>),
+    ],
+  );
+
+  final int total;
+  final List<OrderSummary> items;
+}
+
+class OrderLine {
+  const OrderLine({
+    required this.kind,
+    required this.description,
+    required this.quantity,
+    required this.unitPriceToman,
+    required this.totalToman,
+  });
+
+  factory OrderLine.fromJson(Map<String, dynamic> json) => OrderLine(
+    kind: (json['kind'] ?? '') as String,
+    description: (json['description'] ?? '') as String,
+    quantity: (json['quantity'] as num?)?.toInt() ?? 0,
+    unitPriceToman: (json['unit_price_toman'] as num?)?.toInt() ?? 0,
+    totalToman: (json['total_toman'] as num?)?.toInt() ?? 0,
+  );
+
+  final String kind;
+  final String description;
+  final int quantity;
+  final int unitPriceToman;
+  final int totalToman;
+}
+
+class InvoiceInfo {
+  const InvoiceInfo({
+    required this.id,
+    required this.number,
+    required this.amountToman,
+    required this.netToman,
+    required this.taxToman,
+    required this.taxPercent,
+    this.issuedAt,
+  });
+
+  factory InvoiceInfo.fromJson(Map<String, dynamic> json) => InvoiceInfo(
+    id: json['id'] as String,
+    number: (json['number'] ?? '') as String,
+    amountToman: (json['amount_toman'] as num?)?.toInt() ?? 0,
+    netToman: (json['net_toman'] as num?)?.toInt() ?? 0,
+    taxToman: (json['tax_toman'] as num?)?.toInt() ?? 0,
+    taxPercent: (json['tax_percent'] as num?)?.toInt() ?? 0,
+    issuedAt: json['issued_at'] is String
+        ? DateTime.tryParse(json['issued_at'] as String)
+        : null,
+  );
+
+  final String id;
+  final String number;
+  final int amountToman;
+  final int netToman;
+  final int taxToman;
+  final int taxPercent;
+  final DateTime? issuedAt;
+}
+
+class PaymentInfo {
+  const PaymentInfo({
+    required this.gateway,
+    required this.gatewayLabel,
+    required this.status,
+    this.refId,
+    this.cardPan,
+    this.failureCode,
+  });
+
+  factory PaymentInfo.fromJson(Map<String, dynamic> json) => PaymentInfo(
+    gateway: (json['gateway'] ?? '') as String,
+    gatewayLabel: (json['gateway_label'] ?? '') as String,
+    status: (json['status'] ?? '') as String,
+    refId: json['ref_id'] as String?,
+    cardPan: json['card_pan'] as String?,
+    failureCode: json['failure_code'] as String?,
+  );
+
+  final String gateway;
+  final String gatewayLabel;
+  final String status;
+  final String? refId;
+  final String? cardPan;
+  final String? failureCode;
+}
+
+class OrderReceipt {
+  const OrderReceipt({
+    required this.id,
+    required this.number,
+    required this.kind,
+    required this.status,
+    required this.amountToman,
+    required this.taxToman,
+    required this.lines,
+    this.paidAt,
+    this.needsAttention = false,
+    this.invoice,
+    this.payment,
+  });
+
+  factory OrderReceipt.fromJson(Map<String, dynamic> json) => OrderReceipt(
+    id: json['id'] as String,
+    number: (json['number'] ?? '') as String,
+    kind: (json['kind'] ?? '') as String,
+    status: (json['status'] ?? '') as String,
+    amountToman: (json['amount_toman'] as num?)?.toInt() ?? 0,
+    taxToman: (json['tax_toman'] as num?)?.toInt() ?? 0,
+    paidAt: json['paid_at'] is String
+        ? DateTime.tryParse(json['paid_at'] as String)
+        : null,
+    needsAttention: json['needs_attention'] == true,
+    lines: [
+      for (final raw in (json['items'] as List? ?? const []))
+        OrderLine.fromJson(raw as Map<String, dynamic>),
+    ],
+    invoice: json['invoice'] is Map
+        ? InvoiceInfo.fromJson(json['invoice'] as Map<String, dynamic>)
+        : null,
+    payment: json['payment'] is Map
+        ? PaymentInfo.fromJson(json['payment'] as Map<String, dynamic>)
+        : null,
+  );
+
+  final String id;
+  final String number;
+  final String kind;
+  final String status;
+  final int amountToman;
+  final int taxToman;
+  final DateTime? paidAt;
+  final bool needsAttention;
+  final List<OrderLine> lines;
+  final InvoiceInfo? invoice;
+  final PaymentInfo? payment;
+
+  bool get paid => status == 'paid';
+  bool get payable => status == 'draft' || status == 'pending_payment';
+
+  String get statusLabel => switch (status) {
+    'draft' || 'pending_payment' => 'در انتظار پرداخت',
+    'paid' => 'پرداخت‌شده',
+    'canceled' => 'لغوشده',
+    'partially_refunded' => 'بازپرداخت جزئی',
+    'refunded' => 'بازپرداخت‌شده',
+    _ => status,
+  };
+
+  String get kindLabel => switch (kind) {
+    'subscription' => 'پلن ماهانه',
+    'token_pack' => 'ساعت اضافه',
+    _ => kind,
+  };
+}
+
+class PaymentMethodInfo {
+  const PaymentMethodInfo({
+    required this.code,
+    required this.name,
+    required this.description,
+    required this.minToman,
+    required this.maxToman,
+    required this.available,
+    this.sandbox = false,
+  });
+
+  factory PaymentMethodInfo.fromJson(Map<String, dynamic> json) =>
+      PaymentMethodInfo(
+        code: json['code'] as String,
+        name: (json['name'] ?? '') as String,
+        description: (json['description'] ?? '') as String,
+        minToman: (json['min_toman'] as num?)?.toInt() ?? 0,
+        maxToman: (json['max_toman'] as num?)?.toInt() ?? 0,
+        available: json['available'] == true,
+        sandbox: json['sandbox'] == true,
+      );
+
+  final String code;
+  final String name;
+  final String description;
+  final int minToman;
+  final int maxToman;
+  final bool available;
+  final bool sandbox;
+}
+
 class BadgeInfo {
   const BadgeInfo({
     required this.code,

@@ -1,0 +1,509 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../app/theme.dart';
+import '../../../app/widgets/ss_toast.dart';
+import '../../../app/widgets/ss_widgets.dart';
+import '../../../core/platform/api_client.dart';
+import '../../../core/utils/format.dart';
+import '../../plans/data/billing_models.dart';
+import '../../settings/application/connection_controller.dart';
+import '../application/account_providers.dart';
+
+String _errorText(Object error) => switch (error) {
+  ApiException(:final message) => message,
+  StateError() => 'دریافت اطلاعات طول کشید؛ دوباره تلاش کنید.',
+  _ => 'ارتباط با سرور برقرار نشد؛ اینترنت را بررسی کنید و دوباره تلاش کنید.',
+};
+
+/// The account hub: who you are, what is left this term, and every commercial
+/// action (renew, buy hours, receipts, invites) one tap from the home screen.
+class AccountScreen extends ConsumerWidget {
+  const AccountScreen({super.key});
+
+  Future<void> _editName(
+    BuildContext context,
+    WidgetRef ref,
+    String current,
+  ) async {
+    final controller = TextEditingController(text: current);
+    final name = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('ویرایش نام'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          textInputAction: TextInputAction.done,
+          decoration: const InputDecoration(
+            labelText: 'نام نمایشی',
+            helperText: 'این نام در حساب و فاکتورها دیده می‌شود.',
+          ),
+          onSubmitted: (value) => Navigator.of(dialogContext).pop(value),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('انصراف'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(controller.text),
+            child: const Text('ذخیره'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    final trimmed = name?.trim() ?? '';
+    if (trimmed.length < 2 || trimmed == current) return;
+    try {
+      final client = await ref.read(personalClientProvider.future);
+      await client.updateDisplayName(trimmed);
+      ref.invalidate(personalProfileProvider);
+      if (context.mounted) {
+        await SsToastHost.show(context, 'نام حساب به‌روز شد.');
+      }
+    } on Object catch (error) {
+      if (context.mounted) {
+        await SsToastHost.show(context, _errorText(error));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final connection = ref.watch(connectionControllerProvider);
+    return Scaffold(
+      appBar: SsAppBar(
+        title: const Text('حساب من'),
+        actions: [
+          SsAppBarAction(
+            icon: Icons.settings_outlined,
+            label: 'تنظیمات',
+            onPressed: () => context.go('/settings'),
+          ),
+        ],
+      ),
+      body: connection.when(
+        loading: () => const Center(child: SsDots()),
+        error: (error, _) => _RetryCard(
+          message: _errorText(error),
+          onRetry: () => ref.invalidate(connectionControllerProvider),
+        ),
+        data: (state) {
+          final signedIn = state.connection?.personal == true;
+          if (!signedIn) return const _SignedOutAccount();
+          return _SignedInAccount(
+            onEditName: (name) => _editName(context, ref, name),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _SignedOutAccount extends StatelessWidget {
+  const _SignedOutAccount();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        SsCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('حساب شخصی ندارید', style: theme.textTheme.titleMedium),
+              const SizedBox(height: 6),
+              Text(
+                'با شمارهٔ موبایل وارد شوید تا ساعت‌های باقی‌مانده، خریدها و '
+                'رسیدهایتان همین‌جا باشد.',
+                style: theme.textTheme.bodySmall,
+              ),
+              const SizedBox(height: 14),
+              FilledButton(
+                onPressed: () => context.push('/login?back=1'),
+                child: const Text('ورود با شمارهٔ موبایل'),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        _Tile(
+          icon: Icons.workspace_premium_outlined,
+          title: 'پلن‌ها و ساعت اضافه',
+          subtitle: 'قیمت‌ها و ساعت هر پلن را ببینید.',
+          onTap: () => context.push('/plans'),
+        ),
+        _Tile(
+          icon: Icons.help_outline,
+          title: 'راهنما',
+          subtitle: 'آموزش ضبط، ارسال و خرید.',
+          onTap: () => context.push('/guide'),
+        ),
+      ],
+    );
+  }
+}
+
+class _SignedInAccount extends ConsumerWidget {
+  const _SignedInAccount({required this.onEditName});
+
+  final ValueChanged<String> onEditName;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final profile = ref.watch(personalProfileProvider);
+    final subscription = ref.watch(subscriptionProvider);
+    final usage = ref.watch(usageProvider);
+    final theme = Theme.of(context);
+
+    return RefreshIndicator(
+      onRefresh: () async {
+        ref
+          ..invalidate(personalProfileProvider)
+          ..invalidate(subscriptionProvider)
+          ..invalidate(usageProvider);
+        await ref.read(personalProfileProvider.future);
+      },
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(16),
+        children: [
+          profile.when(
+            loading: () => const SsCard(child: Text('…')),
+            error: (error, _) => _RetryCard(
+              message: _errorText(error),
+              onRetry: () => ref.invalidate(personalProfileProvider),
+            ),
+            data: (p) => _IdentityCard(
+              profile: p,
+              onEdit: () => onEditName(p.displayName ?? ''),
+            ),
+          ),
+          const SizedBox(height: 12),
+          _BalanceCard(
+            usage: usage,
+            subscription: subscription,
+            onRetryUsage: () => ref.invalidate(usageProvider),
+            onRetrySubscription: () => ref.invalidate(subscriptionProvider),
+          ),
+          const SizedBox(height: 12),
+          _Tile(
+            icon: Icons.receipt_long_outlined,
+            title: 'سفارش‌ها و رسیدها',
+            subtitle: 'خریدها، مبلغ، مالیات و شمارهٔ پیگیری.',
+            onTap: () => context.push('/account/orders'),
+          ),
+          _Tile(
+            icon: Icons.workspace_premium_outlined,
+            title: 'تمدید و خرید ساعت',
+            subtitle: 'پلن‌ها، ساعت اضافه و قیمت هر ساعت.',
+            onTap: () => context.push('/plans'),
+          ),
+          _Tile(
+            icon: Icons.card_giftcard_outlined,
+            title: 'دعوت دوستان',
+            subtitle: 'کد دعوت، هدیه و نشان‌ها.',
+            onTap: () => context.push('/progress'),
+          ),
+          _Tile(
+            icon: Icons.apartment_outlined,
+            title: 'اتصال به سازمان',
+            subtitle: 'ارسال جلسه‌ها به فضای کار سازمان.',
+            onTap: () => context.go('/settings'),
+          ),
+          _Tile(
+            icon: Icons.help_outline,
+            title: 'راهنما و پشتیبانی',
+            subtitle: 'آموزش‌ها، پرسش‌های خرید و کدهای خطا.',
+            onTap: () => context.push('/guide'),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            'هیچ مبلغی خودکار کسر نمی‌شود؛ تمدید فقط با پرداخت خودتان انجام '
+            'می‌شود.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: SsColors.of(context).neutral,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _IdentityCard extends StatelessWidget {
+  const _IdentityCard({required this.profile, required this.onEdit});
+
+  final PersonalProfile profile;
+  final VoidCallback onEdit;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = SsColors.of(context);
+    final theme = Theme.of(context);
+    final name = profile.displayName?.trim().isNotEmpty == true
+        ? profile.displayName!.trim()
+        : 'کاربر جلسه‌نگار';
+    return SsCard(
+      child: Row(
+        children: [
+          Container(
+            width: 52,
+            height: 52,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: colors.selected,
+              border: Border.all(color: colors.line),
+            ),
+            child: Text(
+              name.characters.first,
+              style: theme.textTheme.titleLarge?.copyWith(
+                color: colors.primaryDark,
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(name, style: theme.textTheme.titleMedium),
+                if (profile.mobile != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    profile.mobile!,
+                    style: theme.textTheme.bodySmall,
+                    textDirection: TextDirection.ltr,
+                  ),
+                ],
+              ],
+            ),
+          ),
+          IconButton(
+            onPressed: onEdit,
+            tooltip: 'ویرایش نام',
+            icon: const Icon(Icons.edit_outlined),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BalanceCard extends StatelessWidget {
+  const _BalanceCard({
+    required this.usage,
+    required this.subscription,
+    required this.onRetryUsage,
+    required this.onRetrySubscription,
+  });
+
+  final AsyncValue<UsageInfo> usage;
+  final AsyncValue<SubscriptionInfo> subscription;
+  final VoidCallback onRetryUsage;
+  final VoidCallback onRetrySubscription;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = SsColors.of(context);
+    final theme = Theme.of(context);
+
+    final usageError = usage.hasError;
+    final subError = subscription.hasError;
+    if (usageError || subError) {
+      return _RetryCard(
+        message: _errorText(usage.error ?? subscription.error!),
+        onRetry: () {
+          onRetryUsage();
+          onRetrySubscription();
+        },
+      );
+    }
+    if (usage.isLoading || subscription.isLoading) {
+      return const SsCard(child: Text('…'));
+    }
+
+    final u = usage.requireValue;
+    final s = subscription.requireValue;
+    final planName = s.planName ?? 'بدون پلن';
+    final total = u.planHours + u.bonusHours;
+    final fraction = total <= 0
+        ? 0.0
+        : (u.remainingHours / total).clamp(0.0, 1.0);
+    final low = !u.unlimited && u.remainingHours <= 1;
+
+    return SsCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(planName, style: theme.textTheme.titleMedium),
+              ),
+              SsBadge(
+                s.statusLabel,
+                color: switch (s.status) {
+                  'active' || 'trialing' => colors.success,
+                  'grace' => colors.warning,
+                  _ => colors.danger,
+                },
+              ),
+            ],
+          ),
+          if (!s.missing && s.periodEnd != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              s.status == 'expired' || s.status == 'canceled'
+                  ? 'دوره در ${formatJalaliDay(s.periodEnd!)} تمام شد.'
+                  : s.cancelAtPeriodEnd
+                  ? 'تا ${formatJalaliDay(s.periodEnd!)} فعال است و تمدید نمی‌شود.'
+                  : 'دورهٔ فعلی تا ${formatJalaliDay(s.periodEnd!)}',
+              style: theme.textTheme.bodySmall,
+            ),
+          ],
+          const SizedBox(height: 14),
+          if (u.unlimited)
+            Text('ساعت نامحدود', style: theme.textTheme.headlineSmall)
+          else ...[
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  formatHours(u.remainingHours),
+                  style: theme.textTheme.headlineMedium?.copyWith(
+                    color: low ? colors.danger : colors.ink,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Text(
+                    'ساعت باقی‌مانده',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            ClipRect(
+              child: LinearProgressIndicator(
+                value: fraction,
+                minHeight: 6,
+                backgroundColor: colors.line,
+                valueColor: AlwaysStoppedAnimation(
+                  low ? colors.danger : colors.primary,
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '${formatHours(u.planRemainingHours)} ساعت از پلن + '
+              '${formatHours(u.bonusHours)} ساعت اضافه',
+              style: theme.textTheme.bodySmall,
+            ),
+            if (low) ...[
+              const SizedBox(height: 6),
+              Text(
+                'ساعت‌تان رو به پایان است؛ برای ادامهٔ ارسال جلسه‌ها تمدید کنید.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.danger,
+                ),
+              ),
+            ],
+          ],
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton(
+                  onPressed: () => context.push('/plans'),
+                  child: Text(
+                    s.missing || s.status == 'expired' || s.status == 'canceled'
+                        ? 'خرید پلن'
+                        : 'تمدید و خرید ساعت',
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: () => context.push('/account/orders'),
+                  child: const Text('رسیدها'),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Tile extends StatelessWidget {
+  const _Tile({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = SsColors.of(context);
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: SsCard(
+        onTap: onTap,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Row(
+          children: [
+            Icon(icon, color: colors.primary, size: 22),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: theme.textTheme.bodyMedium),
+                  const SizedBox(height: 2),
+                  Text(subtitle, style: theme.textTheme.bodySmall),
+                ],
+              ),
+            ),
+            Icon(Icons.chevron_left, color: colors.neutral, size: 20),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RetryCard extends StatelessWidget {
+  const _RetryCard({required this.message, required this.onRetry});
+
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => SsCard(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(message),
+        const SizedBox(height: 10),
+        OutlinedButton(onPressed: onRetry, child: const Text('تلاش دوباره')),
+      ],
+    ),
+  );
+}

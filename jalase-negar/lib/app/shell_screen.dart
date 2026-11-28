@@ -95,9 +95,18 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
   int _currentIndex(BuildContext context) {
     final location = GoRouterState.of(context).uri.path;
     if (location == '/people') return 1;
-    if (location == '/guide') return 3;
     if (location.startsWith('/settings')) return 2;
+    if (location.startsWith('/account') || location == '/guide') return 3;
     return 0;
+  }
+
+  String? _pageTitle(BuildContext context) {
+    final location = GoRouterState.of(context).uri.path;
+    if (location == '/people') return 'افراد و صدا';
+    if (location.startsWith('/settings')) return 'تنظیمات';
+    if (location == '/guide') return 'راهنما';
+    if (location.startsWith('/account')) return 'حساب من';
+    return null;
   }
 
   @override
@@ -115,12 +124,7 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
         index == 0 && ref.watch(meetingsSearchProvider.select((s) => s.active));
     // Tabs other than the sessions list show their own title in the header
     // instead of the brand logo.
-    final pageTitle = switch (index) {
-      1 => 'افراد و صدا',
-      2 => 'تنظیمات',
-      3 => 'راهنما',
-      _ => null,
-    };
+    final pageTitle = _pageTitle(context);
 
     final bottomInset = MediaQuery.paddingOf(context).bottom;
     final progress = _hidden.value;
@@ -185,7 +189,7 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
             0 => '/',
             1 => '/people',
             2 => '/settings',
-            _ => '/guide',
+            _ => '/account',
           }),
         ),
       ),
@@ -442,7 +446,7 @@ class _HeaderAvatar extends StatelessWidget {
   }
 }
 
-enum _Glyph { sessions, people, guide, settings }
+enum _Glyph { sessions, people, guide, settings, account }
 
 /// Hand-drawn 24-grid line icons so the bar does not depend on stock Material
 /// glyphs (the old mic tab duplicated the record button). [progress] (0-1)
@@ -513,6 +517,18 @@ class _GlyphPainter extends CustomPainter {
           ..cubicTo(9.4, 6.6, 14.6, 6.6, 14.6, 9.6)
           ..cubicTo(14.6, 11.6, 12, 11.7, 12, 13.6);
         dots.add((const Offset(12, 16.6), 0.9));
+      case _Glyph.account:
+        // A single head-and-shoulders inside a ring.
+        strokes.addOval(
+          Rect.fromCircle(center: const Offset(12, 12), radius: 8.6),
+        );
+        strokes.addOval(
+          Rect.fromCircle(center: const Offset(12, 9.4), radius: 2.7),
+        );
+        strokes
+          ..moveTo(7.4, 17.6)
+          ..quadraticBezierTo(7.6, 13.6, 12, 13.6)
+          ..quadraticBezierTo(16.4, 13.6, 16.6, 17.6);
       case _Glyph.settings:
         const rows = [(6.5, 15.0), (12.0, 8.5), (17.5, 16.0)];
         for (final (y, kx) in rows) {
@@ -740,8 +756,8 @@ class _SsBottomBar extends StatelessWidget {
                   ),
                   Expanded(
                     child: _NavTab(
-                      glyph: _Glyph.guide,
-                      label: 'راهنما',
+                      glyph: _Glyph.account,
+                      label: 'حساب',
                       selected: selectedIndex == 3,
                       onTap: () => onSelected(3),
                     ),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -45,14 +46,43 @@ class AppMenuDrawer extends StatelessWidget {
             ),
             Divider(height: 1, color: SsColors.of(context).line),
             ListTile(
+              leading: const Icon(Icons.account_circle_outlined),
+              title: const Text('حساب من'),
+              onTap: () {
+                Navigator.of(context).pop();
+                GoRouter.of(context).go('/account');
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.workspace_premium_outlined),
+              title: const Text('پلن و خرید ساعت'),
+              onTap: () {
+                Navigator.of(context).pop();
+                GoRouter.of(context).push('/plans');
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.help_outline),
+              title: const Text('راهنما'),
+              onTap: () {
+                Navigator.of(context).pop();
+                GoRouter.of(context).push('/guide');
+              },
+            ),
+            Divider(height: 1, color: SsColors.of(context).line),
+            ListTile(
               leading: const Icon(Icons.info_outline),
               title: const Text('درباره ما'),
-              onTap: () => _openWebPage(context, Uri.parse('https://sedasanj.ir/about')),
+              onTap: () =>
+                  _openWebPage(context, Uri.parse('https://sedasanj.ir/about')),
             ),
             ListTile(
               leading: const Icon(Icons.support_agent_outlined),
               title: const Text('تماس با پشتیبانی'),
-              onTap: () => _openWebPage(context, Uri.parse('https://sedasanj.ir/contact')),
+              onTap: () => _openWebPage(
+                context,
+                Uri.parse('https://sedasanj.ir/contact'),
+              ),
             ),
             ListTile(
               leading: const Icon(Icons.share_outlined),

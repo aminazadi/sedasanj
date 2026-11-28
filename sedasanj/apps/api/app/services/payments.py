@@ -136,6 +136,12 @@ def _callback_url(gateway: str, order: Order, attempt_id: UUID) -> str:
     return f"{get_settings().public_base_url.rstrip('/')}/v1/payments/{gateway}/callback?{query}"
 
 
+def gateway_label(code: str) -> str:
+    """Persian label of a gateway code, safe for stored attempts of removed gateways."""
+    cls = GATEWAYS.get(code)
+    return cls.label if cls is not None else code
+
+
 def redirect_payload(attempt: PaymentAttempt) -> dict[str, Any]:
     spec = (attempt.response_json or {}).get("_redirect") or {}
     return {

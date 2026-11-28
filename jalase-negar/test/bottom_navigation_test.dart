@@ -26,7 +26,7 @@ void main() {
           ShellRoute(
             builder: (context, state, child) => ShellScreen(child: child),
             routes: [
-              for (final path in ['/', '/people', '/settings', '/guide'])
+              for (final path in ['/', '/people', '/settings', '/account'])
                 GoRoute(
                   path: path,
                   builder: (context, state) =>
@@ -97,7 +97,7 @@ void main() {
       );
       for (final entry in {
         'افراد': '/people',
-        'راهنما': '/guide',
+        'حساب': '/account',
         'تنظیمات': '/settings',
         'جلسات': '/',
       }.entries) {
@@ -112,7 +112,7 @@ void main() {
           final title = switch (entry.value) {
             '/people' => 'افراد و صدا',
             '/settings' => 'تنظیمات',
-            _ => 'راهنما',
+            _ => 'حساب من',
           };
           expect(
             tester
