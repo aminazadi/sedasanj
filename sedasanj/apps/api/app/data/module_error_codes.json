@@ -105,6 +105,13 @@
         "action": "Stop the duplicate: systemctl status asterisk-recording-uploader; only one instance may run."
     },
     {
+        "code": "SS-SVC-1006",
+        "severity": "warning",
+        "retryable": false,
+        "title": "The voicemail cutoff could not be persisted",
+        "action": "Make /var/lib/asterisk-recording-uploader writable by asterisk; until then the voicemail cutoff is recomputed from the newest message on every sweep."
+    },
+    {
         "code": "SS-HOOK-1001",
         "severity": "error",
         "retryable": false,
