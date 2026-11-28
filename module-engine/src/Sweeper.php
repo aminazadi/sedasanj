@@ -13,6 +13,8 @@ namespace Engine;
 class Sweeper
 {
     const STEREO_PREFIX = 'stereo_';
+    /** Give up on a recording that cannot be staged after this many sweeps. */
+    const MAX_RECOVERY_ATTEMPTS = 8;
 
     private static function compileExcludes(array $cfg): array
     {
@@ -90,7 +92,7 @@ class Sweeper
             return true;
         }
         $status = $entry['status'] ?? null;
-        if ($status === 'ignored' || $status === 'uploaded') {
+        if ($status === 'ignored' || $status === 'uploaded' || $status === 'dead_letter') {
             return false;
         }
         if ($status === 'spooled') {
@@ -100,10 +102,44 @@ class Sweeper
             $age = microtime(true) - ($entry['last_updated_epoch'] ?? 0);
             return $age > $cfg['state']['stale_processing_seconds'];
         }
+        // A permanently unreadable recording used to be re-staged and re-archived on
+        // every sweep (CPU and disk churn forever). Honour the backoff that
+        // retainFailure() records and stop at dead_letter.
+        $retryAt = (float) ($entry['retry_after_epoch'] ?? 0);
+        if ($retryAt > 0 && microtime(true) < $retryAt) {
+            return false;
+        }
         // "failed" (and "dead_letter", the pre-merge legacy name): a
         // stereo_ file still in the recording tree means staging/
         // archiving failed, so it's retried.
         return true;
+    }
+
+    /** Backoff between recovery attempts: 1m, 2m, 4m ... capped at six hours. */
+    private static function recoveryBackoffSeconds(int $attempts): int
+    {
+        return (int) min(21600, 60 * (2 ** max(0, $attempts - 1)));
+    }
+
+    /**
+     * Records a failed recovery with an attempt counter and a backoff, and gives up
+     * (dead_letter) after MAX_RECOVERY_ATTEMPTS instead of retrying on every sweep.
+     */
+    private static function retainFailure(array $cfg, string $filepath, ?array $entry, string $status, string $error, array $extra = []): void
+    {
+        $attempts = (int) ($entry['sweeper_attempts'] ?? 0) + 1;
+        $fields = $extra + [
+            'source' => 'sweeper',
+            'last_error' => $error,
+            'sweeper_attempts' => $attempts,
+        ];
+        if ($attempts >= self::MAX_RECOVERY_ATTEMPTS) {
+            $status = 'dead_letter';
+            $fields['last_error'] = $error . ' (gave up after ' . $attempts . ' recovery attempts)';
+        } else {
+            $fields['retry_after_epoch'] = microtime(true) + self::recoveryBackoffSeconds($attempts);
+        }
+        StateStore::record($cfg, $filepath, $status, $fields);
     }
 
     private static function attemptRecovery(array $cfg, string $filepath, ?array $entry, Logger $log): string
@@ -116,11 +152,7 @@ class Sweeper
         foreach (Config::REQUIRED_INGEST_FIELDS as $requiredField) {
             if (empty($mappedMetadata[$requiredField])) {
                 $log->warning("Sweeper: retained orphan {$filepath}; metadata is incomplete");
-                StateStore::record($cfg, $filepath, 'orphaned', [
-                    'metadata' => $metadata,
-                    'source' => 'sweeper',
-                    'last_error' => 'metadata sidecar is missing or incomplete',
-                ]);
+                self::retainFailure($cfg, $filepath, $entry, 'orphaned', 'metadata sidecar is missing or incomplete', ['metadata' => $metadata]);
                 return 'failed';
             }
         }
@@ -131,10 +163,7 @@ class Sweeper
             [$stagedPath, $archivePath] = Staging::prepareRecording($cfg, $filepath, $log->asClosure('DEBUG'));
         } catch (\Throwable $exc) {
             $log->error("Sweeper: could not stage/archive {$filepath}: {$exc->getMessage()}");
-            StateStore::record($cfg, $filepath, 'failed', [
-                'source' => 'sweeper',
-                'last_error' => "prepare_recording failed: {$exc->getMessage()}",
-            ]);
+            self::retainFailure($cfg, $filepath, $entry, 'failed', "prepare_recording failed: {$exc->getMessage()}");
             return 'failed';
         }
 
@@ -151,7 +180,7 @@ class Sweeper
             ]);
         } else {
             $log->error("Sweeper: upload of {$filepath} failed for good: {$error}");
-            StateStore::record($cfg, $filepath, 'failed', ['source' => 'sweeper', 'last_error' => $error]);
+            self::retainFailure($cfg, $filepath, $entry, 'failed', $error);
         }
         return $outcome;
     }

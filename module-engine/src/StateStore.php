@@ -108,10 +108,19 @@ class SqliteStateStore implements StateStoreInterface
                 source TEXT,
                 job_id TEXT,
                 last_error TEXT,
+                sweeper_attempts INTEGER,
+                retry_after_epoch REAL,
                 first_seen_epoch REAL NOT NULL,
                 last_updated_epoch REAL NOT NULL
             )
         SQL);
+        $names = array_column($this->pdo->query('PRAGMA table_info(calls)')->fetchAll(\PDO::FETCH_ASSOC), 'name');
+        if (!in_array('sweeper_attempts', $names, true)) {
+            $this->pdo->exec('ALTER TABLE calls ADD COLUMN sweeper_attempts INTEGER');
+        }
+        if (!in_array('retry_after_epoch', $names, true)) {
+            $this->pdo->exec('ALTER TABLE calls ADD COLUMN retry_after_epoch REAL');
+        }
         $this->pdo->exec('CREATE INDEX IF NOT EXISTS idx_calls_status ON calls(status)');
         $this->pdo->exec('CREATE INDEX IF NOT EXISTS idx_calls_last_updated ON calls(last_updated_epoch)');
         $this->pdo->exec(<<<SQL
@@ -153,6 +162,8 @@ class SqliteStateStore implements StateStoreInterface
             'source' => $entry['source'] ?? null,
             'job_id' => $entry['job_id'] ?? null,
             'last_error' => $entry['last_error'] ?? null,
+            'sweeper_attempts' => isset($entry['sweeper_attempts']) ? (int) $entry['sweeper_attempts'] : null,
+            'retry_after' => isset($entry['retry_after_epoch']) ? (float) $entry['retry_after_epoch'] : null,
             'first_seen' => $entry['first_seen_epoch'],
             'last_updated' => $entry['last_updated_epoch'],
         ];
@@ -160,9 +171,9 @@ class SqliteStateStore implements StateStoreInterface
         try {
             $insert = $this->pdo->prepare(<<<SQL
                 INSERT OR IGNORE INTO calls
-                    (filepath, status, metadata, source, job_id, last_error, first_seen_epoch, last_updated_epoch)
+                    (filepath, status, metadata, source, job_id, last_error, sweeper_attempts, retry_after_epoch, first_seen_epoch, last_updated_epoch)
                 VALUES
-                    (:fp, :status, :metadata, :source, :job_id, :last_error, :first_seen, :last_updated)
+                    (:fp, :status, :metadata, :source, :job_id, :last_error, :sweeper_attempts, :retry_after, :first_seen, :last_updated)
 SQL);
             $insert->execute($params);
             $update = $this->pdo->prepare(<<<SQL
@@ -172,6 +183,8 @@ SQL);
                     source = :source,
                     job_id = :job_id,
                     last_error = :last_error,
+                    sweeper_attempts = :sweeper_attempts,
+                    retry_after_epoch = :retry_after,
                     last_updated_epoch = :last_updated
                 WHERE filepath = :fp
 SQL);
@@ -182,6 +195,8 @@ SQL);
                 'source' => $params['source'],
                 'job_id' => $params['job_id'],
                 'last_error' => $params['last_error'],
+                'sweeper_attempts' => $params['sweeper_attempts'],
+                'retry_after' => $params['retry_after'],
                 'last_updated' => $params['last_updated'],
             ]);
             $this->pdo->commit();
@@ -240,6 +255,12 @@ SQL);
             'first_seen_epoch' => (float) $row['first_seen_epoch'],
             'last_updated_epoch' => (float) $row['last_updated_epoch'],
         ];
+        if (isset($row['sweeper_attempts']) && $row['sweeper_attempts'] !== null) {
+            $entry['sweeper_attempts'] = (int) $row['sweeper_attempts'];
+        }
+        if (isset($row['retry_after_epoch']) && $row['retry_after_epoch'] !== null) {
+            $entry['retry_after_epoch'] = (float) $row['retry_after_epoch'];
+        }
         if ($row['metadata'] !== null) {
             $entry['metadata'] = json_decode($row['metadata'], true);
         }

@@ -28,6 +28,12 @@ interface QueueInterface
 
 class Queue
 {
+    /**
+     * Upper bound per tick. Without it the whole backlog is loaded into memory on
+     * every five-second tick (an outage leaves thousands of rows due at once).
+     */
+    const DUE_JOBS_LIMIT = 200;
+
     public static function jobId(string $filepath, array $metadata): string
     {
         $identity = (string) ($metadata['uniqueid'] ?? $metadata['asterisk_uniqueid'] ?? '');
@@ -215,7 +221,7 @@ class SqliteQueue implements QueueInterface
 
     public function dueJobs(): array
     {
-        $stmt = $this->pdo->prepare('SELECT * FROM jobs WHERE next_attempt_epoch <= :now ORDER BY next_attempt_epoch ASC');
+        $stmt = $this->pdo->prepare('SELECT * FROM jobs WHERE next_attempt_epoch <= :now ORDER BY next_attempt_epoch ASC LIMIT ' . Queue::DUE_JOBS_LIMIT);
         $stmt->execute(['now' => microtime(true)]);
         $out = [];
         foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
@@ -378,6 +384,9 @@ class JsonQueue implements QueueInterface
             }
             if (($job['next_attempt_epoch'] ?? 0) <= $now) {
                 $out[] = $job;
+                if (count($out) >= Queue::DUE_JOBS_LIMIT) {
+                    break;
+                }
             }
         }
         return $out;

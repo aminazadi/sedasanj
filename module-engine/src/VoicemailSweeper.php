@@ -23,42 +23,48 @@ class VoicemailSweeper
         return $items;
     }
 
-    private static function enableEpoch(array $cfg): int
+    private static function enableEpoch(array $cfg, Logger $log): int
     {
         $path = dirname($cfg['state']['state_file']) . '/voicemail-enabled-at';
-        $wasExisting = is_file($path);
-        if (!$wasExisting && is_dir(dirname($path)) && is_writable(dirname($path))) {
-            $stateStore = StateStore::create($cfg);
-            $firstObserved = null;
-            foreach (self::directories($cfg['voicemail']['spool_dir']) as $contextPath) {
-                foreach (self::directories($contextPath) as $mailboxPath) {
-                    foreach (self::directories($mailboxPath) as $folderPath) {
-                        foreach (self::textFiles($folderPath) as $textPath) {
-                            $message = @VoicemailMessage::fromTextFile(
-                                $cfg['voicemail']['spool_dir'],
-                                $textPath,
-                                array_values(array_filter(array_map('trim', explode(',', $cfg['voicemail']['audio_preference']))))
-                            );
-                            if ($message === null || $stateStore->get($message['state_key']) !== null) {
-                                continue;
-                            }
-                            $audioMtime = @filemtime($message['audio_path']) ?: 0;
-                            $textMtime = @filemtime($message['text_path']) ?: 0;
-                            $firstObserved = max($firstObserved ?? 0, $audioMtime, $textMtime);
+        if (is_file($path)) {
+            $stored = trim((string) @file_get_contents($path));
+            if ($stored !== '' && ctype_digit($stored)) {
+                return (int) $stored;
+            }
+        }
+        // First sweep: the cutoff is the newest message that already existed, so the
+        // pre-existing mailbox is neither uploaded as a backfill nor discarded. The
+        // old code fell back to time() when the state directory was not writable,
+        // which marked every message as pre-existing (ignored) and lost them all.
+        $stateStore = StateStore::create($cfg);
+        $firstObserved = null;
+        foreach (self::directories($cfg['voicemail']['spool_dir']) as $contextPath) {
+            foreach (self::directories($contextPath) as $mailboxPath) {
+                foreach (self::directories($mailboxPath) as $folderPath) {
+                    foreach (self::textFiles($folderPath) as $textPath) {
+                        $message = @VoicemailMessage::fromTextFile(
+                            $cfg['voicemail']['spool_dir'],
+                            $textPath,
+                            array_values(array_filter(array_map('trim', explode(',', $cfg['voicemail']['audio_preference']))))
+                        );
+                        if ($message === null || $stateStore->get($message['state_key']) !== null) {
+                            continue;
                         }
+                        $audioMtime = @filemtime($message['audio_path']) ?: 0;
+                        $textMtime = @filemtime($message['text_path']) ?: 0;
+                        $firstObserved = max($firstObserved ?? 0, $audioMtime, $textMtime);
                     }
                 }
             }
-            $epoch = $firstObserved ?? time();
-            @file_put_contents($path, (string) $epoch, LOCK_EX);
-            @chmod($path, 0640);
-            return $epoch;
         }
-        if (!is_file($path)) {
-            @file_put_contents($path, (string) time(), LOCK_EX);
+        $epoch = $firstObserved ?? time();
+        if (@file_put_contents($path, (string) $epoch, LOCK_EX) === false) {
+            $log->coded('SS-SVC-1006', 'Could not persist the voicemail enable epoch at ' . $path
+                . '; the cutoff is recomputed from the newest message on every sweep', ['path' => $path]);
+        } else {
             @chmod($path, 0640);
         }
-        return $wasExisting ? (int) trim((string) @file_get_contents($path)) : time();
+        return $epoch;
     }
 
     private static function textFiles(string $folder): array
@@ -86,7 +92,7 @@ class VoicemailSweeper
         $mailboxFilter = array_values(array_filter(array_map('trim', explode(',', $cfg['voicemail']['mailbox_filter']))));
         $preference = array_values(array_filter(array_map('trim', explode(',', $cfg['voicemail']['audio_preference']))));
         $minAge = (int) $cfg['watcher']['min_file_age_seconds'];
-        $enabledAt = !empty($cfg['voicemail']['backfill']) ? 0 : self::enableEpoch($cfg);
+        $enabledAt = !empty($cfg['voicemail']['backfill']) ? 0 : self::enableEpoch($cfg, $log);
         $store = StateStore::create($cfg);
         $queue = Queue::create($cfg);
         $now = time();
