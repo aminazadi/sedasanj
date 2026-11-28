@@ -34,6 +34,7 @@ def get_engine() -> AsyncEngine:
             settings.database_url,
             pool_size=10,
             max_overflow=10,
+            pool_timeout=10,
             pool_pre_ping=True,
         )
     return _engine
@@ -113,6 +114,7 @@ async def _tenant_engine(tenant_id: UUID) -> AsyncEngine | None:
             dsn,
             pool_size=settings.tenant_database_pool_size,
             max_overflow=0,
+            pool_timeout=settings.tenant_database_pool_timeout_seconds,
             pool_pre_ping=True,
             pool_recycle=settings.tenant_database_pool_idle_seconds,
         )

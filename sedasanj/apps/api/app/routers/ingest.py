@@ -59,7 +59,8 @@ async def ingest_missed_call(
     payload: MissedCallIngest,
     pbx_host_uuid: Annotated[UUID | None, Header(alias="X-CBI-PBX-Host")] = None,
 ) -> dict[str, object]:
-    """Accept an idempotent metadata-only no-answer, busy, congestion, failed, or canceled call event."""
+    """Accept an idempotent metadata-only no-answer, busy, congestion, failed, or
+    canceled call event."""
     tenant_id = principal.tenant_id
     assert tenant_id is not None
     unique_id = payload.asterisk_uniqueid.strip()
@@ -193,7 +194,6 @@ async def validate_ingest_config(
 async def ingest_call(
     principal: IngestKeyDep,
     response: Response,
-    session: ApiKeySession,
     file: Annotated[UploadFile, File()],
     asterisk_uniqueid: Annotated[str, Form()],
     caller_number: Annotated[str, Form()],
@@ -265,7 +265,6 @@ async def ingest_call(
 async def ingest_voicemail(
     principal: IngestKeyDep,
     response: Response,
-    session: ApiKeySession,
     file: Annotated[UploadFile, File()],
     asterisk_uniqueid: Annotated[str, Form()],
     mailbox: Annotated[str, Form()],

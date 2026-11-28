@@ -209,3 +209,19 @@ def test_ingest_ended_at_is_optional() -> None:
 
     parameter = inspect.signature(ingest_call).parameters["ended_at"]
     assert parameter.default is None
+
+
+def test_upload_routes_do_not_open_an_unused_tenant_session() -> None:
+    """Each upload used to hold two of the three tenant pool connections."""
+    import inspect
+
+    from app.routers.ingest import ingest_call, ingest_voicemail
+
+    for handler in (ingest_call, ingest_voicemail):
+        assert "session" not in inspect.signature(handler).parameters, handler.__name__
+
+
+def test_pool_timeout_is_a_retryable_service_unavailable() -> None:
+    from app.errors import ERROR_STATUS
+
+    assert ERROR_STATUS["database_unavailable"] == 503

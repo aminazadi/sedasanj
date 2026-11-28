@@ -36,6 +36,9 @@ class Settings(BaseSettings):
     tenant_databases_enabled: bool = False
     tenant_database_auto_migrate: bool = False
     tenant_database_pool_size: int = Field(default=3, ge=1, le=20)
+    # A starved tenant pool used to hang the request forever (max_overflow=0 and no
+    # timeout). Ten seconds turns it into a retryable 503 that the module can back off on.
+    tenant_database_pool_timeout_seconds: float = Field(default=10.0, ge=1, le=120)
     tenant_database_max_pools: int = Field(default=20, ge=1, le=256)
     tenant_database_pool_idle_seconds: int = Field(default=900, ge=60, le=86400)
     tenant_migration_batch_size: int = Field(default=500, ge=10, le=5000)

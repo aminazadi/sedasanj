@@ -4,6 +4,7 @@ from typing import Any
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 # A 500 used to leave no trace at all: Starlette routes unhandled errors to the
@@ -141,6 +142,7 @@ ERROR_STATUS: dict[str, int] = {
     "payment_method_unavailable": status.HTTP_409_CONFLICT,
     "worker_timeout": status.HTTP_504_GATEWAY_TIMEOUT,
     "internal": status.HTTP_500_INTERNAL_SERVER_ERROR,
+    "database_unavailable": status.HTTP_503_SERVICE_UNAVAILABLE,
 }
 
 RETRYABLE_CODES = {
@@ -226,6 +228,21 @@ def install_error_handlers(app: FastAPI) -> None:
                 exc.code, exc.message, exc.retryable, _request_id(request), exc.extra
             ),
             headers={"Retry-After": str(exc.retry_after)} if exc.retry_after else None,
+        )
+
+    @app.exception_handler(PoolTimeoutError)
+    async def _pool_timeout(request: Request, exc: Exception) -> JSONResponse:
+        # A starved tenant pool used to block the request until the client gave up.
+        logger.warning("Database pool acquire timed out on %s %s", request.method, request.url.path)
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content=error_body(
+                "database_unavailable",
+                "سرور موقتاً در دسترس نیست؛ چند لحظه بعد دوباره تلاش کنید",
+                True,
+                _request_id(request),
+            ),
+            headers={"Retry-After": "30"},
         )
 
     @app.exception_handler(RequestValidationError)
