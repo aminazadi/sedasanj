@@ -159,16 +159,31 @@ class _PlansScreenState extends ConsumerState<PlansScreen>
         idempotencyKey: key,
       );
       if (!mounted) return;
-      final confirmed = await showDialog<bool>(
+      final methods = (await client.paymentMethods(
+        amountToman: created.amountToman,
+      )).where((method) => method.available).toList();
+      if (!mounted) return;
+      if (methods.isEmpty) {
+        await SsToastHost.show(
+          context,
+          'در حال حاضر هیچ درگاه پرداختی برای این مبلغ فعال نیست؛ بعداً دوباره تلاش کنید یا با پشتیبانی تماس بگیرید.',
+        );
+        return;
+      }
+      final confirmed = await showDialog<({String? gateway})>(
         context: context,
         builder: (context) => _PurchaseSheet(
           title: title,
           basePriceToman: basePriceToman,
           totalToman: created.amountToman,
+          methods: methods,
         ),
       );
-      if (confirmed != true || !mounted) return;
-      final payUrl = await client.payPurchaseOrder(created.orderId);
+      if (confirmed == null || !mounted) return;
+      final payUrl = await client.payPurchaseOrder(
+        created.orderId,
+        gateway: confirmed.gateway,
+      );
       final opened = await widget.launcher(Uri.parse(payUrl));
       if (!opened) {
         if (mounted) {
@@ -503,16 +518,31 @@ class _SignedOutCard extends StatelessWidget {
 
 /// Confirms the server-computed total before the bank page opens. The person
 /// must see the exact amount (tax included) and know nothing renews by itself.
-class _PurchaseSheet extends StatelessWidget {
+class _PurchaseSheet extends StatefulWidget {
   const _PurchaseSheet({
     required this.title,
     required this.basePriceToman,
     required this.totalToman,
+    required this.methods,
   });
 
   final String title;
   final int basePriceToman;
   final int totalToman;
+  final List<PaymentMethodInfo> methods;
+
+  @override
+  State<_PurchaseSheet> createState() => _PurchaseSheetState();
+}
+
+class _PurchaseSheetState extends State<_PurchaseSheet> {
+  String? _gateway;
+
+  @override
+  void initState() {
+    super.initState();
+    _gateway = widget.methods.first.code;
+  }
 
   Widget _row(
     BuildContext context,
@@ -539,7 +569,9 @@ class _PurchaseSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = SsColors.of(context);
-    final tax = (totalToman - basePriceToman).clamp(0, totalToman).toInt();
+    final tax = (widget.totalToman - widget.basePriceToman)
+        .clamp(0, widget.totalToman)
+        .toInt();
     return AlertDialog(
       title: Text(
         'تأیید خرید',
@@ -550,17 +582,34 @@ class _PurchaseSheet extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(title, style: theme.textTheme.titleSmall),
+            Text(widget.title, style: theme.textTheme.titleSmall),
             const SizedBox(height: 10),
-            _row(context, 'جمع سفارش', formatToman(basePriceToman)),
+            _row(context, 'جمع سفارش', formatToman(widget.basePriceToman)),
             if (tax > 0)
               _row(context, 'مالیات بر ارزش افزوده', formatToman(tax)),
             Divider(height: 18, color: colors.line),
             _row(
               context,
               'مبلغ قابل پرداخت',
-              formatToman(totalToman),
+              formatToman(widget.totalToman),
               strong: true,
+            ),
+            const SizedBox(height: 12),
+            Text('روش پرداخت', style: theme.textTheme.titleSmall),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                for (final method in widget.methods)
+                  ChoiceChip(
+                    label: Text(
+                      method.sandbox ? '${method.name} (آزمایشی)' : method.name,
+                    ),
+                    selected: _gateway == method.code,
+                    onSelected: (_) => setState(() => _gateway = method.code),
+                  ),
+              ],
             ),
             const SizedBox(height: 10),
             Text(
@@ -572,11 +621,13 @@ class _PurchaseSheet extends StatelessWidget {
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.pop(context, false),
+          onPressed: () => Navigator.pop(context),
           child: const Text('انصراف'),
         ),
         FilledButton(
-          onPressed: () => Navigator.pop(context, true),
+          onPressed: _gateway == null
+              ? null
+              : () => Navigator.pop(context, (gateway: _gateway)),
           child: const Text('پرداخت'),
         ),
       ],

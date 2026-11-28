@@ -100,7 +100,10 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen>
     setState(() => _payingId = order.id);
     try {
       final client = await ref.read(personalClientProvider.future);
-      final url = await client.payPurchaseOrder(order.id);
+      final url = await client.payOrderWithAvailableGateway(
+        order.id,
+        order.amountToman,
+      );
       final opened = await launchUrl(
         Uri.parse(url),
         mode: LaunchMode.externalApplication,

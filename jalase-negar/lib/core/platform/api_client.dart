@@ -866,11 +866,11 @@ class ApiClient implements MeetingUploadApi, SpeakerSyncApi {
 
   /// Starts a payment for an order created by [createPurchaseOrder] and
   /// returns the bank page to open.
-  Future<String> payPurchaseOrder(String orderId) async {
+  Future<String> payPurchaseOrder(String orderId, {String? gateway}) async {
     try {
       final paid = await _dio.post<Map<String, dynamic>>(
         '/v1/jalase-negar/orders/$orderId/pay',
-        data: const <String, Object?>{},
+        data: {if (gateway != null) 'gateway': gateway},
       );
       return paid.data!['redirect_url'] as String;
     } on DioException catch (e) {
@@ -878,7 +878,26 @@ class ApiClient implements MeetingUploadApi, SpeakerSyncApi {
     }
   }
 
-  /// Products this store build sells, and the developer payload the server expects back
+  /// Picks the first enabled gateway that accepts this amount, then starts the
+  /// payment. The plans sheet lets the person choose; the list and receipt
+  /// pages only need "pay this pending order now".
+  Future<String> payOrderWithAvailableGateway(
+    String orderId,
+    int amountToman,
+  ) async {
+    final methods = (await paymentMethods(
+      amountToman: amountToman,
+    )).where((method) => method.available).toList();
+    if (methods.isEmpty) {
+      throw const ApiException(
+        message:
+            'در حال حاضر هیچ درگاه پرداختی برای این مبلغ فعال نیست؛ بعداً دوباره تلاش کنید یا با پشتیبانی تماس بگیرید.',
+        code: 'payment_gateway_unavailable',
+      );
+    }
+    return payPurchaseOrder(orderId, gateway: methods.first.code);
+  }
+
   /// (the account id; the stores echo it so the server can match the purchase to the account).
   Future<
     ({

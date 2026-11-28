@@ -477,10 +477,22 @@ class _FakeClient extends ApiClient {
   }
 
   @override
-  Future<String> payPurchaseOrder(String orderId) async {
+  Future<String> payPurchaseOrder(String orderId, {String? gateway}) async {
     paidOrders.add(orderId);
     return 'https://bank.test/pay';
   }
+
+  @override
+  Future<List<PaymentMethodInfo>> paymentMethods({int? amountToman}) async => [
+    const PaymentMethodInfo(
+      code: 'zarinpal',
+      name: 'زرین‌پال',
+      description: '',
+      minToman: 1000,
+      maxToman: 0,
+      available: true,
+    ),
+  ];
 
   @override
   Future<OrderStatus> orderStatus(String orderId) async {

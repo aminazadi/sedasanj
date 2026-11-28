@@ -55,7 +55,10 @@ class _OrderReceiptScreenState extends ConsumerState<OrderReceiptScreen>
     setState(() => _paying = true);
     try {
       final client = await ref.read(personalClientProvider.future);
-      final url = await client.payPurchaseOrder(receipt.id);
+      final url = await client.payOrderWithAvailableGateway(
+        receipt.id,
+        receipt.amountToman,
+      );
       final opened = await launchUrl(
         Uri.parse(url),
         mode: LaunchMode.externalApplication,
