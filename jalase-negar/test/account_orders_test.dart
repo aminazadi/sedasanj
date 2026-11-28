@@ -3,6 +3,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jalase_negar/app/theme.dart';
 import 'package:jalase_negar/features/account/data/order_widgets.dart';
+import 'package:jalase_negar/features/account/presentation/payment_result_screen.dart';
 import 'package:jalase_negar/features/plans/data/billing_models.dart';
 
 void main() {
@@ -135,5 +136,17 @@ void main() {
 
     expect(find.text('پرداخت‌شده'), findsOneWidget);
     expect(find.text('ادامهٔ پرداخت'), findsNothing);
+  });
+
+  test('the bank return status maps to the right result page', () {
+    expect(paymentOutcomeFor('paid'), PaymentOutcome.paid);
+    expect(paymentOutcomeFor(null, hint: 'paid'), PaymentOutcome.paid);
+    expect(paymentOutcomeFor('pending_payment'), PaymentOutcome.pending);
+    expect(paymentOutcomeFor(null, hint: 'pending'), PaymentOutcome.pending);
+    expect(paymentOutcomeFor('canceled'), PaymentOutcome.failed);
+    expect(paymentOutcomeFor('failed'), PaymentOutcome.failed);
+    expect(paymentOutcomeFor('refunded'), PaymentOutcome.refunded);
+    // A deep link that arrives before the server knows the answer stays neutral.
+    expect(paymentOutcomeFor(null), PaymentOutcome.pending);
   });
 }

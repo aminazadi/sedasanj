@@ -5,10 +5,14 @@ import 'package:go_router/go_router.dart';
 import '../features/account/presentation/account_screen.dart';
 import '../features/account/presentation/order_receipt_screen.dart';
 import '../features/account/presentation/orders_screen.dart';
+import '../features/account/presentation/payment_result_screen.dart';
 import '../features/app_lock/application/app_lock_providers.dart';
 import '../features/app_lock/presentation/app_lock_screen.dart';
 import '../features/auth/presentation/login_screen.dart';
 import '../features/guide/presentation/guide_screen.dart';
+import '../features/help/presentation/help_article_screen.dart';
+import '../features/help/presentation/help_center_screen.dart';
+import '../features/help/presentation/help_error_screen.dart';
 import '../features/meetings/presentation/meeting_detail_screen.dart';
 import '../features/meetings/presentation/meetings_screen.dart';
 import '../features/models/presentation/models_screen.dart';
@@ -44,9 +48,14 @@ final routerProvider = Provider<GoRouter>((ref) {
       // the gate for the home screen. Returning null here kept the user on
       // the lock page after a successful fingerprint.
       if (state.uri.path == '/lock') return '/';
-      return state.uri.path == '/result' || state.uri.path == '/payment/result'
-          ? '/plans'
-          : null;
+      // The bank page sends buyers back with jalasenegar://payment/result.
+      if (state.uri.path == '/result') {
+        return Uri(
+          path: '/payment/result',
+          queryParameters: state.uri.queryParameters,
+        ).toString();
+      }
+      return null;
     },
     routes: [
       GoRoute(
@@ -113,8 +122,29 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(path: '/plans', builder: (context, state) => PlansScreen()),
       GoRoute(
+        path: '/payment/result',
+        builder: (context, state) => PaymentResultScreen(
+          orderId: state.uri.queryParameters['order'],
+          statusHint: state.uri.queryParameters['status'],
+        ),
+      ),
+      GoRoute(
         path: '/progress',
         builder: (context, state) => const ProgressScreen(),
+      ),
+      GoRoute(
+        path: '/help',
+        builder: (context, state) => const HelpCenterScreen(),
+      ),
+      GoRoute(
+        path: '/help/articles/:slug',
+        builder: (context, state) =>
+            HelpArticleScreen(slug: state.pathParameters['slug']!),
+      ),
+      GoRoute(
+        path: '/help/errors/:code',
+        builder: (context, state) =>
+            HelpErrorScreen(code: state.pathParameters['code']!),
       ),
       GoRoute(
         path: '/permissions',

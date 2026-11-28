@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
+import '../../features/help/data/help_models.dart';
 import '../../features/meetings/data/attendee.dart';
 import '../../features/meetings/data/meeting.dart';
 import '../../features/plans/data/billing_models.dart';
@@ -757,6 +758,52 @@ class ApiClient implements MeetingUploadApi, SpeakerSyncApi {
         for (final raw in (res.data!['items'] as List? ?? const []))
           PackInfo.fromJson(raw as Map<String, dynamic>),
       ];
+    } on DioException catch (e) {
+      throw mapMessageError(e);
+    }
+  }
+
+  /// Public help articles; works without signing in.
+  Future<HelpArticlesPage> helpArticles({
+    String? query,
+    String? kind,
+    int offset = 0,
+    int limit = 20,
+  }) async {
+    try {
+      final res = await _dio.get<Map<String, dynamic>>(
+        '/v1/help/articles',
+        queryParameters: {
+          if (query != null && query.trim().isNotEmpty) 'q': query.trim(),
+          if (kind != null && kind.isNotEmpty) 'kind': kind,
+          'offset': offset,
+          'limit': limit,
+        },
+      );
+      return HelpArticlesPage.fromJson(res.data!);
+    } on DioException catch (e) {
+      throw mapMessageError(e);
+    }
+  }
+
+  Future<HelpArticle> helpArticle(String slug) async {
+    try {
+      final res = await _dio.get<Map<String, dynamic>>(
+        '/v1/help/articles/$slug',
+      );
+      return HelpArticle.fromJson(res.data!);
+    } on DioException catch (e) {
+      throw mapMessageError(e);
+    }
+  }
+
+  /// Looks up an error code such as `JN-AUTH-0001` and its article.
+  Future<HelpErrorInfo> helpError(String code) async {
+    try {
+      final res = await _dio.get<Map<String, dynamic>>(
+        '/v1/help/errors/${Uri.encodeComponent(code.trim())}',
+      );
+      return HelpErrorInfo.fromJson(res.data!);
     } on DioException catch (e) {
       throw mapMessageError(e);
     }

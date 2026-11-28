@@ -20,6 +20,13 @@ class GuideScreen extends StatelessWidget {
       ),
       children: [
         _GuideTile(
+          icon: Icons.menu_book_outlined,
+          title: 'مرکز راهنما',
+          subtitle: 'مقاله‌ها، سؤال‌های متداول و توضیح کدهای خطا — با جست‌وجو',
+          onTap: () => context.push('/help'),
+        ),
+        const SizedBox(height: 8),
+        _GuideTile(
           icon: Icons.help_outline,
           title: 'راهنمای تعاملی',
           subtitle:
