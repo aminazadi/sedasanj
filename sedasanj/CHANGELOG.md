@@ -1,5 +1,6 @@
 ## 2026-11-29 — AMINAZADI
 
+- Personal accounts can stop the next manual renewal without losing the paid term: `POST /v1/jalase-negar/subscription/cancel` sets `cancel_at_period_end`, `/subscription/resume` clears it, and `GET /subscription` already reports the flag. Test: `test_canceling_stops_the_next_renewal_but_keeps_the_term` (11 pass in the flow file); ruff and mypy pass. Not deployed.
 - Personal Jalase-Negar accounts can list every document they made: `GET /v1/jalase-negar/documents?q=&offset=&limit=` joins each document with its meeting title, newest first, and returns the total. Test: `test_the_document_library_lists_documents_with_their_meeting` (10 pass in the flow file); ruff and mypy pass. Not deployed.
 
 ## 2026-11-28 — AMINAZADI

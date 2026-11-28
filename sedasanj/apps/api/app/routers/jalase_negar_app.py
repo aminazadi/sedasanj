@@ -1012,6 +1012,58 @@ async def get_subscription(principal: MeetingsKeyDep) -> dict[str, object]:
     }
 
 
+@router.post("/subscription/cancel")
+async def cancel_subscription(principal: MeetingsKeyDep) -> dict[str, object]:
+    """Stop the next manual renewal; the paid term stays usable until its end."""
+    tenant_id, _ = await _personal(principal)
+    async with session_scope(tenant_id) as session:
+        subscription = (
+            await session.execute(
+                select(Subscription)
+                .where(
+                    Subscription.tenant_id == tenant_id,
+                    Subscription.status.in_(("active", "trialing")),
+                )
+                .order_by(Subscription.created_at.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if subscription is None:
+            raise ApiError("subscription_inactive", "پلن فعالی برای لغو پیدا نشد.")
+        subscription.cancel_at_period_end = True
+        return {
+            "status": "ok",
+            "cancel_at_period_end": True,
+            "period_end": subscription.period_end,
+        }
+
+
+@router.post("/subscription/resume")
+async def resume_subscription(principal: MeetingsKeyDep) -> dict[str, object]:
+    """Undo a cancellation requested for the end of the current term."""
+    tenant_id, _ = await _personal(principal)
+    async with session_scope(tenant_id) as session:
+        subscription = (
+            await session.execute(
+                select(Subscription)
+                .where(
+                    Subscription.tenant_id == tenant_id,
+                    Subscription.status.in_(("active", "trialing")),
+                )
+                .order_by(Subscription.created_at.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if subscription is None:
+            raise ApiError("subscription_inactive", "پلن فعالی برای ادامه پیدا نشد.")
+        subscription.cancel_at_period_end = False
+        return {
+            "status": "ok",
+            "cancel_at_period_end": False,
+            "period_end": subscription.period_end,
+        }
+
+
 @router.post("/orders", status_code=status.HTTP_201_CREATED)
 async def create_plan_order(
     payload: OrderCreate,

@@ -116,6 +116,57 @@ class _PlansScreenState extends ConsumerState<PlansScreen>
       ..invalidate(subscriptionProvider);
   }
 
+  Future<void> _stopRenewal() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('لغو تمدید اشتراک'),
+        content: const Text(
+          'ساعت‌های همین دوره تا پایان آن قابل استفاده می‌مانند، اما دورهٔ بعد '
+          'شارژ نمی‌شود و مبلغی کسر نخواهد شد. هر زمان می‌توانید تمدید را '
+          'دوباره فعال کنید.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialog).pop(false),
+            child: const Text('بی‌خیال'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialog).pop(true),
+            child: const Text('لغو تمدید'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      final client = await ref.read(personalClientProvider.future);
+      await client.cancelSubscription();
+      ref.invalidate(subscriptionProvider);
+      if (!mounted) return;
+      await SsToastHost.show(
+        context,
+        'تمدید در پایان دوره لغو شد؛ تا آن زمان ساعت‌ها قابل استفاده‌اند.',
+      );
+    } on Object catch (error) {
+      if (!mounted) return;
+      await SsToastHost.show(context, _errorText(error));
+    }
+  }
+
+  Future<void> _resumeRenewal() async {
+    try {
+      final client = await ref.read(personalClientProvider.future);
+      await client.resumeSubscription();
+      ref.invalidate(subscriptionProvider);
+      if (!mounted) return;
+      await SsToastHost.show(context, 'تمدید دوباره فعال شد.');
+    } on Object catch (error) {
+      if (!mounted) return;
+      await SsToastHost.show(context, _errorText(error));
+    }
+  }
+
   void _paidDone() {
     ref
       ..invalidate(usageProvider)
@@ -280,6 +331,12 @@ class _PlansScreenState extends ConsumerState<PlansScreen>
                                 title: 'تمدید ${s.planName ?? 'پلن'}',
                                 basePriceToman: s.renewPriceToman,
                               )
+                            : null,
+                        onStopRenewal: s.usable && !s.cancelAtPeriodEnd
+                            ? _stopRenewal
+                            : null,
+                        onResumeRenewal: s.cancelAtPeriodEnd
+                            ? _resumeRenewal
                             : null,
                       ),
                     ),
@@ -794,12 +851,16 @@ class _SubscriptionCard extends StatelessWidget {
     required this.canBuy,
     required this.busy,
     this.onRenew,
+    this.onStopRenewal,
+    this.onResumeRenewal,
   });
 
   final SubscriptionInfo subscription;
   final bool canBuy;
   final bool busy;
   final VoidCallback? onRenew;
+  final Future<void> Function()? onStopRenewal;
+  final Future<void> Function()? onResumeRenewal;
 
   @override
   Widget build(BuildContext context) {
@@ -887,6 +948,22 @@ class _SubscriptionCard extends StatelessWidget {
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: colors.neutral,
                 ),
+              ),
+            ),
+          if (onStopRenewal != null)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton(
+                onPressed: busy ? null : () => onStopRenewal!(),
+                child: const Text('لغو تمدید در پایان دوره'),
+              ),
+            ),
+          if (onResumeRenewal != null)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton(
+                onPressed: busy ? null : () => onResumeRenewal!(),
+                child: const Text('فعال‌کردن دوبارهٔ تمدید'),
               ),
             ),
         ],

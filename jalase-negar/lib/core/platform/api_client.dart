@@ -1018,6 +1018,27 @@ class ApiClient implements MeetingUploadApi, SpeakerSyncApi {
     }
   }
 
+  /// Stops the next manual renewal; the paid term stays usable until its end.
+  Future<void> cancelSubscription() async {
+    try {
+      await _dio.post<Map<String, dynamic>>(
+        '/v1/jalase-negar/subscription/cancel',
+      );
+    } on DioException catch (e) {
+      throw mapMessageError(e);
+    }
+  }
+
+  Future<void> resumeSubscription() async {
+    try {
+      await _dio.post<Map<String, dynamic>>(
+        '/v1/jalase-negar/subscription/resume',
+      );
+    } on DioException catch (e) {
+      throw mapMessageError(e);
+    }
+  }
+
   /// The person's own purchases, newest first.
   Future<OrdersPage> orders({int offset = 0, int limit = 20}) async {
     try {
