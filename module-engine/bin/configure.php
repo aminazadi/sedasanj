@@ -51,7 +51,17 @@ function configure_write_ini(array $cfg, string $path): void
             if (is_bool($value)) {
                 $value = $value ? 'true' : 'false';
             }
-            $lines[] = "{$key} = {$value}";
+            // Quote free text: an unquoted value containing ';' or '#' is
+            // silently truncated by parse_ini_file, so the API key or a path
+            // would come back wrong on the next load.
+            $text = (string) $value;
+            if (strpos($text, '"') !== false) {
+                throw new RuntimeException("{$section}.{$key} cannot contain a double quote");
+            }
+            if ($text === '' || preg_match('/[;#=\s]/', $text)) {
+                $text = '"' . $text . '"';
+            }
+            $lines[] = "{$key} = {$text}";
         }
         $lines[] = '';
     }
@@ -59,7 +69,17 @@ function configure_write_ini(array $cfg, string $path): void
     if (!is_dir($dir)) {
         mkdir($dir, 0755, true);
     }
-    file_put_contents($path, implode("\n", $lines));
+    // Atomic + owner-only: this file holds the API key and the archive
+    // password, and file_put_contents used the process umask (often 0644).
+    $temporary = $path . '.tmp.' . getmypid();
+    if (file_put_contents($temporary, implode("\n", $lines), LOCK_EX) === false) {
+        throw new RuntimeException("Could not write {$temporary}");
+    }
+    chmod($temporary, 0640);
+    if (!rename($temporary, $path)) {
+        @unlink($temporary);
+        throw new RuntimeException("Could not replace {$path}");
+    }
     fwrite(STDOUT, "Wrote {$path}\n");
 }
 

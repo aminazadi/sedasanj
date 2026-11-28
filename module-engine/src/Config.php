@@ -211,6 +211,34 @@ class Config
             throw new ConfigError('upload.format must be wav, gzip, or zip');
         }
 
+        // Clamp values that used to be accepted as-is but break the service: a
+        // zero sweep interval spins the main loop at 100 % CPU, a zero timeout
+        // makes every upload fail immediately, and a zero retry base disables
+        // backoff (an immediate retry storm).
+        $minimums = [
+            ['general', 'timeout_seconds', 1],
+            ['watcher', 'min_file_age_seconds', 0],
+            ['queue', 'max_retries', 0],
+            ['queue', 'retry_base_seconds', 5],
+            ['queue', 'retry_max_seconds', 30],
+            ['queue', 'metadata_grace_seconds', 60],
+            ['queue', 'metadata_retry_seconds', 30],
+            ['queue', 'config_retry_seconds', 60],
+            ['state', 'sweep_interval_seconds', 10],
+            ['voicemail', 'sweep_interval_seconds', 30],
+            ['missed_calls', 'poll_interval_seconds', 10],
+            ['state', 'retention_days', 1],
+        ];
+        foreach ($minimums as $minimum) {
+            [$section, $key, $min] = $minimum;
+            if (isset($cfg[$section][$key]) && (int) $cfg[$section][$key] < $min) {
+                $cfg[$section][$key] = $min;
+            }
+        }
+        if ((int) $cfg['queue']['retry_max_seconds'] < (int) $cfg['queue']['retry_base_seconds']) {
+            $cfg['queue']['retry_max_seconds'] = $cfg['queue']['retry_base_seconds'];
+        }
+
         // Back-compat: some older deployments used queue.dead_letter_dir
         // instead of queue.failed_dir.
         if (

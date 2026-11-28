@@ -61,6 +61,19 @@
 
 set -euo pipefail
 
+# One install at a time: two concurrent runs both rewrite the module dir, the
+# engine and globals_custom.conf, and the second one can roll back the first.
+INSTALL_LOCK=/var/lock/sedasanj-recuploader-install.lock
+exec 9>"$INSTALL_LOCK" || {
+  echo "ERROR: cannot create $INSTALL_LOCK (run as root)." >&2
+  exit 1
+}
+if ! flock -n 9; then
+  echo "ERROR: another recuploader install/upgrade is already running." >&2
+  echo "       Wait for it to finish (or check 'ps aux | grep install.sh')." >&2
+  exit 1
+fi
+
 if [ "$EUID" -ne 0 ]; then
   echo "Please run as root (sudo ./install.sh)" >&2
   exit 1
@@ -169,8 +182,35 @@ if [ ! -x "$SOURCE_DIR/backup-installation.sh" ]; then
 fi
 echo "==> Creating mandatory pre-installation backup"
 INSTALL_BACKUP_DIR="$("$SOURCE_DIR/backup-installation.sh")"
+if [ -z "$INSTALL_BACKUP_DIR" ] || [ ! -d "$INSTALL_BACKUP_DIR" ]; then
+  echo "ERROR: the installation backup did not produce a usable directory." >&2
+  echo "       No installation files were changed." >&2
+  exit 1
+fi
 export SEDA_SANJ_PREINSTALL_BACKUP_DIR="$INSTALL_BACKUP_DIR"
 echo "    Backup created at: $INSTALL_BACKUP_DIR"
+
+# Every destructive step from here on is covered by one rollback handler: the
+# core patch is reverted and the backup is restored. Without it a failure after
+# `rm -rf $MODULE_DIR` left FreePBX with a registered module and no files.
+PATCH_APPLIED_BY_US=false
+rollback_install() {
+  local rc=$?
+  trap - ERR
+  echo "" >&2
+  echo "ERROR: installation failed (exit ${rc}); rolling back." >&2
+  if [ "$PATCH_APPLIED_BY_US" = true ]; then
+    "$PHP_BIN" "$MODULE_DIR/patch-callrecording.php" restore \
+      /var/www/html/admin/modules/callrecording/functions.inc.php 0 "$STATE_DIR" || true
+  fi
+  if bash "$SOURCE_DIR/restore-installation-backup.sh" "$INSTALL_BACKUP_DIR"; then
+    echo "Rolled back to $INSTALL_BACKUP_DIR" >&2
+  else
+    echo "MANUAL ROLLBACK REQUIRED: sudo bash $SOURCE_DIR/restore-installation-backup.sh $INSTALL_BACKUP_DIR" >&2
+  fi
+  exit "$rc"
+}
+trap rollback_install ERR
 
 echo "==> Checking for an existing installation"
 PREV_INSTALL=false
@@ -353,7 +393,7 @@ fi
 "$PHP_BIN" "$MODULE_DIR/patch-callrecording.php" apply \
   /var/www/html/admin/modules/callrecording/functions.inc.php "$FREEPBX_MAJOR" "$STATE_DIR"
 if [ "$PATCH_STATE_EXISTED" = false ]; then
-  trap '"$PHP_BIN" "$MODULE_DIR/patch-callrecording.php" restore /var/www/html/admin/modules/callrecording/functions.inc.php 0 "$STATE_DIR" || true' ERR
+  PATCH_APPLIED_BY_US=true
 fi
 
 echo "==> Cleaning up any leftover pre-1.0.0 dialplan hook (retired - mixmon"
@@ -398,9 +438,23 @@ Defaults:asterisk !requiretty
 asterisk ALL=(root) NOPASSWD: /bin/systemctl start asterisk-recording-uploader.service, /bin/systemctl stop asterisk-recording-uploader.service, /bin/systemctl restart asterisk-recording-uploader.service, /bin/systemctl enable asterisk-recording-uploader.service, /bin/systemctl disable asterisk-recording-uploader.service, /bin/systemctl status asterisk-recording-uploader.service, /usr/local/sbin/sedasanj-recuploader-update
 EOF
 chmod 440 /etc/sudoers.d/asterisk-recording-uploader
+# A malformed drop-in can break sudo for the whole box; validate before use.
+if ! visudo -cf /etc/sudoers.d/asterisk-recording-uploader >/dev/null 2>&1; then
+  rm -f /etc/sudoers.d/asterisk-recording-uploader
+  echo "ERROR: the generated sudoers drop-in failed 'visudo -c'; it was removed." >&2
+  echo "       The GUI will not be able to restart the service until this is fixed." >&2
+  false
+fi
 
 echo "==> Reloading FreePBX/Asterisk (applies the MixMonitor globals)"
-fwconsole reload || asterisk -rx "dialplan reload" || true
+if ! fwconsole reload; then
+  echo "    'fwconsole reload' failed; trying 'asterisk -rx \"dialplan reload\"'" >&2
+  if ! asterisk -rx "dialplan reload"; then
+    echo "ERROR: the dialplan could not be reloaded, so the MixMonitor globals" >&2
+    echo "       are not active and no recording would reach the hook." >&2
+    false
+  fi
+fi
 
 echo "==> Service"
 systemctl enable "$SERVICE_NAME"
@@ -409,6 +463,18 @@ if [ "$PREV_INSTALL" = true ] || [ "$SERVICE_WAS_RUNNING" = true ]; then
   systemctl restart "$SERVICE_NAME"
 else
   systemctl start "$SERVICE_NAME"
+fi
+# A unit that starts and immediately exits still reports "start" success with
+# Type=simple, so wait past the first loop iteration and check it is still up.
+sleep 3
+if ! systemctl is-active --quiet "$SERVICE_NAME"; then
+  echo "ERROR: $SERVICE_NAME is not active after install; recent log:" >&2
+  journalctl -u "$SERVICE_NAME" -n 20 --no-pager >&2 2>/dev/null || true
+  false
+fi
+if ! pgrep -f "asterisk-recording-uploader/bin/service.php" >/dev/null 2>&1; then
+  echo "ERROR: $SERVICE_NAME is active but its worker process is not running." >&2
+  false
 fi
 
 echo "==> Removing the temporary staging copy $STAGING_DIR (not needed once installed)"

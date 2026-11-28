@@ -87,7 +87,20 @@ php_version="$(php -r 'echo PHP_VERSION;' 2>/dev/null || true)"
 } > "$MANIFEST"
 
 if [ -s "$PRESENT_LIST" ]; then
+  # A live SQLite database (plus its -wal/-shm) does not tar into a consistent
+  # snapshot: restoring it later can yield a corrupt state store. Stop the only
+  # writer for the copy, then put the service back exactly as it was.
+  service_stopped_for_snapshot=no
+  if [ "$service_active" = yes ] && [ -f /var/lib/asterisk-recording-uploader/state.sqlite ]; then
+    if systemctl stop asterisk-recording-uploader.service 2>/dev/null; then
+      service_stopped_for_snapshot=yes
+      sleep 1
+    fi
+  fi
   tar -C / -czpf "${ARCHIVE}.tmp" -T "$PRESENT_LIST"
+  if [ "$service_stopped_for_snapshot" = yes ]; then
+    systemctl start asterisk-recording-uploader.service 2>/dev/null || true
+  fi
 else
   tar -C / -czpf "${ARCHIVE}.tmp" --files-from /dev/null
 fi

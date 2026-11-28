@@ -1482,6 +1482,12 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 			if (preg_match('/[\r\n\0]/', $value)) {
 				return "Field {$key} must not contain line breaks.";
 			}
+			// writeConfigIni() quotes every free-text value and cannot represent a
+			// double quote, so it throws AFTER the settings were saved to KVStore,
+			// leaving a half-saved form and a FreePBX error page. Reject it here.
+			if (preg_match('/"/', $value)) {
+				return "Field {$key} must not contain double quotes.";
+			}
 			if (isset($ints[$key])) {
 				if (!preg_match('/^\d+$/', $value) || (int) $value < $ints[$key][0] || (int) $value > $ints[$key][1]) {
 					return "Field {$key} must be a whole number between {$ints[$key][0]} and {$ints[$key][1]}.";

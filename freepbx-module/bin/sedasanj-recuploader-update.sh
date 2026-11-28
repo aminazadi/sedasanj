@@ -53,6 +53,7 @@ SERVICE_NAME=asterisk-recording-uploader.service
 MAX_BYTES=209715200
 TIMEOUT_SECONDS=900
 ROLLBACK_SECONDS=600
+INSTALL_TIMEOUT_SECONDS=1800
 KEEP_JOBS=2
 
 # Leave the web server's cgroup so restarting httpd/php-fpm mid-update
@@ -260,6 +261,17 @@ run() {
   return "$rc"
 }
 
+# Stops a step from being SIGKILLed halfway: fwconsole ma install and a root
+# provision() can legitimately run for minutes on a slow box, and killing them
+# leaves FreePBX's module registry and files inconsistent.
+run_install() {
+  log "\$ $* (limit ${INSTALL_TIMEOUT_SECONDS}s)"
+  timeout --kill-after=60 "$INSTALL_TIMEOUT_SECONDS" "$@" >> "$LOG" 2>&1
+  local rc=$?
+  [ "$rc" -eq 124 ] && log "timed out after ${INSTALL_TIMEOUT_SECONDS}s"
+  return "$rc"
+}
+
 report() {
   [ -n "$RELEASE_ID" ] && [ -n "$PHP_BIN" ] || return 1
   timeout 30 "$PHP_BIN" "$LIB" report "$CONFIG_INI" "$HOST_UUID" "$RELEASE_ID" "$FROM_VERSION" "$TO_VERSION" "$1" "$2" >> "$LOG" 2>&1
@@ -291,8 +303,8 @@ rollback() {
   RESTORE_SCRIPT="$MODULE_DIR/restore-installation-backup.sh"
   [ -f "$RESTORE_SCRIPT" ] || RESTORE_SCRIPT="$WORK/restore-installation-backup.sh"
   if [ -n "$BACKUP_DIR" ] && [ -f "$RESTORE_SCRIPT" ]; then
-    run bash "$RESTORE_SCRIPT" "$BACKUP_DIR" || ok=0
-    SEDA_SANJ_PREINSTALL_BACKUP_DIR="$BACKUP_DIR" run fwconsole ma install "$MODULE_NAME" || ok=0
+    run_install bash "$RESTORE_SCRIPT" "$BACKUP_DIR" || ok=0
+    SEDA_SANJ_PREINSTALL_BACKUP_DIR="$BACKUP_DIR" run_install fwconsole ma install "$MODULE_NAME" || ok=0
     run fwconsole chown || true
     run fwconsole reload || ok=0
   else
@@ -334,6 +346,11 @@ exec 9> "$STATE_ROOT/.lock"
 if ! flock -n 9; then
   fail "Another update is already running"
 fi
+
+# A systemd stop or an operator's Ctrl-C used to leave status.json at
+# "running" until the UI's staleness timer; persist a real terminal state
+# instead (kill -9 cannot be caught, so the helper still fails fast there).
+trap 'fail "Update interrupted by a signal"' TERM INT HUP
 
 # ---- 1. verify ---------------------------------------------------------------
 begin_step verify
@@ -441,7 +458,7 @@ end_step
 
 # ---- 5. install --------------------------------------------------------------
 begin_step install
-SEDA_SANJ_PREINSTALL_BACKUP_DIR="$BACKUP_DIR" run fwconsole ma install "$MODULE_NAME" \
+SEDA_SANJ_PREINSTALL_BACKUP_DIR="$BACKUP_DIR" run_install fwconsole ma install "$MODULE_NAME" \
   || fail "fwconsole ma install failed"
 end_step
 
@@ -450,7 +467,7 @@ end_step
 # Run the module's own root provisioning explicitly so a real update always ends fully activated,
 # restarts the service on the new code and refreshes the hook globals.
 begin_step activate
-SEDA_SANJ_PREINSTALL_BACKUP_DIR="$BACKUP_DIR" run "$PHP_BIN" -d display_errors=stderr -r '
+SEDA_SANJ_PREINSTALL_BACKUP_DIR="$BACKUP_DIR" run_install "$PHP_BIN" -d display_errors=stderr -r '
   $_SERVER["HTTP_HOST"] = "localhost";
   require "/etc/freepbx.conf";
   \FreePBX::Create()->Recuploader->provision();

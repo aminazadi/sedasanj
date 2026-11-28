@@ -65,21 +65,94 @@ while IFS= read -r relative_path; do
   fi
 done < "$BACKUP_DIR/absent-paths.txt"
 
+# The archive is trusted only after SHA256SUMS, but check every member against
+# the same allowlist before extracting as root: a crafted archive must not be
+# able to write /etc/shadow just because the sidecar hashes match.
+while IFS= read -r member; do
+  member="${member#./}"
+  member="${member%/}"
+  if ! is_managed_path "$member"; then
+    echo "ERROR: archive contains an unsafe member: $member" >&2
+    exit 1
+  fi
+done < <(tar -tzf "$BACKUP_DIR/filesystem.tar.gz")
+
+echo "==> Stopping the uploader service"
 systemctl stop asterisk-recording-uploader.service 2>/dev/null || true
+
+# Rule 8: never run a destructive restore without a verified backup of the
+# current state, so a failure here can be undone (and the operator has a way
+# back if the archive itself is older than expected).
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+PRE_RESTORE_BACKUP=""
+if [ "${SEDASANJ_RESTORE_NO_SNAPSHOT:-0}" != "1" ]; then
+  if [ ! -x "$SCRIPT_DIR/backup-installation.sh" ]; then
+    echo "ERROR: $SCRIPT_DIR/backup-installation.sh is missing; refusing to restore" >&2
+    echo "       without a snapshot of the current state." >&2
+    exit 1
+  fi
+  echo "==> Snapshotting the current state before restoring"
+  PRE_RESTORE_BACKUP="$("$SCRIPT_DIR/backup-installation.sh")" || {
+    echo "ERROR: the pre-restore snapshot failed; nothing was changed." >&2
+    exit 1
+  }
+  echo "    Pre-restore backup: $PRE_RESTORE_BACKUP"
+fi
+
+restore_failed() {
+  local rc=$?
+  trap - ERR
+  echo "" >&2
+  echo "ERROR: restore failed (exit ${rc})." >&2
+  if [ -n "$PRE_RESTORE_BACKUP" ] && [ -d "$PRE_RESTORE_BACKUP" ]; then
+    echo "Rolling back to the pre-restore snapshot $PRE_RESTORE_BACKUP" >&2
+    if SEDASANJ_RESTORE_NO_SNAPSHOT=1 bash "${BASH_SOURCE[0]}" "$PRE_RESTORE_BACKUP"; then
+      echo "Rolled back." >&2
+    else
+      echo "MANUAL ROLLBACK REQUIRED: sudo bash ${BASH_SOURCE[0]} $PRE_RESTORE_BACKUP" >&2
+    fi
+  else
+    echo "No pre-restore snapshot was taken; inspect the host before retrying." >&2
+  fi
+  exit "$rc"
+}
+trap restore_failed ERR
 
 while IFS= read -r relative_path; do
   rm -rf -- "/${relative_path}"
 done < "$BACKUP_DIR/absent-paths.txt"
 
 tar -C / -xzpf "$BACKUP_DIR/filesystem.tar.gz"
+
+# A stale or broken sudoers drop-in must not be able to break sudo on the box.
+if [ -f /etc/sudoers.d/asterisk-recording-uploader ]; then
+  if ! visudo -cf /etc/sudoers.d/asterisk-recording-uploader >/dev/null 2>&1; then
+    rm -f /etc/sudoers.d/asterisk-recording-uploader
+    echo "ERROR: the restored sudoers drop-in failed 'visudo -c'; it was removed." >&2
+    false
+  fi
+fi
+
 systemctl daemon-reload
-fwconsole reload
+if ! fwconsole reload; then
+  echo "WARNING: 'fwconsole reload' failed after the restore; run it by hand." >&2
+fi
 
 if grep -qx 'service_was_active=yes' "$BACKUP_DIR/manifest.txt"; then
   systemctl enable asterisk-recording-uploader.service 2>/dev/null || true
   systemctl restart asterisk-recording-uploader.service
+  sleep 2
+  if ! systemctl is-active --quiet asterisk-recording-uploader.service; then
+    echo "ERROR: the service did not stay up after the restore." >&2
+    journalctl -u asterisk-recording-uploader.service -n 20 --no-pager >&2 2>/dev/null || true
+    false
+  fi
 else
   systemctl stop asterisk-recording-uploader.service 2>/dev/null || true
 fi
 
+trap - ERR
 echo "Backup restored from $BACKUP_DIR"
+if [ -n "$PRE_RESTORE_BACKUP" ]; then
+  echo "Previous state (before this restore) is at $PRE_RESTORE_BACKUP"
+fi

@@ -43,9 +43,13 @@ remove_block() {
 }
 
 PURGE=false
-if [ "${1:-}" = "--purge" ]; then
-  PURGE=true
-fi
+ASSUME_YES=false
+for arg in "$@"; do
+  case "$arg" in
+    --purge) PURGE=true ;;
+    --yes|-y) ASSUME_YES=true ;;
+  esac
+done
 
 MODULE_DIR=/var/www/html/admin/modules/recuploader
 CALLRECORDING_FILE=/var/www/html/admin/modules/callrecording/functions.inc.php
@@ -122,8 +126,36 @@ rm -f /usr/bin/mix-stereo.sh
 rm -rf /usr/src/recuploader
 
 if [ "$PURGE" = true ]; then
-  # SPOOL_DIR includes the pending/failed/uploaded subdirectories, so any
-  # recordings still waiting in pending/ or parked in failed/ go with it.
+  # ---- data safety -----------------------------------------------------------
+  # SPOOL_DIR holds recordings that were never uploaded (pending/, failed/).
+  # Archiving them first means a mis-typed --purge cannot destroy the only copy.
+  SPOOL_DIR=/var/spool/asterisk-recording-uploader
+  BACKUP_DIR=/var/backups/sedasanj-recuploader
+  if [ -d "$SPOOL_DIR" ] && [ -n "$(ls -A "$SPOOL_DIR" 2>/dev/null)" ]; then
+    if [ "$ASSUME_YES" != true ]; then
+      pending_count="$(find "$SPOOL_DIR" -type f 2>/dev/null | wc -l | tr -d ' ')"
+      echo ""
+      echo "WARNING: --purge deletes $SPOOL_DIR, which still holds $pending_count file(s):"
+      echo "         recordings that have not been uploaded yet (pending/, failed/)."
+      printf 'Archive them to %s and continue? [y/N] ' "$BACKUP_DIR"
+      read -r answer || answer="n"
+      case "$answer" in
+        y|Y|yes|YES) ;;
+        *) echo "Aborted; nothing was purged."; exit 1 ;;
+      esac
+    fi
+    install -d -o root -g root -m 0700 "$BACKUP_DIR"
+    stamp="$(date +%Y%m%d%H%M%S)"
+    archive="$BACKUP_DIR/purged-spool-$stamp.tar.gz"
+    echo "==> Archiving the spool to $archive"
+    if ! tar -czpf "$archive" -C "$SPOOL_DIR" .; then
+      echo "ERROR: could not archive the spool; nothing was purged." >&2
+      exit 1
+    fi
+    chmod 600 "$archive"
+    echo "    Kept $archive"
+  fi
+
   rm -rf /etc/asterisk-recording-uploader /var/lib/asterisk-recording-uploader \
          /var/spool/asterisk-recording-uploader /var/log/asterisk-recording-uploader \
          /var/lib/sedasanj-recuploader-update
