@@ -6,6 +6,7 @@ import 'package:jalase_negar/app/shell_screen.dart';
 import 'package:jalase_negar/app/theme.dart';
 import 'package:jalase_negar/core/models/model_catalog.dart';
 import 'package:jalase_negar/core/platform/platform_config.dart';
+import 'package:jalase_negar/features/account/application/account_providers.dart';
 import 'package:jalase_negar/features/meetings/application/meeting_providers.dart';
 import 'package:jalase_negar/features/meetings/presentation/meetings_screen.dart';
 import 'package:jalase_negar/features/models/application/models_controller.dart';
@@ -58,6 +59,15 @@ void main() {
               UsageInfo(unlimited: false, planHours: 10, remainingHours: 2.5),
             ),
           ),
+          subscriptionProvider.overrideWithValue(
+            const AsyncValue.data(
+              SubscriptionInfo(
+                status: 'active',
+                daysLeft: 3,
+                planName: 'نقره‌ای',
+              ),
+            ),
+          ),
         ],
         child: MaterialApp.router(
           theme: buildAppTheme(),
@@ -71,6 +81,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
 
     expect(find.text('۲٫۵ ساعت اعتبار'), findsOneWidget);
+    expect(find.textContaining('۳ روز دیگر'), findsOneWidget);
     await tester.tap(find.text('مدیریت'));
     await tester.pumpAndSettle();
     expect(find.text('پلن‌ها'), findsOneWidget);

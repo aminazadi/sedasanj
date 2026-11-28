@@ -11,6 +11,7 @@ import '../../../app/widgets/ss_toast.dart';
 import '../../../app/widgets/ss_widgets.dart';
 import '../../../core/providers.dart';
 import '../../../core/utils/format.dart';
+import '../../account/application/account_providers.dart';
 import '../../models/application/models_controller.dart';
 import '../../plans/data/billing_models.dart';
 import '../../recording/application/recorder_controller.dart';
@@ -425,6 +426,16 @@ class _Header extends ConsumerWidget {
       );
     }
     final usage = personal ? ref.watch(usageProvider).value : null;
+    final subscription = personal
+        ? ref.watch(subscriptionProvider).value
+        : null;
+    // The plan does not renew by itself: warn before it ends, and again in the
+    // grace window when new processing is already blocked.
+    final renewSoon =
+        subscription != null &&
+        !subscription.missing &&
+        !subscription.cancelAtPeriodEnd &&
+        (subscription.inGrace || (subscription.daysLeft ?? 99) <= 5);
     String? notice;
     String? actionLabel;
     String? actionRoute;
@@ -455,7 +466,7 @@ class _Header extends ConsumerWidget {
             'اعتبار سازمان تمام شده است؛ در پنل صداسنج شارژ کنید تا ارسال ادامه یابد.';
       }
     }
-    if (notice == null && date == null && usage == null) {
+    if (notice == null && date == null && usage == null && !renewSoon) {
       return const SizedBox.shrink();
     }
     return Padding(
@@ -463,6 +474,11 @@ class _Header extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (renewSoon) ...[
+            _RenewalNotice(subscription: subscription),
+            if (usage != null || date != null || notice != null)
+              const SizedBox(height: 8),
+          ],
           if (usage != null) ...[
             _CreditStrip(usage: usage),
             if (date != null || notice != null) const SizedBox(height: 8),
@@ -483,6 +499,62 @@ class _Header extends ConsumerWidget {
                     },
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// The plan has no automatic renewal, so the last days are announced here
+/// instead of letting the account stop without a word.
+class _RenewalNotice extends StatelessWidget {
+  const _RenewalNotice({required this.subscription});
+
+  final SubscriptionInfo subscription;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = SsColors.of(context);
+    final days = subscription.daysLeft ?? 0;
+    final text = subscription.inGrace
+        ? 'مهلت تمدید تمام شده است؛ برای ادامهٔ پردازش، دوره را تمدید کنید.'
+        : days <= 0
+        ? 'دورهٔ پلن امروز تمام می‌شود؛ تمدید خودکار ندارد.'
+        : 'دورهٔ پلن تا ${toPersianDigits('$days')} روز دیگر تمام می‌شود؛ تمدید خودکار ندارد.';
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: () => context.push('/plans'),
+        child: Ink(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          decoration: BoxDecoration(
+            color: colors.warning.withValues(alpha: 0.08),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: colors.warning.withValues(alpha: 0.45)),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.event_repeat, size: 18, color: colors.warning),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  text,
+                  style: theme.textTheme.bodySmall?.copyWith(color: colors.ink),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                'تمدید',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.warning,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              Icon(Icons.chevron_left, size: 18, color: colors.warning),
+            ],
+          ),
+        ),
       ),
     );
   }
