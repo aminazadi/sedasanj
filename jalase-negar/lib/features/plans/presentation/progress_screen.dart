@@ -10,7 +10,6 @@ import '../../../core/platform/api_client.dart';
 import '../../../core/utils/format.dart';
 import '../../settings/application/connection_controller.dart';
 import '../data/billing_models.dart';
-import 'plans_screen.dart' show hoursText;
 
 String _errorText(Object error) => error is ApiException
     ? error.message
@@ -144,8 +143,8 @@ class _LevelCard extends StatelessWidget {
           ),
           if (p.giftLimitHours > 0)
             Text(
-              'هدیهٔ نشان‌های این ماه: ${hoursText(p.giftLeftHours)} از '
-              '${hoursText(p.giftLimitHours)} ساعت باقی مانده',
+              'هدیهٔ نشان‌های این ماه: ${formatHours(p.giftLeftHours)} از '
+              '${formatHours(p.giftLimitHours)} ساعت باقی مانده',
             )
           else
             const Text(
@@ -256,7 +255,7 @@ class _InviteCard extends StatelessWidget {
                   ShareParams(
                     text:
                         'با کد ${info.code} در جلسه‌نگار ثبت‌نام کن و '
-                        '${hoursText(info.rewardHours)} ساعت هدیه بگیر.',
+                        '${formatHours(info.rewardHours)} ساعت هدیه بگیر.',
                   ),
                 ),
               ),
@@ -264,7 +263,7 @@ class _InviteCard extends StatelessWidget {
           ),
           Text(
             'هر دوستی که با این کد ثبت‌نام کند، شما و او '
-            '${hoursText(info.rewardHours)} ساعت هدیه می‌گیرید. '
+            '${formatHours(info.rewardHours)} ساعت هدیه می‌گیرید. '
             'دوستان دعوت‌شده: ${toPersianDigits('${info.joined}')}',
           ),
           const Divider(height: 24),

@@ -9,6 +9,7 @@ import 'package:jalase_negar/features/catalog/application/catalog_providers.dart
 import 'package:jalase_negar/app/widgets/ss_toast.dart';
 import 'package:jalase_negar/core/platform/api_client.dart';
 import 'package:jalase_negar/core/platform/platform_config.dart';
+import 'package:jalase_negar/core/utils/format.dart';
 import 'package:jalase_negar/features/plans/data/billing_models.dart';
 import 'package:jalase_negar/features/plans/presentation/plans_screen.dart';
 import 'package:jalase_negar/features/plans/presentation/progress_screen.dart';
@@ -91,10 +92,10 @@ void main() {
   });
 
   test('numbers are shown in Persian digits with grouped prices', () {
-    expect(hoursText(1.5), '۱٫۵'.replaceAll('٫', '.'));
-    expect(hoursText(20), '۲۰');
-    expect(tomanText(280000), '۲۸۰٬۰۰۰ تومان');
-    expect(tomanText(680000), '۶۸۰٬۰۰۰ تومان');
+    expect(formatHours(1.5), '۱٫۵');
+    expect(formatHours(20), '۲۰');
+    expect(formatToman(280000), '۲۸۰٬۰۰۰ تومان');
+    expect(formatToman(680000), '۶۸۰٬۰۰۰ تومان');
   });
 
   test('progress shows how far the level bar is and what to celebrate', () {
@@ -156,22 +157,24 @@ void main() {
         return _json({'id': 'o1', 'status': 'paid'});
       });
       final api = ApiClient(serverUrl: 'https://example.test', dio: dio);
-      final plan = await api.startPurchase(
+      final plan = await api.createPurchaseOrder(
         planCode: 'jn_bronze',
         idempotencyKey: 'key-12345678',
       );
       expect(plan.orderId, 'o1');
-      expect(plan.payUrl, 'https://bank.test/pay');
+      expect(plan.amountToman, 308000);
       expect(seen.first.headers['Idempotency-Key'], 'key-12345678');
       expect(seen.first.data, {'plan_code': 'jn_bronze'});
-      final pack = await api.startPurchase(
+      final pack = await api.createPurchaseOrder(
         packageId: 'pk1',
         idempotencyKey: 'key-87654321',
       );
       expect(pack.orderId, 'o2');
+      expect(pack.amountToman, 66000);
       expect(seen.firstWhere((o) => o.path.endsWith('token-orders')).data, {
         'package_id': 'pk1',
       });
+      expect(await api.payPurchaseOrder('o1'), 'https://bank.test/pay');
       expect((await api.orderStatus('o1')).paid, isTrue);
     },
   );
@@ -190,7 +193,10 @@ void main() {
       );
       final api = ApiClient(serverUrl: 'https://example.test', dio: dio);
       await expectLater(
-        api.startPurchase(planCode: 'jn_gold', idempotencyKey: 'key-12345678'),
+        api.createPurchaseOrder(
+          planCode: 'jn_gold',
+          idempotencyKey: 'key-12345678',
+        ),
         throwsA(
           isA<ApiException>().having(
             (e) => e.message,
@@ -238,16 +244,20 @@ void main() {
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
-      expect(
-        find.textContaining('حدود ۱۶٫۵'.replaceAll('٫', '.')),
-        findsOneWidget,
-      );
+      expect(find.textContaining('حدود ۱۶٫۵'), findsOneWidget);
       expect(find.textContaining('۲۸۰٬۰۰۰ تومان'), findsWidgets);
 
       await tester.tap(find.widgetWithText(FilledButton, 'خرید'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
       expect(fake.started, ['plan:jn_bronze']);
+      expect(find.text('تأیید خرید'), findsOneWidget);
+      expect(find.text('۳۰۸٬۰۰۰ تومان'), findsOneWidget);
+      expect(opened, isEmpty);
+      await tester.tap(find.widgetWithText(FilledButton, 'پرداخت'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(fake.paidOrders, ['o1']);
       expect(opened.single.toString(), 'https://bank.test/pay');
       expect(find.text('پرداخت انجام شد؟'), findsOneWidget);
 
@@ -283,6 +293,9 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     await tester.tap(find.widgetWithText(FilledButton, 'خرید'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.widgetWithText(FilledButton, 'پرداخت'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.text('پرداخت انجام شد؟'), findsOneWidget);
@@ -483,6 +496,7 @@ class _FakeClient extends ApiClient {
   _FakeClient() : super(serverUrl: 'https://example.test');
 
   final started = <String>[];
+  final paidOrders = <String>[];
   final checked = <String>[];
   final redeemed = <String>[];
 
@@ -490,13 +504,19 @@ class _FakeClient extends ApiClient {
   Future<void> redeemInvite(String code) async => redeemed.add(code);
 
   @override
-  Future<({String orderId, String payUrl})> startPurchase({
+  Future<({String orderId, int amountToman})> createPurchaseOrder({
     String? planCode,
     String? packageId,
     required String idempotencyKey,
   }) async {
     started.add(planCode != null ? 'plan:$planCode' : 'pack:$packageId');
-    return (orderId: 'o1', payUrl: 'https://bank.test/pay');
+    return (orderId: 'o1', amountToman: 308000);
+  }
+
+  @override
+  Future<String> payPurchaseOrder(String orderId) async {
+    paidOrders.add(orderId);
+    return 'https://bank.test/pay';
   }
 
   @override

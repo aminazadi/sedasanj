@@ -660,6 +660,24 @@ async def put_transcript(
         was_complete = meeting.status == "complete"
         accepted = await meeting_ingest.accept_transcript(session, meeting, payload)
         if was_complete and not accepted.replay:
+            # Rebuilding minutes from edited text is new AI work.  It used to enqueue the
+            # rebuild without checking the plan, so an exhausted account could keep
+            # generating transcripts for free.
+            try:
+                await token_quota.require_ai_work(session, principal.tenant_id)
+            except ApiError as exc:
+                if exc.code == "token_quota_exceeded":
+                    raise ApiError(
+                        "token_quota_exceeded",
+                        "ساعت پردازش این حساب تمام شده است؛ برای ساخت دوبارهٔ صورت‌جلسه، "
+                        "پلن را تمدید کنید یا ساعت اضافه بخرید.",
+                    ) from exc
+                if exc.code == "subscription_inactive":
+                    raise ApiError(
+                        "subscription_inactive",
+                        "پلن این حساب فعال نیست؛ برای ساخت دوبارهٔ صورت‌جلسه آن را تمدید کنید.",
+                    ) from exc
+                raise
             rebuild_version = await _begin_minutes_rebuild(session, meeting, step="transcript-edit")
             await audit.record(
                 session,

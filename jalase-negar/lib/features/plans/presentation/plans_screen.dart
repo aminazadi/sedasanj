@@ -25,24 +25,6 @@ String _errorText(Object error) => error is ApiException
     ? error.message
     : 'ارتباط با سرور برقرار نشد؛ اینترنت را بررسی کنید و دوباره تلاش کنید.';
 
-/// "۱٫۵" style number with at most one decimal.
-String hoursText(double hours) {
-  final text = hours == hours.roundToDouble()
-      ? hours.toStringAsFixed(0)
-      : hours.toStringAsFixed(1);
-  return toPersianDigits(text);
-}
-
-String tomanText(int toman) {
-  final digits = toman.toString();
-  final grouped = StringBuffer();
-  for (var i = 0; i < digits.length; i++) {
-    if (i > 0 && (digits.length - i) % 3 == 0) grouped.write('٬');
-    grouped.write(digits[i]);
-  }
-  return '${toPersianDigits(grouped.toString())} تومان';
-}
-
 /// Opens the payment page, then lets the user confirm once they are back.
 typedef PaymentLauncher = Future<bool> Function(Uri url);
 
@@ -136,7 +118,12 @@ class _PlansScreenState extends ConsumerState<PlansScreen>
       ..invalidate(personalProfileProvider);
   }
 
-  Future<void> _buy({String? planCode, String? packageId}) async {
+  Future<void> _buy({
+    String? planCode,
+    String? packageId,
+    required String title,
+    required int basePriceToman,
+  }) async {
     if (_busy) return;
     setState(() => _busy = true);
     try {
@@ -160,12 +147,23 @@ class _PlansScreenState extends ConsumerState<PlansScreen>
         return;
       }
       final key = 'jn-${DateTime.now().microsecondsSinceEpoch}';
-      final purchase = await client.startPurchase(
+      final created = await client.createPurchaseOrder(
         planCode: planCode,
         packageId: packageId,
         idempotencyKey: key,
       );
-      final opened = await widget.launcher(Uri.parse(purchase.payUrl));
+      if (!mounted) return;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => _PurchaseSheet(
+          title: title,
+          basePriceToman: basePriceToman,
+          totalToman: created.amountToman,
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+      final payUrl = await client.payPurchaseOrder(created.orderId);
+      final opened = await widget.launcher(Uri.parse(payUrl));
       if (!opened) {
         if (mounted) {
           await SsToastHost.show(
@@ -176,7 +174,7 @@ class _PlansScreenState extends ConsumerState<PlansScreen>
         return;
       }
       if (!mounted) return;
-      await _confirmPaid(client, purchase.orderId);
+      await _confirmPaid(client, created.orderId);
     } on Object catch (error) {
       if (mounted) await SsToastHost.show(context, _errorText(error));
     } finally {
@@ -254,7 +252,13 @@ class _PlansScreenState extends ConsumerState<PlansScreen>
 
   /// Plans and packs are public, so anyone can look; only buying needs an account. A signed-out
   /// user who taps a buy button is sent to sign in and comes back to this screen.
-  void _select({required bool personal, String? planCode, String? packageId}) {
+  void _select({
+    required bool personal,
+    String? planCode,
+    String? packageId,
+    required String title,
+    required int basePriceToman,
+  }) {
     if (!personal) {
       unawaited(
         SsToastHost.show(context, 'برای خرید ابتدا وارد حساب خود شوید.'),
@@ -262,7 +266,12 @@ class _PlansScreenState extends ConsumerState<PlansScreen>
       context.push('/login?back=1');
       return;
     }
-    _buy(planCode: planCode, packageId: packageId);
+    _buy(
+      planCode: planCode,
+      packageId: packageId,
+      title: title,
+      basePriceToman: basePriceToman,
+    );
   }
 
   @override
@@ -294,7 +303,8 @@ class _PlansScreenState extends ConsumerState<PlansScreen>
           const SizedBox(height: 24),
           const _SectionHeading(
             title: 'پلن‌ها',
-            caption: 'ساعت جلسهٔ هر پلن هر ماه دوباره شارژ می‌شود.',
+            caption:
+                'ساعت‌های هر پلن برای یک دورهٔ یک‌ماهه است و با تمدید دورهٔ بعد شارژ می‌شود.',
           ),
           plans.when(
             loading: () => const _LoadingCard(),
@@ -311,7 +321,12 @@ class _PlansScreenState extends ConsumerState<PlansScreen>
                     plan: plan,
                     busy: _busy,
                     onChoose: plan.buyable && canBuy
-                        ? () => _select(personal: personal, planCode: plan.code)
+                        ? () => _select(
+                            personal: personal,
+                            planCode: plan.code,
+                            title: plan.name,
+                            basePriceToman: plan.monthlyPriceToman,
+                          )
                         : null,
                   ),
               ],
@@ -351,6 +366,9 @@ class _PlansScreenState extends ConsumerState<PlansScreen>
                                     ? () => _select(
                                         personal: personal,
                                         packageId: pack.id,
+                                        title:
+                                            '${formatHours(pack.hours)} ساعت اضافه',
+                                        basePriceToman: pack.priceToman,
                                       )
                                     : null,
                               ),
@@ -508,6 +526,89 @@ class _SignedOutCard extends StatelessWidget {
   }
 }
 
+/// Confirms the server-computed total before the bank page opens. The person
+/// must see the exact amount (tax included) and know nothing renews by itself.
+class _PurchaseSheet extends StatelessWidget {
+  const _PurchaseSheet({
+    required this.title,
+    required this.basePriceToman,
+    required this.totalToman,
+  });
+
+  final String title;
+  final int basePriceToman;
+  final int totalToman;
+
+  Widget _row(
+    BuildContext context,
+    String label,
+    String value, {
+    bool strong = false,
+  }) {
+    final theme = Theme.of(context);
+    final style = strong
+        ? theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)
+        : theme.textTheme.bodyMedium;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        children: [
+          Expanded(child: Text(label, style: style)),
+          Text(value, style: style),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = SsColors.of(context);
+    final tax = (totalToman - basePriceToman).clamp(0, totalToman).toInt();
+    return AlertDialog(
+      title: Text(
+        'تأیید خرید',
+        style: theme.textTheme.titleMedium?.copyWith(color: colors.primary),
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(title, style: theme.textTheme.titleSmall),
+            const SizedBox(height: 10),
+            _row(context, 'جمع سفارش', formatToman(basePriceToman)),
+            if (tax > 0)
+              _row(context, 'مالیات بر ارزش افزوده', formatToman(tax)),
+            Divider(height: 18, color: colors.line),
+            _row(
+              context,
+              'مبلغ قابل پرداخت',
+              formatToman(totalToman),
+              strong: true,
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'پرداخت در صفحهٔ بانک انجام می‌شود. تمدید خودکار فعال نیست و مبلغی بدون تأیید شما کسر نمی‌شود.',
+              style: theme.textTheme.bodySmall?.copyWith(color: colors.neutral),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('انصراف'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, true),
+          child: const Text('پرداخت'),
+        ),
+      ],
+    );
+  }
+}
+
 class _UsageCard extends StatelessWidget {
   const _UsageCard({required this.usage});
 
@@ -563,7 +664,7 @@ class _UsageCard extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          hoursText(usage.remainingHours),
+                          formatHours(usage.remainingHours),
                           style: theme.textTheme.titleLarge?.copyWith(
                             color: tone,
                             fontWeight: FontWeight.w700,
@@ -581,18 +682,18 @@ class _UsageCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'حدود ${hoursText(usage.remainingHours)} ساعت جلسه باقی مانده',
+                      'حدود ${formatHours(usage.remainingHours)} ساعت جلسه باقی مانده',
                       style: theme.textTheme.titleSmall,
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'سهمیهٔ این ماه: ${hoursText(usage.planRemainingHours)} از '
-                      '${hoursText(usage.planHours)} ساعت',
+                      'سهمیهٔ این ماه: ${formatHours(usage.planRemainingHours)} از '
+                      '${formatHours(usage.planHours)} ساعت',
                       style: theme.textTheme.bodySmall,
                     ),
                     if (usage.bonusHours > 0)
                       Text(
-                        'ساعت اضافه: ${hoursText(usage.bonusHours)}',
+                        'ساعت اضافه: ${formatHours(usage.bonusHours)}',
                         style: theme.textTheme.bodySmall,
                       ),
                   ],
@@ -609,7 +710,7 @@ class _UsageCard extends StatelessWidget {
                 Icon(Icons.event_repeat, size: 16, color: colors.neutral),
                 const SizedBox(width: 6),
                 Text(
-                  'شارژ ماهانه بعدی: ${toPersianDigits('${resets.year}/${resets.month}/${resets.day}')} (میلادی)',
+                  'پایان دورهٔ فعلی: ${formatJalaliDay(resets)}',
                   style: theme.textTheme.bodySmall,
                 ),
               ],
@@ -688,7 +789,7 @@ class _PlanCard extends StatelessWidget {
               children: [
                 Expanded(
                   child: _Figure(
-                    value: hours == null ? 'نامحدود' : hoursText(hours),
+                    value: hours == null ? 'نامحدود' : formatHours(hours),
                     caption: 'ساعت جلسه در ماه',
                   ),
                 ),
@@ -700,7 +801,9 @@ class _PlanCard extends StatelessWidget {
                 const SizedBox(width: 16),
                 Expanded(
                   child: _Figure(
-                    value: free ? 'رایگان' : tomanText(plan.monthlyPriceToman),
+                    value: free
+                        ? 'رایگان'
+                        : formatToman(plan.monthlyPriceToman),
                     caption: free ? 'بدون هزینه' : 'در ماه',
                   ),
                 ),
@@ -737,7 +840,7 @@ class _PackTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = SsColors.of(context);
-    final price = tomanText(pack.priceToman);
+    final price = formatToman(pack.priceToman);
     return SsCard(
       padding: const EdgeInsets.all(14),
       child: Column(
@@ -746,7 +849,7 @@ class _PackTile extends StatelessWidget {
           Icon(Icons.bolt, color: colors.accent, size: 26),
           const SizedBox(height: 4),
           Text(
-            hoursText(pack.hours),
+            formatHours(pack.hours),
             textAlign: TextAlign.center,
             style: theme.textTheme.headlineSmall?.copyWith(
               color: colors.primary,

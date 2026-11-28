@@ -29,16 +29,23 @@ async def usage(session: AsyncSession, tenant_id: UUID) -> dict[str, Any]:
     budget = await token_quota.budget(session, tenant_id)
     if budget.unlimited:
         return {"unlimited": True, "tokens_per_hour": per_hour}
+    # The free plan is perpetual, so its row carries a sentinel period end.  Showing that as a
+    # renewal date made the app print "9999/12/31"; no reset is the honest answer.
+    resets_at = budget.period_end
+    if resets_at is not None and resets_at.year >= 9000:
+        resets_at = None
     return {
         "unlimited": False,
         "tokens_per_hour": per_hour,
         "plan_hours": to_hours(budget.limit, per_hour),
-        "used_hours": to_hours(min(budget.used, budget.limit), per_hour),
+        # Usage can exceed the plan allowance when top-ups pay for the overflow; clipping it
+        # to the limit showed a full bar and "0 used" the moment the plan ran out.
+        "used_hours": to_hours(budget.used, per_hour),
         "plan_remaining_hours": to_hours(budget.plan_remaining, per_hour),
         "bonus_hours": to_hours(budget.topup_remaining, per_hour),
         "remaining_hours": to_hours(budget.plan_remaining + budget.topup_remaining, per_hour),
         "exhausted": (budget.remaining or 0) <= 0,
-        "resets_at": budget.period_end,
+        "resets_at": resets_at,
     }
 
 

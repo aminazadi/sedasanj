@@ -3969,6 +3969,8 @@ class StorePurchase(Base):
     order_id: Mapped[UUID | None] = mapped_column(PgUUID(as_uuid=True))
     state: Mapped[str] = mapped_column(String(12), nullable=False, server_default=text("'pending'"))
     created_at: Mapped[datetime] = mapped_column(TSTZ, server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(TSTZ, server_default=func.now(), nullable=False)
+    granted_at: Mapped[datetime | None] = mapped_column(TSTZ)
 
 
 class JalaseMenuHidden(Base):

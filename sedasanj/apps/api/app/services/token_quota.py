@@ -82,6 +82,12 @@ async def budget(
     now = now or datetime.now(UTC)
     value = value or await entitlements.effective(session, tenant_id)
     topup = await _topup_remaining(session, tenant_id, now)
+    if not value.consumption_allowed:
+        # An expired, canceled or still-unpaid subscription has no plan allowance.  Without
+        # this guard the quota window kept rolling forward from ``period_start`` and handed
+        # out a fresh monthly allowance for as long as the stale subscription row existed.
+        # Bought/granted tokens stay usable because they were paid for separately.
+        return TokenBudget(False, 0, 0, 0, topup, 0, None, None)
     if value.llm_monthly_tokens is None or value.period_start is None:
         return TokenBudget(True, 0, 0, 0, topup, 0, None, None)
     start = quota_period_start(value.period_start, now)
@@ -103,25 +109,11 @@ async def require_budget(session: AsyncSession, tenant_id: UUID) -> TokenBudget:
     return result
 
 
-async def consume_overflow(
-    session: AsyncSession, tenant_id: UUID, tokens: int, *, now: datetime | None = None
+async def _take_grants(
+    session: AsyncSession, tenant_id: UUID, amount: int, now: datetime
 ) -> int:
-    """Take the part of ``tokens`` that exceeds the plan allowance from top-up grants.
-
-    Call in the transaction that inserted the usage row, after ``lock_tenant``.  Returns the
-    number of top-up tokens consumed.
-    """
-    if tokens <= 0:
-        return 0
-    now = now or datetime.now(UTC)
-    value = await entitlements.effective(session, tenant_id)
-    if value.llm_monthly_tokens is None or value.period_start is None:
-        return 0
-    start = quota_period_start(value.period_start, now)
-    used, _ = await _window_usage(session, tenant_id, start)  # includes this event
-    limit = value.llm_monthly_tokens
-    overflow = max(0, used - limit) - max(0, used - tokens - limit)
-    if overflow <= 0:
+    """Deduct up to ``amount`` tokens from the tenant's usable grants, oldest expiry first."""
+    if amount <= 0:
         return 0
     grants = (
         (
@@ -139,14 +131,41 @@ async def consume_overflow(
         .scalars()
         .all()
     )
-    left = overflow
+    left = amount
     for grant in grants:
         take = min(grant.remaining_tokens, left)
         grant.remaining_tokens -= take
         left -= take
         if left == 0:
             break
-    return overflow - left
+    return amount - left
+
+
+async def consume_overflow(
+    session: AsyncSession, tenant_id: UUID, tokens: int, *, now: datetime | None = None
+) -> int:
+    """Take the part of ``tokens`` that exceeds the plan allowance from top-up grants.
+
+    Call in the transaction that inserted the usage row, after ``lock_tenant``.  Returns the
+    number of top-up tokens consumed.
+    """
+    if tokens <= 0:
+        return 0
+    now = now or datetime.now(UTC)
+    value = await entitlements.effective(session, tenant_id)
+    if not value.consumption_allowed:
+        # Usage already accepted before a cancellation still consumes paid top-ups, but the
+        # plan contributes nothing (there is no plan allowance to overflow from).
+        return await _take_grants(session, tenant_id, tokens, now)
+    if value.llm_monthly_tokens is None or value.period_start is None:
+        return 0
+    start = quota_period_start(value.period_start, now)
+    used, _ = await _window_usage(session, tenant_id, start)  # includes this event
+    limit = value.llm_monthly_tokens
+    overflow = max(0, used - limit) - max(0, used - tokens - limit)
+    if overflow <= 0:
+        return 0
+    return await _take_grants(session, tenant_id, overflow, now)
 
 
 async def require_ai_work(session: AsyncSession, tenant_id: UUID) -> None:

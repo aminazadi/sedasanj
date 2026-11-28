@@ -1,3 +1,7 @@
+## 2026-11-28 — AMINAZADI
+
+- Buying a plan or an hour pack now shows a confirmation with the final amount before leaving the app: the app creates the order, shows the base price, VAT (when the server total is higher) and the payable total, and opens the bank page only after «پرداخت» (`lib/features/plans/presentation/plans_screen.dart`; `startPurchase` split into `createPurchaseOrder`/`payPurchaseOrder` in `lib/core/platform/api_client.dart`). The plans copy now says a plan covers one month and is charged only when the user renews it, the period-end date is Jalali (and hidden for the free plan), and money/hours go through the shared `formatToman`/`formatHours` helpers in `lib/core/utils/format.dart` with Persian digits and separators, replacing the local formatters in the plans, progress and settings screens. Tests: `test/billing_test.dart` (11 pass); `flutter analyze` shows only the two known info notes. NOT checked on a phone or with a live payment.
+
 ## 2026-11-25 — AMINAZADI
 
 - Fixed meetings and people leaking between accounts on one phone: the app stores the server account id from `/auth/complete` and `/me`, every meeting row has an `account_id`, the upload queue only sends the current account's meetings, and people are keyed by account id instead of display name. Signing into a different account now asks whether the previous account's meetings should stay on the phone or be deleted. Database version 16.

@@ -742,7 +742,10 @@ class ApiClient implements MeetingUploadApi, SpeakerSyncApi {
 
   /// Creates the order for a plan (`planCode`) or a token pack (`packageId`), then returns the
   /// payment page address and the order id. `idempotencyKey` makes a retry reuse the order.
-  Future<({String orderId, String payUrl})> startPurchase({
+  /// Creates the order and returns its server-computed total (toman, tax
+  /// included). Paying is a separate step so the person can see the exact
+  /// amount before the bank page opens.
+  Future<({String orderId, int amountToman})> createPurchaseOrder({
     String? planCode,
     String? packageId,
     required String idempotencyKey,
@@ -758,12 +761,24 @@ class ApiClient implements MeetingUploadApi, SpeakerSyncApi {
             : {'package_id': packageId},
         options: Options(headers: {'Idempotency-Key': idempotencyKey}),
       );
-      final orderId = created.data!['id'] as String;
+      return (
+        orderId: created.data!['id'] as String,
+        amountToman: (created.data!['amount_toman'] as num).toInt(),
+      );
+    } on DioException catch (e) {
+      throw mapMessageError(e);
+    }
+  }
+
+  /// Starts a payment for an order created by [createPurchaseOrder] and
+  /// returns the bank page to open.
+  Future<String> payPurchaseOrder(String orderId) async {
+    try {
       final paid = await _dio.post<Map<String, dynamic>>(
         '/v1/jalase-negar/orders/$orderId/pay',
         data: const <String, Object?>{},
       );
-      return (orderId: orderId, payUrl: paid.data!['redirect_url'] as String);
+      return paid.data!['redirect_url'] as String;
     } on DioException catch (e) {
       throw mapMessageError(e);
     }

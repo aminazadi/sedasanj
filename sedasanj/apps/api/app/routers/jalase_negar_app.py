@@ -38,7 +38,6 @@ from app.schemas import MeetingPairIn
 from app.security import hash_refresh_token
 from app.services import (
     audit,
-    billing,
     commerce,
     document_docx,
     document_pdf,
@@ -57,7 +56,6 @@ from app.services import (
     token_quota,
 )
 from app.services.audio_lifecycle import has_audio_reference, retire_audio
-from app.services.ingest import ensure_monthly_plan_credit
 from app.services.phone_identity import mobile_accounts, normalize_mobile
 
 logger = logging.getLogger(__name__)
@@ -226,10 +224,13 @@ async def me(principal: MeetingsKeyDep) -> dict[str, object]:
                 .limit(1)
             )
         ).first()
-        # Grants this month's free allowance when the window has just rolled over.
-        await ensure_monthly_plan_credit(session, tenant.id, datetime.now(UTC))
-        balance = (await billing.get_balance(session, tenant.id)).seconds
+        # The 9999 sentinel on the free plan is not a renewal date; report no reset instead.
         usage = await jalase_billing.usage(session, tenant.id)
+        remaining_seconds = (
+            0
+            if usage.get("unlimited")
+            else int(float(usage.get("remaining_hours") or 0) * 3600)
+        )
     return {
         "product": tenant.product,
         "tenant_id": str(tenant.id),
@@ -239,7 +240,7 @@ async def me(principal: MeetingsKeyDep) -> dict[str, object]:
             "mobile": jalase_accounts.mask_mobile(user.mobile_number or ""),
         },
         "plan": _plan_view(row[2], row[1], row[0]) if row else None,
-        "remaining_seconds": balance,
+        "remaining_seconds": remaining_seconds,
         "usage": usage,
     }
 

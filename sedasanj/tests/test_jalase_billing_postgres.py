@@ -404,3 +404,83 @@ async def test_admin_prices_a_jalase_plan_monthly_and_publishes_it(scratch: None
                 text("DELETE FROM audit_events WHERE actor_id = :s"), {"s": staff.id}
             )
             await session.delete(staff)
+
+
+async def test_free_plan_shows_no_reset_and_counts_usage_past_the_allowance(
+    created: list[UUID],
+) -> None:
+    tenant_id = await account(created)
+    # 140k tokens is 3.5h against a 3h free allowance; the bar may cap, the number may not.
+    await use_tokens(tenant_id, 140_000)
+    async with db.session_scope(staff=True) as session:
+        shown = await jalase_billing.usage(session, tenant_id)
+    assert (shown["plan_hours"], shown["used_hours"]) == (3.0, 3.5)
+    assert shown["remaining_hours"] == 0 and shown["exhausted"] is True
+    assert shown["resets_at"] is None
+
+
+async def test_canceled_subscription_has_no_plan_allowance_but_keeps_bought_tokens(
+    created: list[UUID],
+) -> None:
+    tenant_id = await account(created)
+    async with db.session_scope(staff=True) as session:
+        session.add(
+            TokenGrant(
+                tenant_id=tenant_id,
+                source="purchase",
+                source_id=uuid4(),
+                total_tokens=5_000,
+                remaining_tokens=5_000,
+            )
+        )
+        sub = (
+            await session.execute(select(Subscription).where(Subscription.tenant_id == tenant_id))
+        ).scalar_one()
+        sub.status = "canceled"  # period_end stays in the future: the leak this closes
+        await session.flush()
+    async with db.session_scope(staff=True) as session:
+        shown = await jalase_billing.usage(session, tenant_id)
+    assert shown["plan_hours"] == 0
+    assert shown["remaining_hours"] == 0.1  # 5,000 tokens; bought hours stay usable
+    async with db.session_scope(staff=True) as session:
+        await token_quota.lock_tenant(session, tenant_id)
+        spent = await token_quota.consume_overflow(session, tenant_id, 5_000)
+    assert spent == 5_000
+    async with db.session_scope(staff=True) as session:
+        assert await token_quota.budget(session, tenant_id) == token_quota.TokenBudget(
+            False, 0, 0, 0, 0, 0, None, None
+        )
+
+
+async def test_abandoned_pending_order_is_canceled_and_its_page_expired(
+    created: list[UUID],
+) -> None:
+    from app.models import PaymentAttempt
+    from app.services import maintenance
+
+    tenant_id = await account(created)
+    order = await order_for(tenant_id, "jn_bronze")
+    now = datetime.now(UTC)
+    async with db.session_scope(staff=True) as session:
+        row = await session.get(Order, order.id, with_for_update=True)
+        assert row is not None
+        row.status = "pending_payment"
+        row.created_at = now - timedelta(days=8)
+        attempt = PaymentAttempt(
+            order_id=row.id,
+            tenant_id=tenant_id,
+            gateway="zarinpal",
+            status="redirected",
+            amount_rial=row.amount_toman * 10,
+            authority=f"A-OLD-{uuid4().hex[:8]}",
+        )
+        session.add(attempt)
+        await session.flush()
+        canceled = await maintenance._cancel_stale_orders(session, tenant_id, now, 14, 7)
+        await session.flush()
+        assert canceled == 1
+        refreshed = await session.get(Order, row.id)
+        assert refreshed is not None and refreshed.status == "canceled"
+        page = await session.get(PaymentAttempt, attempt.id)
+        assert page is not None and page.status == "expired"
+        assert page.failure_code == "order_expired"

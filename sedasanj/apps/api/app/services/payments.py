@@ -1051,6 +1051,14 @@ async def reconcile_attempt(session: AsyncSession, payment_id: UUID) -> Order:
     ):
         attempt.status = "pending_verification"
         raise ApiError("invalid_request", "payment verification failed")
+    if await _ref_already_used(session, attempt, verification.ref_id):
+        # The same bank reference already settled another attempt.  Never fulfil twice.
+        attempt.status = "pending_verification"
+        attempt.failure_code = "bank_reference_reused"
+        raise ApiError(
+            "invalid_request",
+            "this bank reference is already used by another payment; contact support",
+        )
     now = datetime.now(UTC)
     attempt.status = "verified"
     attempt.failure_code = None
@@ -1236,6 +1244,24 @@ async def _undo_subscription_effect(
     )
     if subscription is None:
         return
+    covered_end_raw = subscription_item.metadata_json.get("period_end")
+    if covered_end_raw:
+        try:
+            covered_end = datetime.fromisoformat(str(covered_end_raw))
+        except ValueError:
+            covered_end = None
+        if (
+            covered_end is not None
+            and subscription.period_end is not None
+            and subscription.period_end > covered_end
+        ):
+            # This order paid an older term; a later renewal has already extended the
+            # subscription.  Cancelling here would erase time the customer paid for.
+            logger.warning(
+                "refund covers an older term; keeping the later paid period",
+                extra={"extra_fields": {"order_id": str(order.id)}},
+            )
+            return
     previous_end = subscription_item.metadata_json.get("previous_period_end")
     if subscription_item.metadata_json.get("extended_term") and previous_end:
         # An early renewal only added a year: drop it and keep the term that was already paid.

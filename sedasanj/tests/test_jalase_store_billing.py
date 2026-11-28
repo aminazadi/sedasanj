@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
@@ -112,6 +113,60 @@ async def test_verified_purchase_activates_the_plan_once(store: str, created: li
     else:
         assert store_call.headers["Authorization"] == "Bearer A"
         assert "/inapp/jn_bronze_month/purchases/token-123456/" in str(store_call.url)
+
+
+async def test_a_live_claim_stops_a_second_request(created: list[UUID]) -> None:  # noqa: F811
+    tenant_id, user_id = await personal(created)
+    digest = store_billing.token_hash("claim-token-1")
+    async with db.control_session_scope() as session:
+        session.add(
+            StorePurchase(
+                store="bazaar",
+                token_hash=digest,
+                sku="jn_bronze_month",
+                tenant_id=tenant_id,
+                state="granting",
+                updated_at=datetime.now(UTC),
+            )
+        )
+    async with store_client(str(tenant_id)) as client:
+        with pytest.raises(ApiError) as err:
+            await store_billing.verify_and_grant(
+                tenant_id=tenant_id,
+                user_id=user_id,
+                store="bazaar",
+                sku="jn_bronze_month",
+                purchase_token="claim-token-1",
+                client=client,
+            )
+    assert err.value.code == "store_purchase_processing"
+
+
+async def test_a_stale_claim_is_taken_over(created: list[UUID]) -> None:  # noqa: F811
+    tenant_id, user_id = await personal(created)
+    digest = store_billing.token_hash("claim-token-2")
+    async with db.control_session_scope() as session:
+        session.add(
+            StorePurchase(
+                store="bazaar",
+                token_hash=digest,
+                sku="jn_bronze_month",
+                tenant_id=tenant_id,
+                state="granting",
+                updated_at=datetime.now(UTC) - timedelta(minutes=10),
+            )
+        )
+    async with store_client(str(tenant_id)) as client:
+        out = await store_billing.verify_and_grant(
+            tenant_id=tenant_id,
+            user_id=user_id,
+            store="bazaar",
+            sku="jn_bronze_month",
+            purchase_token="claim-token-2",
+            client=client,
+        )
+    assert out == {"status": "granted", "kind": "plan", "replayed": False}
+    assert await plan_code_of(tenant_id) == "jn_bronze"
 
 
 async def test_a_token_cannot_be_used_by_another_account(created: list[UUID]) -> None:  # noqa: F811

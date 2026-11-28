@@ -24,6 +24,7 @@ import hashlib
 import logging
 import time
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import quote
 from uuid import UUID
@@ -38,6 +39,9 @@ from app.errors import ApiError
 from app.models import Order, StorePurchase, StoreSku, Tenant, User
 from app.routers import token_packages
 from app.services import commerce, payments
+
+# A crashed verification may be retried after this long; a live one blocks duplicates.
+_CLAIM_TTL = timedelta(minutes=5)
 
 logger = logging.getLogger(__name__)
 
@@ -230,11 +234,12 @@ async def verify_and_grant(
     async with control_session_scope() as control:
         existing = (
             await control.execute(
-                select(StorePurchase).where(
-                    StorePurchase.store == store, StorePurchase.token_hash == digest
-                )
+                select(StorePurchase)
+                .where(StorePurchase.store == store, StorePurchase.token_hash == digest)
+                .with_for_update()
             )
         ).scalar_one_or_none()
+        now = datetime.now(UTC)
         if existing is not None and existing.tenant_id != tenant_id:
             raise ApiError(
                 "store_purchase_already_used",
@@ -242,15 +247,37 @@ async def verify_and_grant(
             )
         if existing is not None and existing.state == "granted":
             return {"status": "granted", "kind": kind, "replayed": True}
+        if (
+            existing is not None
+            and existing.state == "granting"
+            and existing.updated_at > now - _CLAIM_TTL
+        ):
+            raise ApiError(
+                "store_purchase_processing",
+                "همین خرید همین الان در حال ثبت است؛ چند ثانیه بعد دوباره بررسی کنید.",
+            )
         if existing is None:
-            control.add(StorePurchase(store=store, token_hash=digest, sku=sku, tenant_id=tenant_id))
+            control.add(
+                StorePurchase(
+                    store=store,
+                    token_hash=digest,
+                    sku=sku,
+                    tenant_id=tenant_id,
+                    state="granting",
+                    updated_at=now,
+                )
+            )
             try:
                 await control.flush()
             except IntegrityError as exc:
                 raise ApiError(
-                    "store_purchase_already_used",
-                    "این خرید همین الان در حال ثبت است؛ چند ثانیه بعد دوباره تلاش کنید.",
+                    "store_purchase_processing",
+                    "همین خرید همین الان در حال ثبت است؛ چند ثانیه بعد دوباره بررسی کنید.",
                 ) from exc
+        else:
+            # Pending, failed or a stale claim: this request now owns the verification.
+            existing.state = "granting"
+            existing.updated_at = now
     try:
         facts = await fetch_purchase(store, sku, purchase_token, client)
         if not facts.purchased or facts.developer_payload != str(tenant_id):
@@ -265,17 +292,33 @@ async def verify_and_grant(
                         )
                     )
                 ).scalar_one_or_none()
-                if row is not None and row.state == "pending":
+                if row is not None and row.state == "granting":
                     await control.delete(row)
         raise
-    order_id = await _grant(
-        tenant_id=tenant_id,
-        user_id=user_id,
-        digest=digest,
-        kind=kind,
-        plan_code=plan_code,
-        package_id=package_id,
-    )
+    try:
+        order_id = await _grant(
+            tenant_id=tenant_id,
+            user_id=user_id,
+            digest=digest,
+            kind=kind,
+            plan_code=plan_code,
+            package_id=package_id,
+        )
+    except Exception:
+        # Release the claim so a real failure (network, plan retired) can be retried.  A grant
+        # that did commit is replayed by its idempotency key on the next attempt.
+        async with control_session_scope() as control:
+            row = (
+                await control.execute(
+                    select(StorePurchase).where(
+                        StorePurchase.store == store, StorePurchase.token_hash == digest
+                    )
+                )
+            ).scalar_one_or_none()
+            if row is not None and row.state == "granting":
+                row.state = "failed"
+                row.updated_at = datetime.now(UTC)
+        raise
     async with control_session_scope() as control:
         row = (
             await control.execute(
@@ -286,6 +329,8 @@ async def verify_and_grant(
         ).scalar_one()
         row.state = "granted"
         row.order_id = order_id
+        row.granted_at = datetime.now(UTC)
+        row.updated_at = row.granted_at
     return {"status": "granted", "kind": kind, "replayed": False}
 
 

@@ -19,7 +19,6 @@ import '../../models/presentation/models_screen.dart' show ModelsBody;
 import '../../onboarding/tour_overlay.dart';
 import '../../onboarding/tour_step.dart';
 import '../../auth/presentation/delete_account_screen.dart';
-import '../../plans/presentation/plans_screen.dart' show hoursText;
 import '../../push/push_host.dart';
 import '../../recording/application/live_engine_provider.dart';
 import '../../updates/presentation/update_check_card.dart';
@@ -646,7 +645,7 @@ class _PersonalUsageRows extends ConsumerWidget {
                   ? '${toPersianDigits('${p.remainingSeconds ~/ 60}')} دقیقه'
                   : usage.unlimited
                   ? 'نامحدود'
-                  : 'حدود ${hoursText(usage.remainingHours)} ساعت',
+                  : 'حدود ${formatHours(usage.remainingHours)} ساعت',
             ),
             const SizedBox(height: 8),
             Row(

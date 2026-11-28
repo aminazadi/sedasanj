@@ -249,12 +249,22 @@ async def expire_commerce_state() -> tuple[int, int]:
 
 
 async def _cancel_stale_orders(
-    session: AsyncSession, tenant_id: UUID, now: datetime, ttl_days: int
+    session: AsyncSession,
+    tenant_id: UUID,
+    now: datetime,
+    ttl_days: int,
+    payment_days: int,
 ) -> int:
-    """Cancel never-paid draft orders (no payment attempt) older than the configured TTL."""
+    """Cancel abandoned orders so an old payment page cannot pay a new intent.
+
+    Draft orders never reached a gateway.  Orders in ``pending_payment`` older than the payment
+    window are abandoned too, but only when the bank has not told us that money moved
+    (``pending_verification``/``verified``): canceling those would hide a real payment.
+    """
     cutoff = now - timedelta(days=ttl_days)
+    payment_cutoff = now - timedelta(days=payment_days)
     attempted = select(PaymentAttempt.order_id).where(PaymentAttempt.tenant_id == tenant_id)
-    orders = (
+    orders = list(
         (
             await session.execute(
                 select(Order)
@@ -270,8 +280,47 @@ async def _cancel_stale_orders(
         .scalars()
         .all()
     )
+    settled = select(PaymentAttempt.order_id).where(
+        PaymentAttempt.tenant_id == tenant_id,
+        PaymentAttempt.status.in_(("pending_verification", "verified")),
+    )
+    abandoned = (
+        (
+            await session.execute(
+                select(Order)
+                .where(
+                    Order.tenant_id == tenant_id,
+                    Order.status == "pending_payment",
+                    Order.created_at < payment_cutoff,
+                    Order.id.not_in(settled),
+                )
+                .with_for_update()
+            )
+        )
+        .scalars()
+        .all()
+    )
+    orders.extend(abandoned)
     for order in orders:
         order.status = "canceled"
+        # A page that is still open in a browser must not create a new attempt on this order.
+        attempts = (
+            (
+                await session.execute(
+                    select(PaymentAttempt)
+                    .where(
+                        PaymentAttempt.order_id == order.id,
+                        PaymentAttempt.status.in_(("redirected", "pending_verification")),
+                    )
+                    .with_for_update()
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for attempt in attempts:
+            attempt.status = "expired"
+            attempt.failure_code = "order_expired"
         changes = (
             (
                 await session.execute(
@@ -301,7 +350,13 @@ async def _expire_tenant_state(tenant_id: UUID, now: datetime) -> tuple[int, int
         )
         if expired_subscriptions:
             await jalase_accounts.restore_free_plan(session, tenant_id, now)
-        await _cancel_stale_orders(session, tenant_id, now, settings.order_ttl_days)
+        await _cancel_stale_orders(
+            session,
+            tenant_id,
+            now,
+            settings.order_ttl_days,
+            settings.payment_window_days,
+        )
 
         grants = (
             (
@@ -410,7 +465,9 @@ async def _prepare_tenant_renewals(tenant_id: UUID, now: datetime) -> int:
             ).scalar_one_or_none()
             if scheduled is not None and scheduled.requested_extra_operators is not None:
                 extra = scheduled.requested_extra_operators
-            amount, extra_unit = commerce.subscription_amount(version, "annual", extra)
+            amount, extra_unit = commerce.subscription_amount(
+                version, subscription.billing_period, extra
+            )
             admin = (
                 await session.execute(
                     select(User)
@@ -451,7 +508,7 @@ async def _prepare_tenant_renewals(tenant_id: UUID, now: datetime) -> int:
                     total_toman=base_amount,
                     metadata_json={
                         "plan_version_id": str(version.id),
-                        "billing_period": "annual",
+                        "billing_period": subscription.billing_period,
                     },
                 )
             )

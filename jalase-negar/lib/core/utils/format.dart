@@ -67,6 +67,25 @@ String formatClock(DateTime dateTime) => toPersianDigits(
   '${dateTime.minute.toString().padLeft(2, '0')}',
 );
 
+/// "۲۸۰٬۰۰۰ تومان" — grouped thousands, Persian digits.
+String formatToman(int toman) {
+  final digits = toman.toString();
+  final grouped = StringBuffer();
+  for (var i = 0; i < digits.length; i++) {
+    if (i > 0 && (digits.length - i) % 3 == 0) grouped.write('٬');
+    grouped.write(digits[i]);
+  }
+  return '${toPersianDigits(grouped.toString())} تومان';
+}
+
+/// "۱٫۵" — at most one decimal, with the Persian decimal separator.
+String formatHours(double hours) {
+  final text = hours == hours.roundToDouble()
+      ? hours.toStringAsFixed(0)
+      : hours.toStringAsFixed(1);
+  return toPersianDigits(text.replaceAll('.', '٫'));
+}
+
 /// Meetings recorded by older builds were titled with a Gregorian date
 /// ("Meeting 2026/11/1"); show those as Jalali with Persian digits.
 String displayMeetingTitle(String title) {
