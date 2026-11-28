@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import random
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
@@ -52,8 +53,14 @@ REANALYSIS_STATES: tuple[str, ...] = (
 
 
 def backoff_for(kind: str, attempt: int) -> timedelta:
+    """Exponential backoff with ±20 % jitter.
+
+    Without jitter every job parked by the same provider outage wakes on the
+    same second, so the recovering provider gets the whole backlog as one wave.
+    """
     _, base, factor = RETRY_POLICY[kind]
-    return timedelta(seconds=base * (factor**attempt))
+    delay = base * (factor**attempt)
+    return timedelta(seconds=delay * random.uniform(0.8, 1.2))
 
 
 async def claim_call(

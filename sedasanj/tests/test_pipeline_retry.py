@@ -48,7 +48,14 @@ def test_retry_policy_matches_the_plan() -> None:
     ],
 )
 def test_backoff_grows_exponentially(kind: str, attempt: int, seconds: int) -> None:
-    assert backoff_for(kind, attempt) == timedelta(seconds=seconds)
+    delay = backoff_for(kind, attempt).total_seconds()
+    # ±20 % jitter spreads a provider-outage backlog instead of one retry wave.
+    assert seconds * 0.8 <= delay <= seconds * 1.2
+
+
+def test_backoff_is_jittered_per_call() -> None:
+    delays = {backoff_for("llm", 2).total_seconds() for _ in range(10)}
+    assert len(delays) > 1
 
 
 def test_running_jobs_are_not_reconciled_before_the_worker_timeout() -> None:
