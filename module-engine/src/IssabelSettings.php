@@ -70,7 +70,9 @@ class IssabelSettings
             || parse_url($cfg['general']['endpoint'], PHP_URL_USER) !== null
             || substr($cfg['general']['endpoint'], -strlen('/v1/ingest/calls')) !== '/v1/ingest/calls') { throw new \RuntimeException('SS-CFG-1004'); }
         if (!in_array($cfg['upload']['format'], ['wav', 'gzip', 'zip'], true)
-            || !in_array($cfg['archive']['format'], ['wav', 'gsm', 'mp3', 'ogg', 'opus'], true)
+            // Only the formats Staging::transcodeArchive() can actually produce:
+            // accepting mp3/ogg/opus wrote a config that failed at upload time.
+            || !in_array($cfg['archive']['format'], ['wav', 'gsm'], true)
             || !in_array($cfg['logging']['log_level'], ['DEBUG', 'INFO', 'WARNING', 'ERROR'], true)
             || !in_array($cfg['post_upload']['on_success'], ['move', 'delete', 'keep'], true)
             || $cfg['watcher']['watch_dir'] !== self::defaults()['watcher']['watch_dir']
