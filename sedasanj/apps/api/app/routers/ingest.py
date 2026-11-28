@@ -199,7 +199,7 @@ async def ingest_call(
     caller_number: Annotated[str, Form()],
     dialed_number: Annotated[str, Form()],
     started_at: Annotated[datetime, Form()],
-    ended_at: Annotated[datetime, Form()],
+    ended_at: Annotated[datetime | None, Form()] = None,
     direction: Annotated[str | None, Form()] = None,
     agent_extension: Annotated[str | None, Form()] = None,
     caller_extension: Annotated[str | None, Form(max_length=20)] = None,

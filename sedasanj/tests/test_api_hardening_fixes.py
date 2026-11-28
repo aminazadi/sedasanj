@@ -174,3 +174,38 @@ def test_request_id_pattern_rejects_injection() -> None:
     assert REQUEST_ID_PATTERN.fullmatch("req-123.abc_DEF")
     for bad in ("", "a" * 65, "x\r\nSet-Cookie: a=b", "id with space", "<script>"):
         assert not REQUEST_ID_PATTERN.fullmatch(bad), bad
+
+
+def test_module_sync_does_not_consume_the_ingest_budget(monkeypatch) -> None:
+    """Update checks run on every module page load; they must not starve uploads."""
+    import asyncio
+    from types import SimpleNamespace
+
+    from app import deps
+
+    captured: list[tuple[str, int]] = []
+
+    async def fake_enforce(bucket: str, limit: int) -> None:
+        captured.append((bucket, limit))
+
+    monkeypatch.setattr(deps.ratelimit, "enforce", fake_enforce)
+    principal = SimpleNamespace(id=uuid4(), scopes={"module:sync", "ingest:write"})
+    request = SimpleNamespace()
+
+    asyncio.run(deps._enforce_scope(request, principal, "module:sync"))
+    asyncio.run(deps._enforce_scope(request, principal, "ingest:write"))
+
+    module_bucket, ingest_bucket = captured[0][0], captured[1][0]
+    assert module_bucket == f"key-module:{principal.id}"
+    assert ingest_bucket == f"key:{principal.id}"
+    assert module_bucket != ingest_bucket
+
+
+def test_ingest_ended_at_is_optional() -> None:
+    """The engine may not know the duration at MIXMON_POST time; a 422 there lost the call."""
+    import inspect
+
+    from app.routers.ingest import ingest_call
+
+    parameter = inspect.signature(ingest_call).parameters["ended_at"]
+    assert parameter.default is None

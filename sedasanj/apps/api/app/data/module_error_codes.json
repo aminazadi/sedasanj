@@ -137,7 +137,7 @@
         "severity": "critical",
         "retryable": false,
         "title": "FreePBX callrecording patch is missing (updated by FreePBX?)",
-        "action": "Re-apply the module activation; recordings are not passing through the hook until you do."
+        "action": "Re-apply the module activation (bash /var/www/html/admin/modules/recuploader/activate.sh as root); the service logs this code at start and on every hourly diagnostics report until the patch is back, and no recording reaches the hook meanwhile."
     },
     {
         "code": "SS-AUD-1001",

@@ -1,9 +1,15 @@
+import logging
 from typing import Any
 
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
+
+# A 500 used to leave no trace at all: Starlette routes unhandled errors to the
+# handler below and nothing logged them, so production incidents were
+# undiagnosable and the client (the FreePBX module) retried the poison pill.
+logger = logging.getLogger(__name__)
 
 ERROR_STATUS: dict[str, int] = {
     "jalase_signup_disabled": status.HTTP_403_FORBIDDEN,
@@ -18,6 +24,7 @@ ERROR_STATUS: dict[str, int] = {
     "plan_not_found": status.HTTP_404_NOT_FOUND,
     "store_purchase_invalid": 422,
     "store_purchase_already_used": status.HTTP_409_CONFLICT,
+    "store_purchase_processing": status.HTTP_409_CONFLICT,
     "store_verify_unavailable": status.HTTP_503_SERVICE_UNAVAILABLE,
     "invite_invalid": 422,
     "invite_not_allowed": status.HTTP_409_CONFLICT,
@@ -254,6 +261,7 @@ def install_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(Exception)
     async def _unhandled(request: Request, exc: Exception) -> JSONResponse:
+        logger.exception("Unhandled error on %s %s", request.method, request.url.path)
         return JSONResponse(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             content=error_body("internal", "internal server error", True, _request_id(request)),

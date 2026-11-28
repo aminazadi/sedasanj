@@ -220,8 +220,13 @@ async def _enforce_scope(request: Request, principal: Principal, scope: str) -> 
     if scope not in principal.scopes:
         raise await _deny_scope(request, principal, scope)
     # Reads and writes have separate budgets so a polling CRM cannot starve call uploads.
+    # Module update checks are their own budget: they run on every module page load and
+    # poll, and they used to share the 30/min ingest bucket, so opening the admin page
+    # could make the PBX's call uploads (and its outage backlog) hit 429.
     settings = get_settings()
-    if scope.endswith(":read"):
+    if scope == "module:sync":
+        bucket, limit = f"key-module:{principal.id}", settings.rate_limit_reads_per_minute
+    elif scope.endswith(":read"):
         bucket, limit = f"key-read:{principal.id}", settings.rate_limit_reads_per_minute
     else:
         bucket, limit = f"key:{principal.id}", settings.rate_limit_uploads_per_minute
