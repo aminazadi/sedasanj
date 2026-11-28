@@ -11,6 +11,7 @@ import '../../../app/widgets/ss_toast.dart';
 import '../../../app/widgets/ss_widgets.dart';
 import '../../../core/platform/api_client.dart';
 import '../../../core/utils/format.dart';
+import '../../account/application/account_providers.dart';
 import '../../settings/application/connection_controller.dart';
 import '../../catalog/application/catalog_providers.dart';
 import '../../../core/platform/distribution.dart';
@@ -25,7 +26,7 @@ String _errorText(Object error) => error is ApiException
     ? error.message
     : 'ارتباط با سرور برقرار نشد؛ اینترنت را بررسی کنید و دوباره تلاش کنید.';
 
-/// Opens the payment page, then lets the user confirm once they are back.
+/// Opens the payment page; the bank returns to the result page, which confirms the order.
 typedef PaymentLauncher = Future<bool> Function(Uri url);
 
 Future<bool> _launch(Uri url) =>
@@ -62,11 +63,6 @@ class _PlansScreenState extends ConsumerState<PlansScreen>
     with WidgetsBindingObserver {
   bool _busy = false;
   final _pending = SecurePendingPurchaseStore();
-
-  /// While the "پرداخت انجام شد؟" dialog is open: asks the server whether the
-  /// order is paid when the user comes back from the bank page.
-  Future<void> Function()? _autoCheck;
-  bool _autoPaid = false;
 
   @override
   void initState() {
@@ -108,14 +104,24 @@ class _PlansScreenState extends ConsumerState<PlansScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _autoCheck?.call();
+    // Coming back from the bank without the result deep link (for example a
+    // cancelled page) still refreshes the numbers the person is looking at.
+    if (state == AppLifecycleState.resumed) _refreshBalance();
+  }
+
+  void _refreshBalance() {
+    ref
+      ..invalidate(usageProvider)
+      ..invalidate(personalProfileProvider)
+      ..invalidate(subscriptionProvider);
   }
 
   void _paidDone() {
     ref
       ..invalidate(usageProvider)
       ..invalidate(plansProvider)
-      ..invalidate(personalProfileProvider);
+      ..invalidate(personalProfileProvider)
+      ..invalidate(subscriptionProvider);
   }
 
   Future<void> _buy({
@@ -174,79 +180,14 @@ class _PlansScreenState extends ConsumerState<PlansScreen>
         return;
       }
       if (!mounted) return;
-      await _confirmPaid(client, created.orderId);
+      await SsToastHost.show(
+        context,
+        'پس از پرداخت، خودکار به اپ برمی‌گردید و نتیجه را می‌بینید.',
+      );
     } on Object catch (error) {
       if (mounted) await SsToastHost.show(context, _errorText(error));
     } finally {
       if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _confirmPaid(ApiClient client, String orderId) async {
-    var message = 'پرداخت هنوز تأیید نشده است.';
-    while (true) {
-      if (!mounted) return;
-      _autoPaid = false;
-      _autoCheck = () async {
-        try {
-          final status = await client.orderStatus(orderId);
-          if (status.paid && mounted && !_autoPaid) {
-            _autoPaid = true;
-            Navigator.of(context, rootNavigator: true).pop(false);
-          }
-        } on Object {
-          // The button below still lets the user check by hand.
-        }
-      };
-      final done = await showDialog<bool>(
-        context: context,
-        barrierDismissible: false,
-        builder: (context) => AlertDialog(
-          title: const Text('پرداخت انجام شد؟'),
-          content: Text(
-            '$message\nپس از پرداخت در مرورگر، به اینجا برگردید و «بررسی پرداخت» را بزنید.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('بعداً'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('بررسی پرداخت'),
-            ),
-          ],
-        ),
-      );
-      _autoCheck = null;
-      if (_autoPaid) {
-        _autoPaid = false;
-        _paidDone();
-        if (mounted) {
-          await SsToastHost.show(context, 'پرداخت تأیید شد؛ ساعت‌ها اضافه شد.');
-        }
-        return;
-      }
-      if (done != true) return;
-      try {
-        final status = await client.orderStatus(orderId);
-        if (status.paid) {
-          _paidDone();
-          if (mounted) {
-            await SsToastHost.show(
-              context,
-              'پرداخت تأیید شد؛ ساعت‌ها اضافه شد.',
-            );
-          }
-          return;
-        }
-        message = status.closed
-            ? 'این پرداخت ناموفق بود؛ دوباره تلاش کنید.'
-            : 'پرداخت هنوز تأیید نشده است.';
-        if (status.closed) return;
-      } on Object catch (error) {
-        message = _errorText(error);
-      }
     }
   }
 
@@ -281,6 +222,12 @@ class _PlansScreenState extends ConsumerState<PlansScreen>
         false;
     final plans = ref.watch(plansProvider);
     final packs = ref.watch(tokenPackagesProvider);
+    final subscription = personal
+        ? ref.watch(subscriptionProvider)
+        : const AsyncValue<SubscriptionInfo>.data(
+            SubscriptionInfo(status: 'missing'),
+          );
+    final current = subscription.value;
     final canBuy = widget.canBuy;
     return Scaffold(
       appBar: SsAppBar(title: const Text('پلن و مصرف')),
@@ -300,6 +247,28 @@ class _PlansScreenState extends ConsumerState<PlansScreen>
                 )
           else
             const _SignedOutCard(),
+          if (personal)
+            subscription.when(
+              loading: () => const SizedBox.shrink(),
+              error: (_, __) => const SizedBox.shrink(),
+              data: (s) => s.missing
+                  ? const SizedBox.shrink()
+                  : Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: _SubscriptionCard(
+                        subscription: s,
+                        canBuy: canBuy,
+                        busy: _busy,
+                        onRenew: s.canRenew && s.planCode != null
+                            ? () => _buy(
+                                planCode: s.planCode,
+                                title: 'تمدید ${s.planName ?? 'پلن'}',
+                                basePriceToman: s.renewPriceToman,
+                              )
+                            : null,
+                      ),
+                    ),
+            ),
           const SizedBox(height: 24),
           const _SectionHeading(
             title: 'پلن‌ها',
@@ -315,11 +284,17 @@ class _PlansScreenState extends ConsumerState<PlansScreen>
             data: (p) => Column(
               children: [
                 if (p.free != null)
-                  _PlanCard(plan: p.free!, busy: _busy, onChoose: null),
+                  _PlanCard(
+                    plan: p.free!,
+                    busy: _busy,
+                    current: current?.planCode == p.free!.code,
+                    onChoose: null,
+                  ),
                 for (final plan in p.plans)
                   _PlanCard(
                     plan: plan,
                     busy: _busy,
+                    current: current?.planCode == plan.code,
                     onChoose: plan.buyable && canBuy
                         ? () => _select(
                             personal: personal,
@@ -761,30 +736,155 @@ class _Figure extends StatelessWidget {
   }
 }
 
+/// The current term, its end and the fact that renewal is manual.
+class _SubscriptionCard extends StatelessWidget {
+  const _SubscriptionCard({
+    required this.subscription,
+    required this.canBuy,
+    required this.busy,
+    this.onRenew,
+  });
+
+  final SubscriptionInfo subscription;
+  final bool canBuy;
+  final bool busy;
+  final VoidCallback? onRenew;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = SsColors.of(context);
+    final end = subscription.periodEnd?.toLocal();
+    final days = subscription.daysLeft;
+    final ended =
+        subscription.status == 'expired' ||
+        subscription.status == 'canceled' ||
+        (days != null && days <= 0);
+    final needsRenewal =
+        subscription.inGrace || ended || (days != null && days <= 5);
+    final tone = switch (subscription.status) {
+      'active' || 'trialing' => colors.success,
+      'grace' => colors.warning,
+      'expired' || 'canceled' => colors.danger,
+      _ => colors.neutral,
+    };
+    final date = end == null ? null : formatJalaliDay(end);
+    final detail = subscription.inGrace
+        ? date == null
+              ? 'مهلت تمدید فعال است'
+              : 'مهلت تمدید تا $date'
+        : ended
+        ? date == null
+              ? 'دورهٔ اشتراک تمام شده است'
+              : 'دوره در $date تمام شد'
+        : [
+            if (date != null) 'پایان دوره: $date',
+            if (days != null) '${toPersianDigits('$days')} روز باقی مانده',
+          ].join(' · ');
+
+    return SsCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.event_repeat, size: 20, color: tone),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  subscription.planName ?? 'اشتراک ماهانه',
+                  style: theme.textTheme.titleSmall,
+                ),
+              ),
+              SsBadge(subscription.statusLabel, color: tone),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(detail, style: theme.textTheme.bodySmall),
+          if (subscription.cancelAtPeriodEnd)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                'اشتراک در پایان دورهٔ فعلی لغو می‌شود و تمدید نخواهد شد.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.warning,
+                ),
+              ),
+            ),
+          if (needsRenewal) ...[
+            const SizedBox(height: 8),
+            Text(
+              subscription.inGrace
+                  ? 'برای ادامهٔ استفاده، اشتراک را تمدید کنید.'
+                  : 'با پایان دوره، ساعت‌های ماهانهٔ پلن شارژ نمی‌شوند تا خودتان تمدید کنید.',
+              style: theme.textTheme.bodySmall,
+            ),
+            if (onRenew != null && canBuy) ...[
+              const SizedBox(height: 10),
+              FilledButton(
+                onPressed: busy ? null : onRenew,
+                child: Text(
+                  'تمدید یک ماه · ${formatToman(subscription.renewPriceToman)}',
+                ),
+              ),
+            ],
+          ] else
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                'تمدید خودکار ندارد؛ در پایان دوره خودتان تمدید می‌کنید.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.neutral,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class _PlanCard extends StatelessWidget {
   const _PlanCard({
     required this.plan,
     required this.busy,
+    required this.current,
     required this.onChoose,
   });
 
   final PlanInfo plan;
   final bool busy;
 
+  /// The person already has this plan; buying it again renews the term.
+  final bool current;
+
   /// Null: no buy button (the free plan, a plan that is not for sale, or iOS).
   final VoidCallback? onChoose;
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = SsColors.of(context);
     final hours = plan.monthlyHours;
     final free = plan.monthlyPriceToman == 0;
+    final perHour = !free && hours != null && hours > 0
+        ? (plan.monthlyPriceToman / hours).round()
+        : null;
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: SsCard(
-        title: plan.name,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(plan.name, style: theme.textTheme.titleMedium),
+                ),
+                if (current) const SsBadge('پلن فعلی'),
+              ],
+            ),
+            const SizedBox(height: 10),
             Row(
               children: [
                 Expanded(
@@ -809,11 +909,21 @@ class _PlanCard extends StatelessWidget {
                 ),
               ],
             ),
+            if (perHour != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  'هر ساعت حدود ${formatToman(perHour)}',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.neutral,
+                  ),
+                ),
+              ),
             if (onChoose != null) ...[
               const SizedBox(height: 14),
               FilledButton(
                 onPressed: busy ? null : onChoose,
-                child: const Text('خرید'),
+                child: Text(current ? 'تمدید یک ماه' : 'خرید'),
               ),
             ],
           ],

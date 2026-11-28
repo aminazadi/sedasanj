@@ -247,7 +247,10 @@ void main() {
       expect(find.textContaining('حدود ۱۶٫۵'), findsOneWidget);
       expect(find.textContaining('۲۸۰٬۰۰۰ تومان'), findsWidgets);
 
-      await tester.tap(find.widgetWithText(FilledButton, 'خرید'));
+      final buy = find.widgetWithText(FilledButton, 'خرید');
+      await tester.ensureVisible(buy);
+      await tester.pump();
+      await tester.tap(buy);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
       expect(fake.started, ['plan:jn_bronze']);
@@ -259,54 +262,11 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       expect(fake.paidOrders, ['o1']);
       expect(opened.single.toString(), 'https://bank.test/pay');
-      expect(find.text('پرداخت انجام شد؟'), findsOneWidget);
-
-      await tester.tap(find.text('بررسی پرداخت'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
-      expect(fake.checked, ['o1']);
-      await tester.pump(const Duration(milliseconds: 500));
       expect(find.text('پرداخت انجام شد؟'), findsNothing);
+      expect(find.textContaining('خودکار به اپ برمی‌گردید'), findsOneWidget);
       await tester.pump(const Duration(seconds: 6));
     },
   );
-  testWidgets('coming back from the bank page confirms the payment by itself', (
-    tester,
-  ) async {
-    final fake = _FakeClient();
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          usageProvider.overrideWith((ref) async => UsageInfo.fromJson(_usage)),
-          plansProvider.overrideWith(
-            (ref) => Stream.value(PlansResult.fromJson(_plans)),
-          ),
-          tokenPackagesProvider.overrideWith((ref) => Stream.value(const [])),
-          connectionControllerProvider.overrideWith(_PersonalConnected.new),
-          personalClientProvider.overrideWith((ref) async => fake),
-        ],
-        child: MaterialApp(
-          home: SsToastHost(child: PlansScreen(launcher: (url) async => true)),
-        ),
-      ),
-    );
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
-    await tester.tap(find.widgetWithText(FilledButton, 'خرید'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
-    await tester.tap(find.widgetWithText(FilledButton, 'پرداخت'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(find.text('پرداخت انجام شد؟'), findsOneWidget);
-
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(fake.checked, ['o1']);
-    expect(find.text('پرداخت انجام شد؟'), findsNothing);
-    await tester.pump(const Duration(seconds: 6));
-  });
 
   testWidgets('the iOS screen shows plans without a buy button', (
     tester,
@@ -377,14 +337,17 @@ void main() {
       // Browsing needs no account: plans and packs show, the usage card does not.
       expect(find.textContaining('۲۸۰٬۰۰۰ تومان'), findsWidgets);
       expect(find.textContaining('۱۶۰٬۰۰۰ تومان'), findsWidgets);
-      expect(find.textContaining('حدود'), findsNothing);
+      expect(find.textContaining('ساعت جلسه باقی مانده'), findsNothing);
       expect(
         find.text('برای خرید و دیدن میزان مصرف، وارد حساب شوید.'),
         findsOneWidget,
       );
 
       // Choosing is what needs the account.
-      await tester.tap(find.widgetWithText(FilledButton, 'خرید'));
+      final buy = find.widgetWithText(FilledButton, 'خرید');
+      await tester.ensureVisible(buy);
+      await tester.pump();
+      await tester.tap(buy);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.text('صفحهٔ ورود'), findsOneWidget);
