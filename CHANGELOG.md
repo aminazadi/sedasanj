@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-29 — AMINAZADI
+
+- Fixed the post-record hook dying with an uncatchable fatal on a very long call: `bin/mix-stereo.php` merges both legs in memory (two full reads plus the interleaved result) under a 768M limit, so a recording whose legs exceed ~128 MiB reached the PHP memory limit inside `Wav::read()` and the call was lost with no error code. The hook now checks the combined leg size first (`SEDA_SANJ_MAX_MERGE_BYTES`, default 134217728) and takes the existing mono fallback with `SS-HOOK-1003`, which still uploads the recording. Test: `MixStereoMemoryCapTest.php`.
+
 ## 2026-11-28 — AMINAZADI
 
 - Restricted the Issabel archive format to what the engine can actually produce: `IssabelSettings::validate()` accepted `mp3`, `ogg` and `opus`, wrote them to `config.ini`, and every later upload failed because `Staging::transcodeArchive()` only implements `wav` and `gsm`. Those values now fail with `SS-CFG-1003` at save time. Test: `IssabelArchiveFormatTest.php`.

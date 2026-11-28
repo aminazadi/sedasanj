@@ -193,6 +193,19 @@ function mixstereo_main(array $argv): int
     $mergedFrom = 'stereo';
     $trace = ['uniqueid' => $uniqueId, 'file' => basename($destination)];
     try {
+        // Wav::read() loads each leg and copies its data chunk, and the merge
+        // builds the interleaved result: past roughly 128 MiB of legs the 768M
+        // limit is reached and the hook dies with an uncatchable fatal, losing
+        // the call. Fall through to the mono mix below instead.
+        $maxMergeBytes = (int) (getenv('SEDA_SANJ_MAX_MERGE_BYTES') ?: 134217728);
+        $legBytes = (int) @filesize($in) + (int) @filesize($out);
+        if ($maxMergeBytes > 0 && $legBytes > $maxMergeBytes) {
+            throw new RuntimeException(sprintf(
+                'legs are %d bytes, over the %d byte in-memory merge limit',
+                $legBytes,
+                $maxMergeBytes
+            ));
+        }
         $left = Wav::read($in);
         $right = Wav::read($out);
         // Streams to disk: memory stays near the size of the two legs even for very long calls.
