@@ -169,8 +169,25 @@ class QueueWorker
             try {
                 $outcome = self::processJob($cfg, $job, $queue, $log);
             } catch (\Throwable $exc) {
-                $log->coded('SS-SVC-1003', "Unexpected error processing job {$job['job_id']}: {$exc->getMessage()}");
-                continue;
+                // Persist the attempt instead of leaving the job due immediately: an exception
+                // thrown mid-flight (locked DB, permissions) used to re-run every 5 s forever.
+                $attempts = (int) ($job['attempts'] ?? 0) + 1;
+                $delay = max(30, Queue::backoffSeconds($cfg, $attempts));
+                $job['attempts'] = $attempts;
+                $job['status'] = 'pending';
+                $job['last_error'] = $exc->getMessage() . ' [SS-SVC-1003]';
+                $job['last_error_code'] = 'SS-SVC-1003';
+                $job['next_attempt_epoch'] = microtime(true) + $delay;
+                try {
+                    $queue->save($job);
+                } catch (\Throwable $saveExc) {
+                    $log->coded('SS-SVC-1003', "Unexpected error processing job {$job['job_id']}: {$exc->getMessage()}; could not persist the retry ({$saveExc->getMessage()})", ['delay_s' => $delay]);
+                    break;
+                }
+                $log->coded('SS-SVC-1003', "Unexpected error processing job {$job['job_id']}: {$exc->getMessage()}; retrying in {$delay}s", ['delay_s' => $delay]);
+                // A systemic failure (DB lock, permissions) would repeat for every remaining
+                // job in this tick; stop here and let the next tick retry instead of spinning.
+                break;
             }
             if ($outcome === 'blocked' || $outcome === 'down') {
                 break;

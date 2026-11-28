@@ -70,15 +70,33 @@ function mixstereo_main(array $argv): int
     $cdrDuration = $argv[6] ?? '';
     $cdrDestination = $argv[7] ?? '';
     $fromDid = $argv[8] ?? '';
-    // Defence in depth behind the dialplan FILTER(): never trust an argument
-    // that still carries shell metacharacters or path tricks.
-    $safe = '/^[0-9A-Za-z*#+_.\-]*$/';
+    // Defence in depth behind the dialplan FILTER(): shell metacharacters are
+    // rejected outright, while benign punctuation in the metadata arguments
+    // (a SIP-URI caller ID such as sip:100@host) is scrubbed instead of
+    // aborting the hook, which used to cost the recording: no stereo file was
+    // merged and the sweeper ignored the per-leg files forever.
+    $scrub = static function (string $value): string {
+        return (string) preg_replace('/[^0-9A-Za-z*#+_.\-]/', '', $value);
+    };
+    // Shell metacharacters are still a hard reject (defence in depth behind the
+    // dialplan FILTER()); everything else is scrubbed so a SIP-URI caller ID
+    // does not cost the recording.
+    $dangerous = '/[\$`;|&<>()\\\\\'"\x00-\x20]/';
     foreach (['name' => $name, 'caller' => $caller, 'dialed' => $dialed, 'dst' => $cdrDestination, 'did' => $fromDid] as $label => $value) {
-        if (!preg_match($safe, $value) || strpos($value, '..') !== false) {
+        if (preg_match($dangerous, $value) === 1) {
             mixstereo_say('SS-HOOK-1002', "rejected unsafe {$label} argument");
             return 1;
         }
     }
+    if (strpos($name, '..') !== false) {
+        mixstereo_say('SS-HOOK-1002', 'rejected unsafe name argument');
+        return 1;
+    }
+    $name = $scrub($name);
+    $caller = $scrub($caller);
+    $dialed = $scrub($dialed);
+    $cdrDestination = $scrub($cdrDestination);
+    $fromDid = $scrub($fromDid);
     if (!preg_match('#^/[A-Za-z0-9/_.\-]+/$#', $dir) || strpos($dir, '..') !== false
         || ($uniqueId !== '' && !preg_match('/^\d+(\.\d+)?$/', $uniqueId))
         || ($cdrDuration !== '' && !preg_match('/^[0-9.]+$/', $cdrDuration))) {
@@ -95,13 +113,30 @@ function mixstereo_main(array $argv): int
         return 1;
     }
 
-    $resolveFile = static function (string $expected) use ($dir): string {
+    $resolveFile = static function (string $expected) use ($dir, $uniqueId, $scrub): string {
         if (is_file($dir . $expected)) {
             return $dir . $expected;
         }
-        $normalized = str_replace('-', '', $expected);
+        // Asterisk used the raw CALLFILENAME while the hook only receives the
+        // FILTER()ed value, so compare the scrubbed forms of both paths.
+        $normalized = $scrub($expected);
         foreach (glob($dir . '*.wav') ?: [] as $candidate) {
-            if (str_replace('-', '', basename($candidate)) === $normalized) {
+            if ($scrub(basename($candidate)) === $normalized) {
+                return $candidate;
+            }
+        }
+        // Last resort: a recording always carries the channel uniqueid.
+        if ($uniqueId !== '') {
+            $prefix = strncmp($expected, 'recv_', 5) === 0 ? 'recv_'
+                : (strncmp($expected, 'trans_', 6) === 0 ? 'trans_' : '');
+            foreach (glob($dir . $prefix . '*-' . $uniqueId . '.wav') ?: [] as $candidate) {
+                // The base file must not borrow one of the per-leg files.
+                if ($prefix === '') {
+                    $base = basename($candidate);
+                    if (strncmp($base, 'recv_', 5) === 0 || strncmp($base, 'trans_', 6) === 0) {
+                        continue;
+                    }
+                }
                 return $candidate;
             }
         }
@@ -212,6 +247,19 @@ function mixstereo_main(array $argv): int
         }
     }
 
+    // ended_at is a required ingest field. Deriving it here keeps a recording
+    // whose WAV header is unreadable and whose CDR(duration) is still empty
+    // (normal at MIXMON_POST time) from being rejected with a 422 and moved to
+    // failed/, which used to lose the call permanently.
+    $endedIso = null;
+    if ($startIso !== null) {
+        $startEpoch = strtotime($startIso);
+        if ($startEpoch !== false) {
+            $durationSeconds = is_numeric($durationFile) ? max(0.0, (float) $durationFile) : 0.0;
+            $endedIso = gmdate('Y-m-d\TH:i:s\Z', $startEpoch + (int) round($durationSeconds));
+        }
+    }
+
     $args = ['--file', $destination];
     if ($uniqueId !== '') {
         $args = array_merge($args, ['--uniqueid', $uniqueId]);
@@ -249,6 +297,7 @@ function mixstereo_main(array $argv): int
         'dst_label' => $dialedLabel,
         'pbx_evidence' => $pbxEvidence,
         'start_time' => $startIso,
+        'ended_at' => $endedIso,
         'duration_seconds' => $durationFile,
         'direction' => $direction,
         'source_filename' => basename($destination),

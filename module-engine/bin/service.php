@@ -24,6 +24,7 @@ require __DIR__ . '/../autoload.php';
 
 use Engine\Config;
 use Engine\ConfigError;
+use Engine\CorePatch;
 use Engine\Logger;
 use Engine\MissedCallPoller;
 use Engine\Queue;
@@ -112,6 +113,32 @@ function service_main(array $argv): int
     $log->info("Voicemail sweeper loop started, enabled=" . (empty($cfg['voicemail']['enabled']) ? 'false' : 'true') . " interval={$voicemailIntervalSeconds}s");
     $log->info("Missed-call poller started, enabled=" . (empty($cfg['missed_calls']['enabled']) ? 'false' : 'true') . " interval={$missedCallsIntervalSeconds}s");
 
+    // The upload path depends on the FreePBX callrecording patch and the
+    // managed MixMonitor globals. Both are reverted silently by a module or
+    // distro update, so report the drift instead of losing every recording
+    // with only a debug line. A host that was never provisioned (Issabel or a
+    // fresh GUI install) has neither marker; that is not drift.
+    $reportHookState = function () use ($cfg, $log): void {
+        try {
+            $hook = CorePatch::check($cfg);
+        } catch (\Throwable $exc) {
+            $log->warning('Could not check the callrecording hook: ' . $exc->getMessage());
+            return;
+        }
+        if ($hook['ok']) {
+            return;
+        }
+        if ($hook['patch'] === 'unknown' && $hook['globals'] === 'missing') {
+            $log->info('Callrecording hook is not provisioned on this host: ' . CorePatch::describe($hook));
+            return;
+        }
+        $log->coded('SS-HOOK-1005', 'Callrecording hook is not active: ' . CorePatch::describe($hook), [
+            'patch' => $hook['patch'],
+            'globals' => $hook['globals'],
+        ]);
+    };
+    $reportHookState();
+
     while (!$GLOBALS['aru_stop']) {
         $now = microtime(true);
 
@@ -162,6 +189,7 @@ function service_main(array $argv): int
             try {
                 require_once __DIR__ . '/doctor.php';
                 $report = doctor_run($cfg, false);
+                $reportHookState();
                 $log->info('Diagnostics: ' . ($report['ok'] ? 'all required checks passed' : $report['failed'] . ' required check(s) failed'), ['failed' => $report['failed']]);
                 doctor_report($cfg, $report);
             } catch (\Throwable $exc) {

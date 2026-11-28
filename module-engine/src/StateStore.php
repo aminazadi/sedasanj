@@ -301,9 +301,29 @@ class JsonStateStore implements StateStoreInterface
 
     private function save(array $data): void
     {
-        $tmp = $this->path . '.tmp';
-        file_put_contents($tmp, json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
-        rename($tmp, $this->path);
+        $encoded = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+        if ($encoded === false) {
+            throw new \RuntimeException('Could not encode the state store');
+        }
+        // Unique temp name: a fixed `.tmp` lets two writers truncate each
+        // other, and the old code ignored both write and rename failures, so
+        // a full disk silently produced an empty or stale state file.
+        $tmp = $this->path . '.tmp.' . bin2hex(random_bytes(6));
+        $handle = @fopen($tmp, 'wb');
+        if ($handle === false) {
+            throw new \RuntimeException('Could not open a temporary state file next to ' . $this->path);
+        }
+        $written = fwrite($handle, $encoded);
+        $flushed = fflush($handle);
+        fclose($handle);
+        if ($written !== strlen($encoded) || $flushed === false) {
+            @unlink($tmp);
+            throw new \RuntimeException('Could not write the state store to ' . $this->path);
+        }
+        if (!@rename($tmp, $this->path)) {
+            @unlink($tmp);
+            throw new \RuntimeException('Could not atomically replace the state store at ' . $this->path);
+        }
     }
 
     public function get(string $filepath): ?array

@@ -311,11 +311,38 @@ echo "==> Refreshing MixMonitor globals (the module's one recording path -"
 echo "    MONITOR_REC_OPTION/MIXMON_POST via bin/mix-stereo.php) -"
 echo "    module install() skips this once the marker block already"
 echo "    exists, so it's done explicitly here to pick up any changes"
-if [ -f "$GLOBALS_FILE" ] && grep -qF "$MIXMON_MARKER_BEGIN" "$GLOBALS_FILE"; then
-  remove_block "$GLOBALS_FILE" "$MIXMON_MARKER_BEGIN" "$MIXMON_MARKER_END" || true
+if [ -f "$GLOBALS_FILE" ]; then
+  GLOBALS_BACKUP="${GLOBALS_FILE}.recuploader-backup.$(date +%Y%m%d%H%M%S)"
+  if cp -a "$GLOBALS_FILE" "$GLOBALS_BACKUP"; then
+    echo "    Backup: $GLOBALS_BACKUP"
+  else
+    echo "ERROR: could not back up $GLOBALS_FILE - refusing to edit it" >&2
+    exit 1
+  fi
 fi
 if [ -f "$MODULE_DIR/dialplan/globals-custom-mixmon.conf" ]; then
-  { echo; cat "$MODULE_DIR/dialplan/globals-custom-mixmon.conf"; } >> "$GLOBALS_FILE"
+  # Rewrite in one atomic step: the previous remove-then-append sequence left
+  # the PBX with no recording hook at all if it was interrupted (or on ENOSPC)
+  # and duplicated the block when BEGIN was present without END.
+  GLOBALS_TMP="$(mktemp "${GLOBALS_FILE}.XXXXXX")" || {
+    echo "ERROR: cannot create a temporary file next to $GLOBALS_FILE" >&2
+    exit 1
+  }
+  if [ -f "$GLOBALS_FILE" ]; then
+    awk -v begin="$MIXMON_MARKER_BEGIN" -v end="$MIXMON_MARKER_END" '
+      index($0, begin) { skip = 1 }
+      !skip { print }
+      skip && index($0, end) { skip = 0 }
+    ' "$GLOBALS_FILE" > "$GLOBALS_TMP"
+    chmod --reference="$GLOBALS_FILE" "$GLOBALS_TMP" 2>/dev/null || true
+    chown --reference="$GLOBALS_FILE" "$GLOBALS_TMP" 2>/dev/null || true
+  fi
+  { echo; cat "$MODULE_DIR/dialplan/globals-custom-mixmon.conf"; } >> "$GLOBALS_TMP"
+  if ! mv -f "$GLOBALS_TMP" "$GLOBALS_FILE"; then
+    rm -f "$GLOBALS_TMP"
+    echo "ERROR: could not replace $GLOBALS_FILE" >&2
+    exit 1
+  fi
 fi
 
 echo "==> Applying verified FreePBX callrecording fixture patch"

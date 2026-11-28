@@ -164,6 +164,8 @@ class SqliteQueue implements QueueInterface
                 status TEXT NOT NULL DEFAULT 'pending',
                 next_attempt_epoch REAL NOT NULL,
                 last_error TEXT,
+                last_error_code TEXT,
+                metadata_deadline_epoch REAL,
                 created_epoch REAL NOT NULL
             )
         SQL);
@@ -171,6 +173,14 @@ class SqliteQueue implements QueueInterface
         $names = array_column($columns, 'name');
         if (!in_array('status', $names, true)) {
             $this->pdo->exec("ALTER TABLE jobs ADD COLUMN status TEXT NOT NULL DEFAULT 'pending'");
+        }
+        // Persisted so the metadata grace deadline is not recomputed from "now" on every
+        // attempt (which made SS-UPL-1004 retry forever) and so the GUI can show the last code.
+        if (!in_array('last_error_code', $names, true)) {
+            $this->pdo->exec('ALTER TABLE jobs ADD COLUMN last_error_code TEXT');
+        }
+        if (!in_array('metadata_deadline_epoch', $names, true)) {
+            $this->pdo->exec('ALTER TABLE jobs ADD COLUMN metadata_deadline_epoch REAL');
         }
         $this->pdo->exec('CREATE INDEX IF NOT EXISTS idx_jobs_next_attempt ON jobs(next_attempt_epoch)');
     }
@@ -181,16 +191,23 @@ class SqliteQueue implements QueueInterface
             mkdir($this->spoolDir, 0755, true);
         }
         $jobId = Queue::jobId($filepath, $metadata);
+        $existing = $this->get($jobId);
+        $now = microtime(true);
+        // Re-spooling must not reset the retry budget: the sweeper and the hook can both
+        // spool the same recording, and resetting attempts defeated max_retries/backoff.
+        $blocked = is_array($existing) && strncmp((string) ($existing['status'] ?? ''), 'blocked_', 8) === 0;
         $job = [
             'job_id' => $jobId,
             'filepath' => realpath($filepath) ?: $filepath,
             'archive_path' => $archivePath ? (realpath($archivePath) ?: $archivePath) : null,
             'metadata' => $metadata,
-            'attempts' => 0,
-            'status' => 'pending',
-            'next_attempt_epoch' => microtime(true),
+            'attempts' => (int) ($existing['attempts'] ?? 0),
+            'status' => $blocked ? (string) $existing['status'] : 'pending',
+            'next_attempt_epoch' => $blocked ? (float) $existing['next_attempt_epoch'] : $now,
             'last_error' => $errorMessage,
-            'created_epoch' => microtime(true),
+            'last_error_code' => $existing['last_error_code'] ?? null,
+            'metadata_deadline_epoch' => $existing['metadata_deadline_epoch'] ?? null,
+            'created_epoch' => (float) ($existing['created_epoch'] ?? $now),
         ];
         $this->save($job);
         return $jobId;
@@ -226,15 +243,17 @@ class SqliteQueue implements QueueInterface
             'status' => $job['status'] ?? 'pending',
             'next_attempt' => $job['next_attempt_epoch'] ?? microtime(true),
             'last_error' => $job['last_error'] ?? null,
+            'last_error_code' => $job['last_error_code'] ?? null,
+            'metadata_deadline' => $job['metadata_deadline_epoch'] ?? null,
             'created' => $job['created_epoch'] ?? microtime(true),
         ];
         $this->pdo->beginTransaction();
         try {
             $insert = $this->pdo->prepare(<<<SQL
                 INSERT OR IGNORE INTO jobs
-                    (job_id, filepath, archive_path, metadata, attempts, status, next_attempt_epoch, last_error, created_epoch)
+                    (job_id, filepath, archive_path, metadata, attempts, status, next_attempt_epoch, last_error, last_error_code, metadata_deadline_epoch, created_epoch)
                 VALUES
-                    (:job_id, :filepath, :archive_path, :metadata, :attempts, :status, :next_attempt, :last_error, :created)
+                    (:job_id, :filepath, :archive_path, :metadata, :attempts, :status, :next_attempt, :last_error, :last_error_code, :metadata_deadline, :created)
 SQL);
             $insert->execute($params);
             $update = $this->pdo->prepare(<<<SQL
@@ -245,7 +264,9 @@ SQL);
                     attempts = :attempts,
                     status = :status,
                     next_attempt_epoch = :next_attempt,
-                    last_error = :last_error
+                    last_error = :last_error,
+                    last_error_code = :last_error_code,
+                    metadata_deadline_epoch = :metadata_deadline
                 WHERE job_id = :job_id
 SQL);
             $update->execute([
@@ -257,6 +278,8 @@ SQL);
                 'status' => $params['status'],
                 'next_attempt' => $params['next_attempt'],
                 'last_error' => $params['last_error'],
+                'last_error_code' => $params['last_error_code'],
+                'metadata_deadline' => $params['metadata_deadline'],
             ]);
             $this->pdo->commit();
         } catch (\Throwable $exc) {
@@ -284,6 +307,8 @@ SQL);
             'status' => $row['status'] ?? 'pending',
             'next_attempt_epoch' => (float) $row['next_attempt_epoch'],
             'last_error' => $row['last_error'],
+            'last_error_code' => $row['last_error_code'] ?? null,
+            'metadata_deadline_epoch' => isset($row['metadata_deadline_epoch']) ? (float) $row['metadata_deadline_epoch'] : null,
             'created_epoch' => (float) $row['created_epoch'],
         ];
     }
@@ -314,16 +339,20 @@ class JsonQueue implements QueueInterface
             mkdir($this->spoolDir, 0755, true);
         }
         $jobId = Queue::jobId($filepath, $metadata);
+        $existing = $this->get($jobId);
+        $blocked = is_array($existing) && strncmp((string) ($existing['status'] ?? ''), 'blocked_', 8) === 0;
         $job = [
             'job_id' => $jobId,
             'filepath' => realpath($filepath) ?: $filepath,
             'archive_path' => $archivePath ? (realpath($archivePath) ?: $archivePath) : null,
             'metadata' => $metadata,
-            'attempts' => 0,
-            'status' => 'pending',
-            'next_attempt_epoch' => microtime(true),
+            'attempts' => (int) ($existing['attempts'] ?? 0),
+            'status' => $blocked ? (string) $existing['status'] : 'pending',
+            'next_attempt_epoch' => $blocked ? (float) $existing['next_attempt_epoch'] : microtime(true),
             'last_error' => $errorMessage,
-            'created_epoch' => microtime(true),
+            'last_error_code' => $existing['last_error_code'] ?? null,
+            'metadata_deadline_epoch' => $existing['metadata_deadline_epoch'] ?? null,
+            'created_epoch' => (float) ($existing['created_epoch'] ?? microtime(true)),
         ];
         $this->save($job);
         return $jobId;

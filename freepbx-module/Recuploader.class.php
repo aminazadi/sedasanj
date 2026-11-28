@@ -283,7 +283,13 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 		}
 		@unlink(self::UPDATE_HELPER);
 		$this->shell('rm -rf ' . escapeshellarg(self::UPDATE_ROOT_DIR) . ' 2>&1');
-		$this->removeMixmonGlobals();
+		try {
+			$this->removeMixmonGlobals();
+		} catch (\Throwable $exc) {
+			// Never abort an uninstall because the globals file cannot be read
+			// or written; the file is left untouched, which is the safe outcome.
+			error_log('recuploader: ' . $exc->getMessage());
+		}
 		$this->reloadDialplan();
 		$this->shell('rm -rf ' . escapeshellarg(self::BIN_DIR) . ' 2>&1');
 		// Config, state, spool and logs are deliberately left in place so a
@@ -2147,26 +2153,74 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 		if ($shipped === '' || strpos($shipped, self::MIXMON_BEGIN) !== 0 || strpos($shipped, self::MIXMON_END) === false) {
 			throw new \RuntimeException('The bundled MixMonitor globals block is missing or malformed.');
 		}
-		$existing = file_exists(self::GLOBALS_FILE) ? file_get_contents(self::GLOBALS_FILE) : '';
+		$existing = $this->readGlobalsFile();
 		$pattern = '/\n?' . preg_quote(self::MIXMON_BEGIN, '/') . '.*?' . preg_quote(self::MIXMON_END, '/') . '\n?/s';
 		if (preg_match($pattern, $existing, $match) === 1 && trim($match[0]) === $shipped) {
 			return; // already current
 		}
 		$stripped = preg_replace($pattern, "\n", $existing);
-		if (@file_put_contents(self::GLOBALS_FILE, rtrim($stripped) . "\n\n" . $shipped . "\n") === false) {
-			error_log('recuploader: failed to write ' . self::GLOBALS_FILE . ' - check ownership/permissions');
+		if ($stripped === null) {
+			throw new \RuntimeException('Could not rewrite the managed block in ' . self::GLOBALS_FILE);
 		}
+		$this->writeGlobalsFile(rtrim($stripped) . "\n\n" . $shipped . "\n");
 	}
 
 	protected function removeMixmonGlobals() {
 		if (!file_exists(self::GLOBALS_FILE)) {
 			return;
 		}
-		$existing = file_get_contents(self::GLOBALS_FILE);
+		$existing = $this->readGlobalsFile();
 		$pattern = '/\n?' . preg_quote(self::MIXMON_BEGIN, '/') . '.*?' . preg_quote(self::MIXMON_END, '/') . '\n?/s';
+		if (preg_match($pattern, $existing) !== 1) {
+			return; // nothing of ours in the file
+		}
 		$updated = preg_replace($pattern, "\n", $existing);
-		if (@file_put_contents(self::GLOBALS_FILE, $updated) === false) {
-			error_log('recuploader: failed to write ' . self::GLOBALS_FILE . ' - check ownership/permissions');
+		if ($updated === null) {
+			throw new \RuntimeException('Could not rewrite the managed block in ' . self::GLOBALS_FILE);
+		}
+		$this->writeGlobalsFile($updated);
+	}
+
+	/**
+	 * Reads globals_custom.conf, distinguishing "absent" from "unreadable".
+	 * A false file_get_contents used to be treated as an empty file, which
+	 * rewrote the file with only our block (or emptied it on uninstall) and
+	 * destroyed every other custom global on the PBX.
+	 */
+	protected function readGlobalsFile() {
+		if (!file_exists(self::GLOBALS_FILE)) {
+			return '';
+		}
+		$existing = @file_get_contents(self::GLOBALS_FILE);
+		if ($existing === false) {
+			throw new \RuntimeException('Could not read ' . self::GLOBALS_FILE . ' - refusing to overwrite it');
+		}
+		return $existing;
+	}
+
+	/**
+	 * Atomic write in the same directory, preserving the owner, group and mode
+	 * of the current file. A plain file_put_contents can leave a truncated
+	 * globals file (and a root-owned one, which FreePBX can no longer write).
+	 */
+	protected function writeGlobalsFile($content) {
+		$target = self::GLOBALS_FILE;
+		$dir = dirname($target);
+		$owner = file_exists($target) ? @fileowner($target) : false;
+		$group = file_exists($target) ? @filegroup($target) : false;
+		$mode = file_exists($target) ? (@fileperms($target) & 0777) : 0644;
+		$temporary = $target . '.recuploader.' . getmypid() . '.tmp';
+		if (@file_put_contents($temporary, $content, LOCK_EX) === false) {
+			throw new \RuntimeException('Could not write a temporary copy of ' . $target);
+		}
+		if ($owner !== false && $group !== false) {
+			@chown($temporary, $owner);
+			@chgrp($temporary, $group);
+		}
+		@chmod($temporary, $mode);
+		if (!@rename($temporary, $target)) {
+			@unlink($temporary);
+			throw new \RuntimeException('Could not atomically replace ' . $target);
 		}
 	}
 

@@ -61,6 +61,30 @@ function doctor_run(array $cfg, bool $network): array
         $add('storage', 'State storage backend', 'fail', $exc->getMessage(), 'SS-SVC-1002');
     }
 
+    // FreePBX hook: the callrecording patch and the managed MixMonitor globals
+    // are outside this engine and are reverted automatically by module or
+    // distro updates, which stops every recording without any other symptom.
+    try {
+        $hook = Engine\CorePatch::check($cfg);
+        $unprovisioned = $hook['patch'] === 'unknown' && $hook['globals'] === 'missing';
+        $add(
+            'core_patch',
+            'FreePBX callrecording patch',
+            $hook['patch'] === 'ok' ? 'ok' : ($unprovisioned ? 'warn' : 'fail'),
+            $hook['patch_detail'],
+            'SS-HOOK-1005'
+        );
+        $add(
+            'mixmon_globals',
+            'MixMonitor globals',
+            $hook['globals'] === 'ok' ? 'ok' : ($unprovisioned ? 'warn' : 'fail'),
+            $hook['globals_detail'],
+            'SS-HOOK-1005'
+        );
+    } catch (\Throwable $exc) {
+        $add('core_patch', 'FreePBX callrecording patch', 'warn', $exc->getMessage(), 'SS-HOOK-1005');
+    }
+
     // Queue summary
     $summary = ['pending' => 0, 'blocked_credit' => 0, 'blocked_config' => 0, 'failed' => 0, 'oldest_pending_age_s' => 0];
     try {
