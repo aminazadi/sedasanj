@@ -428,3 +428,48 @@ async def test_the_document_library_lists_documents_with_their_meeting(
     assert item["meeting_id"] == str(meeting.meeting_id)
     assert "meeting_title" in item
     assert item["output_type"] == "minutes"
+
+
+async def test_sessions_list_the_phone_in_hand_and_revoke_another(
+    created: list[UUID],
+) -> None:
+    tenant_id, user_id = await personal(created)
+    async with db.session_scope(staff=True) as session:
+        current = ApiKey(
+            tenant_id=tenant_id,
+            user_id=user_id,
+            kind="mobile",
+            key_hash="first-phone",
+            key_prefix="jn_first",
+            label="این گوشی",
+            scopes=["meetings:write"],
+        )
+        session.add(current)
+        other = ApiKey(
+            tenant_id=tenant_id,
+            user_id=user_id,
+            kind="mobile",
+            key_hash="second-phone",
+            key_prefix="jn_second",
+            label="گوشی دوم",
+            scopes=["meetings:write"],
+        )
+        session.add(other)
+        await session.commit()
+        current_id, other_id = current.id, other.id
+    me = SimpleNamespace(
+        tenant_id=tenant_id, user_id=user_id, id=current_id, kind="mobile", role="user"
+    )
+    listing = await jalase_negar_app.list_sessions(me)  # type: ignore[arg-type]
+    by_id = {item["id"]: item for item in listing["items"]}
+    assert by_id[str(current_id)]["current"] is True
+    assert by_id[str(other_id)]["current"] is False
+    assert by_id[str(other_id)]["label"] == "گوشی دوم"
+
+    await jalase_negar_app.revoke_session(other_id, me)  # type: ignore[arg-type]
+    after = await jalase_negar_app.list_sessions(me)  # type: ignore[arg-type]
+    assert [item["id"] for item in after["items"]] == [str(current_id)]
+
+    with pytest.raises(ApiError) as unknown:
+        await jalase_negar_app.revoke_session(uuid4(), me)  # type: ignore[arg-type]
+    assert unknown.value.code == "not_found"

@@ -60,3 +60,14 @@ final usageHistoryProvider = FutureProvider.autoDispose
             onTimeout: () => throw StateError('usage_history_timeout'),
           );
     });
+
+/// Phones currently signed in to this account.
+final sessionsProvider = FutureProvider.autoDispose<List<DeviceSession>>((
+  ref,
+) async {
+  final client = await ref.watch(personalClientProvider.future);
+  return client.sessions().timeout(
+    const Duration(seconds: 20),
+    onTimeout: () => throw StateError('sessions_timeout'),
+  );
+});

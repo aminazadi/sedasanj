@@ -808,6 +808,29 @@ class ApiClient implements MeetingUploadApi, SpeakerSyncApi {
     }
   }
 
+  /// Phones signed in to this account; revoking the current one signs it out.
+  Future<List<DeviceSession>> sessions() async {
+    try {
+      final res = await _dio.get<Map<String, dynamic>>(
+        '/v1/jalase-negar/me/sessions',
+      );
+      return [
+        for (final raw in (res.data!['items'] as List? ?? const []))
+          DeviceSession.fromJson(raw as Map<String, dynamic>),
+      ];
+    } on DioException catch (e) {
+      throw mapMessageError(e);
+    }
+  }
+
+  Future<void> revokeSession(String sessionId) async {
+    try {
+      await _dio.delete<void>('/v1/jalase-negar/me/sessions/$sessionId');
+    } on DioException catch (e) {
+      throw mapMessageError(e);
+    }
+  }
+
   /// Public plans from the catalogue (no sign-in needed).
   Future<PlansResult> plans() async {
     try {

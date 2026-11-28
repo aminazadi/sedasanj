@@ -210,6 +210,60 @@ async def auth_logout(principal: MeetingsKeyDep) -> None:
         )
 
 
+@router.get("/me/sessions")
+async def list_sessions(principal: MeetingsKeyDep) -> dict[str, object]:
+    """Phones signed in to this personal account, newest activity first."""
+    assert principal.tenant_id is not None and principal.user_id is not None
+    async with control_session_scope() as session:
+        rows = (
+            await session.execute(
+                select(ApiKey)
+                .where(
+                    ApiKey.tenant_id == principal.tenant_id,
+                    ApiKey.user_id == principal.user_id,
+                    ApiKey.kind == "mobile",
+                    ApiKey.revoked_at.is_(None),
+                )
+                .order_by(ApiKey.last_used_at.desc().nulls_last(), ApiKey.created_at.desc())
+            )
+        ).scalars()
+        items = [
+            {
+                "id": str(row.id),
+                "label": row.label,
+                "prefix": row.key_prefix,
+                "created_at": row.created_at,
+                "last_used_at": row.last_used_at,
+                "current": row.id == principal.id,
+            }
+            for row in rows
+        ]
+    return {"items": items}
+
+
+@router.delete("/me/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def revoke_session(
+    session_id: UUID, principal: MeetingsKeyDep
+) -> None:
+    """Sign one phone out. Revoking the current one ends this session too."""
+    assert principal.tenant_id is not None and principal.user_id is not None
+    async with control_session_scope() as session:
+        key = (
+            await session.execute(
+                select(ApiKey).where(
+                    ApiKey.id == session_id,
+                    ApiKey.tenant_id == principal.tenant_id,
+                    ApiKey.user_id == principal.user_id,
+                    ApiKey.kind == "mobile",
+                    ApiKey.revoked_at.is_(None),
+                )
+            )
+        ).scalar_one_or_none()
+        if key is None:
+            raise ApiError("not_found", "این دستگاه پیدا نشد یا قبلاً خارج شده است.")
+        key.revoked_at = datetime.now(UTC)
+
+
 @router.get("/me")
 async def me(principal: MeetingsKeyDep) -> dict[str, object]:
     assert principal.tenant_id is not None and principal.user_id is not None

@@ -217,6 +217,13 @@ class _SignedInAccount extends ConsumerWidget {
             onTap: () => context.push('/account/usage'),
           ),
           _Tile(
+            icon: Icons.devices_outlined,
+            title: 'دستگاه‌های واردشده',
+            subtitle:
+                'گوشی‌هایی که به این حساب وارد شده‌اند؛ دستگاه گم‌شده را خارج کنید.',
+            onTap: () => context.push('/account/devices'),
+          ),
+          _Tile(
             icon: Icons.workspace_premium_outlined,
             title: 'تمدید و خرید ساعت',
             subtitle: 'پلن‌ها، ساعت اضافه و قیمت هر ساعت.',

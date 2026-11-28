@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../features/account/presentation/account_screen.dart';
+import '../features/account/presentation/devices_screen.dart';
 import '../features/account/presentation/credit_grants_screen.dart';
 import '../features/account/presentation/order_receipt_screen.dart';
 import '../features/account/presentation/orders_screen.dart';
@@ -100,6 +101,10 @@ final routerProvider = Provider<GoRouter>((ref) {
               GoRoute(
                 path: 'usage',
                 builder: (context, state) => const UsageHistoryScreen(),
+              ),
+              GoRoute(
+                path: 'devices',
+                builder: (context, state) => const DevicesScreen(),
               ),
               GoRoute(
                 path: 'orders',

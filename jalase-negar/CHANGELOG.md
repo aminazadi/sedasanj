@@ -1,5 +1,7 @@
 ## 2026-11-29 — AMINAZADI
 
+- The account hub now lists «دستگاه‌های واردشده»: every phone signed in to the personal account with its last use time, «این دستگاه» on the one in hand, and a confirmed «خروج» for the rest (`lib/features/account/presentation/devices_screen.dart`, `GET/DELETE /v1/jalase-negar/me/sessions`). A lost phone can be signed out without changing the number. Test: `test/devices_test.dart`; `flutter analyze` shows only the two known info notes. NOT checked on a phone.
+
 - «پلن و مصرف» can stop the next renewal: «لغو تمدید در پایان دوره» asks for confirmation and explains that the current hours stay usable, and «فعال‌کردن دوبارهٔ تمدید» undoes it (`plans_screen.dart`, `cancelSubscription`/`resumeSubscription` in `lib/core/platform/api_client.dart`). Tests: `test/billing_test.dart` (10 pass); `flutter analyze` shows only the two known info notes. NOT checked on a phone.
 - Added «کتابخانهٔ اسناد»: every document of the account across meetings, searchable by meeting title, with its type, Jalali date and status, opening the same reader/share/edit screen as the meeting tab. Reached from the account hub and the side menu (`lib/features/documents/presentation/document_library_screen.dart`, `application/library_providers.dart`, route `/documents`, `LibraryDocument`/`DocumentsLibraryPage` in `lib/core/platform/api_client.dart`). Tests: `test/document_library_test.dart` (2 pass); related account, credit, navigation and tour tests 14 pass; `flutter analyze` shows only the two known info notes. NOT checked on a phone.
 

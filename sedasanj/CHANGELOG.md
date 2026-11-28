@@ -1,5 +1,7 @@
 ## 2026-11-29 — AMINAZADI
 
+- Personal accounts can list and revoke their signed-in phones: `GET /v1/jalase-negar/me/sessions` returns each mobile key with its label, prefix, creation and last-use time and whether it is the caller, and `DELETE /v1/jalase-negar/me/sessions/{id}` revokes another phone of the same user (404 for an unknown or already revoked one). Test: the flow file's session test (12 pass); ruff and mypy pass. Not deployed.
+
 - Added migration `0167_pipeline_retention_indexes`: `idx_jobs_call_kind_created` on `jobs (call_id, kind, created_at DESC)`. `_latest_job`/`mark_job`/`handle_failure` resolve the newest job of a kind per call, and the only existing call_id+kind index was partial on `queued`/`failed_retryable`, so every lookup for a finished call scanned that tenant's terminal jobs — up to 200 calls per 30 s reconciliation sweep. Schema-only; not applied to a database here.
 
 - Personal accounts can stop the next manual renewal without losing the paid term: `POST /v1/jalase-negar/subscription/cancel` sets `cancel_at_period_end`, `/subscription/resume` clears it, and `GET /subscription` already reports the flag. Test: `test_canceling_stops_the_next_renewal_but_keeps_the_term` (11 pass in the flow file); ruff and mypy pass. Not deployed.

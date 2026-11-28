@@ -541,6 +541,40 @@ class CreditGrants {
   final List<CreditGrantInfo> items;
 }
 
+class DeviceSession {
+  const DeviceSession({
+    required this.id,
+    required this.label,
+    required this.prefix,
+    required this.createdAt,
+    required this.lastUsedAt,
+    required this.current,
+  });
+
+  factory DeviceSession.fromJson(Map<String, dynamic> json) => DeviceSession(
+    id: json['id'] as String,
+    label: (json['label'] as String?)?.trim(),
+    prefix: json['prefix'] as String? ?? '',
+    createdAt: json['created_at'] is String
+        ? DateTime.tryParse(json['created_at'] as String)
+        : null,
+    lastUsedAt: json['last_used_at'] is String
+        ? DateTime.tryParse(json['last_used_at'] as String)
+        : null,
+    current: json['current'] == true,
+  );
+
+  final String id;
+  final String? label;
+  final String prefix;
+  final DateTime? createdAt;
+  final DateTime? lastUsedAt;
+  final bool current;
+
+  String get title =>
+      (label == null || label!.isEmpty) ? 'دستگاه بدون نام' : label!;
+}
+
 class BadgeInfo {
   const BadgeInfo({
     required this.code,
