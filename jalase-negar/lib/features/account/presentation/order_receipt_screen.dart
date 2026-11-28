@@ -1,5 +1,9 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../app/theme.dart';
@@ -297,13 +301,54 @@ class _PaymentCard extends StatelessWidget {
   }
 }
 
-class _InvoiceCard extends StatelessWidget {
+class _InvoiceCard extends ConsumerStatefulWidget {
   const _InvoiceCard({required this.invoice});
 
   final InvoiceInfo invoice;
 
   @override
+  ConsumerState<_InvoiceCard> createState() => _InvoiceCardState();
+}
+
+class _InvoiceCardState extends ConsumerState<_InvoiceCard> {
+  var _downloading = false;
+
+  Future<void> _download() async {
+    if (_downloading) return;
+    setState(() => _downloading = true);
+    try {
+      final client = await ref.read(personalClientProvider.future);
+      final bytes = await client.invoicePdf(widget.invoice.id);
+      final dir = await getTemporaryDirectory();
+      final safe = widget.invoice.number.replaceAll(
+        RegExp('[^A-Za-z0-9._-]'),
+        '-',
+      );
+      final file = File('${dir.path}/$safe.pdf');
+      await file.writeAsBytes(bytes, flush: true);
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(file.path, mimeType: 'application/pdf')],
+          title: 'فاکتور ${widget.invoice.number}',
+        ),
+      );
+    } on Object catch (e) {
+      if (mounted) {
+        await SsToastHost.show(
+          context,
+          e is ApiException
+              ? e.message
+              : 'دریافت فاکتور ممکن نشد؛ اینترنت را بررسی کنید و دوباره تلاش کنید.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _downloading = false);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final invoice = widget.invoice;
     return SsCard(
       title: 'فاکتور',
       child: Column(
@@ -322,6 +367,23 @@ class _InvoiceCard extends StatelessWidget {
           _Row(
             label: 'مالیات (${toPersianDigits('${invoice.taxPercent}')}٪)',
             value: formatToman(invoice.taxToman),
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: _downloading ? null : _download,
+              icon: _downloading
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.download_outlined),
+              label: Text(
+                _downloading ? 'در حال آماده‌سازی…' : 'دانلود فاکتور PDF',
+              ),
+            ),
           ),
         ],
       ),

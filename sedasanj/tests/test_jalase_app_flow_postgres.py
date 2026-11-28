@@ -225,6 +225,15 @@ async def test_the_order_list_and_receipt_carry_the_invoice_and_tax(
     assert invoice["tax_toman"] == receipt["tax_toman"]
     assert invoice["amount_toman"] == receipt["amount_toman"]
 
+    pdf = await jalase_negar_app.invoice_document(UUID(invoice["id"]), buyer)  # type: ignore[arg-type]
+    assert pdf.media_type == "application/pdf"
+    assert pdf.body.startswith(b"%PDF")
+    assert "no-store" in pdf.headers["cache-control"]
+
+    with pytest.raises(ApiError) as missing:
+        await jalase_negar_app.invoice_document(uuid4(), buyer)  # type: ignore[arg-type]
+    assert missing.value.code == "not_found"
+
 
 async def test_the_subscription_view_offers_a_manual_monthly_renewal(
     created: list[UUID],

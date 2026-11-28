@@ -953,6 +953,22 @@ class ApiClient implements MeetingUploadApi, SpeakerSyncApi {
     }
   }
 
+  /// The invoice PDF bytes; the server marks them private and never cached.
+  Future<List<int>> invoicePdf(String invoiceId) async {
+    try {
+      final res = await _dio.get<List<int>>(
+        '/v1/jalase-negar/invoices/$invoiceId/pdf',
+        options: Options(
+          responseType: ResponseType.bytes,
+          receiveTimeout: const Duration(minutes: 2),
+        ),
+      );
+      return res.data!;
+    } on DioException catch (e) {
+      throw _bytesError(e);
+    }
+  }
+
   /// Gateways that can take this amount right now, so checkout can offer a
   /// real choice instead of relying on the server's default.
   Future<List<PaymentMethodInfo>> paymentMethods({int? amountToman}) async {

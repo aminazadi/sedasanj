@@ -45,6 +45,7 @@ from app.services import (
     document_docx,
     document_pdf,
     entitlements,
+    invoice_pdf,
     jalase_accounts,
     jalase_billing,
     jalase_links,
@@ -1206,6 +1207,29 @@ async def order_status(order_id: UUID, principal: MeetingsKeyDep) -> dict[str, o
             "failure_code": attempt.failure_code,
         },
     }
+
+
+@router.get("/invoices/{invoice_id}/pdf")
+async def invoice_document(invoice_id: UUID, principal: MeetingsKeyDep) -> Response:
+    """The buyer's own invoice as a private PDF; never cached by the app or a proxy."""
+    tenant_id, user_id = await _personal(principal)
+    await ratelimit.enforce(f"jn-invoice:{user_id}", 30, 3600)
+    async with session_scope(tenant_id) as session:
+        invoice = (
+            await session.execute(
+                select(Invoice).where(Invoice.id == invoice_id, Invoice.tenant_id == tenant_id)
+            )
+        ).scalar_one_or_none()
+        if invoice is None:
+            raise ApiError("not_found", "فاکتور پیدا نشد؛ سفارش‌های خود را بررسی کنید.")
+        order = await session.get(Order, invoice.order_id)
+        if order is None or order.tenant_id != tenant_id:
+            raise ApiError("not_found", "فاکتور پیدا نشد؛ سفارش‌های خود را بررسی کنید.")
+        if order.status not in {"paid", "partially_refunded", "refunded"}:
+            raise ApiError(
+                "invalid_request", "این سفارش هنوز پرداخت نشده است؛ فاکتور آن آماده نیست."
+            )
+        return await invoice_pdf.download(invoice, order)
 
 
 # ---- progress, badges and friend invites --------------------------------------------------
