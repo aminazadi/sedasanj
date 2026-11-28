@@ -737,6 +737,19 @@ class ApiClient implements MeetingUploadApi, SpeakerSyncApi {
     }
   }
 
+  /// Provider-reported tokens per Tehran day, for «تاریخچهٔ مصرف».
+  Future<UsageHistory> usageHistory({int days = 30}) async {
+    try {
+      final res = await _dio.get<Map<String, dynamic>>(
+        '/v1/jalase-negar/usage/history',
+        queryParameters: {'days': days},
+      );
+      return UsageHistory.fromJson(res.data!);
+    } on DioException catch (e) {
+      throw mapMessageError(e);
+    }
+  }
+
   /// Public plans from the catalogue (no sign-in needed).
   Future<PlansResult> plans() async {
     try {

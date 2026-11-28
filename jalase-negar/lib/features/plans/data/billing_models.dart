@@ -429,6 +429,57 @@ class PaymentMethodInfo {
   final bool sandbox;
 }
 
+class UsageDay {
+  const UsageDay({
+    required this.day,
+    required this.tokens,
+    required this.hours,
+  });
+
+  factory UsageDay.fromJson(Map<String, dynamic> json) => UsageDay(
+    day: json['day'] as String? ?? '',
+    tokens: (json['tokens'] as num?)?.toInt() ?? 0,
+    hours: _hours(json['hours']),
+  );
+
+  /// Tehran calendar day, `YYYY-MM-DD`.
+  final String day;
+  final int tokens;
+  final double hours;
+
+  DateTime? get date => DateTime.tryParse(day);
+}
+
+class UsageHistory {
+  const UsageHistory({
+    required this.days,
+    required this.tokensPerHour,
+    required this.totalTokens,
+    required this.totalHours,
+    required this.items,
+  });
+
+  factory UsageHistory.fromJson(Map<String, dynamic> json) => UsageHistory(
+    days: (json['days'] as num?)?.toInt() ?? 0,
+    tokensPerHour: (json['tokens_per_hour'] as num?)?.toInt() ?? 0,
+    totalTokens: (json['total_tokens'] as num?)?.toInt() ?? 0,
+    totalHours: _hours(json['total_hours']),
+    items: [
+      for (final raw in (json['items'] as List? ?? const []))
+        UsageDay.fromJson(raw as Map<String, dynamic>),
+    ],
+  );
+
+  final int days;
+  final int tokensPerHour;
+  final int totalTokens;
+  final double totalHours;
+  final List<UsageDay> items;
+
+  int get peakTokens =>
+      items.fold(0, (value, day) => day.tokens > value ? day.tokens : value);
+}
+
 class BadgeInfo {
   const BadgeInfo({
     required this.code,

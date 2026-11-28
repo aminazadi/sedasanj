@@ -39,3 +39,15 @@ final orderReceiptProvider = FutureProvider.autoDispose
             onTimeout: () => throw StateError('order_timeout'),
           );
     });
+
+/// Tokens spent per day, newest last. Keyed by the window in days.
+final usageHistoryProvider = FutureProvider.autoDispose
+    .family<UsageHistory, int>((ref, days) async {
+      final client = await ref.watch(personalClientProvider.future);
+      return client
+          .usageHistory(days: days)
+          .timeout(
+            const Duration(seconds: 20),
+            onTimeout: () => throw StateError('usage_history_timeout'),
+          );
+    });

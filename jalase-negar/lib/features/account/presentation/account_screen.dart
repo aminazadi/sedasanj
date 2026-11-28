@@ -199,6 +199,12 @@ class _SignedInAccount extends ConsumerWidget {
             onTap: () => context.push('/account/orders'),
           ),
           _Tile(
+            icon: Icons.insights_outlined,
+            title: 'تاریخچهٔ مصرف',
+            subtitle: 'ساعت پردازش هر روز و توکن مصرف‌شده.',
+            onTap: () => context.push('/account/usage'),
+          ),
+          _Tile(
             icon: Icons.workspace_premium_outlined,
             title: 'تمدید و خرید ساعت',
             subtitle: 'پلن‌ها، ساعت اضافه و قیمت هر ساعت.',

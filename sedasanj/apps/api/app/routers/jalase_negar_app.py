@@ -881,6 +881,16 @@ async def get_usage(principal: MeetingsKeyDep) -> dict[str, object]:
         return await jalase_billing.usage(session, tenant_id)
 
 
+@router.get("/usage/history")
+async def get_usage_history(
+    principal: MeetingsKeyDep, days: int = Query(default=30, ge=1, le=90)
+) -> dict[str, object]:
+    """Daily token usage in Tehran days, for the «تاریخچهٔ مصرف» list."""
+    tenant_id, _ = await _personal(principal)
+    async with session_scope(tenant_id) as session:
+        return await jalase_billing.history(session, tenant_id, days)
+
+
 @router.get("/token-packages")
 async def list_token_packages(principal: MeetingsKeyDep) -> list[dict[str, object]]:
     await _personal(principal)

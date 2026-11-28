@@ -484,3 +484,32 @@ async def test_abandoned_pending_order_is_canceled_and_its_page_expired(
         page = await session.get(PaymentAttempt, attempt.id)
         assert page is not None and page.status == "expired"
         assert page.failure_code == "order_expired"
+
+
+async def test_usage_history_groups_tokens_per_tehran_day(created: list[UUID]) -> None:
+    tenant_id = await account(created)
+    at = datetime(2026, 11, 28, 12, 0, tzinfo=UTC)
+    async with db.session_scope(staff=True) as session:
+        for day, tokens in ((at, 40_000), (at - timedelta(days=2), 20_000)):
+            session.add(
+                AiUsageEvent(
+                    tenant_id=tenant_id,
+                    feature="meeting_document",
+                    provider="aiservice",
+                    total_tokens=tokens,
+                    usage_source="reported",
+                    created_at=day,
+                )
+            )
+    async with db.session_scope(tenant_id) as session:
+        value = await jalase_billing.history(session, tenant_id, 7, at=at)
+    per_hour = value["tokens_per_hour"]
+    assert value["days"] == 7
+    assert len(value["items"]) == 7
+    assert value["items"][-1]["day"] == "2026-11-28"
+    assert value["items"][-1]["tokens"] == 40_000
+    assert value["items"][-1]["hours"] == round(40_000 / per_hour, 1)
+    assert value["items"][-3]["day"] == "2026-11-26"
+    assert value["items"][-3]["tokens"] == 20_000
+    assert value["items"][-2]["tokens"] == 0
+    assert value["total_tokens"] == 60_000

@@ -6,6 +6,7 @@ import '../features/account/presentation/account_screen.dart';
 import '../features/account/presentation/order_receipt_screen.dart';
 import '../features/account/presentation/orders_screen.dart';
 import '../features/account/presentation/payment_result_screen.dart';
+import '../features/account/presentation/usage_history_screen.dart';
 import '../features/app_lock/application/app_lock_providers.dart';
 import '../features/app_lock/presentation/app_lock_screen.dart';
 import '../features/auth/presentation/login_screen.dart';
@@ -90,6 +91,10 @@ final routerProvider = Provider<GoRouter>((ref) {
             path: '/account',
             builder: (context, state) => const AccountScreen(),
             routes: [
+              GoRoute(
+                path: 'usage',
+                builder: (context, state) => const UsageHistoryScreen(),
+              ),
               GoRoute(
                 path: 'orders',
                 builder: (context, state) => const OrdersScreen(),

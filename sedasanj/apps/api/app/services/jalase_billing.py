@@ -8,13 +8,18 @@ the admin sets (`jalase_tokens_per_hour`).
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, time, timedelta
 from typing import Any
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models import AiUsageEvent
 from app.services import commerce, platform, token_quota
+
+TEHRAN = ZoneInfo("Asia/Tehran")
 
 PRODUCT = "jalase_negar"
 
@@ -46,6 +51,46 @@ async def usage(session: AsyncSession, tenant_id: UUID) -> dict[str, Any]:
         "remaining_hours": to_hours(budget.plan_remaining + budget.topup_remaining, per_hour),
         "exhausted": (budget.remaining or 0) <= 0,
         "resets_at": resets_at,
+    }
+
+
+async def history(
+    session: AsyncSession, tenant_id: UUID, days: int = 30, *, at: datetime | None = None
+) -> dict[str, Any]:
+    """Provider-reported tokens per Tehran day, with empty days kept so a bar list has a shape."""
+    per_hour = await platform.jalase_tokens_per_hour(session)
+    now = at or datetime.now(UTC)
+    today = now.astimezone(TEHRAN).date()
+    first = today - timedelta(days=days - 1)
+    start = datetime.combine(first, time.min, tzinfo=TEHRAN)
+    day = func.date(func.timezone("Asia/Tehran", AiUsageEvent.created_at))
+    rows = (
+        await session.execute(
+            select(
+                day,
+                func.coalesce(func.sum(func.coalesce(AiUsageEvent.total_tokens, 0)), 0),
+            )
+            .where(AiUsageEvent.tenant_id == tenant_id, AiUsageEvent.created_at >= start)
+            .group_by(day)
+            .order_by(day)
+        )
+    ).all()
+    used = {str(day_value): int(tokens) for day_value, tokens in rows}
+    items = []
+    total = 0
+    for offset in range(days):
+        value = first + timedelta(days=offset)
+        tokens = used.get(value.isoformat(), 0)
+        total += tokens
+        items.append(
+            {"day": value.isoformat(), "tokens": tokens, "hours": to_hours(tokens, per_hour)}
+        )
+    return {
+        "days": days,
+        "tokens_per_hour": per_hour,
+        "total_tokens": total,
+        "total_hours": to_hours(total, per_hour),
+        "items": items,
     }
 
 

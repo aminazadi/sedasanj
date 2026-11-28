@@ -97,6 +97,17 @@ String displayMeetingTitle(String title) {
   return toPersianDigits(title);
 }
 
+/// Whole numbers with Persian digits and the thousands separator (`۱۲٬۳۴۵`).
+String formatCount(int value) {
+  final text = value.abs().toString();
+  final buffer = StringBuffer();
+  for (var i = 0; i < text.length; i++) {
+    if (i > 0 && (text.length - i) % 3 == 0) buffer.write('٬');
+    buffer.write(text[i]);
+  }
+  return toPersianDigits('${value < 0 ? '−' : ''}$buffer');
+}
+
 /// Section label for the meetings list: relative for the last week, then the
 /// Jalali month.
 String meetingGroupLabel(DateTime dateTime, DateTime now) {
