@@ -750,6 +750,18 @@ class ApiClient implements MeetingUploadApi, SpeakerSyncApi {
     }
   }
 
+  /// Open token grants (purchases, badges, invites, staff gifts).
+  Future<CreditGrants> creditGrants() async {
+    try {
+      final res = await _dio.get<Map<String, dynamic>>(
+        '/v1/jalase-negar/credit/grants',
+      );
+      return CreditGrants.fromJson(res.data!);
+    } on DioException catch (e) {
+      throw mapMessageError(e);
+    }
+  }
+
   /// Public plans from the catalogue (no sign-in needed).
   Future<PlansResult> plans() async {
     try {

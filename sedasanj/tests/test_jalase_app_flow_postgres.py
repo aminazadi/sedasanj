@@ -19,6 +19,7 @@ from app.models import (
     Meeting,
     MeetingDocument,
     Tenant,
+    TokenGrant,
     User,
 )
 from app.routers import admin_jalase_customers, jalase_negar_app
@@ -310,6 +311,33 @@ async def test_staff_see_a_personal_account_with_its_plan_and_orders(
     assert detail["orders"][0]["status"] == "paid"
     assert detail["orders"][0]["invoice_id"]
     assert detail["history"]["days"] == 30
+
+
+async def test_credit_grants_list_open_topups(created: list[UUID]) -> None:
+    tenant_id, user_id = await personal(created)
+    buyer = principal(tenant_id, user_id)
+    async with db.session_scope(tenant_id) as session:
+        session.add(
+            TokenGrant(
+                tenant_id=tenant_id,
+                source="purchase",
+                total_tokens=1_000,
+                remaining_tokens=600,
+            )
+        )
+        session.add(
+            TokenGrant(
+                tenant_id=tenant_id,
+                source="reward",
+                total_tokens=500,
+                remaining_tokens=0,
+            )
+        )
+
+    listing = await jalase_negar_app.credit_grants(buyer)  # type: ignore[arg-type]
+    assert listing["total_remaining_tokens"] == 600
+    assert len(listing["items"]) == 1  # type: ignore[arg-type]
+    assert listing["items"][0]["source"] == "purchase"  # type: ignore[index]
 
 
 async def test_payment_methods_can_be_listed_before_an_amount_is_known(    created: list[UUID],

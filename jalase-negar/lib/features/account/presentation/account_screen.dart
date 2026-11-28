@@ -199,6 +199,12 @@ class _SignedInAccount extends ConsumerWidget {
             onTap: () => context.push('/account/orders'),
           ),
           _Tile(
+            icon: Icons.savings_outlined,
+            title: 'اعتبار اضافه',
+            subtitle: 'بسته‌های خریداری‌شده، هدیه‌ها و تاریخ انقضای هر کدام.',
+            onTap: () => context.push('/account/credits'),
+          ),
+          _Tile(
             icon: Icons.insights_outlined,
             title: 'تاریخچهٔ مصرف',
             subtitle: 'ساعت پردازش هر روز و توکن مصرف‌شده.',

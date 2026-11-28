@@ -40,7 +40,16 @@ final orderReceiptProvider = FutureProvider.autoDispose
           );
     });
 
-/// Tokens spent per day, newest last. Keyed by the window in days.
+/// Open token grants with their expiry, so a disappearing balance has a reason.
+final creditGrantsProvider = FutureProvider.autoDispose<CreditGrants>((
+  ref,
+) async {
+  final client = await ref.watch(personalClientProvider.future);
+  return client.creditGrants().timeout(
+    const Duration(seconds: 20),
+    onTimeout: () => throw StateError('credit_grants_timeout'),
+  );
+});
 final usageHistoryProvider = FutureProvider.autoDispose
     .family<UsageHistory, int>((ref, days) async {
       final client = await ref.watch(personalClientProvider.future);

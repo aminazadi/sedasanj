@@ -32,6 +32,7 @@ from app.models import (
     PlanVersion,
     Subscription,
     Tenant,
+    TokenGrant,
     TokenPackage,
     User,
 )
@@ -1248,6 +1249,42 @@ async def invoice_document(invoice_id: UUID, principal: MeetingsKeyDep) -> Respo
 class InviteRedeem(BaseModel):
     model_config = {"extra": "forbid"}
     code: str = Field(min_length=6, max_length=12, pattern=r"^[A-Za-z0-9]+$")
+
+
+@router.get("/credit/grants")
+async def credit_grants(principal: MeetingsKeyDep) -> dict[str, object]:
+    """Bought, gifted and invited tokens that are still open, newest first."""
+    tenant_id, _ = await _personal(principal)
+    async with session_scope(tenant_id) as session:
+        rows = (
+            (
+                await session.execute(
+                    select(TokenGrant)
+                    .where(
+                        TokenGrant.tenant_id == tenant_id,
+                        TokenGrant.remaining_tokens > 0,
+                    )
+                    .order_by(TokenGrant.created_at.desc())
+                    .limit(50)
+                )
+            )
+            .scalars()
+            .all()
+        )
+    return {
+        "total_remaining_tokens": sum(row.remaining_tokens for row in rows),
+        "items": [
+            {
+                "id": str(row.id),
+                "source": row.source,
+                "total_tokens": row.total_tokens,
+                "remaining_tokens": row.remaining_tokens,
+                "expires_at": row.expires_at,
+                "created_at": row.created_at,
+            }
+            for row in rows
+        ],
+    }
 
 
 @router.get("/progress")

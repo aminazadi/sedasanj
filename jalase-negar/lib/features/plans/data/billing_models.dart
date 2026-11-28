@@ -480,6 +480,69 @@ class UsageHistory {
       items.fold(0, (value, day) => day.tokens > value ? day.tokens : value);
 }
 
+class CreditGrantInfo {
+  const CreditGrantInfo({
+    required this.id,
+    required this.source,
+    required this.totalTokens,
+    required this.remainingTokens,
+    this.expiresAt,
+    this.createdAt,
+  });
+
+  factory CreditGrantInfo.fromJson(Map<String, dynamic> json) => CreditGrantInfo(
+    id: json['id'] as String,
+    source: json['source'] as String? ?? '',
+    totalTokens: (json['total_tokens'] as num?)?.toInt() ?? 0,
+    remainingTokens: (json['remaining_tokens'] as num?)?.toInt() ?? 0,
+    expiresAt: json['expires_at'] is String
+        ? DateTime.tryParse(json['expires_at'] as String)
+        : null,
+    createdAt: json['created_at'] is String
+        ? DateTime.tryParse(json['created_at'] as String)
+        : null,
+  );
+
+  final String id;
+  final String source;
+  final int totalTokens;
+  final int remainingTokens;
+  final DateTime? expiresAt;
+  final DateTime? createdAt;
+
+  double get leftFraction =>
+      totalTokens <= 0 ? 0 : (remainingTokens / totalTokens).clamp(0.0, 1.0);
+
+  String get sourceLabel => switch (source) {
+    'purchase' => 'خرید ساعت اضافه',
+    'reward' => 'هدیهٔ نشان',
+    'invite' => 'هدیهٔ دعوت',
+    'admin' => 'اعتبار دستی',
+    'gift' => 'هدیه',
+    'refund' => 'بازپرداخت',
+    _ => source,
+  };
+}
+
+class CreditGrants {
+  const CreditGrants({
+    required this.totalRemainingTokens,
+    required this.items,
+  });
+
+  factory CreditGrants.fromJson(Map<String, dynamic> json) => CreditGrants(
+    totalRemainingTokens:
+        (json['total_remaining_tokens'] as num?)?.toInt() ?? 0,
+    items: [
+      for (final raw in (json['items'] as List? ?? const []))
+        CreditGrantInfo.fromJson(raw as Map<String, dynamic>),
+    ],
+  );
+
+  final int totalRemainingTokens;
+  final List<CreditGrantInfo> items;
+}
+
 class BadgeInfo {
   const BadgeInfo({
     required this.code,
