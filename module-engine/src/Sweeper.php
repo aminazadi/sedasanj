@@ -269,7 +269,13 @@ class Sweeper
                 $cutoff = $now - ((int) $cfg['state']['retention_days'] * 86400);
                 $deleted = 0;
                 foreach (new \DirectoryIterator($uploadedDir) as $file) {
-                    if ($file->isFile() && $file->getMTime() < $cutoff && @unlink($file->getPathname())) {
+                    // Only delete files this module moved here (staged names carry
+                    // a 16-hex prefix). An admin who points move_dir at an existing
+                    // archive must not lose recordings the module never created.
+                    if (!$file->isFile() || !preg_match('/^[0-9a-f]{16}-/', $file->getFilename())) {
+                        continue;
+                    }
+                    if ($file->getMTime() < $cutoff && @unlink($file->getPathname())) {
                         $deleted++;
                     }
                 }

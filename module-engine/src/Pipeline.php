@@ -26,6 +26,16 @@ class Pipeline
                     @mkdir($moveDir, 0755, true);
                 }
                 $dest = rtrim($moveDir, '/') . '/' . basename($filepath);
+                // Never overwrite an existing recording: basenames repeat when the
+                // same CALLFILENAME is re-staged, and rename() replaces silently.
+                if (file_exists($dest)) {
+                    $suffix = date('YmdHis');
+                    $candidate = $dest . '.' . $suffix;
+                    for ($i = 1; file_exists($candidate) && $i < 100; $i++) {
+                        $candidate = $dest . '.' . $suffix . '-' . $i;
+                    }
+                    $dest = $candidate;
+                }
                 if (@rename($filepath, $dest)) {
                     $log->info("Moved {$filepath} -> {$dest}");
                 } else {
