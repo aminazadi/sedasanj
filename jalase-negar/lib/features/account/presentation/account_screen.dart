@@ -205,6 +205,12 @@ class _SignedInAccount extends ConsumerWidget {
             onTap: () => context.push('/account/credits'),
           ),
           _Tile(
+            icon: Icons.folder_copy_outlined,
+            title: 'کتابخانهٔ اسناد',
+            subtitle: 'همهٔ سندهای ساخته‌شده، جدا از جلسه‌ها.',
+            onTap: () => context.push('/documents'),
+          ),
+          _Tile(
             icon: Icons.insights_outlined,
             title: 'تاریخچهٔ مصرف',
             subtitle: 'ساعت پردازش هر روز و توکن مصرف‌شده.',

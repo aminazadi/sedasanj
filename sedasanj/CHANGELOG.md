@@ -1,3 +1,7 @@
+## 2026-11-29 — AMINAZADI
+
+- Personal Jalase-Negar accounts can list every document they made: `GET /v1/jalase-negar/documents?q=&offset=&limit=` joins each document with its meeting title, newest first, and returns the total. Test: `test_the_document_library_lists_documents_with_their_meeting` (10 pass in the flow file); ruff and mypy pass. Not deployed.
+
 ## 2026-11-28 — AMINAZADI
 
 - Added `GET /v1/jalase-negar/credit/grants`: the open bought/gifted/invited token grants of a personal account with their remaining amount and expiry, plus the total still open (`routers/jalase_negar_app.py`). The app adds «اعتبار اضافه» under the account hub, so a shrinking balance shows which bundle it came from and when a gift expires. Test in `tests/test_jalase_app_flow_postgres.py` (9 pass). Not deployed.

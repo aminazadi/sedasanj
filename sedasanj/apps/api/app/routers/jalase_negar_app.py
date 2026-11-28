@@ -649,6 +649,48 @@ async def list_documents(meeting_id: UUID, principal: MeetingsKeyDep) -> dict[st
         return {"items": items}
 
 
+@router.get("/documents")
+async def list_all_documents(
+    principal: MeetingsKeyDep,
+    q: str | None = None,
+    offset: int = 0,
+    limit: int = 30,
+) -> dict[str, object]:
+    """Every document of the personal account, newest first, for the library."""
+    tenant_id, user_id = await _personal(principal)
+    limit = max(1, min(limit, 100))
+    offset = max(0, offset)
+    async with session_scope(tenant_id) as session:
+        where = [MeetingDocument.tenant_id == tenant_id, Meeting.owner_user_id == user_id]
+        term = (q or "").strip()
+        if term:
+            where.append(Meeting.title.ilike(f"%{term}%"))
+        total = int(
+            (
+                await session.execute(
+                    select(func.count())
+                    .select_from(MeetingDocument)
+                    .join(Meeting, Meeting.id == MeetingDocument.meeting_id)
+                    .where(*where)
+                )
+            ).scalar_one()
+        )
+        rows = (
+            await session.execute(
+                select(MeetingDocument, Meeting.title)
+                .join(Meeting, Meeting.id == MeetingDocument.meeting_id)
+                .where(*where)
+                .order_by(MeetingDocument.updated_at.desc())
+                .offset(offset)
+                .limit(limit)
+            )
+        ).all()
+        items = []
+        for document, meeting_title in rows:
+            items.append({**_document_out(document), "meeting_title": meeting_title})
+        return {"total": total, "items": items}
+
+
 @router.get("/documents/{document_id}")
 async def get_document(document_id: UUID, principal: MeetingsKeyDep) -> dict[str, object]:
     tenant_id, user_id = await _personal(principal)

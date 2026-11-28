@@ -54,6 +54,14 @@ class AppMenuDrawer extends StatelessWidget {
               },
             ),
             ListTile(
+              leading: const Icon(Icons.folder_copy_outlined),
+              title: const Text('کتابخانهٔ اسناد'),
+              onTap: () {
+                Navigator.of(context).pop();
+                GoRouter.of(context).push('/documents');
+              },
+            ),
+            ListTile(
               leading: const Icon(Icons.workspace_premium_outlined),
               title: const Text('پلن و خرید ساعت'),
               onTap: () {

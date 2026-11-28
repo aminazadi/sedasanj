@@ -11,6 +11,7 @@ import '../features/account/presentation/usage_history_screen.dart';
 import '../features/app_lock/application/app_lock_providers.dart';
 import '../features/app_lock/presentation/app_lock_screen.dart';
 import '../features/auth/presentation/login_screen.dart';
+import '../features/documents/presentation/document_library_screen.dart';
 import '../features/guide/presentation/guide_screen.dart';
 import '../features/help/presentation/help_article_screen.dart';
 import '../features/help/presentation/help_center_screen.dart';
@@ -131,6 +132,10 @@ final routerProvider = Provider<GoRouter>((ref) {
             LoginScreen(popOnSuccess: state.uri.queryParameters['back'] == '1'),
       ),
       GoRoute(path: '/plans', builder: (context, state) => PlansScreen()),
+      GoRoute(
+        path: '/documents',
+        builder: (context, state) => const DocumentLibraryScreen(),
+      ),
       GoRoute(
         path: '/payment/result',
         builder: (context, state) => PaymentResultScreen(

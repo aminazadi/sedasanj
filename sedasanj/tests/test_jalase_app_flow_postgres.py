@@ -358,3 +358,35 @@ async def test_payment_methods_can_be_listed_before_an_amount_is_known(    creat
             "available",
             "sandbox",
         }
+
+
+async def test_the_document_library_lists_documents_with_their_meeting(
+    created: list[UUID],
+) -> None:
+    tenant_id, user_id = await personal(created)
+    async with db.session_scope(tenant_id) as session:
+        meeting = await create_session(
+            session_in(),
+            SimpleNamespace(status_code=200),
+            principal(tenant_id, user_id),
+            session,
+        )
+        session.add(
+            MeetingDocument(
+                tenant_id=tenant_id,
+                meeting_id=meeting.meeting_id,
+                output_type_code="minutes",
+                output_type_version=1,
+                status="done",
+            )
+        )
+        await session.commit()
+
+    page = await jalase_negar_app.list_all_documents(
+        principal(tenant_id, user_id), None, 0, 30
+    )
+    assert page["total"] == 1
+    item = page["items"][0]
+    assert item["meeting_id"] == str(meeting.meeting_id)
+    assert "meeting_title" in item
+    assert item["output_type"] == "minutes"

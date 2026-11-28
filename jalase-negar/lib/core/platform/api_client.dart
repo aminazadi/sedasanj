@@ -220,6 +220,52 @@ class DocumentDetail {
   final String? markdown;
 }
 
+/// One row of the account-wide document library.
+class LibraryDocument {
+  const LibraryDocument({
+    required this.id,
+    required this.meetingId,
+    required this.meetingTitle,
+    required this.outputType,
+    required this.status,
+    required this.progressPct,
+    this.errorCode,
+    this.updatedAt,
+  });
+
+  factory LibraryDocument.fromJson(Map<String, dynamic> json) =>
+      LibraryDocument(
+        id: json['id'] as String,
+        meetingId: json['meeting_id'] as String? ?? '',
+        meetingTitle: (json['meeting_title'] as String?)?.trim() ?? '',
+        outputType: json['output_type'] as String? ?? '',
+        status: json['status'] as String? ?? '',
+        progressPct: (json['progress_pct'] as num?)?.toInt() ?? 0,
+        errorCode: json['error_code'] as String?,
+        updatedAt: json['updated_at'] is String
+            ? DateTime.tryParse(json['updated_at'] as String)
+            : null,
+      );
+
+  final String id;
+  final String meetingId;
+  final String meetingTitle;
+  final String outputType;
+  final String status;
+  final int progressPct;
+  final String? errorCode;
+  final DateTime? updatedAt;
+
+  bool get inProgress => status == 'queued' || status == 'running';
+}
+
+class DocumentsLibraryPage {
+  const DocumentsLibraryPage({required this.total, required this.items});
+
+  final int total;
+  final List<LibraryDocument> items;
+}
+
 /// Server messages of these calls already name the next action; keep them, except for a
 /// revoked token (401), which must trigger the reconnect flow.
 ApiException mapMessageError(DioException e) =>
@@ -1179,6 +1225,33 @@ class ApiClient implements MeetingUploadApi, SpeakerSyncApi {
         for (final d in (res.data!['items'] as List))
           parseDocumentInfo(d as Map<String, dynamic>),
       ];
+    } on DioException catch (e) {
+      throw mapMessageError(e);
+    }
+  }
+
+  /// Every document of the account, newest first, for the library screen.
+  Future<DocumentsLibraryPage> documentsLibrary({
+    String? query,
+    int offset = 0,
+    int limit = 30,
+  }) async {
+    try {
+      final res = await _dio.get<Map<String, dynamic>>(
+        '/v1/jalase-negar/documents',
+        queryParameters: {
+          if ((query ?? '').trim().isNotEmpty) 'q': query!.trim(),
+          'offset': offset,
+          'limit': limit,
+        },
+      );
+      return DocumentsLibraryPage(
+        total: (res.data!['total'] as num?)?.toInt() ?? 0,
+        items: [
+          for (final raw in (res.data!['items'] as List? ?? const []))
+            LibraryDocument.fromJson(raw as Map<String, dynamic>),
+        ],
+      );
     } on DioException catch (e) {
       throw mapMessageError(e);
     }
