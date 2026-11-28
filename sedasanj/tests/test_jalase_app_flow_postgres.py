@@ -21,7 +21,7 @@ from app.models import (
     Tenant,
     User,
 )
-from app.routers import jalase_negar_app
+from app.routers import admin_jalase_customers, jalase_negar_app
 from app.routers.meetings import create_session
 from app.schemas import MeetingSessionIn
 from app.services import commerce, jalase_accounts, payments
@@ -271,8 +271,48 @@ async def test_the_subscription_view_offers_a_manual_monthly_renewal(
     assert view["cancel_at_period_end"] is False
 
 
-async def test_payment_methods_can_be_listed_before_an_amount_is_known(
+async def test_staff_see_a_personal_account_with_its_plan_and_orders(
     created: list[UUID],
+) -> None:
+    tenant_id, user_id = await personal(created)
+    async with db.session_scope(staff=True) as session:
+        tenant = await session.get(Tenant, tenant_id)
+        user = await session.get(User, user_id)
+        assert tenant is not None and user is not None
+        order = await commerce.create_subscription_order(
+            session,
+            tenant=tenant,
+            plan_code="jn_bronze",
+            period="monthly",
+            extra_operators=0,
+            customer_name="سارا",
+            customer_email=user.email,
+            customer_mobile=user.mobile_number or "",
+            invoice_profile={},
+            idempotency_key=uuid4().hex,
+            product="jalase_negar",
+        )
+        await session.flush()
+        await payments.fulfill_order(session, order)
+
+    async with db.session_scope(staff=True) as session:
+        listing = await admin_jalase_customers.list_customers(
+            None, session, q="سارا", offset=0, limit=25  # type: ignore[arg-type]
+        )
+        detail = await admin_jalase_customers.customer_detail(
+            tenant_id, None, session  # type: ignore[arg-type]
+        )
+
+    assert listing["total"] == 1
+    assert listing["items"][0]["tenant_id"] == str(tenant_id)
+    assert detail["subscription"]["plan_code"] == "jn_bronze"
+    assert detail["usage"]["plan_hours"] == 20.0
+    assert detail["orders"][0]["status"] == "paid"
+    assert detail["orders"][0]["invoice_id"]
+    assert detail["history"]["days"] == 30
+
+
+async def test_payment_methods_can_be_listed_before_an_amount_is_known(    created: list[UUID],
 ) -> None:
     tenant_id, user_id = await personal(created)
     buyer = principal(tenant_id, user_id)

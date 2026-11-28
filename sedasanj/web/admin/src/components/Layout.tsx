@@ -66,6 +66,7 @@ const NAVIGATION: NavigationGroup[] = [
       { to: "/jalase-negar-downloads", label: "دانلود جلسه‌نگار", icon: icons.upload },
       { to: "/jalase-negar-categories", label: "دسته‌های تبدیل جلسه‌نگار", icon: icons.file },
       { to: "/jalase-negar-badges", label: "نشان‌های جلسه‌نگار", icon: icons.file },
+      { to: "/jalase-negar-customers", label: "مشتریان جلسه‌نگار", icon: icons.chart },
       { to: "/jalase-negar-store", label: "محصولات مارکت جلسه‌نگار", icon: icons.file },
       { to: "/model-releases", label: "مدل‌های یادگیری", icon: icons.upload },
     ],
