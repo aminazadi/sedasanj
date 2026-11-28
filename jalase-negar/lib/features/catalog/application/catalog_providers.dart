@@ -10,10 +10,14 @@ import '../data/catalog_repository.dart';
 
 /// The catalogue repository, pointed at the connected server or the default one. It is
 /// usable without signing in.
-final catalogRepositoryProvider = FutureProvider<CatalogRepository>((ref) async {
+final catalogRepositoryProvider = FutureProvider<CatalogRepository>((
+  ref,
+) async {
   final db = await ref.watch(appDatabaseProvider.future);
   final server =
-      (await ref.watch(connectionControllerProvider.future)).connection?.serverUrl ??
+      (await ref.watch(
+        connectionControllerProvider.future,
+      )).connection?.serverUrl ??
       kDefaultServerUrl;
   return CatalogRepository(db: db, serverUrl: server);
 });

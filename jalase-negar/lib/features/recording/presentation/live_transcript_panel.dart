@@ -430,10 +430,16 @@ class _EmptyHint extends StatelessWidget {
     // models); its own copy already names the fix, so it keeps that text
     // but reads as an audio-only state, not an error, with its own
     // illustration and a short headline above it.
-    final waiting = live.note == null && live.phase != LivePhase.preparing &&
+    final waiting =
+        live.note == null &&
+        live.phase != LivePhase.preparing &&
         live.phase != LivePhase.failed;
-    final (double iconSize, Widget Function(double size) buildVisual, String? title, String body) =
-        switch (live.note) {
+    final (
+      double iconSize,
+      Widget Function(double size) buildVisual,
+      String? title,
+      String body,
+    ) = switch (live.note) {
       final note? => (
         148,
         (size) => const _AudioOnlyArt(),
@@ -463,8 +469,11 @@ class _EmptyHint extends StatelessWidget {
         ),
         _ => (
           64,
-          (size) =>
-              Icon(Icons.mic_none, size: size, color: SsColors.of(context).neutral),
+          (size) => Icon(
+            Icons.mic_none,
+            size: size,
+            color: SsColors.of(context).neutral,
+          ),
           null,
           'شروع به صحبت کنید\nهر جمله پس از یک مکث\nکوتاه اینجا ظاهر می‌شود.',
         ),

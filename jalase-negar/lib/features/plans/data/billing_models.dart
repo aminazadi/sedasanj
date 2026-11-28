@@ -490,18 +490,19 @@ class CreditGrantInfo {
     this.createdAt,
   });
 
-  factory CreditGrantInfo.fromJson(Map<String, dynamic> json) => CreditGrantInfo(
-    id: json['id'] as String,
-    source: json['source'] as String? ?? '',
-    totalTokens: (json['total_tokens'] as num?)?.toInt() ?? 0,
-    remainingTokens: (json['remaining_tokens'] as num?)?.toInt() ?? 0,
-    expiresAt: json['expires_at'] is String
-        ? DateTime.tryParse(json['expires_at'] as String)
-        : null,
-    createdAt: json['created_at'] is String
-        ? DateTime.tryParse(json['created_at'] as String)
-        : null,
-  );
+  factory CreditGrantInfo.fromJson(Map<String, dynamic> json) =>
+      CreditGrantInfo(
+        id: json['id'] as String,
+        source: json['source'] as String? ?? '',
+        totalTokens: (json['total_tokens'] as num?)?.toInt() ?? 0,
+        remainingTokens: (json['remaining_tokens'] as num?)?.toInt() ?? 0,
+        expiresAt: json['expires_at'] is String
+            ? DateTime.tryParse(json['expires_at'] as String)
+            : null,
+        createdAt: json['created_at'] is String
+            ? DateTime.tryParse(json['created_at'] as String)
+            : null,
+      );
 
   final String id;
   final String source;
@@ -525,10 +526,7 @@ class CreditGrantInfo {
 }
 
 class CreditGrants {
-  const CreditGrants({
-    required this.totalRemainingTokens,
-    required this.items,
-  });
+  const CreditGrants({required this.totalRemainingTokens, required this.items});
 
   factory CreditGrants.fromJson(Map<String, dynamic> json) => CreditGrants(
     totalRemainingTokens:

@@ -95,7 +95,9 @@ class LocalAuthAppLockService implements AppLockService {
       // A plain `false` with no exception means the user cancelled or backed
       // out of the system prompt — not an error, just stay locked and let
       // them tap "باز کردن قفل" again.
-      return ok ? const AppLockSuccess() : const AppLockFailed('', canRetry: true);
+      return ok
+          ? const AppLockSuccess()
+          : const AppLockFailed('', canRetry: true);
     } on PlatformException catch (e) {
       return mapAuthException(e);
     }

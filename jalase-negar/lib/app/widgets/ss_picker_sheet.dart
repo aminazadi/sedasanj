@@ -124,13 +124,11 @@ class SsPickerConfirm extends StatelessWidget {
 }
 
 /// Opens an [SsPickerSheet] with the options every picker shares.
-Future<T?> showSsPickerSheet<T>(
-  BuildContext context,
-  WidgetBuilder builder,
-) => showModalBottomSheet<T>(
-  context: context,
-  showDragHandle: true,
-  isScrollControlled: true,
-  useSafeArea: true,
-  builder: builder,
-);
+Future<T?> showSsPickerSheet<T>(BuildContext context, WidgetBuilder builder) =>
+    showModalBottomSheet<T>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: builder,
+    );
