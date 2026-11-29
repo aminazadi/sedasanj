@@ -427,6 +427,38 @@ void main() {
     expect(calls, 2);
   });
 
+  testWidgets(
+    'a support code opens its help article, an internal one does not',
+    (tester) async {
+      Future<void> pumpWith(String code) async {
+        await tester.pumpWidget(
+          ProviderScope(
+            key: UniqueKey(),
+            overrides: [
+              plansProvider.overrideWith(
+                (ref) => Stream<PlansResult>.error(
+                  ApiException(message: 'خطای پرداخت', code: code),
+                ),
+              ),
+              tokenPackagesProvider.overrideWith(
+                (ref) => Stream.value(const []),
+              ),
+            ],
+            child: MaterialApp(home: SsToastHost(child: PlansScreen())),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+
+      await pumpWith('JN-BILL-0001');
+      expect(find.text('توضیح کد JN-BILL-0001'), findsOneWidget);
+
+      await pumpWith('catalog_unavailable');
+      expect(find.textContaining('توضیح کد'), findsNothing);
+    },
+  );
+
   testWidgets('the progress screen lists badges and sends a friend code', (
     tester,
   ) async {
