@@ -72,9 +72,13 @@ class SecretBox
         if (!is_string($key)) {
             throw new SecretBoxError('SS-CFG-1005 configuration key file is not readable: ' . $path);
         }
-        $key = trim($key);
-        if (strlen($key) === self::KEY_BYTES * 2 && ctype_xdigit($key)) {
-            $key = (string) hex2bin($key);
+        // A raw 32-byte key may contain bytes that trim() strips (0x00, space, tab,
+        // CR, LF, VT), so only fall back to trimming for the legacy hex format.
+        if (strlen($key) !== self::KEY_BYTES) {
+            $trimmed = trim($key);
+            if (strlen($trimmed) === self::KEY_BYTES * 2 && ctype_xdigit($trimmed)) {
+                $key = (string) hex2bin($trimmed);
+            }
         }
         if (strlen($key) !== self::KEY_BYTES) {
             throw new SecretBoxError(

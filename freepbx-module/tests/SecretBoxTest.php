@@ -28,7 +28,12 @@ if ($box->open($sealed) !== 'sk_live_supersecret') { $fail('round trip failed');
 if ($box->seal('sk_live_supersecret') === $sealed) { $fail('nonce is not random'); }
 
 // Any changed byte must fail the GCM tag instead of returning different plaintext.
-$tampered = substr($sealed, 0, -2) . (substr($sealed, -2, 1) === 'A' ? 'B' : 'A') . substr($sealed, -1);
+// Flip a byte of the decoded payload (not a base64 character: the last base64
+// character can carry only padding bits, so the original test flaked whenever the
+// random nonce ended with one).
+$raw = base64_decode(substr($sealed, strlen(SecretBox::PREFIX)), true);
+$raw[strlen($raw) - 1] = chr(ord($raw[strlen($raw) - 1]) ^ 0x01);
+$tampered = SecretBox::PREFIX . base64_encode($raw);
 try {
     $box->open($tampered);
     $fail('tampered value was accepted');
@@ -57,6 +62,17 @@ try {
     // expected
 }
 
+// A raw 32-byte key may start or end with a byte that trim() would strip
+// (0x00, space, tab, CR, LF, VT); the loader must not reject such a key.
+$binaryPath = "$dir/binary.key";
+file_put_contents($binaryPath, "\n" . str_repeat("\x00", 30) . " ");
+putenv('SEDA_SANJ_CONFIG_KEY=' . $binaryPath);
+$binary = SecretBox::load();
+if ($binary->open($binary->seal('whitespace key')) !== 'whitespace key') {
+    $fail('a raw key with whitespace bytes did not round trip');
+}
+putenv('SEDA_SANJ_CONFIG_KEY=' . $keyPath);
+
 // Writing settings must encrypt every string and read back through the same key.
 $cfg = IssabelSettings::defaults();
 $cfg['general']['api_key'] = 'sk_live_supersecret';
@@ -84,6 +100,6 @@ try {
 }
 
 if ($oldKeyEnv !== false) { putenv('SEDA_SANJ_CONFIG_KEY=' . $oldKeyEnv); } else { putenv('SEDA_SANJ_CONFIG_KEY'); }
-foreach ([$keyPath, $otherKey, $ini] as $file) { @unlink($file); }
+foreach ([$keyPath, $otherKey, $binaryPath, $ini] as $file) { @unlink($file); }
 @rmdir($dir);
 echo "SecretBox encryption passed.\n";
