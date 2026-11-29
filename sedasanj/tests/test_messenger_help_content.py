@@ -12,9 +12,7 @@ import pytest
 from app.errors import ERROR_STATUS, RETRYABLE_CODES
 from app.services.help_content import sanitize_help_html
 
-MIGRATION = (
-    Path(__file__).parents[1] / "apps/api/alembic/versions/0177_messenger_bots_help.py"
-)
+MIGRATION = Path(__file__).parents[1] / "apps/api/alembic/versions/0177_messenger_bots_help.py"
 
 # The codes this article is responsible for: everything the bot path can raise.
 BOT_CODES = {
@@ -102,8 +100,11 @@ def test_only_the_safe_codes_are_marked_retryable(migration: ModuleType) -> None
     """A timeout is explicitly excluded: no client idempotency key exists on these APIs."""
     assert "messenger_send_timeout" not in RETRYABLE_CODES
     for code in RETRYABLE_CODES & BOT_CODES:
-        assert code in {"messenger_rate_limited", "messenger_provider_unreachable",
-                        "messenger_send_failed"}
+        assert code in {
+            "messenger_rate_limited",
+            "messenger_provider_unreachable",
+            "messenger_send_failed",
+        }
 
 
 def test_the_article_survives_the_shared_sanitizer(migration: ModuleType) -> None:

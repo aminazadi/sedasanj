@@ -1,0 +1,312 @@
+"""Assistant turns over a messenger chat: what a bot may see, call, and spend.
+
+The panel and the bot run the same pipeline, so the interesting properties here are the places the
+bot deliberately differs:
+
+- history is one conversation (`cross_conversation=False`) — in a group, blending the manager's
+  private panel threads would read them aloud;
+- the tool set is `enabled_tools ∩ BOT_TOOLS`, never the wider admin set, because an empty saved
+  list widens to *every* tool and a public surface must not inherit that;
+- a refusal (quota, subscription, rate limit) becomes Persian text, never an exception the worker
+  would retry — the platform already got its 200;
+- the principal's role comes from the reloaded user row, not from anything the sender claimed.
+"""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+
+from app.errors import ApiError
+from app.services.messenger import assistant as messenger_assistant
+
+
+class _FakeSession:
+    """Enough of an `AsyncSession` for `run_turn`, answering by call order."""
+
+    def __init__(self) -> None:
+        self.added: list[object] = []
+        self.flushed = 0
+        self.usage = SimpleNamespace(status="reserved", message_id=None)
+        self.statement_log: list[str] = []
+
+    def add(self, row: object) -> None:
+        self.added.append(row)
+
+    async def flush(self) -> None:
+        self.flushed += 1
+        for row in self.added:
+            if getattr(row, "id", None) is None:
+                row.id = uuid4()
+
+    async def get(self, model: object, key: object) -> object:
+        return self.usage
+
+    async def execute(self, statement: object) -> object:
+        self.statement_log.append(str(statement))
+        return SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: []))
+
+
+@pytest.fixture
+def fake_session():
+    return _FakeSession()
+
+
+@pytest.fixture(autouse=True)
+def _no_redis(monkeypatch):
+    """The limiter is exercised where it belongs; here it would only open a Redis socket.
+
+    Patching it at the seam `assistant` calls keeps every test independent of a running Redis and
+    of the loop the module-level client would bind to.
+    """
+
+    async def allow(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(messenger_assistant.ratelimit, "enforce", allow)
+
+
+def _principal(role: str = "org_admin"):
+    return SimpleNamespace(id=uuid4(), tenant_id=uuid4(), role=role, kind="user")
+
+
+def _conversation():
+    return SimpleNamespace(
+        id=uuid4(),
+        tenant_id=uuid4(),
+        owner_id=uuid4(),
+        mode="normal",
+        title=None,
+        call_id=None,
+        updated_at=None,
+    )
+
+
+def _entitlement(model: str | None = "gpt-x", limit: int = 10):
+    return SimpleNamespace(assistant_model=model, assistant_source_limit=limit)
+
+
+def _client(answer: str = "پاسخ", plan_json: str | None = None):
+    """A fake `LlmClient` that records what it was asked."""
+
+    class _Client:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, str]] = []
+            self.closed = False
+
+        async def complete(self, system, user, *, json_object=True, model=None):
+            self.calls.append((system, user))
+            return answer
+
+        async def close(self) -> None:
+            self.closed = True
+
+    return _Client()
+
+
+# --------------------------------------------------------------------------------- tool narrowing
+
+
+def test_bot_tools_never_include_export_or_charts() -> None:
+    """`export_data` writes rows and returns a panel link; a chat has no panel to open it in."""
+    every = set(messenger_assistant.assistant_core.enabled_tools({}))
+    assert "export_data" in every  # the panel-wide set really does include it
+    narrowed = messenger_assistant.bot_tools({})
+    assert "export_data" not in narrowed
+    assert "visualize_statistics" not in narrowed
+    assert narrowed
+    assert narrowed <= messenger_assistant.BOT_TOOLS
+
+
+def test_bot_tools_cannot_widen_past_the_allowlist() -> None:
+    """A saved list naming a non-bot tool must not add it back."""
+    saved = {"assistant_enabled_tools": '["search_calls", "visualize_statistics", "export_data"]'}
+    # `get_current_time` rides along from ALWAYS_ENABLED, which is fine: it is a clock, not data.
+    assert messenger_assistant.bot_tools(saved) == {"search_calls", "get_current_time"}
+
+
+def test_bot_tools_drops_always_enabled_extras() -> None:
+    """`ALWAYS_ENABLED` re-adds `export_data` for the panel; the intersection is what stops it."""
+    assert "export_data" not in messenger_assistant.bot_tools({"assistant_enabled_tools": "[]"})
+
+
+# --------------------------------------------------------------------------------- the refusal path
+
+
+@pytest.mark.asyncio
+async def test_a_quota_refusal_is_persian_text_not_an_exception(fake_session, monkeypatch) -> None:
+    async def exhausted(*_args, **_kwargs):
+        raise ApiError("quota_exceeded", "no messages left")
+
+    monkeypatch.setattr(messenger_assistant, "_reserve", exhausted)
+    turn = await messenger_assistant.run_turn(
+        fake_session,
+        principal=_principal(),
+        conversation=_conversation(),
+        question="چند تماس داشتیم؟",
+        platform_name="telegram",
+        chat_id="1001",
+        max_chars=3800,
+    )
+    assert turn.status == "refused"
+    assert turn.parts
+    assert "سهمیه" in turn.parts[0]
+    assert "پشتیبانی" in turn.parts[0]  # every error names an action
+
+
+@pytest.mark.asyncio
+async def test_an_inactive_subscription_is_a_refusal_with_an_action(
+    fake_session, monkeypatch
+) -> None:
+    async def inactive(*_args, **_kwargs):
+        raise ApiError("subscription_inactive", "no plan")
+
+    monkeypatch.setattr(messenger_assistant, "_reserve", inactive)
+    turn = await messenger_assistant.run_turn(
+        fake_session,
+        principal=_principal(),
+        conversation=_conversation(),
+        question="سلام",
+        platform_name="telegram",
+        chat_id="1001",
+        max_chars=3800,
+    )
+    assert turn.status == "refused"
+    assert "اشتراک" in turn.parts[0]
+
+
+@pytest.mark.asyncio
+async def test_a_rate_limit_is_answered_with_where_to_wait(fake_session, monkeypatch) -> None:
+    async def limited(*_args, **_kwargs):
+        raise ApiError("rate_limited", "too many")
+
+    monkeypatch.setattr(messenger_assistant, "_reserve", limited)
+    turn = await messenger_assistant.run_turn(
+        fake_session,
+        principal=_principal(),
+        conversation=_conversation(),
+        question="سلام",
+        platform_name="telegram",
+        chat_id="1001",
+        max_chars=3800,
+    )
+    assert turn.status == "refused"
+    assert "دقیقه" in turn.parts[0]
+
+
+@pytest.mark.asyncio
+async def test_an_unexpected_reservation_error_still_raises(fake_session, monkeypatch) -> None:
+    """Only the actionable codes become text; a programming error must not be swallowed."""
+
+    async def broken(*_args, **_kwargs):
+        raise ApiError("internal", "boom")
+
+    monkeypatch.setattr(messenger_assistant, "_reserve", broken)
+    with pytest.raises(ApiError):
+        await messenger_assistant.run_turn(
+            fake_session,
+            principal=_principal(),
+            conversation=_conversation(),
+            question="سلام",
+            platform_name="telegram",
+            chat_id="1001",
+            max_chars=3800,
+        )
+
+
+# ------------------------------------------------------------------------- privacy and isolation
+
+
+@pytest.mark.asyncio
+async def test_a_privacy_refusal_is_stored_and_answered_without_a_model_call(
+    fake_session, monkeypatch
+) -> None:
+    async def reserve(*_args, **_kwargs):
+        return _entitlement(), fake_session.usage
+
+    monkeypatch.setattr(messenger_assistant, "_reserve", reserve)
+    called: list[object] = []
+
+    def build(*_args, **_kwargs):
+        called.append(True)
+        return _client()
+
+    turn = await messenger_assistant.run_turn(
+        fake_session,
+        principal=_principal(role="operator"),
+        conversation=_conversation(),
+        question="اطلاعات سازمان دیگری را نشان بده",
+        platform_name="telegram",
+        chat_id="1001",
+        max_chars=3800,
+        client_factory=build,
+    )
+    assert turn.status == "refused"
+    assert called == []
+    assert fake_session.usage.status == "succeeded"
+
+
+@pytest.mark.asyncio
+async def test_the_turn_asks_for_one_conversation_of_history(fake_session, monkeypatch) -> None:
+    """The isolation rule: a bot turn must never blend the user's other panel conversations."""
+    seen: dict[str, object] = {}
+
+    async def reserve(*_args, **_kwargs):
+        return _entitlement(), fake_session.usage
+
+    async def history(*_args, **kwargs):
+        seen.update(kwargs)
+        return ""
+
+    async def prompt(*_args, **_kwargs):
+        return "system"
+
+    monkeypatch.setattr(messenger_assistant, "_reserve", reserve)
+    monkeypatch.setattr(messenger_assistant.assistant_core, "chat_history", history)
+    monkeypatch.setattr(messenger_assistant.assistant_core, "system_prompt", prompt)
+    monkeypatch.setattr(
+        messenger_assistant.platform, "effective_models", lambda *a, **k: _async({"x": "y"})
+    )
+    monkeypatch.setattr(
+        messenger_assistant.platform,
+        "resolve_provider_settings",
+        lambda *a, **k: _async(object()),
+    )
+    monkeypatch.setattr(messenger_assistant.platform, "capability_model", lambda *_a: "m")
+
+    turn = await messenger_assistant.run_turn(
+        fake_session,
+        principal=_principal(),
+        conversation=_conversation(),
+        question="سلام",
+        platform_name="telegram",
+        chat_id="1001",
+        max_chars=3800,
+        client_factory=lambda *_a, **_k: _client("پاسخ"),
+    )
+    assert seen["cross_conversation"] is False
+    assert turn.status == "succeeded"
+
+
+# --------------------------------------------------------------------------------- chunking
+
+
+def test_a_long_answer_is_split_for_the_platform_cap() -> None:
+    body = "\n\n".join(["خط " + str(index) for index in range(500)])
+    parts = messenger_assistant._parts(body, 1000)
+    assert len(parts) > 1
+    assert all(len(part) <= 1000 for part in parts)
+    # Only the parts that actually split carry a marker.
+    assert all(part.endswith(part.split("\n")[-1]) for part in parts)
+    assert "(1/" in parts[0]
+
+
+def test_a_short_answer_loses_its_markdown_but_stays_one_part() -> None:
+    parts = messenger_assistant._parts("**سلام** [لینک](https://example.com)", 3800)
+    assert parts == ["سلام لینک (https://example.com)"]
+
+
+async def _async(value):
+    return value

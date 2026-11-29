@@ -23,13 +23,19 @@ outcomes, and none of them may turn into a retry storm.
 Replies are sent *after* the database transaction commits, never inside it: a network call to the
 platform must not hold a control-plane transaction open, and a reply that fails must not roll back
 a link that was genuinely created.
+
+The second half of the module belongs to the worker, not the route. `resolve_chat` re-asks the
+routing question at send time — a chat can be unlinked between the webhook's 200 and the worker's
+turn — and `deliver` sends a chunked answer and settles the ledger row. Both are here rather than in
+`worker_llm` so the control-plane lookups, the token unseal and the ledger statuses live in one
+place: the route and the worker must never disagree about what "linked" means.
 """
 
 from __future__ import annotations
 
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
 
@@ -40,13 +46,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import control_session_scope, session_scope
 from app.errors import ApiError
-from app.models import MessengerBot, MessengerUpdate, Tenant
+from app.models import MessengerBot, MessengerLink, MessengerUpdate, Tenant
 from app.security import constant_time_equals
 from app.services import audit, outbox, queue
 from app.services.messenger import bots as bot_service
 from app.services.messenger import links as link_service
 from app.services.messenger import registry
-from app.services.messenger.base import InboundUpdate, MessengerSendError
+from app.services.messenger.base import (
+    Capabilities,
+    InboundUpdate,
+    MessengerSendError,
+    OutboundFile,
+    SendResult,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -208,6 +220,10 @@ async def finish_update(control: AsyncSession, ledger_id: UUID, status: str) -> 
     await control.execute(
         sa_update(MessengerUpdate).where(MessengerUpdate.id == ledger_id).values(status=status)
     )
+
+
+def _failed(reason: str) -> SendResult:
+    return SendResult(False, reason)
 
 
 async def _send_once(adapter: Any, chat_id: str, text: str) -> tuple[bool, str]:
@@ -391,7 +407,7 @@ async def handle_update(
         control,
         tenant_id=link.tenant_id,
         queue_name=queue.QUEUE_LLM,
-        function_name="run_messenger_assistant",
+        function_name=queue.JOB_MESSENGER_ASSISTANT,
         payload={
             "tenant_id": str(link.tenant_id),
             "user_id": str(link.user_id),
@@ -499,3 +515,110 @@ async def _mirror_after_commit(bot: MessengerBot, update: InboundUpdate, pair: A
     """Write the tenant copy of a link created by this update, in its own transaction."""
     async with control_session_scope() as control:
         await _mirror(control, bot, update, pair)
+
+
+# --------------------------------------------------------------------------------- the worker side
+
+
+@dataclass(frozen=True)
+class ChatTarget:
+    """A linked chat, resolved at send time. Carries the token, so never log or repr it."""
+
+    link: MessengerLink
+    bot: MessengerBot
+    token: str = field(repr=False)
+    capabilities: Capabilities = field(repr=False)
+
+
+async def resolve_chat(*, platform: str, bot_id: UUID, chat_id: str) -> tuple[UUID, UUID] | None:
+    """The tenant and user this chat is linked to, or None. Called by the worker, not the route.
+
+    A staged job carries the link it was created from, but delivery asks again: between the
+    webhook's 200 and the worker's turn the chat may have been unlinked, and an answer sent after
+    an `/unlink` would be the bot talking to someone who asked it to stop.
+    """
+    async with control_session_scope() as control:
+        link = await link_service.find_link(
+            control, platform=platform, bot_id=bot_id, chat_id=chat_id
+        )
+    return (link.tenant_id, link.user_id) if link is not None else None
+
+
+async def open_chat(*, platform: str, bot_id: UUID, chat_id: str) -> ChatTarget | None:
+    """The live link plus the unsealed token, read together so a rotation cannot split them."""
+    async with control_session_scope() as control:
+        link = await link_service.find_link(
+            control, platform=platform, bot_id=bot_id, chat_id=chat_id
+        )
+        if link is None:
+            return None
+        bot = await control.get(MessengerBot, link.bot_id)
+        if bot is None or bot.status != "active":
+            # A disabled bot receives nothing and answers nothing: the admin's switch is final.
+            return None
+        token = bot_service.unseal(bot.token_secret)
+    capabilities = registry.capabilities_for(platform)
+    if capabilities is None:
+        return None
+    return ChatTarget(link=link, bot=bot, token=token, capabilities=capabilities)
+
+
+async def deliver(
+    target: ChatTarget,
+    parts: list[str],
+    files: list[OutboundFile] | None = None,
+) -> tuple[bool, str]:
+    """Send one turn's answer: text parts in order, then documents. Returns `(ok, reason)`.
+
+    The reply is not retried here. The platform already answered 200 to the webhook, so a failed
+    chunk is a lost message, not a redelivered update; a retry loop would need an idempotency key
+    neither Telegram nor Bale offers. The worker records the failure on the ledger instead.
+    """
+    adapter = registry.build_bot(target.bot.platform, target.token)
+    if adapter is None:
+        return False, "messenger_platform_unsupported"
+    for part in parts:
+        sent, reason = await _send_once(adapter, target.link.chat_id, part)
+        if not sent:
+            logger.warning(
+                "messenger assistant reply failed",
+                extra={
+                    "extra_fields": {
+                        "code": "messenger_send_failed",
+                        "platform": target.bot.platform,
+                        "bot_key": target.bot.external_id,
+                        "chat_id": link_service.masked_chat_id(target.link.chat_id),
+                        "reason": reason,
+                    }
+                },
+            )
+            return False, reason
+    for file in files or []:
+        try:
+            result = await adapter.send_document(target.link.chat_id, file)
+        except MessengerSendError as exc:
+            result = _failed(exc.reason)
+        if not result.ok:
+            logger.warning(
+                "messenger assistant document failed",
+                extra={
+                    "extra_fields": {
+                        "code": result.reason,
+                        "platform": target.bot.platform,
+                        "bot_key": target.bot.external_id,
+                        "chat_id": link_service.masked_chat_id(target.link.chat_id),
+                    }
+                },
+            )
+            return False, result.reason
+    return True, "ok"
+
+
+async def settle(ledger_id: UUID, status: str) -> None:
+    """Record the worker's outcome on the ledger row it was handed. Never raises on a miss.
+
+    The row is pruned after seven days, and a job deferred past that would find nothing to update;
+    that is a settled question, not an error, so it is logged and dropped.
+    """
+    async with control_session_scope() as control:
+        await finish_update(control, ledger_id, status)

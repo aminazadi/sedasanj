@@ -67,6 +67,8 @@ from app.services.llm_chain import (
     should_fallback,
     step_budget,
 )
+from app.services.messenger import assistant as messenger_assistant
+from app.services.messenger import ingress as messenger_ingress
 from app.services.operator_coaching import coach_call, request_coaching
 from app.services.operator_scoring import score_call
 from app.services.organization_memory import append_untrusted_context
@@ -957,6 +959,84 @@ async def _run_assistant_chat(ctx: dict[str, Any], payload: dict[str, Any]) -> s
     return str(message.get("status", "succeeded"))
 
 
+async def run_messenger_assistant(ctx: dict[str, Any], payload: dict[str, Any]) -> str:
+    """Answer one message from a linked messenger chat.
+
+    The payload is a *hint*, not an identity: `tenant_id`, `user_id`, `platform`, `bot_id` and
+    `chat_id` were read from the control link when the webhook arrived, and both are re-read here.
+    A chat unlinked between the webhook's 200 and this turn must not be answered, and a message a
+    stranger forwarded must not act as the user it names.
+
+    Everything that can refuse a turn — no live link, a disabled bot, rate limit, exhausted quota —
+    ends as a Persian reply and a settled ledger row. It is never a raised exception: ARQ would
+    retry the job, and the reply would arrive twice with no way to reconcile it, because neither
+    Telegram nor Bale gives us an idempotency key.
+    """
+    tenant_id = UUID(payload["tenant_id"])
+    user_id = UUID(payload["user_id"])
+    bot_id = UUID(payload["bot_id"])
+    platform_name = str(payload["platform"])
+    chat_id = str(payload["chat_id"])
+    text = str(payload.get("text") or "").strip()
+    ledger_id = UUID(payload["update_id"])
+    log_context(tenant_id=str(tenant_id))
+
+    target = await messenger_ingress.open_chat(
+        platform=platform_name, bot_id=bot_id, chat_id=chat_id
+    )
+    if target is None:
+        # Unlinked or the bot was disabled between the webhook and now. Settling the row marks it so
+        # the pruner keeps it for the retention window and no one retries the turn.
+        await messenger_ingress.settle(ledger_id, "ignored")
+        return "unlinked"
+
+    async with session_scope(tenant_id) as session:
+        user = await session.get(User, user_id)
+        if user is None or user.tenant_id != tenant_id:
+            await messenger_ingress.settle(ledger_id, "ignored")
+            return "unlinked"
+        principal = Principal(
+            kind="user",
+            id=user.id,
+            tenant_id=tenant_id,
+            role=user.role,
+            mobile_number=user.mobile_number,
+            extension=user.extension,
+        )
+        conversation = await messenger_assistant.conversation_for(
+            session,
+            tenant_id=tenant_id,
+            owner_id=user.id,
+            platform_name=platform_name,
+            bot_id=bot_id,
+            chat_id=chat_id,
+            title=payload.get("chat_title"),
+        )
+        turn = await messenger_assistant.run_turn(
+            session,
+            principal=principal,
+            conversation=conversation,
+            question=text,
+            platform_name=platform_name,
+            chat_id=chat_id,
+            max_chars=target.capabilities.summary_text_chars,
+        )
+    sent, reason = await messenger_ingress.deliver(target, turn.parts, turn.files)
+    await messenger_ingress.settle(ledger_id, turn.status if sent else "failed")
+    if not sent:
+        logger.warning(
+            "messenger assistant delivery failed",
+            extra={
+                "extra_fields": {
+                    "code": reason,
+                    "platform": platform_name,
+                    "bot_key": target.bot.external_id,
+                }
+            },
+        )
+    return turn.status if sent else "failed"
+
+
 async def generate_assistant_title(ctx: dict[str, Any], payload: dict[str, str]) -> str:
     tenant_id, owner_id, conversation_id = (
         UUID(payload[field]) for field in ("tenant_id", "owner_id", "conversation_id")
@@ -1044,6 +1124,7 @@ class WorkerSettings:
         generate_scheduled_report,
         generate_assistant_title,
         run_assistant_chat,
+        run_messenger_assistant,
         analyze_call,
         start_transcript_correction,
         poll_transcript_correction,

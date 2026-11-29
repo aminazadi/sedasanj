@@ -231,7 +231,11 @@ async def test_redeeming_an_unknown_code_raises_pairing_invalid() -> None:
     control = FakeControl()
     with pytest.raises(ApiError) as caught:
         await link_service.redeem(
-            control, raw_code="ZZZZZZZZ", platform="telegram", bot_id=uuid4(), chat_id="1",
+            control,
+            raw_code="ZZZZZZZZ",
+            platform="telegram",
+            bot_id=uuid4(),
+            chat_id="1",
             chat_type="private",
         )
     assert caught.value.code == "messenger_pairing_invalid"
@@ -254,7 +258,11 @@ async def test_a_code_minted_for_telegram_is_refused_on_bale() -> None:
     control.claimed = row
     with pytest.raises(ApiError) as caught:
         await link_service.redeem(
-            control, raw_code="ABCD2345", platform="bale", bot_id=uuid4(), chat_id="77",
+            control,
+            raw_code="ABCD2345",
+            platform="bale",
+            bot_id=uuid4(),
+            chat_id="77",
             chat_type="private",
         )
     assert caught.value.code == "messenger_pairing_invalid"
@@ -275,7 +283,11 @@ async def test_redeeming_on_the_right_platform_creates_the_link() -> None:
     control = FakeControl()
     control.claimed = row
     await link_service.redeem(
-        control, raw_code="ABCD2345", platform="telegram", bot_id=uuid4(), chat_id="77",
+        control,
+        raw_code="ABCD2345",
+        platform="telegram",
+        bot_id=uuid4(),
+        chat_id="77",
         chat_type="private",
     )
     created = [r for r in control.added if type(r).__name__ == "MessengerLink"]
