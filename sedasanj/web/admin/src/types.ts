@@ -101,6 +101,11 @@ export interface LedgerEntry {
   created_at: string;
 }
 
+export interface ChainStep {
+  provider: "aiservice" | "ninerouter_direct" | "bifrost_direct";
+  model: string;
+}
+
 export interface PlatformSettings {
   asr_model: string;
   llm_provider: "local" | "voicesanj";
@@ -142,17 +147,9 @@ export interface PlatformSettings {
   turn_min_seconds: number;
   turn_padding_seconds: number;
   turn_merge_gap_ms: number;
-  asr_route: "native" | "ninerouter";
-  analysis_route: "durable" | "ninerouter";
-  chat_route: "durable" | "synchronous" | "ninerouter";
-  coach_route: "durable" | "synchronous" | "ninerouter";
-  meeting_route: "durable" | "synchronous" | "ninerouter";
-  decision_route: "native" | "ninerouter" | "typed";
-  embedding_route: "native" | "ninerouter";
-  ninerouter_asr_prompt: string;
-  ninerouter_analysis_prompt: string;
-  ninerouter_chat_prompt: string;
-  ninerouter_decision_prompt: string;
+  chat_route: "durable" | "synchronous";
+  coach_route: "durable" | "synchronous";
+  meeting_route: "durable" | "synchronous";
   assistant_tool_mode: "auto" | "native" | "structured";
   assistant_max_tool_calls: number;
   assistant_max_discovery_rounds: number;
@@ -174,36 +171,55 @@ export interface PlatformSettings {
   correction_timeout_seconds: number;
   correction_max_retries: number;
   correction_failure_policy: "stop";
-  asr_ai_provider: "aiservice" | "ninerouter_direct";
-  analysis_provider: "aiservice" | "ninerouter_direct";
-  assistant_provider: "aiservice" | "ninerouter_direct";
-  coach_provider: "aiservice" | "ninerouter_direct";
+  asr_ai_provider: "aiservice" | "ninerouter_direct" | "bifrost_direct";
+  analysis_provider: "aiservice" | "ninerouter_direct" | "bifrost_direct";
+  assistant_provider: "aiservice" | "ninerouter_direct" | "bifrost_direct";
+  coach_provider: "aiservice" | "ninerouter_direct" | "bifrost_direct";
   coach_enabled: boolean;
   coach_model: string;
   coach_history_limit: number;
   coach_min_duration_seconds: number;
   ninerouter_coach_model: string;
-  ninerouter_coach_prompt: string;
   ninerouter_direct_coach_prompt: string;
   jalase_standalone_enabled: boolean;
   jalase_tokens_per_hour: number;
   jalase_reward_cap_percent: number;
   jalase_invite_tokens: number;
-  meeting_provider: "aiservice" | "ninerouter_direct";
+  meeting_provider: "aiservice" | "ninerouter_direct" | "bifrost_direct";
   meeting_model: string;
   meeting_block_chars: number;
   ninerouter_meeting_model: string;
-  ninerouter_meeting_prompt: string;
   ninerouter_direct_meeting_prompt: string;
-  correction_provider: "aiservice" | "ninerouter_direct";
-  decision_provider: "aiservice" | "ninerouter_direct";
-  embedding_provider: "aiservice" | "ninerouter_direct";
+  asr_chain: string;
+  analysis_chain: string;
+  assistant_chain: string;
+  coach_chain: string;
+  meeting_chain: string;
+  correction_chain: string;
+  decision_chain: string;
+  correction_provider: "aiservice" | "ninerouter_direct" | "bifrost_direct";
+  decision_provider: "aiservice" | "ninerouter_direct" | "bifrost_direct";
+  embedding_provider: "aiservice" | "ninerouter_direct" | "bifrost_direct";
   ninerouter_base_url: string;
   ninerouter_configuration_error?: string;
   ninerouter_api_key_configured: boolean;
   ninerouter_api_key_hint: string;
   ninerouter_connect_timeout_seconds: number;
   ninerouter_read_timeout_seconds: number;
+  bifrost_base_url: string;
+  bifrost_configuration_error?: string;
+  bifrost_api_key_configured: boolean;
+  bifrost_api_key_hint: string;
+  bifrost_connect_timeout_seconds: number;
+  bifrost_read_timeout_seconds: number;
+  bifrost_asr_model: string;
+  bifrost_analysis_model: string;
+  bifrost_assistant_model: string;
+  bifrost_correction_models: string[];
+  bifrost_decision_model: string;
+  bifrost_embedding_model: string;
+  bifrost_coach_model: string;
+  bifrost_meeting_model: string;
   ninerouter_asr_model: string;
   ninerouter_analysis_model: string;
   ninerouter_assistant_model: string;
@@ -219,7 +235,7 @@ export interface PlatformSettings {
 
 export interface AssistantKnowledgeStatus {
   embedding_model: string;
-  embedding_route: string;
+  embedding_provider: string;
   embedding_configured: boolean;
   ready: number;
   pending: number;
@@ -504,4 +520,30 @@ export interface HelpMedia {
   alt: string;
   created_at: string;
   url: string;
+}
+
+export interface RouteCheckItem {
+  capability: string;
+  provider: string;
+  gateway: string | null;
+  model: string;
+  status: "ok" | "local" | "unknown" | "error";
+  code: string | null;
+  message: string;
+}
+
+export interface RouteCheckGateway {
+  provider: string;
+  label: string;
+  status: string;
+  url: string;
+  version: string | null;
+  message: string;
+}
+
+export interface RouteCheckResult {
+  gateways: RouteCheckGateway[];
+  gateway: RouteCheckGateway | null;
+  capabilities: RouteCheckItem[];
+  ok: boolean;
 }

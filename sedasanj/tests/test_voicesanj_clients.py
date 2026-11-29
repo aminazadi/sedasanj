@@ -247,9 +247,9 @@ async def test_voicesanj_chat_polls_until_queued_task_succeeds() -> None:
     assert paths[-1] == "/v1/tasks/t1/result"
 
 
-async def test_voicesanj_chat_uses_configured_aiservice_ninerouter_path() -> None:
+async def test_voicesanj_chat_uses_configured_synchronous_path() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
-        assert request.url.path == "/v1/ninerouter/chat/completions"
+        assert request.url.path == "/v1/chat/completions"
         assert json.loads(request.content)["model"] == "chat-model"
         return httpx.Response(
             200,
@@ -257,7 +257,7 @@ async def test_voicesanj_chat_uses_configured_aiservice_ninerouter_path() -> Non
         )
 
     client = VoiceSanjChatClient(
-        _voicesanj_settings(aiservice_chat_path="/v1/ninerouter/chat/completions"),
+        _voicesanj_settings(aiservice_chat_path="/v1/chat/completions"),
         purpose="chat",
     )
     await client._client.aclose()
@@ -270,17 +270,16 @@ async def test_voicesanj_chat_uses_configured_aiservice_ninerouter_path() -> Non
     assert content == "پاسخ"
 
 
-async def test_voicesanj_chat_appends_ninerouter_prompt() -> None:
+async def test_voicesanj_chat_sends_the_system_prompt_unchanged() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
-        assert body["messages"][0]["content"] == "system\n\nراهنمای تکمیلی"
+        # The AISERVICE path receives the prompt as-is; gateway prompts live on the
+        # direct provider client only.
+        assert body["messages"][0]["content"] == "system"
         return httpx.Response(200, json={"choices": [{"message": {"content": "پاسخ"}}]})
 
     client = VoiceSanjChatClient(
-        _voicesanj_settings(
-            aiservice_chat_path="/v1/ninerouter/chat/completions",
-            ninerouter_chat_prompt="راهنمای تکمیلی",
-        ),
+        _voicesanj_settings(aiservice_chat_path="/v1/chat/completions"),
         purpose="chat",
     )
     await client._client.aclose()
@@ -291,9 +290,9 @@ async def test_voicesanj_chat_appends_ninerouter_prompt() -> None:
         await client.close()
 
 
-async def test_voicesanj_analysis_uses_configured_aiservice_ninerouter_path() -> None:
+async def test_voicesanj_analysis_uses_configured_synchronous_path() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
-        assert request.url.path == "/v1/ninerouter/chat/completions"
+        assert request.url.path == "/v1/chat/completions"
         body = json.loads(request.content)
         assert body["model"] == "analysis-model"
         assert body["response_format"] == {"type": "json_object"}
@@ -303,7 +302,7 @@ async def test_voicesanj_analysis_uses_configured_aiservice_ninerouter_path() ->
         )
 
     client = VoiceSanjChatClient(
-        _voicesanj_settings(aiservice_analysis_path="/v1/ninerouter/chat/completions"),
+        _voicesanj_settings(aiservice_analysis_path="/v1/chat/completions"),
         purpose="analysis",
     )
     await client._client.aclose()
@@ -314,27 +313,6 @@ async def test_voicesanj_analysis_uses_configured_aiservice_ninerouter_path() ->
         await client.close()
 
     assert content == '{"sentiment":"neutral"}'
-
-
-async def test_voicesanj_analysis_appends_ninerouter_prompt() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        body = json.loads(request.content)
-        assert body["messages"][0]["content"] == "system\n\nدستور تحلیل"
-        return httpx.Response(200, json={"choices": [{"message": {"content": "{}"}}]})
-
-    client = VoiceSanjChatClient(
-        _voicesanj_settings(
-            aiservice_analysis_path="/v1/ninerouter/chat/completions",
-            ninerouter_analysis_prompt="دستور تحلیل",
-        ),
-        purpose="analysis",
-    )
-    await client._client.aclose()
-    client._client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    try:
-        assert await client.complete("system", "user") == "{}"
-    finally:
-        await client.close()
 
 
 async def test_voicesanj_chat_rejects_failed_task_without_fetching_result() -> None:

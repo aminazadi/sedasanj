@@ -35,6 +35,19 @@ def test_settings_strips_quoted_provider_api_keys() -> None:
     assert settings.openai_api_key == "other-secret"
 
 
+def test_settings_strips_quoted_bifrost_api_keys() -> None:
+    settings = Settings(environment="development", bifrost_api_key='"sk-bf-quoted"')
+    assert settings.bifrost_api_key == "sk-bf-quoted"
+
+
+def test_bifrost_defaults_point_at_the_local_gateway() -> None:
+    settings = Settings(environment="development", _env_file=None)
+    assert settings.bifrost_base_url == "http://127.0.0.1:8080"
+    assert settings.bifrost_api_key is None
+    assert settings.bifrost_connect_timeout_seconds == 15.0
+    assert settings.bifrost_read_timeout_seconds == 300.0
+
+
 def test_audio_preprocessing_is_safe_by_default() -> None:
     settings = Settings(environment="development")
     assert settings.audio_preprocessing_enabled is False

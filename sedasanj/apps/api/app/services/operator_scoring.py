@@ -17,6 +17,7 @@ from app.models import (
     User,
 )
 from app.services.aiservice_decision import AiServiceDecisionClient
+from app.services.ninerouter import is_direct
 from app.services.platform import capability_model, effective_models, resolve_provider_settings
 
 
@@ -203,7 +204,7 @@ async def score_call(tenant_id: UUID, call_id: UUID, analysis_run_id: UUID) -> s
                 },
                 questions=questions,
             )
-            if runtime.active_ai_provider != "ninerouter_direct" and any(
+            if not is_direct(runtime.active_ai_provider) and any(
                 not isinstance(answer, dict) or answer.get("abstained")
                 for answer in primary["answers"].values()
             ):

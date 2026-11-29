@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 
 from asr_service.domain.catalog import BUILTIN_MODEL_IDS, CATALOG, load_custom_models
 from asr_service.infrastructure.storage import MODEL_DIR, execute, now, state
-from asr_service.infrastructure.ninerouter import cached_models, configured_models
+from asr_service.infrastructure.ninerouter import cached_models, catalog_models
 from asr_service.services.downloader import manager
 from asr_service.services.gpu_runtime import model_gpu_artifacts_ready
 
@@ -106,7 +106,7 @@ def models():
 
     cached = cached_models()
     remote_by_kind = {
-        kind: configured_models(kind)
+        kind: catalog_models(kind)
         for kind in {str(item.get("kind") or "") for item in cached}
     }
     local = [

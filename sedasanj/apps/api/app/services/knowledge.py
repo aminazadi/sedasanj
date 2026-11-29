@@ -16,8 +16,8 @@ from app.db import operational_tenant_ids, session_scope
 from app.models import Call, CallInsight, Transcript
 from app.services.ai_usage import record_usage
 from app.services.apache_age import execute_cypher
-from app.services.ninerouter import NineRouterClient
-from app.services.platform import AISERVICE_ROUTES, effective_models, resolve_provider_settings
+from app.services.ninerouter import BIFROST, direct_client, is_direct
+from app.services.platform import AISERVICE_PATHS, effective_models, resolve_provider_settings
 
 
 def _vector_literal(values: list[float]) -> str:
@@ -27,7 +27,8 @@ def _vector_literal(values: list[float]) -> str:
 
 
 def _embedding_provider(model: str) -> str:
-    return "ninerouter_direct" if model.startswith("ninerouter_direct:") else "aiservice"
+    prefix = model.split(":", 1)[0] if ":" in model else ""
+    return prefix if is_direct(prefix) else "aiservice"
 
 
 @asynccontextmanager
@@ -36,21 +37,23 @@ async def _embedding_requests() -> AsyncIterator[
 ]:
     async with session_scope(None, staff=True) as control_session:
         settings = await effective_models(control_session)
+        provider = settings.get("embedding_provider", "aiservice")
         runtime = (
             await resolve_provider_settings(control_session, capability="embedding")
-            if settings.get("embedding_provider") == "ninerouter_direct"
+            if is_direct(provider)
             else None
         )
-    if settings.get("embedding_provider") == "ninerouter_direct":
-        model = settings["ninerouter_embedding_model"].strip()
+    if is_direct(provider):
+        prefix = "bifrost" if provider == BIFROST.provider else "ninerouter"
+        model = str(settings.get(f"{prefix}_embedding_model") or "").strip()
         assert runtime is not None
-        client = NineRouterClient(runtime)
+        client = direct_client(runtime)
 
         async def direct_embeddings(contents: list[str]) -> list[list[float]]:
             return [await client.embedding(model=model, content=content) for content in contents]
 
         try:
-            yield f"ninerouter_direct:{model}", 1, direct_embeddings
+            yield f"{provider}:{model}", 1, direct_embeddings
         finally:
             await client.close()
         return
@@ -60,20 +63,14 @@ async def _embedding_requests() -> AsyncIterator[
     model = settings["embedding_model"].strip()
     if not base_url or not api_key or not model:
         raise RuntimeError("embedding provider is not configured")
-    route = settings["embedding_route"]
     async with httpx.AsyncClient(timeout=120.0, follow_redirects=False) as http_client:
 
         async def local_embeddings(contents: list[str]) -> list[list[float]]:
             payload = {"model": model, "input": contents[0] if len(contents) == 1 else contents}
             headers = {"Authorization": f"Bearer {api_key}"}
-            routes = AISERVICE_ROUTES["embedding_route"]
             response = await http_client.post(
-                f"{base_url}{routes[route]}", headers=headers, json=payload
+                f"{base_url}{AISERVICE_PATHS['embedding']}", headers=headers, json=payload
             )
-            if response.status_code == 422 and route == "ninerouter":
-                response = await http_client.post(
-                    f"{base_url}{routes['native']}", headers=headers, json=payload
-                )
             response.raise_for_status()
             body = response.json()
             vectors = _embedding_vectors(body, len(contents))
@@ -656,11 +653,12 @@ async def vector_transcript_context(
 
 def expected_embedding(models: dict[str, str]) -> tuple[str, str]:
     """The (model id, provider) pair that new vectors are written with right now."""
-    model = (
-        f"ninerouter_direct:{models['ninerouter_embedding_model'].strip()}"
-        if models["embedding_provider"] == "ninerouter_direct"
-        else models["embedding_model"].strip()
-    )
+    provider = models["embedding_provider"]
+    if is_direct(provider):
+        prefix = "bifrost" if provider == BIFROST.provider else "ninerouter"
+        model = f"{provider}:{models[f'{prefix}_embedding_model'].strip()}"
+    else:
+        model = models["embedding_model"].strip()
     return model, _embedding_provider(model)
 
 

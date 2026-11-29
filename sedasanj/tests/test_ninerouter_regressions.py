@@ -15,7 +15,7 @@ from app.models import PlatformSetting
 from app.routers import admin
 from app.schemas import NineRouterConnectionInput, SettingsUpdate
 from app.services.aiservice_decision import AiServiceDecisionClient
-from app.services.ninerouter import NineRouterClient
+from app.services.ninerouter import NINE_ROUTER, NineRouterClient
 from app.services.platform_secrets import encrypt_secret
 from app.services.provider_errors import ProviderError
 from app.services.transcript_corrections import CorrectionClient
@@ -148,7 +148,7 @@ async def test_missing_configuration_is_api_error(configured):
     # Do not inherit a test fixture API key when no persisted key exists.
     configured.ninerouter_api_key = None
     with pytest.raises(ApiError):
-        await admin._ninerouter_models(Session(), "chat")
+        await admin._gateway_models(Session(), NINE_ROUTER.provider, "chat")
 
 
 @pytest.mark.asyncio

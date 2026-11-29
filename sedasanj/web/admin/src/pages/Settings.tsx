@@ -9,7 +9,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { fmt, request } from "../api";
 import { ErrorBox, Loading } from "../components/Widgets";
-import type { AssistantKnowledgeStatus, PlatformSettings, ProviderModel } from "../types";
+import type { AssistantKnowledgeStatus, ChainStep, PlatformSettings, ProviderModel, RouteCheckResult } from "../types";
 
 const LLM_KINDS = new Set(["llm", "language", "chat", "text"]);
 const KIND_LABELS: Record<string, string> = {
@@ -100,7 +100,7 @@ function ModelSelect({
         <option value="">انتخاب مدل از {sourceLabel}</option>
         {missing ? <option value={value}>{value} — در فهرست {sourceLabel} نیست</option> : null}
         {models.map((model) => (
-          <option key={`${model.kind}:${model.id}`} value={model.id} disabled={model.available === false}>
+          <option key={`${model.kind}:${model.id}`} value={model.id}>
             {modelOptionLabel(model)}
           </option>
         ))}
@@ -108,6 +108,10 @@ function ModelSelect({
       {missing ? (
         <p className="mt-1 text-xs font-medium text-rose-700">
           مدل ذخیره‌شده در فهرست فعلی {sourceLabel} وجود ندارد؛ یک مدل معتبر انتخاب کنید.
+        </p>
+      ) : selected?.available === false ? (
+        <p className="mt-1 text-xs font-medium text-amber-700">
+          این مدل در {sourceLabel} آماده نیست؛ ابتدا در {sourceLabel} آن را نصب یا فعال کنید.
         </p>
       ) : selected?.description ? (
         <p className="mt-1 text-xs leading-5 text-slate-500">{selected.description}</p>
@@ -163,6 +167,78 @@ function ModelPriorityList({
   );
 }
 
+function isBifrostProvider(provider: string): boolean {
+  return provider === "bifrost_direct";
+}
+
+function isDirectProvider(provider: string): boolean {
+  return provider === "ninerouter_direct" || isBifrostProvider(provider);
+}
+
+function directValue(provider: string, bifrostValue: string, nineRouterValue: string, localValue: string): string {
+  if (isBifrostProvider(provider)) return bifrostValue;
+  return provider === "ninerouter_direct" ? nineRouterValue : localValue;
+}
+
+function directModels(provider: string, bifrostList: ProviderModel[], nineRouterList: ProviderModel[], localList: ProviderModel[]): ProviderModel[] {
+  if (isBifrostProvider(provider)) return bifrostList;
+  return provider === "ninerouter_direct" ? nineRouterList : localList;
+}
+
+function directLabel(provider: string): string {
+  if (isBifrostProvider(provider)) return "Bifrost";
+  return provider === "ninerouter_direct" ? "9Router" : "AISERVICE";
+}
+
+function directPatch(provider: string, bifrostKey: string, nineRouterKey: string, localKey: string, value: string): Partial<PlatformSettings> {
+  const key = isBifrostProvider(provider) ? bifrostKey : provider === "ninerouter_direct" ? nineRouterKey : localKey;
+  return { [key]: value } as Partial<PlatformSettings>;
+}
+
+const routeCheckLabels: Record<string, string> = {
+  asr: "تبدیل صوت",
+  analysis: "تحلیل مکالمات",
+  assistant: "دستیار سازمانی",
+  correction: "تصحیح متن",
+  coach: "مربی",
+  meeting: "صورت‌جلسه",
+  decision: "تصمیم‌گیری",
+  embedding: "Embedding",
+};
+
+// Capabilities that support a primary provider plus fallbacks (embedding is excluded:
+// vectors from two models are not comparable).
+const CHAIN_CAPABILITIES = ["asr", "analysis", "assistant", "correction", "coach", "meeting", "decision"] as const;
+type ChainCapability = (typeof CHAIN_CAPABILITIES)[number];
+
+// ASR stores its provider under a different key than the chat capabilities.
+const providerKeyFor = (capability: ChainCapability): keyof PlatformSettings =>
+  capability === "asr" ? "asr_ai_provider" : (`${capability}_provider` as keyof PlatformSettings);
+
+const CHAIN_PROVIDERS: Array<[ChainStep["provider"], string]> = [
+  ["aiservice", "AISERVICE"],
+  ["ninerouter_direct", "9Router مستقیم"],
+  ["bifrost_direct", "Bifrost مستقیم"],
+];
+
+function parseChain(raw: string | undefined): ChainStep[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .flatMap((item) => {
+        if (!item || typeof item !== "object") return [];
+        const step = item as Partial<ChainStep>;
+        if (!step.provider) return [];
+        return [{ provider: step.provider, model: String(step.model ?? "") }];
+      })
+      .slice(0, 3);
+  } catch {
+    return [];
+  }
+}
+
 export default function Settings() {
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedTab = searchParams.get("tab");
@@ -177,12 +253,18 @@ export default function Settings() {
   const [apiKeyDraft, setApiKeyDraft] = useState("");
   const [nineRouterKeyDraft, setNineRouterKeyDraft] = useState("");
   const [nineRouterModels, setNineRouterModels] = useState<ProviderModel[]>([]);
+  const [bifrostKeyDraft, setBifrostKeyDraft] = useState("");
+  const [bifrostModels, setBifrostModels] = useState<ProviderModel[]>([]);
+  const [testingBifrost, setTestingBifrost] = useState(false);
   const [testingNineRouter, setTestingNineRouter] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [loadingModels, setLoadingModels] = useState(false);
   const [testingCorrection, setTestingCorrection] = useState(false);
   const [knowledge, setKnowledge] = useState<AssistantKnowledgeStatus | null>(null);
+  const [routeCheck, setRouteCheck] = useState<RouteCheckResult | null>(null);
+  const [chains, setChains] = useState<Partial<Record<ChainCapability, ChainStep[]>>>({});
+  const [checkingRoutes, setCheckingRoutes] = useState(false);
   const [retryingKnowledge, setRetryingKnowledge] = useState(false);
 
   async function loadKnowledge() {
@@ -190,6 +272,18 @@ export default function Settings() {
       setKnowledge(await request<AssistantKnowledgeStatus>("/v1/admin/assistant/knowledge-status"));
     } catch (err) {
       setError((err as Error).message);
+    }
+  }
+
+  async function checkRoutes() {
+    setCheckingRoutes(true);
+    setError(null);
+    try {
+      setRouteCheck(await request<RouteCheckResult>("/v1/admin/route-check", { method: "POST" }));
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setCheckingRoutes(false);
     }
   }
 
@@ -246,6 +340,46 @@ export default function Settings() {
     }
   }
 
+  function bifrostDraft() {
+    return {
+      bifrost_base_url: settings?.bifrost_base_url,
+      bifrost_connect_timeout_seconds: settings?.bifrost_connect_timeout_seconds,
+      bifrost_read_timeout_seconds: settings?.bifrost_read_timeout_seconds,
+      ...(bifrostKeyDraft.trim() ? { bifrost_api_key: normalizeApiKey(bifrostKeyDraft) } : {}),
+    };
+  }
+
+  async function loadBifrostModels(useDraft = true) {
+    setLoadingModels(true);
+    setModelsError(null);
+    try {
+      const kinds = ["chat", "stt", "embedding"];
+      const results = await Promise.allSettled(kinds.map((kind) =>
+        request<ProviderModel[]>(`/v1/admin/bifrost/models?kind=${kind}`, useDraft
+          ? { method: "POST", body: bifrostDraft() } : undefined),
+      ));
+      setBifrostModels(results.flatMap((result) => result.status === "fulfilled" ? result.value : []));
+      const failures = results.flatMap((result, index) => result.status === "rejected"
+        ? [`bifrost ${kinds[index]}: ${(result.reason as Error).message}`] : []);
+      if (failures.length) setModelsError(failures.join("؛ "));
+    } finally {
+      setLoadingModels(false);
+    }
+  }
+
+  async function testBifrost() {
+    setTestingBifrost(true);
+    setError(null);
+    try {
+      await request("/v1/admin/bifrost/test", { method: "POST", body: bifrostDraft() });
+      setNotice("اتصال Bifrost با موفقیت بررسی شد.");
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setTestingBifrost(false);
+    }
+  }
+
   useEffect(() => {
     request<PlatformSettings>("/v1/admin/settings")
       .then((data) => {
@@ -255,6 +389,7 @@ export default function Settings() {
           void loadModels();
         }
         if (data.ninerouter_api_key_configured) void loadNineRouterModels(false);
+        if (data.bifrost_api_key_configured) void loadBifrostModels(false);
       })
       .catch((err) => setError(err.message));
   }, []);
@@ -282,7 +417,10 @@ export default function Settings() {
     [asrModels],
   );
   const nineRouterAsrModels = useMemo(() => nineRouterModels.filter((model) => model.kind === "asr"), [nineRouterModels]);
+  const bifrostAsrModels = useMemo(() => bifrostModels.filter((model) => model.kind === "asr"), [bifrostModels]);
+  const bifrostEmbeddingModels = useMemo(() => bifrostModels.filter((model) => model.kind === "embedding"), [bifrostModels]);
   const nineRouterLlmModels = useMemo(() => nineRouterModels.filter((model) => LLM_KINDS.has(model.kind)), [nineRouterModels]);
+  const bifrostLlmModels = useMemo(() => bifrostModels.filter((model) => LLM_KINDS.has(model.kind)), [bifrostModels]);
   const nineRouterEmbeddingModels = useMemo(() => nineRouterModels.filter((model) => model.kind === "embedding"), [nineRouterModels]);
   const modelCounts = useMemo(
     () => models.reduce<Record<string, number>>((result, model) => {
@@ -309,7 +447,7 @@ export default function Settings() {
     }
     try {
       setSaving(true);
-      const body: Record<string, string | boolean | number | string[]> = {};
+      const body: Record<string, unknown> = {};
       if (activeTab === "connection") {
         body.voicesanj_base_url = settings.voicesanj_base_url;
         if (settings.api_key_configured || apiKeyDraft.trim()) {
@@ -323,6 +461,10 @@ export default function Settings() {
         body.ninerouter_connect_timeout_seconds = settings.ninerouter_connect_timeout_seconds;
         body.ninerouter_read_timeout_seconds = settings.ninerouter_read_timeout_seconds;
         if (nineRouterKeyDraft.trim()) body.ninerouter_api_key = normalizeApiKey(nineRouterKeyDraft);
+        body.bifrost_base_url = settings.bifrost_base_url;
+        body.bifrost_connect_timeout_seconds = settings.bifrost_connect_timeout_seconds;
+        body.bifrost_read_timeout_seconds = settings.bifrost_read_timeout_seconds;
+        if (bifrostKeyDraft.trim()) body.bifrost_api_key = normalizeApiKey(bifrostKeyDraft);
       } else if (activeTab === "models") {
         Object.assign(body, {
           asr_model: settings.asr_model,
@@ -336,8 +478,6 @@ export default function Settings() {
           decision_model: settings.decision_model,
           decision_fallback_model: settings.decision_fallback_model,
           decision_confidence_threshold: settings.decision_confidence_threshold,
-          asr_route: settings.asr_route,
-          analysis_route: settings.analysis_route,
           chat_route: settings.chat_route,
           coach_route: settings.coach_route,
           coach_enabled: settings.coach_enabled,
@@ -347,6 +487,7 @@ export default function Settings() {
           coach_min_duration_seconds: settings.coach_min_duration_seconds,
           ninerouter_coach_model: settings.ninerouter_coach_model,
           ninerouter_direct_coach_prompt: settings.ninerouter_direct_coach_prompt,
+          bifrost_coach_model: settings.bifrost_coach_model,
           meeting_route: settings.meeting_route,
           jalase_standalone_enabled: settings.jalase_standalone_enabled,
           jalase_tokens_per_hour: settings.jalase_tokens_per_hour,
@@ -357,8 +498,7 @@ export default function Settings() {
           meeting_block_chars: settings.meeting_block_chars,
           ninerouter_meeting_model: settings.ninerouter_meeting_model,
           ninerouter_direct_meeting_prompt: settings.ninerouter_direct_meeting_prompt,
-          decision_route: settings.decision_route,
-          embedding_route: settings.embedding_route,
+          bifrost_meeting_model: settings.bifrost_meeting_model,
           asr_ai_provider: settings.asr_ai_provider,
           analysis_provider: settings.analysis_provider,
           assistant_provider: settings.assistant_provider,
@@ -373,27 +513,17 @@ export default function Settings() {
           ninerouter_direct_analysis_prompt: settings.ninerouter_direct_analysis_prompt,
           ninerouter_direct_assistant_prompt: settings.ninerouter_direct_assistant_prompt,
           ninerouter_direct_decision_prompt: settings.ninerouter_direct_decision_prompt,
+          bifrost_asr_model: settings.bifrost_asr_model,
+          bifrost_analysis_model: settings.bifrost_analysis_model,
+          bifrost_assistant_model: settings.bifrost_assistant_model,
+          bifrost_decision_model: settings.bifrost_decision_model,
+          bifrost_embedding_model: settings.bifrost_embedding_model,
         });
-        if (settings.asr_route === "ninerouter") {
-          body.ninerouter_asr_prompt = settings.ninerouter_asr_prompt;
-        }
-        if (settings.analysis_route === "ninerouter") {
-          body.ninerouter_analysis_prompt = settings.ninerouter_analysis_prompt;
-        }
-        if (settings.chat_route === "ninerouter") {
-          body.ninerouter_chat_prompt = settings.ninerouter_chat_prompt;
-        }
-        if (settings.coach_route === "ninerouter") {
-          body.ninerouter_coach_prompt = settings.ninerouter_coach_prompt;
-        }
-        if (settings.meeting_route === "ninerouter") {
-          body.ninerouter_meeting_prompt = settings.ninerouter_meeting_prompt;
-        }
-        if (settings.decision_route === "ninerouter") {
-          body.ninerouter_decision_prompt = settings.ninerouter_decision_prompt;
-        }
         if (settings.embedding_model.trim()) {
           body.embedding_model = settings.embedding_model;
+        }
+        for (const capability of CHAIN_CAPABILITIES) {
+          body[`${capability}_chain`] = chains[capability] ?? parseChain(settings[`${capability}_chain`]);
         }
       } else if (activeTab === "audio") {
         Object.assign(body, {
@@ -431,6 +561,7 @@ export default function Settings() {
           correction_failure_policy: settings.correction_failure_policy,
           correction_provider: settings.correction_provider,
           ninerouter_correction_models: settings.ninerouter_correction_models,
+          bifrost_correction_models: settings.bifrost_correction_models,
           ninerouter_direct_correction_prompt: settings.ninerouter_direct_correction_prompt,
         });
       } else if (activeTab === "prompts") {
@@ -576,25 +707,6 @@ export default function Settings() {
       <ErrorBox message={error} />
       {notice ? <div className="text-sm text-emerald-700">{notice}</div> : null}
 
-      <div className={activeTab === "connection" ? "" : "hidden"}>
-        <label className="label" htmlFor="llm-provider">درگاه AISERVICE</label>
-        <select
-          id="llm-provider"
-          className="input"
-          value={settings.llm_provider}
-          disabled
-          onChange={(event) => setSettings({
-            ...settings,
-            llm_provider: event.target.value as PlatformSettings["llm_provider"],
-          })}
-        >
-          <option value="voicesanj">AISERVICE / VoiceSanj</option>
-        </select>
-        <p className="mt-1 text-xs text-slate-500">
-          مسیر اجرای هر قابلیت در تب مدل‌ها یا تصحیح متن به‌صورت مستقل انتخاب می‌شود.
-        </p>
-      </div>
-
       <section className={`${activeTab === "connection" ? "" : "hidden"} space-y-4 rounded-2xl border border-slate-200 bg-slate-50 p-4`}>
         <div>
           <h2 className="font-bold text-slate-900">اتصال مستقیم 9Router</h2>
@@ -617,6 +729,31 @@ export default function Settings() {
         <div className="flex flex-wrap gap-2">
           <button type="button" className="btn-ghost" disabled={(!settings.ninerouter_api_key_configured && !nineRouterKeyDraft.trim()) || testingNineRouter} onClick={() => void testNineRouter()}>{testingNineRouter ? "در حال آزمایش…" : "آزمایش اتصال مستقیم"}</button>
           <button type="button" className="btn-ghost" disabled={(!settings.ninerouter_api_key_configured && !nineRouterKeyDraft.trim()) || loadingModels} onClick={() => void loadNineRouterModels()}>بازیابی مدل‌های 9Router</button>
+        </div>
+      </section>
+
+      <section className={`${activeTab === "connection" ? "" : "hidden"} space-y-4 rounded-2xl border border-slate-200 bg-slate-50 p-4`}>
+        <div>
+          <h2 className="font-bold text-slate-900">اتصال مستقیم Bifrost</h2>
+          <ErrorBox message={settings.bifrost_configuration_error || null} />
+          <p className="mt-1 text-xs leading-6 text-slate-500">Bifrost یک گیت‌وی جداگانه است و کلید سرویس‌دهنده‌ها را خودش ندارد؛ پیش از استفاده، پروایدر و کلید آن را داخل Bifrost تنظیم کنید. شناسهٔ مدل در Bifrost باید به شکل provider/model باشد، مانند openai/gpt-4o-mini.</p>
+        </div>
+        <div>
+          <label className="label" htmlFor="bifrost-base-url">آدرس پایه Bifrost</label>
+          <input id="bifrost-base-url" className="input" dir="ltr" type="url" value={settings.bifrost_base_url} onChange={(event) => setSettings({ ...settings, bifrost_base_url: event.target.value })} placeholder="http://bifrost:8080" />
+        </div>
+        <div>
+          <label className="label" htmlFor="bifrost-api-key">کلید API Bifrost</label>
+          <input id="bifrost-api-key" className="input" dir="ltr" type="password" autoComplete="off" value={bifrostKeyDraft} onChange={(event) => setBifrostKeyDraft(event.target.value)} placeholder={settings.bifrost_api_key_configured ? `کلید فعلی: ${settings.bifrost_api_key_hint || "••••"} (برای تغییر بنویسید)` : "sk-bf-..."} />
+          <p className="mt-1 text-xs text-slate-500">کلید با PLATFORM_SECRETS_KEY رمزگذاری می‌شود و مقدار کامل آن هرگز به مرورگر بازگردانده نمی‌شود.</p>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div><label className="label">مهلت اتصال (ثانیه)</label><input className="input" type="number" min="1" max="60" value={settings.bifrost_connect_timeout_seconds} onChange={(event) => setSettings({ ...settings, bifrost_connect_timeout_seconds: Number(event.target.value) })} /></div>
+          <div><label className="label">مهلت پاسخ (ثانیه)</label><input className="input" type="number" min="10" max="3600" value={settings.bifrost_read_timeout_seconds} onChange={(event) => setSettings({ ...settings, bifrost_read_timeout_seconds: Number(event.target.value) })} /></div>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="btn-ghost" disabled={(!settings.bifrost_api_key_configured && !bifrostKeyDraft.trim()) || testingBifrost} onClick={() => void testBifrost()}>{testingBifrost ? "در حال آزمایش…" : "آزمایش اتصال Bifrost"}</button>
+          <button type="button" className="btn-ghost" disabled={(!settings.bifrost_api_key_configured && !bifrostKeyDraft.trim()) || loadingModels} onClick={() => void loadBifrostModels()}>بازیابی مدل‌های Bifrost</button>
         </div>
       </section>
 
@@ -689,49 +826,9 @@ export default function Settings() {
         <ModelPriorityList id="call-asr-fallback-models" label="مدل‌های جایگزین تبدیل صدای تماس"
           value={settings.call_asr_fallback_models} models={asrModels} min={0} max={4}
           onChange={(call_asr_fallback_models) => setSettings({ ...settings, call_asr_fallback_models })} />
-        <div><label className="label">مسیر اجرای ASR</label><select className="input" value={settings.asr_ai_provider} onChange={(event) => setSettings({ ...settings, asr_ai_provider: event.target.value as PlatformSettings["asr_ai_provider"] })}><option value="aiservice">AISERVICE</option><option value="ninerouter_direct">9Router مستقیم</option></select></div>
-        {settings.asr_ai_provider === "ninerouter_direct" ? <><ModelSelect id="ninerouter-asr-model" label="مدل مستقیم ASR" value={settings.ninerouter_asr_model} models={nineRouterAsrModels} sourceLabel="9Router" onChange={(ninerouter_asr_model) => setSettings({ ...settings, ninerouter_asr_model })} /><div><label className="label">پرامپت مستقیم ASR</label><textarea className="input min-h-32" value={settings.ninerouter_direct_asr_prompt} onChange={(event) => setSettings({ ...settings, ninerouter_direct_asr_prompt: event.target.value })} /></div></> : null}
-        <div>
-          <label className="label" htmlFor="asr-provider">درگاه اتصال</label>
-          <select
-            id="asr-provider"
-            className="input"
-            value={settings.asr_provider}
-            disabled
-          >
-            <option value="voicesanj">AISERVICE</option>
-          </select>
-        </div>
-        <div>
-          <label className="label" htmlFor="asr-base-url">آدرس پایه سرویس ASR</label>
-          <input
-            id="asr-base-url"
-            className="input"
-            dir="ltr"
-            type="url"
-            spellCheck={false}
-            value={settings.asr_base_url}
-            readOnly
-            required
-          />
-          <p className="mt-1 text-xs text-slate-500">
-            مسیر /v1/audio/transcriptions به‌صورت خودکار اضافه می‌شود.
-          </p>
-        </div>
-        <div>
-          <label className="label">مسیر ASR در AISERVICE</label>
-          <select className="input" value={settings.asr_route} onChange={(event) => setSettings({ ...settings, asr_route: event.target.value as PlatformSettings["asr_route"] })}>
-            <option value="native">/v1/audio/transcriptions — موتورهای نصب‌شده</option>
-            <option value="ninerouter">/v1/ninerouter/audio/transcriptions — 9Router</option>
-          </select>
-          <p className="mt-1 text-xs text-slate-500">فایل صوتی در هر دو مسیر به‌صورت gzip به AISERVICE ارسال می‌شود.</p>
-          {settings.asr_ai_provider === "aiservice" && settings.asr_route === "ninerouter" ? (
-            <div className="mt-3">
-              <label className="label" htmlFor="ninerouter-asr-prompt">پرامپت Speech-to-Text در 9Router</label>
-              <textarea id="ninerouter-asr-prompt" className="input min-h-40 resize-y" maxLength={20000} value={settings.ninerouter_asr_prompt} onChange={(event) => setSettings({ ...settings, ninerouter_asr_prompt: event.target.value })} />
-            </div>
-          ) : null}
-        </div>
+        <div><label className="label">مسیر اجرای ASR</label><select className="input" value={settings.asr_ai_provider} onChange={(event) => setSettings({ ...settings, asr_ai_provider: event.target.value as PlatformSettings["asr_ai_provider"] })}><option value="aiservice">AISERVICE</option><option value="ninerouter_direct">9Router مستقیم</option><option value="bifrost_direct">Bifrost مستقیم</option></select></div>
+        {isDirectProvider(settings.asr_ai_provider) ? <><ModelSelect id="direct-asr-model" label="مدل مستقیم ASR" value={directValue(settings.asr_ai_provider, settings.bifrost_asr_model, settings.ninerouter_asr_model, settings.asr_model)} models={directModels(settings.asr_ai_provider, bifrostAsrModels, nineRouterAsrModels, asrModels)} sourceLabel={directLabel(settings.asr_ai_provider)} onChange={(value) => setSettings({ ...settings, ...directPatch(settings.asr_ai_provider, "bifrost_asr_model", "ninerouter_asr_model", "asr_model", value) })} /><div><label className="label">پرامپت مستقیم ASR</label><textarea className="input min-h-32" value={settings.ninerouter_direct_asr_prompt} onChange={(event) => setSettings({ ...settings, ninerouter_direct_asr_prompt: event.target.value })} /></div></> : null}
+        <div className="flex items-center justify-between gap-3"><span className="text-xs text-slate-500" dir="ltr">/v1/audio/transcriptions</span><span className="text-xs text-slate-500">مسیر ثابت AISERVICE؛ با انتخاب «9Router مستقیم» فایل مستقیماً به 9Router می‌رود.</span></div>
       </section>
 
       <div className={activeTab === "connection" ? "" : "hidden"}>
@@ -964,12 +1061,12 @@ export default function Settings() {
           <label className="label" htmlFor="correction-provider">مسیر تصحیح متن</label>
           <select id="correction-provider" className="input" value={settings.correction_provider} onChange={(event) => setSettings({ ...settings, correction_provider: event.target.value as PlatformSettings["correction_provider"] })}>
             <option value="aiservice">AISERVICE</option>
-            <option value="ninerouter_direct">9Router مستقیم</option>
+            <option value="ninerouter_direct">9Router مستقیم</option><option value="bifrost_direct">Bifrost مستقیم</option>
           </select>
         </div>
-        {settings.correction_provider === "ninerouter_direct" ? (
+        {isDirectProvider(settings.correction_provider) ? (
           <>
-            <ModelPriorityList id="ninerouter-correction-models" label="مدل‌های مستقیم تصحیح به‌ترتیب اولویت" value={settings.ninerouter_correction_models} models={nineRouterLlmModels} onChange={(ninerouter_correction_models) => setSettings({ ...settings, ninerouter_correction_models })} />
+            <ModelPriorityList id="direct-correction-models" label="مدل‌های مستقیم تصحیح به‌ترتیب اولویت" value={isBifrostProvider(settings.correction_provider) ? settings.bifrost_correction_models : settings.ninerouter_correction_models} models={isBifrostProvider(settings.correction_provider) ? bifrostLlmModels : nineRouterLlmModels} onChange={(models) => setSettings(isBifrostProvider(settings.correction_provider) ? { ...settings, bifrost_correction_models: models } : { ...settings, ninerouter_correction_models: models })} />
             <div>
               <label className="label" htmlFor="ninerouter-direct-correction-prompt">پرامپت مستقیم تصحیح</label>
               <textarea id="ninerouter-direct-correction-prompt" className="input min-h-48 resize-y" value={settings.ninerouter_direct_correction_prompt} onChange={(event) => setSettings({ ...settings, ninerouter_direct_correction_prompt: event.target.value })} />
@@ -1014,8 +1111,98 @@ export default function Settings() {
         </p>
       </div>
 
+      <section className={`${activeTab === "models" ? "" : "hidden"} space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4`}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-bold text-slate-900">بررسی مسیرهای فعال</h2>
+            <p className="mt-1 text-xs leading-6 text-slate-500">هر قابلیت با کدام مسیر و مدل اجرا می‌شود، و آیا 9Router آن مدل را می‌شناسد.</p>
+          </div>
+          <button type="button" className="btn-ghost" disabled={checkingRoutes} onClick={() => void checkRoutes()}>
+            {checkingRoutes ? "در حال بررسی…" : "بررسی مسیرها"}
+          </button>
+        </div>
+        {routeCheck ? (
+          <>
+            {routeCheck.gateways.length ? routeCheck.gateways.map((gateway) => (
+              <p key={gateway.provider} className={`text-xs ${gateway.status === "unreachable" ? "text-rose-700" : "text-slate-500"}`}>
+                {gateway.status === "connected" ? `${gateway.label} در دسترس است` : null}
+                {gateway.status === "unreachable" ? `${gateway.label} در دسترس نیست: ${gateway.message}` : null}
+              </p>
+            )) : <p className="text-xs text-slate-500">هیچ قابلیتی روی گیت‌وی مستقیم تنظیم نشده است.</p>}
+            <ul className="space-y-1 text-sm">
+              {routeCheck.capabilities.map((item) => (
+                <li key={item.capability} className="flex flex-wrap items-center gap-2">
+                  <span className="w-32 text-slate-600">{routeCheckLabels[item.capability] ?? item.capability}</span>
+                  {item.gateway ? <span className="rounded bg-slate-100 px-1 text-[11px] text-slate-600">{item.gateway}</span> : null}
+                  <span className="text-xs text-slate-500" dir="ltr">{item.model || "—"}</span>
+                  <span className={`text-xs ${item.status === "error" ? "text-rose-700" : item.status === "unknown" ? "text-amber-700" : item.status === "ok" ? "text-emerald-700" : "text-slate-500"}`}>
+                    {item.message || "آماده"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : null}
+      </section>
+
+      <section className={activeTab === "models" ? "card space-y-4" : "hidden"}>
+        <div>
+          <h2 className="font-bold text-slate-900">زنجیرهٔ اجرا و مسیرهای پشتیبان</h2>
+          <p className="mt-1 text-xs leading-6 text-slate-500">
+            ردیف اول مسیر اصلی است. اگر خطای شبکه، محدودیت، احراز، مدل یا پاسخ نامعتبر رخ دهد، ردیف بعدی اجرا می‌شود؛ خطای درخواست نامعتبر (400/422) و پاسخ ناقص باعث تغییر مسیر نمی‌شود. حداکثر سه ردیف.
+          </p>
+        </div>
+        {CHAIN_CAPABILITIES.map((capability) => {
+          const steps = chains[capability] ?? parseChain(settings[`${capability}_chain`]);
+          const update = (next: ChainStep[]) => setChains({ ...chains, [capability]: next });
+          return (
+            <div key={capability} className="rounded-lg border border-slate-200 p-3">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="text-sm font-medium text-slate-700">{routeCheckLabels[capability] ?? capability}</span>
+                {steps.length < 3 ? (
+                  <button
+                    type="button"
+                    className="btn-ghost text-xs"
+                    onClick={() => update([...steps, { provider: settings[providerKeyFor(capability)] as ChainStep["provider"], model: "" }])}
+                  >
+                    + افزودن مسیر پشتیبان
+                  </button>
+                ) : null}
+              </div>
+              {steps.length === 0 ? (
+                <p className="text-xs text-slate-500">مسیر فعلی به‌صورت خودکار از انتخاب پروایدر همین قابلیت استفاده می‌شود.</p>
+              ) : (
+                <div className="space-y-2">
+                  {steps.map((step, index) => (
+                    <div key={`${capability}-${index}`} className="flex flex-wrap items-center gap-2">
+                      <span className={`w-14 text-xs ${index === 0 ? "font-medium text-slate-700" : "text-slate-500"}`}>{index === 0 ? "اصلی" : "پشتیبان"}</span>
+                      <select
+                        className="input w-44"
+                        value={step.provider}
+                        onChange={(event) => update(steps.map((item, position) => position === index ? { ...item, provider: event.target.value as ChainStep["provider"] } : item))}
+                      >
+                        {CHAIN_PROVIDERS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                      </select>
+                      <input
+                        className="input flex-1"
+                        dir="ltr"
+                        value={step.model}
+                        placeholder={step.provider === "bifrost_direct" ? "openai/gpt-4o-mini" : step.provider === "ninerouter_direct" ? "Claude-free-opencode" : "—"}
+                        disabled={step.provider === "aiservice"}
+                        onChange={(event) => update(steps.map((item, position) => position === index ? { ...item, model: event.target.value } : item))}
+                      />
+                      <button type="button" className="btn-ghost text-xs text-rose-700" onClick={() => update(steps.filter((_, position) => position !== index))}>حذف</button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </section>
+
       <div className={activeTab === "models" ? "" : "hidden"}>
-        <label className="label">مسیر تحلیل مکالمات</label><select className="input mb-2" value={settings.analysis_provider} onChange={(event) => setSettings({ ...settings, analysis_provider: event.target.value as PlatformSettings["analysis_provider"] })}><option value="aiservice">AISERVICE</option><option value="ninerouter_direct">9Router مستقیم</option></select>
+        <label className="label">مسیر تحلیل مکالمات</label><select className="input mb-2" value={settings.analysis_provider} onChange={(event) => setSettings({ ...settings, analysis_provider: event.target.value as PlatformSettings["analysis_provider"] })}><option value="aiservice">AISERVICE</option><option value="ninerouter_direct">9Router مستقیم</option><option value="bifrost_direct">Bifrost مستقیم</option></select>
         <ModelSelect
           id="asr-model"
           label="مدل پیاده‌سازی صوت (ASR)"
@@ -1029,51 +1216,38 @@ export default function Settings() {
         <ModelSelect
           id="analysis-model"
           label="مدل تحلیل مکالمات"
-          value={settings.analysis_provider === "ninerouter_direct" ? settings.ninerouter_analysis_model : settings.llm_model}
-          models={settings.analysis_provider === "ninerouter_direct" ? nineRouterLlmModels : llmModels}
-          sourceLabel={settings.analysis_provider === "ninerouter_direct" ? "9Router" : "AISERVICE"}
-          onChange={(value) => setSettings(settings.analysis_provider === "ninerouter_direct" ? { ...settings, ninerouter_analysis_model: value } : { ...settings, llm_model: value })}
+          value={directValue(settings.analysis_provider, settings.bifrost_analysis_model, settings.ninerouter_analysis_model, settings.llm_model)}
+          models={directModels(settings.analysis_provider, bifrostLlmModels, nineRouterLlmModels, llmModels)}
+          sourceLabel={directLabel(settings.analysis_provider)}
+          onChange={(value) => setSettings({ ...settings, ...directPatch(settings.analysis_provider, "bifrost_analysis_model", "ninerouter_analysis_model", "llm_model", value) })}
         />
-        <select className="input mt-2" disabled={settings.analysis_provider === "ninerouter_direct"} value={settings.analysis_route} onChange={(event) => setSettings({ ...settings, analysis_route: event.target.value as PlatformSettings["analysis_route"] })}>
-          <option value="durable">/v1/chat/tasks — صف durable AISERVICE</option>
-          <option value="ninerouter">/v1/ninerouter/chat/completions — 9Router از AISERVICE</option>
-        </select>
-        {settings.analysis_provider === "aiservice" && settings.analysis_route === "ninerouter" ? (
-          <div className="mt-3">
-            <label className="label" htmlFor="ninerouter-analysis-prompt">دستور تکمیلی تحلیل در 9Router</label>
-            <textarea id="ninerouter-analysis-prompt" className="input min-h-40 resize-y" maxLength={20000} value={settings.ninerouter_analysis_prompt} onChange={(event) => setSettings({ ...settings, ninerouter_analysis_prompt: event.target.value })} />
-          </div>
+        {settings.analysis_provider === "aiservice" ? (
+          <p className="mt-2 text-xs text-slate-500">تحلیل روی AISERVICE در صف پایدار <span dir="ltr">/v1/chat/tasks</span> اجرا می‌شود؛ در اجرای مستقیم از 9Router، درخواست هم‌زمان به 9Router می‌رود.</p>
         ) : null}
-        {settings.analysis_provider === "ninerouter_direct" ? <div className="mt-3"><label className="label">پرامپت مستقیم تحلیل</label><textarea className="input min-h-40" value={settings.ninerouter_direct_analysis_prompt} onChange={(event) => setSettings({ ...settings, ninerouter_direct_analysis_prompt: event.target.value })} /></div> : null}
+        {isDirectProvider(settings.analysis_provider) ? <div className="mt-3"><label className="label">پرامپت مستقیم تحلیل</label><textarea className="input min-h-40" value={settings.ninerouter_direct_analysis_prompt} onChange={(event) => setSettings({ ...settings, ninerouter_direct_analysis_prompt: event.target.value })} /></div> : null}
       </div>
 
       <div className={activeTab === "models" ? "" : "hidden"}>
-        <label className="label">مسیر دستیار سازمانی</label><select className="input mb-2" value={settings.assistant_provider} onChange={(event) => setSettings({ ...settings, assistant_provider: event.target.value as PlatformSettings["assistant_provider"] })}><option value="aiservice">AISERVICE</option><option value="ninerouter_direct">9Router مستقیم</option></select>
+        <label className="label">مسیر دستیار سازمانی</label><select className="input mb-2" value={settings.assistant_provider} onChange={(event) => setSettings({ ...settings, assistant_provider: event.target.value as PlatformSettings["assistant_provider"] })}><option value="aiservice">AISERVICE</option><option value="ninerouter_direct">9Router مستقیم</option><option value="bifrost_direct">Bifrost مستقیم</option></select>
         <ModelSelect
           id="assistant-model"
           label="مدل دستیار سازمانی"
-          value={settings.assistant_provider === "ninerouter_direct" ? settings.ninerouter_assistant_model : settings.chat_model}
-          models={settings.assistant_provider === "ninerouter_direct" ? nineRouterLlmModels : llmModels}
-          sourceLabel={settings.assistant_provider === "ninerouter_direct" ? "9Router" : "AISERVICE"}
-          onChange={(value) => setSettings(settings.assistant_provider === "ninerouter_direct" ? { ...settings, ninerouter_assistant_model: value } : { ...settings, chat_model: value })}
+          value={directValue(settings.assistant_provider, settings.bifrost_assistant_model, settings.ninerouter_assistant_model, settings.chat_model)}
+          models={directModels(settings.assistant_provider, bifrostLlmModels, nineRouterLlmModels, llmModels)}
+          sourceLabel={directLabel(settings.assistant_provider)}
+          onChange={(value) => setSettings({ ...settings, ...directPatch(settings.assistant_provider, "bifrost_assistant_model", "ninerouter_assistant_model", "chat_model", value) })}
         />
-        <select className="input mt-2" disabled={settings.assistant_provider === "ninerouter_direct"} value={settings.chat_route} onChange={(event) => setSettings({ ...settings, chat_route: event.target.value as PlatformSettings["chat_route"] })}>
-          <option value="durable">/v1/chat/tasks — صف durable AISERVICE</option>
-          <option value="synchronous">/v1/chat/completions — پاسخ مستقیم AISERVICE</option>
-          <option value="ninerouter">/v1/ninerouter/chat/completions — 9Router از AISERVICE</option>
+        <label className="label mt-3" htmlFor="assistant-execution">نحوهٔ اجرا روی AISERVICE</label>
+        <select id="assistant-execution" className="input" disabled={isDirectProvider(settings.assistant_provider)} value={settings.chat_route} onChange={(event) => setSettings({ ...settings, chat_route: event.target.value as PlatformSettings["chat_route"] })}>
+          <option value="durable">صف پایدار — /v1/chat/tasks</option>
+          <option value="synchronous">پاسخ هم‌زمان — /v1/chat/completions</option>
         </select>
         {settings.assistant_provider === "aiservice" && settings.chat_route === "synchronous" ? (
           <p className="mt-2 text-xs text-amber-700">
             در مسیر «پاسخ مستقیم»، مدل‌های محلی روی CPU ممکن است از مهلت بیشتر طول بکشند و پاسخ در پنل نرسد. برای مدل‌های محلی مسیر durable پیشنهاد می‌شود.
           </p>
         ) : null}
-        {settings.assistant_provider === "aiservice" && settings.chat_route === "ninerouter" ? (
-          <div className="mt-3">
-            <label className="label" htmlFor="ninerouter-chat-prompt">دستور تکمیلی دستیار در 9Router</label>
-            <textarea id="ninerouter-chat-prompt" className="input min-h-40 resize-y" maxLength={20000} value={settings.ninerouter_chat_prompt} onChange={(event) => setSettings({ ...settings, ninerouter_chat_prompt: event.target.value })} />
-          </div>
-        ) : null}
-        {settings.assistant_provider === "ninerouter_direct" ? <div className="mt-3"><label className="label">پرامپت مستقیم دستیار</label><textarea className="input min-h-40" value={settings.ninerouter_direct_assistant_prompt} onChange={(event) => setSettings({ ...settings, ninerouter_direct_assistant_prompt: event.target.value })} /></div> : null}
+        {isDirectProvider(settings.assistant_provider) ? <div className="mt-3"><label className="label">پرامپت مستقیم دستیار</label><textarea className="input min-h-40" value={settings.ninerouter_direct_assistant_prompt} onChange={(event) => setSettings({ ...settings, ninerouter_direct_assistant_prompt: event.target.value })} /></div> : null}
       </div>
 
       <section className={`${activeTab === "models" ? "" : "hidden"} space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4`}>
@@ -1084,28 +1258,22 @@ export default function Settings() {
         <ToggleSwitch checked={settings.coach_enabled} onChange={(coach_enabled) => setSettings({ ...settings, coach_enabled })} label="فعال بودن مربی" />
         <div>
           <label className="label">مسیر مربی</label>
-          <select className="input mb-2" value={settings.coach_provider} onChange={(event) => setSettings({ ...settings, coach_provider: event.target.value as PlatformSettings["coach_provider"] })}><option value="aiservice">AISERVICE</option><option value="ninerouter_direct">9Router مستقیم</option></select>
+          <select className="input mb-2" value={settings.coach_provider} onChange={(event) => setSettings({ ...settings, coach_provider: event.target.value as PlatformSettings["coach_provider"] })}><option value="aiservice">AISERVICE</option><option value="ninerouter_direct">9Router مستقیم</option><option value="bifrost_direct">Bifrost مستقیم</option></select>
           <ModelSelect
             id="coach-model"
             label="مدل مربی"
-            value={settings.coach_provider === "ninerouter_direct" ? settings.ninerouter_coach_model : settings.coach_model}
-            models={settings.coach_provider === "ninerouter_direct" ? nineRouterLlmModels : llmModels}
-            sourceLabel={settings.coach_provider === "ninerouter_direct" ? "9Router" : "AISERVICE"}
-            onChange={(value) => setSettings(settings.coach_provider === "ninerouter_direct" ? { ...settings, ninerouter_coach_model: value } : { ...settings, coach_model: value })}
+            value={directValue(settings.coach_provider, settings.bifrost_coach_model, settings.ninerouter_coach_model, settings.coach_model)}
+            models={directModels(settings.coach_provider, bifrostLlmModels, nineRouterLlmModels, llmModels)}
+            sourceLabel={directLabel(settings.coach_provider)}
+            onChange={(value) => setSettings({ ...settings, ...directPatch(settings.coach_provider, "bifrost_coach_model", "ninerouter_coach_model", "coach_model", value) })}
           />
-          <select className="input mt-2" disabled={settings.coach_provider === "ninerouter_direct"} value={settings.coach_route} onChange={(event) => setSettings({ ...settings, coach_route: event.target.value as PlatformSettings["coach_route"] })}>
-            <option value="durable">/v1/chat/tasks — صف durable AISERVICE</option>
-            <option value="synchronous">/v1/chat/completions — پاسخ مستقیم AISERVICE</option>
-            <option value="ninerouter">/v1/ninerouter/chat/completions — 9Router از AISERVICE</option>
+          <label className="label mt-3" htmlFor="coach-execution">نحوهٔ اجرا روی AISERVICE</label>
+          <select id="coach-execution" className="input" disabled={isDirectProvider(settings.coach_provider)} value={settings.coach_route} onChange={(event) => setSettings({ ...settings, coach_route: event.target.value as PlatformSettings["coach_route"] })}>
+            <option value="durable">صف پایدار — /v1/chat/tasks</option>
+            <option value="synchronous">پاسخ هم‌زمان — /v1/chat/completions</option>
           </select>
         </div>
-        {settings.coach_provider === "aiservice" && settings.coach_route === "ninerouter" ? (
-          <div>
-            <label className="label" htmlFor="ninerouter-coach-prompt">دستور تکمیلی مربی در 9Router</label>
-            <textarea id="ninerouter-coach-prompt" className="input min-h-40 resize-y" maxLength={20000} value={settings.ninerouter_coach_prompt} onChange={(event) => setSettings({ ...settings, ninerouter_coach_prompt: event.target.value })} />
-          </div>
-        ) : null}
-        {settings.coach_provider === "ninerouter_direct" ? <div><label className="label">پرامپت مستقیم مربی</label><textarea className="input min-h-40" value={settings.ninerouter_direct_coach_prompt} onChange={(event) => setSettings({ ...settings, ninerouter_direct_coach_prompt: event.target.value })} /></div> : null}
+        {isDirectProvider(settings.coach_provider) ? <div><label className="label">پرامپت مستقیم مربی</label><textarea className="input min-h-40" value={settings.ninerouter_direct_coach_prompt} onChange={(event) => setSettings({ ...settings, ninerouter_direct_coach_prompt: event.target.value })} /></div> : null}
         <div className="grid gap-3 md:grid-cols-2">
           <div>
             <label className="label" htmlFor="coach-history-limit">تعداد سابقهٔ مربیگری اپراتور برای هر تحلیل</label>
@@ -1144,28 +1312,22 @@ export default function Settings() {
         </div>
         <div>
           <label className="label">مسیر صورت‌جلسه</label>
-          <select className="input mb-2" value={settings.meeting_provider} onChange={(event) => setSettings({ ...settings, meeting_provider: event.target.value as PlatformSettings["meeting_provider"] })}><option value="aiservice">AISERVICE</option><option value="ninerouter_direct">9Router مستقیم</option></select>
+          <select className="input mb-2" value={settings.meeting_provider} onChange={(event) => setSettings({ ...settings, meeting_provider: event.target.value as PlatformSettings["meeting_provider"] })}><option value="aiservice">AISERVICE</option><option value="ninerouter_direct">9Router مستقیم</option><option value="bifrost_direct">Bifrost مستقیم</option></select>
           <ModelSelect
             id="meeting-model"
             label="مدل صورت‌جلسه"
-            value={settings.meeting_provider === "ninerouter_direct" ? settings.ninerouter_meeting_model : settings.meeting_model}
-            models={settings.meeting_provider === "ninerouter_direct" ? nineRouterLlmModels : llmModels}
-            sourceLabel={settings.meeting_provider === "ninerouter_direct" ? "9Router" : "AISERVICE"}
-            onChange={(value) => setSettings(settings.meeting_provider === "ninerouter_direct" ? { ...settings, ninerouter_meeting_model: value } : { ...settings, meeting_model: value })}
+            value={directValue(settings.meeting_provider, settings.bifrost_meeting_model, settings.ninerouter_meeting_model, settings.meeting_model)}
+            models={directModels(settings.meeting_provider, bifrostLlmModels, nineRouterLlmModels, llmModels)}
+            sourceLabel={directLabel(settings.meeting_provider)}
+            onChange={(value) => setSettings({ ...settings, ...directPatch(settings.meeting_provider, "bifrost_meeting_model", "ninerouter_meeting_model", "meeting_model", value) })}
           />
-          <select className="input mt-2" disabled={settings.meeting_provider === "ninerouter_direct"} value={settings.meeting_route} onChange={(event) => setSettings({ ...settings, meeting_route: event.target.value as PlatformSettings["meeting_route"] })}>
-            <option value="durable">/v1/chat/tasks — صف durable AISERVICE</option>
-            <option value="synchronous">/v1/chat/completions — پاسخ مستقیم AISERVICE</option>
-            <option value="ninerouter">/v1/ninerouter/chat/completions — 9Router از AISERVICE</option>
+          <label className="label mt-3" htmlFor="meeting-execution">نحوهٔ اجرا روی AISERVICE</label>
+          <select id="meeting-execution" className="input" disabled={isDirectProvider(settings.meeting_provider)} value={settings.meeting_route} onChange={(event) => setSettings({ ...settings, meeting_route: event.target.value as PlatformSettings["meeting_route"] })}>
+            <option value="durable">صف پایدار — /v1/chat/tasks</option>
+            <option value="synchronous">پاسخ هم‌زمان — /v1/chat/completions</option>
           </select>
         </div>
-        {settings.meeting_provider === "aiservice" && settings.meeting_route === "ninerouter" ? (
-          <div>
-            <label className="label" htmlFor="ninerouter-meeting-prompt">دستور تکمیلی صورت‌جلسه در 9Router</label>
-            <textarea id="ninerouter-meeting-prompt" className="input min-h-40 resize-y" maxLength={20000} value={settings.ninerouter_meeting_prompt} onChange={(event) => setSettings({ ...settings, ninerouter_meeting_prompt: event.target.value })} />
-          </div>
-        ) : null}
-        {settings.meeting_provider === "ninerouter_direct" ? <div><label className="label">پرامپت مستقیم صورت‌جلسه</label><textarea className="input min-h-40" value={settings.ninerouter_direct_meeting_prompt} onChange={(event) => setSettings({ ...settings, ninerouter_direct_meeting_prompt: event.target.value })} /></div> : null}
+        {isDirectProvider(settings.meeting_provider) ? <div><label className="label">پرامپت مستقیم صورت‌جلسه</label><textarea className="input min-h-40" value={settings.ninerouter_direct_meeting_prompt} onChange={(event) => setSettings({ ...settings, ninerouter_direct_meeting_prompt: event.target.value })} /></div> : null}
         <div>
           <label className="label" htmlFor="meeting-block-chars">اندازهٔ هر بلوک متن برای جلسه‌های طولانی (نویسه)</label>
           <input id="meeting-block-chars" className="input" type="number" min="2000" max="60000" step="1000" value={settings.meeting_block_chars} onChange={(event) => setSettings({ ...settings, meeting_block_chars: Number(event.target.value) })} />
@@ -1178,8 +1340,8 @@ export default function Settings() {
           <h2 className="font-bold text-slate-900">تصمیم‌گیری محلی AISERVICE</h2>
           <p className="mt-1 text-xs leading-6 text-slate-500">مدل اصلی و fallback را از مدل‌های واقعاً قابل دسترس AISERVICE انتخاب کنید.</p>
         </div>
-        <div><label className="label">مسیر تصمیم‌گیری</label><select className="input" value={settings.decision_provider} onChange={(event) => setSettings({ ...settings, decision_provider: event.target.value as PlatformSettings["decision_provider"] })}><option value="aiservice">AISERVICE typed decision</option><option value="ninerouter_direct">9Router مستقیم با JSON adapter</option></select></div>
-        {settings.decision_provider === "ninerouter_direct" ? <ModelSelect id="ninerouter-decision-model" label="مدل مستقیم تصمیم‌گیری" value={settings.ninerouter_decision_model} models={nineRouterLlmModels} sourceLabel="9Router" onChange={(ninerouter_decision_model) => setSettings({ ...settings, ninerouter_decision_model })} /> : null}
+        <div><label className="label">مسیر تصمیم‌گیری</label><select className="input" value={settings.decision_provider} onChange={(event) => setSettings({ ...settings, decision_provider: event.target.value as PlatformSettings["decision_provider"] })}><option value="aiservice">AISERVICE typed decision</option><option value="ninerouter_direct">9Router مستقیم با JSON adapter</option><option value="bifrost_direct">Bifrost مستقیم با JSON adapter</option></select></div>
+        {isDirectProvider(settings.decision_provider) ? <ModelSelect id="direct-decision-model" label="مدل مستقیم تصمیم‌گیری" value={directValue(settings.decision_provider, settings.bifrost_decision_model, settings.ninerouter_decision_model, settings.decision_model)} models={directModels(settings.decision_provider, bifrostLlmModels, nineRouterLlmModels, llmModels)} sourceLabel={directLabel(settings.decision_provider)} onChange={(value) => setSettings({ ...settings, ...directPatch(settings.decision_provider, "bifrost_decision_model", "ninerouter_decision_model", "decision_model", value) })} /> : null}
         <div className="grid gap-3 md:grid-cols-2">
           <ModelSelect id="decision-model" label="مدل اصلی" value={settings.decision_model} models={decisionModels} onChange={(decision_model) => setSettings({ ...settings, decision_model })} />
           <ModelSelect id="decision-fallback-model" label="مدل fallback" value={settings.decision_fallback_model} models={decisionModels} onChange={(decision_fallback_model) => setSettings({ ...settings, decision_fallback_model })} />
@@ -1188,17 +1350,7 @@ export default function Settings() {
           <label className="label" htmlFor="decision-threshold">حداقل اطمینان برای استفاده از مدل اصلی</label>
           <input id="decision-threshold" className="input" type="number" min="0" max="1" step="0.01" value={settings.decision_confidence_threshold} onChange={(event) => setSettings({ ...settings, decision_confidence_threshold: Number(event.target.value) })} />
         </div>
-        <select className="input" disabled={settings.decision_provider === "ninerouter_direct"} value={settings.decision_route === "typed" ? "native" : settings.decision_route} onChange={(event) => setSettings({ ...settings, decision_route: event.target.value as PlatformSettings["decision_route"] })}>
-          <option value="native">/v1/decisions — موتور تصمیم‌گیری محلی AISERVICE</option>
-          <option value="ninerouter">/v1/ninerouter/decisions — تصمیم‌گیری 9Router</option>
-        </select>
-        {settings.decision_provider === "aiservice" && settings.decision_route === "ninerouter" ? (
-          <div>
-            <label className="label" htmlFor="ninerouter-decision-prompt">دستور تکمیلی تصمیم‌گیری در 9Router</label>
-            <textarea id="ninerouter-decision-prompt" className="input min-h-40 resize-y" maxLength={20000} value={settings.ninerouter_decision_prompt} onChange={(event) => setSettings({ ...settings, ninerouter_decision_prompt: event.target.value })} />
-          </div>
-        ) : null}
-        {settings.decision_provider === "ninerouter_direct" ? <div><label className="label">پرامپت مستقیم تصمیم‌گیری</label><textarea className="input min-h-40" value={settings.ninerouter_direct_decision_prompt} onChange={(event) => setSettings({ ...settings, ninerouter_direct_decision_prompt: event.target.value })} /></div> : null}
+        {isDirectProvider(settings.decision_provider) ? <div><label className="label">پرامپت مستقیم تصمیم‌گیری</label><textarea className="input min-h-40" value={settings.ninerouter_direct_decision_prompt} onChange={(event) => setSettings({ ...settings, ninerouter_direct_decision_prompt: event.target.value })} /></div> : null}
       </section>
 
       <section className={`${activeTab === "models" ? "" : "hidden"} space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4`}>
@@ -1206,12 +1358,8 @@ export default function Settings() {
           <h2 className="font-bold text-slate-900">Embedding و بازیابی برداری</h2>
           <p className="mt-1 text-xs leading-6 text-slate-500">فقط مدل‌های embedding اعلام‌شده توسط AISERVICE نمایش داده می‌شوند؛ شناسه فرضی یا نصب‌نشده ذخیره نمی‌شود.</p>
         </div>
-        <div><label className="label">مسیر Embedding</label><select className="input" value={settings.embedding_provider} onChange={(event) => setSettings({ ...settings, embedding_provider: event.target.value as PlatformSettings["embedding_provider"] })}><option value="aiservice">AISERVICE</option><option value="ninerouter_direct">9Router مستقیم</option></select></div>
-        <ModelSelect id="embedding-model" label="مدل Embedding" value={settings.embedding_provider === "ninerouter_direct" ? settings.ninerouter_embedding_model : settings.embedding_model} models={settings.embedding_provider === "ninerouter_direct" ? nineRouterEmbeddingModels : embeddingModels} sourceLabel={settings.embedding_provider === "ninerouter_direct" ? "9Router" : "AISERVICE"} onChange={(value) => setSettings(settings.embedding_provider === "ninerouter_direct" ? { ...settings, ninerouter_embedding_model: value } : { ...settings, embedding_model: value })} />
-        <select className="input" disabled={settings.embedding_provider === "ninerouter_direct"} value={settings.embedding_route} onChange={(event) => setSettings({ ...settings, embedding_route: event.target.value as PlatformSettings["embedding_route"] })}>
-          <option value="native">/v1/embeddings — مدل نصب‌شده محلی AISERVICE</option>
-          <option value="ninerouter">/v1/ninerouter/embeddings — 9Router از AISERVICE</option>
-        </select>
+        <div><label className="label">مسیر Embedding</label><select className="input" value={settings.embedding_provider} onChange={(event) => setSettings({ ...settings, embedding_provider: event.target.value as PlatformSettings["embedding_provider"] })}><option value="aiservice">AISERVICE</option><option value="ninerouter_direct">9Router مستقیم</option><option value="bifrost_direct">Bifrost مستقیم</option></select></div>
+        <ModelSelect id="embedding-model" label="مدل Embedding" value={directValue(settings.embedding_provider, settings.bifrost_embedding_model, settings.ninerouter_embedding_model, settings.embedding_model)} models={directModels(settings.embedding_provider, bifrostEmbeddingModels, nineRouterEmbeddingModels, embeddingModels)} sourceLabel={directLabel(settings.embedding_provider)} onChange={(value) => setSettings({ ...settings, ...directPatch(settings.embedding_provider, "bifrost_embedding_model", "ninerouter_embedding_model", "embedding_model", value) })} />
       </section>
 
 

@@ -23,7 +23,7 @@ from app.models import (
 )
 from app.services import outbox, processing_events, progress
 from app.services.call_speakers import render_turns
-from app.services.ninerouter import NineRouterClient, retry_json_chat
+from app.services.ninerouter import direct_client, is_direct, retry_json_chat
 from app.services.organization_memory import build_context
 from app.services.provider_errors import ProviderError, classify_http, inspect_payload
 from app.services.voicesanj import VOICESANJ_USER_AGENT
@@ -255,8 +255,8 @@ def correction_response_format(segment_ids: list[str]) -> dict[str, Any]:
 class CorrectionClient:
     def __init__(self, runtime: Settings) -> None:
         self._runtime = runtime
-        self._direct = runtime.active_ai_provider == "ninerouter_direct"
-        self._ninerouter = NineRouterClient(runtime) if self._direct else None
+        self._direct = is_direct(runtime.active_ai_provider)
+        self._ninerouter = direct_client(runtime) if self._direct else None
         base = (runtime.voicesanj_base_url or "").rstrip("/")
         key = normalize_api_key(runtime.voicesanj_api_key)
         if not self._direct and (not base or not key):

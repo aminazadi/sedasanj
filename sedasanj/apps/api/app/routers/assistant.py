@@ -72,6 +72,7 @@ from app.services import (
 from app.services.ai_usage import set_ai_feature
 from app.services.assistant_tool_runs import for_messages as tool_runs_for_messages
 from app.services.assistant_tool_runs import payload as tool_run_payload
+from app.services.ninerouter import is_direct
 from app.services.platform import (
     capability_model,
     effective_assistant_instructions,
@@ -1291,7 +1292,7 @@ async def send_message(
     runtime = await resolve_provider_settings(session, capability="assistant")
     model = (
         capability_model(models, "assistant")
-        if models["assistant_provider"] == "ninerouter_direct"
+        if is_direct(models["assistant_provider"])
         else entitlement.assistant_model or capability_model(models, "assistant")
     )
     stored_runs: list[AssistantToolRun] = []
@@ -1661,7 +1662,7 @@ async def stream_ephemeral_message(
                 runtime = await resolve_provider_settings(session, capability="assistant")
                 model = (
                     capability_model(models, "assistant")
-                    if models["assistant_provider"] == "ninerouter_direct"
+                    if is_direct(models["assistant_provider"])
                     else entitlement.assistant_model or capability_model(models, "assistant")
                 )
                 client = build_client(
@@ -1867,7 +1868,7 @@ async def stream_message(
                 runtime = await resolve_provider_settings(session, capability="assistant")
                 model = (
                     capability_model(models, "assistant")
-                    if models["assistant_provider"] == "ninerouter_direct"
+                    if is_direct(models["assistant_provider"])
                     else entitlement.assistant_model or capability_model(models, "assistant")
                 )
                 client = build_client(

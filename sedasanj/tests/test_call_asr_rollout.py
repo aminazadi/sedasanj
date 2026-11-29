@@ -27,17 +27,21 @@ async def test_call_mode_overrides_provider_and_disables_preprocessing(monkeypat
     )
     monkeypatch.setattr(main, "build_engine", lambda settings: settings)
     tenant = SimpleNamespace(call_asr_mode="vad_segment", call_asr_profile="telephony")
+    stored = [SimpleNamespace(key="ninerouter_asr_model", value="openai/whisper-1")]
     session = SimpleNamespace(
         get=AsyncMock(return_value=tenant),
-        execute=AsyncMock(return_value=SimpleNamespace(scalars=lambda: [])),
+        execute=AsyncMock(return_value=SimpleNamespace(scalars=lambda: stored)),
     )
     _, preprocessing, runtime = await main._engine_for_job(
         {}, session, "ninerouter_direct", "snapshot", uuid4()
     )
     assert runtime.call_asr_mode == "vad_segment"
     assert runtime.call_asr_profile == "telephony"
-    assert runtime.active_ai_provider == "aiservice"
-    assert runtime.voicesanj_asr_model != "snapshot"
+    # A direct gateway route is honoured for VAD-segmented calls too.  The old silent
+    # downgrade to AISERVICE made the panel claim 9Router while every call stayed local.
+    assert runtime.active_ai_provider == "ninerouter_direct"
+    assert runtime.asr_engine == "whisper"
+    assert runtime.asr_model_name == "openai/whisper-1"
     assert preprocessing.enabled is False
 
 

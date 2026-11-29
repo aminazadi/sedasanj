@@ -3,8 +3,10 @@ from __future__ import annotations
 import abc
 import asyncio
 import hashlib
+import logging
 import tempfile
 import wave
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -12,9 +14,25 @@ from typing import Any
 import httpx
 
 from app.config import Settings, normalize_api_key
-from app.services.ninerouter import NineRouterClient
+from app.services.llm_chain import ChainStep, should_fallback
+from app.services.ninerouter import direct_client, is_direct
 from app.services.provider_errors import classify_http, inspect_payload
 from app.services.voicesanj import VoiceSanjClient
+
+logger = logging.getLogger(__name__)
+
+# A silent recording is a valid result, not a provider failure: another engine would
+# return the same empty transcript and only cost the tenant a second request.
+ASR_STOP_CODES = frozenset({"asr_no_speech"})
+
+
+def should_fallback_asr(exc: BaseException) -> bool:
+    code = getattr(exc, "code", None)
+    if code in ASR_STOP_CODES:
+        return False
+    if "no text for detected speech regions" in str(exc).lower():
+        return False
+    return should_fallback(exc)
 
 
 @dataclass(frozen=True)
@@ -137,17 +155,17 @@ class WhisperEngine(AsrEngine):
         return rows
 
     async def _transcribe_file(self, path: Path) -> object:
-        if self._settings.active_ai_provider == "ninerouter_direct":
-            client = NineRouterClient(self._settings)
+        if is_direct(self._settings.active_ai_provider):
+            gateway = direct_client(self._settings)
             try:
-                return await client.transcribe(
+                return await gateway.transcribe(
                     path,
                     model=self.model_name,
                     language=self._settings.asr_language,
                     prompt=self._settings.ninerouter_direct_prompt or None,
                 )
             finally:
-                await client.close()
+                await gateway.close()
         audio = path.read_bytes()
         url = f"{self._base_url()}/v1/audio/transcriptions"
         headers = {"Authorization": f"Bearer {self._api_key()}"}
@@ -156,8 +174,6 @@ class WhisperEngine(AsrEngine):
             "language": self._settings.asr_language,
             "response_format": "json",
         }
-        if self._settings.ninerouter_asr_prompt:
-            form["prompt"] = self._settings.ninerouter_asr_prompt
         timeout = httpx.Timeout(connect=30.0, read=600.0, write=120.0, pool=30.0)
         last_error: Exception | None = None
         async with httpx.AsyncClient(timeout=timeout, http2=False) as client:
@@ -295,7 +311,6 @@ class VoiceSanjEngine(AsrEngine):
         )
         self._models = list(dict.fromkeys([self.model_name, *settings.call_asr_fallback_models]))
         self.model_version = "voicesanj"
-        self._prompt = settings.ninerouter_asr_prompt or None
         self._client = VoiceSanjClient(
             settings.model_copy(
                 update={
@@ -320,7 +335,6 @@ class VoiceSanjEngine(AsrEngine):
             response_format="verbose_json",
             beam_size=5,
             vad_filter=True,
-            prompt=self._prompt,
             ensure_timestamps=True,
             diarize=diarize and not self._silero and self._settings.mono_diarization_enabled,
             segmenter="silero_vad" if self._silero else None,
@@ -338,6 +352,54 @@ class VoiceSanjEngine(AsrEngine):
             replace(row, metadata={**(row.metadata or {}), "asr_model": model})
             for row in _segments_from_whisper(payload, path)
         ]
+
+
+class ChainedAsrEngine(AsrEngine):
+    """Primary engine plus the fallback steps of the ASR chain.
+
+    Engines are built lazily, one per step, so a fallback can switch between the
+    local AISERVICE model and a remote gateway without preloading either.
+    """
+
+    def __init__(
+        self,
+        primary: AsrEngine,
+        steps: list[ChainStep],
+        builder: Callable[[ChainStep], Awaitable[AsrEngine]],
+    ) -> None:
+        self.model_name = primary.model_name
+        self.model_version = primary.model_version
+        self._primary = primary
+        self._steps = steps
+        self._builder = builder
+        self.attempts: list[dict[str, Any]] = []
+
+    async def transcribe(self, path: Path, *, diarize: bool = False) -> list[AsrSegment]:
+        engine = self._primary
+        for index, step in enumerate(self._steps):
+            if index:
+                engine = await self._builder(step)
+            try:
+                return await engine.transcribe(path, diarize=diarize)
+            except Exception as exc:
+                if index == len(self._steps) - 1 or not should_fallback_asr(exc):
+                    raise
+                logger.warning(
+                    "asr step failed, trying the next provider",
+                    extra={
+                        "provider": step.provider,
+                        "code": getattr(exc, "code", type(exc).__name__),
+                    },
+                )
+                self.attempts.append(
+                    {
+                        "provider": step.provider,
+                        "model": step.model,
+                        "code": getattr(exc, "code", type(exc).__name__),
+                        "detail": str(exc)[:300],
+                    }
+                )
+        raise RuntimeError("asr chain has no steps")
 
 
 class FixtureEngine(AsrEngine):

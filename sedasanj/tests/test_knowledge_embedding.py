@@ -11,15 +11,13 @@ from app.services import knowledge
 
 
 @pytest.mark.asyncio
-async def test_embedding_falls_back_to_native_after_ninerouter_422(
+async def test_embedding_posts_to_the_aiservice_embedding_path(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     requested_paths: list[str] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         requested_paths.append(request.url.path)
-        if request.url.path == "/v1/ninerouter/embeddings":
-            return httpx.Response(422, json={"detail": "unsupported embedding model"})
         return httpx.Response(
             200,
             json={"data": [{"embedding": [0.25, 0.75]}]},
@@ -34,7 +32,6 @@ async def test_embedding_falls_back_to_native_after_ninerouter_422(
             "voicesanj_base_url": "https://aiservice.example",
             "api_key": "secret",
             "embedding_model": "local-embedding",
-            "embedding_route": "ninerouter",
         }
 
     real_client = httpx.AsyncClient
@@ -50,7 +47,7 @@ async def test_embedding_falls_back_to_native_after_ninerouter_422(
 
     assert vector == [0.25, 0.75]
     assert model == "local-embedding"
-    assert requested_paths == ["/v1/ninerouter/embeddings", "/v1/embeddings"]
+    assert requested_paths == ["/v1/embeddings"]
 
 
 @pytest.mark.asyncio
@@ -72,7 +69,6 @@ async def test_embedding_does_not_fallback_for_non_contract_errors(
             "voicesanj_base_url": "https://aiservice.example",
             "api_key": "secret",
             "embedding_model": "local-embedding",
-            "embedding_route": "ninerouter",
         }
 
     real_client = httpx.AsyncClient
@@ -87,7 +83,7 @@ async def test_embedding_does_not_fallback_for_non_contract_errors(
     with pytest.raises(httpx.HTTPStatusError):
         await knowledge.embed("sample")
 
-    assert requested_paths == ["/v1/ninerouter/embeddings"]
+    assert requested_paths == ["/v1/embeddings"]
 
 
 @pytest.mark.parametrize("reject_batch", [False, True])
@@ -125,7 +121,6 @@ async def test_chunk_embeddings_reuse_only_compatible_vectors_and_preserve_order
             "voicesanj_base_url": "https://aiservice.example",
             "api_key": "secret",
             "embedding_model": "local-embedding",
-            "embedding_route": "native",
         }
 
     real_client = httpx.AsyncClient
@@ -179,7 +174,6 @@ async def test_aiservice_embedding_reports_exact_tokens_to_the_usage_ledger(
             "voicesanj_base_url": "https://aiservice.example",
             "api_key": "secret",
             "embedding_model": "local-embedding",
-            "embedding_route": "ninerouter",
         }
 
     async def fake_record(raw_usage: object, **kwargs: object) -> None:

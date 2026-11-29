@@ -148,11 +148,7 @@ class VoiceSanjClient:
         for row in rows:
             available = row.get("available")
             if not isinstance(available, bool):
-                available = (
-                    row["id"] in installed
-                    or row.get("source") == "9router"
-                    or row.get("owned_by") == "9router"
-                )
+                available = row["id"] in installed or _from_gateway(row)
             row["available"] = available
             row["status"] = row.get("status") or ("ready" if available else "not_installed")
             row["display_name"] = row.get("display_name") or row["id"]
@@ -490,6 +486,18 @@ def _openai_models(payload: Any) -> list[dict[str, Any]]:
             }
         )
     return rows
+
+
+def _from_gateway(row: dict[str, Any]) -> bool:
+    """AISERVICE tags gateway models via source/owned_by/architecture; local ones are untagged.
+
+    The tag is a free-form marker, so match any known gateway name instead of the literal
+    "9router" alone — otherwise every Bifrost model looks uninstalled and the picker locks.
+    """
+    haystack = " ".join(
+        str(row.get(key) or "") for key in ("source", "owned_by", "architecture", "description")
+    ).lower()
+    return any(tag in haystack for tag in ("9router", "bifrost"))
 
 
 def _absolute(base: str, url: str) -> str:

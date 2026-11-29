@@ -50,11 +50,20 @@ from app.services import (
     queue,
     sales_insights,
 )
+from app.services.ai_gateways import is_direct
 from app.services.ai_usage import set_ai_feature
+from app.services.llm_chain import (
+    ChainExhausted,
+    ChainStep,
+    deadline_after,
+    ordered_steps,
+    should_fallback,
+    step_budget,
+)
 from app.services.operator_coaching import coach_call, request_coaching
 from app.services.operator_scoring import score_call
 from app.services.organization_memory import append_untrusted_context
-from app.services.platform import resolve_provider_settings
+from app.services.platform import effective_models, resolve_provider_settings
 from app.services.provider_errors import classify_failure
 from app.services.scheduled_reports import generate_scheduled_report
 from worker_llm.chunking import plan_chunks
@@ -164,7 +173,7 @@ async def _run_model_analysis(
     run_id: UUID,
 ) -> tuple[ExtractionResult, str]:
     owned_client = False
-    if runtime.llm_client in {"voicesanj", "llama", "ninerouter"}:
+    if runtime.llm_client in {"voicesanj", "llama", "ninerouter", "bifrost"}:
         client = build_client(runtime, request_namespace=str(run_id))
         owned_client = True
     if client is None:
@@ -186,6 +195,44 @@ async def _run_model_analysis(
     finally:
         if owned_client:
             await client.close()
+
+
+async def _analysis_steps(run: AnalysisRun | None) -> list[ChainStep]:
+    """Ordered analysis steps: the configured chain, or the single selected provider."""
+    async with session_scope(None, staff=True) as session:
+        values = await effective_models(session)
+    pinned = run.ai_provider if run is not None and is_direct(run.ai_provider) else None
+    return ordered_steps(values, "analysis", resume_from=pinned)
+
+
+def _attempt(step: ChainStep, exc: BaseException) -> dict[str, object]:
+    return {
+        "provider": step.provider,
+        "model": step.model,
+        "mode": step.mode,
+        "label": step.label,
+        "code": str(getattr(exc, "code", type(exc).__name__)),
+        "detail": str(getattr(exc, "detail", exc))[:300],
+        "retryable": bool(getattr(exc, "retryable", True)),
+    }
+
+
+async def _record_attempts(
+    tenant_id: UUID, call_id: UUID, attempts: list[dict[str, object]]
+) -> None:
+    """Persist the fallback trail so the admin panel can explain what was tried."""
+    if not attempts:
+        return
+    async with session_scope(tenant_id) as session:
+        await session.execute(
+            update(Job)
+            .where(
+                Job.call_id == call_id,
+                Job.tenant_id == tenant_id,
+                Job.kind == "llm",
+            )
+            .values(ai_attempts=[dict(item) for item in attempts])
+        )
 
 
 async def analyze_call(ctx: dict[str, Any], payload: dict[str, Any]) -> str:
@@ -324,34 +371,57 @@ async def analyze_call(ctx: dict[str, Any], payload: dict[str, Any]) -> str:
         return "deferred"
 
     try:
-        async with session_scope(None, staff=True) as session:
-            runtime = await resolve_provider_settings(
-                session, capability="analysis", provider_override=run.ai_provider
-            )
-        if runtime.llm_client == "voicesanj":
-            return await start_analysis(
-                tenant_id=tenant_id,
-                call_id=call_id,
-                run_id=run_id,
-                text=text,
-                duration_ms=duration_ms,
-                reanalysis=reanalysis,
-                previous_status=previous_status,
-            )
         settings = get_settings()
-        async with asyncio.timeout(max(settings.analysis_timeout_seconds, 60.0)):
-            result, raw = await _run_model_analysis(
-                client=client,
-                runtime=runtime,
-                tenant_id=tenant_id,
-                call_id=call_id,
-                text=text,
-                prompt_version=prompt_version,
-                system_prompt=run_system_prompt,
-                memory_context=run_memory_context,
-                model=run_llm_model,
-                run_id=run_id,
-            )
+        steps = await _analysis_steps(run)
+        deadline = deadline_after(max(settings.analysis_timeout_seconds, 60.0))
+        attempts: list[dict[str, object]] = []
+        result: ExtractionResult | None = None
+        raw = ""
+        chosen: ChainStep | None = None
+        for index, step in enumerate(steps):
+            budget = step_budget(deadline, len(steps) - index)
+            try:
+                if step.mode == "durable":
+                    return await start_analysis(
+                        tenant_id=tenant_id,
+                        call_id=call_id,
+                        run_id=run_id,
+                        text=text,
+                        duration_ms=duration_ms,
+                        reanalysis=reanalysis,
+                        previous_status=previous_status,
+                    )
+                async with session_scope(None, staff=True) as session:
+                    runtime = await resolve_provider_settings(
+                        session, capability="analysis", provider_override=step.provider
+                    )
+                async with asyncio.timeout(budget):
+                    result, raw = await _run_model_analysis(
+                        client=client,
+                        runtime=runtime,
+                        tenant_id=tenant_id,
+                        call_id=call_id,
+                        text=text,
+                        prompt_version=prompt_version,
+                        system_prompt=run_system_prompt,
+                        memory_context=run_memory_context,
+                        model=step.model or run_llm_model,
+                        run_id=run_id,
+                    )
+            except Exception as exc:
+                attempts.append(_attempt(step, exc))
+                await _record_attempts(tenant_id, call_id, attempts)
+                if index == len(steps) - 1 or not should_fallback(exc):
+                    raise
+                logger.warning(
+                    "analysis step failed, trying the next provider",
+                    extra={"extra_fields": {"provider": step.provider, "code": attempts[-1]}},
+                )
+                continue
+            chosen = step
+            break
+        if result is None or chosen is None:
+            raise ChainExhausted("analysis", attempts)
 
         notify_outbox_id: UUID | None = None
         async with session_scope(tenant_id) as session:
@@ -369,6 +439,8 @@ async def analyze_call(ctx: dict[str, Any], payload: dict[str, Any]) -> str:
             ).scalar_one_or_none()
             if run is not None:
                 run.raw_output = raw
+                run.ai_provider = chosen.provider
+                run.llm_model = chosen.model or run.llm_model
                 run.result = result.model_dump(mode="json")
                 run.status = "succeeded"
 
@@ -906,7 +978,7 @@ async def startup(ctx: dict[str, Any]) -> None:
     # Only the fixture client is safe and useful to initialize before a DB session.
     ctx["client"] = (
         None
-        if settings.llm_client in {"voicesanj", "llama", "ninerouter"}
+        if settings.llm_client in {"voicesanj", "llama", "ninerouter", "bifrost"}
         else build_client(settings)
     )
 

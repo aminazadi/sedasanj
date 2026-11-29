@@ -83,7 +83,7 @@ def normalize_input_fields(raw: Any) -> list[dict[str, Any]]:
     return cleaned
 
 
-PROVIDERS = ("aiservice", "ninerouter_direct")
+PROVIDERS = ("aiservice", "ninerouter_direct", "bifrost_direct")
 
 
 def check_model_override(provider: str | None, model: str | None) -> None:

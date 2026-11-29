@@ -12,6 +12,7 @@ from app.db import resolve_tenant_for_call, session_scope
 from app.logging import log_context
 from app.models import AnalysisRun, Call, Job, Transcript, TranscriptRevision, Utterance
 from app.services import analysis_runs, outbox, pipeline, processing_events, progress
+from app.services.ninerouter import is_direct
 from app.services.organization_memory import append_untrusted_context
 from app.services.platform import resolve_provider_settings
 from app.services.provider_errors import ProviderError, classify_failure
@@ -295,7 +296,7 @@ async def start_transcript_correction(_: dict[str, Any], payload: dict[str, Any]
             else:
                 client = CorrectionClient(runtime)
                 try:
-                    if runtime.active_ai_provider == "ninerouter_direct":
+                    if is_direct(runtime.active_ai_provider):
                         async with asyncio.timeout(runtime.correction_timeout_seconds):
                             while True:
                                 model = current_correction_model(revision)

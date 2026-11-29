@@ -33,6 +33,7 @@ from app.models import (
 )
 from app.services import assistant_agent, assistant_tools, knowledge, outbox, queue
 from app.services.ai_usage import set_ai_feature
+from app.services.ninerouter import BIFROST, is_direct
 from app.services.platform import capability_model, effective_models, resolve_provider_settings
 from worker_llm.client import build_client
 
@@ -397,7 +398,7 @@ async def generate_scheduled_report(ctx: dict, payload: dict) -> str:
             runtime = await resolve_provider_settings(control, capability="assistant")
         model = (
             capability_model(models, "assistant")
-            if models["assistant_provider"] == "ninerouter_direct"
+            if is_direct(models["assistant_provider"])
             else entitlement.assistant_model or capability_model(models, "assistant")
         )
         client = build_client(runtime, request_namespace=str(run_id), purpose="chat")
@@ -418,11 +419,14 @@ async def generate_scheduled_report(ctx: dict, payload: dict) -> str:
                     )
                 )
             ).scalar_one()
-            embedding_model = (
-                f"ninerouter_direct:{models.get('ninerouter_embedding_model', '').strip()}"
-                if models.get("embedding_provider") == "ninerouter_direct"
-                else models.get("embedding_model", "").strip()
-            )
+            embedding_provider = models.get("embedding_provider", "aiservice")
+            if is_direct(embedding_provider):
+                prefix = "bifrost" if embedding_provider == BIFROST.provider else "ninerouter"
+                embedding_model = (
+                    f"{embedding_provider}:{models.get(f'{prefix}_embedding_model', '').strip()}"
+                )
+            else:
+                embedding_model = models.get("embedding_model", "").strip()
             coverage["indexed_calls"] = (
                 await session.execute(
                     text(

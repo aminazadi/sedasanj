@@ -8,7 +8,7 @@ from app.config import Settings
 from app.services.aiservice_decision import AiServiceDecisionClient
 
 
-async def test_decision_client_appends_ninerouter_prompt_to_every_question() -> None:
+async def test_aiservice_decision_sends_questions_without_a_gateway_prompt() -> None:
     seen: dict[str, object] = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -27,8 +27,7 @@ async def test_decision_client_appends_ninerouter_prompt_to_every_question() -> 
         voicesanj_base_url="https://aiservice.example.test",
         voicesanj_api_key="test-key",
         decision_api_key="test-key",
-        aiservice_decision_path="/v1/ninerouter/decisions",
-        ninerouter_decision_prompt="فقط بر اساس شواهد تصمیم بگیر",
+        aiservice_decision_path="/v1/decisions",
     )
     client = AiServiceDecisionClient(settings, request_namespace="test")
     await client._client.aclose()
@@ -54,9 +53,36 @@ async def test_decision_client_appends_ninerouter_prompt_to_every_question() -> 
 
     questions = seen["questions"]
     assert isinstance(questions, dict)
-    assert questions["quality"]["instructions"] == (
-        "کیفیت را ارزیابی کن\n\nفقط بر اساس شواهد تصمیم بگیر"
+    # The AISERVICE path is a plain pass-through: no gateway prompt may leak into it.
+    assert questions["quality"]["instructions"] == "کیفیت را ارزیابی کن"
+    assert questions["resolved"]["instructions"] == "حل مسئله را بررسی کن"
+
+
+async def test_decision_client_uses_the_direct_prompt_only_for_direct_provider() -> None:
+    proxy = Settings(
+        environment="development",
+        voicesanj_base_url="https://aiservice.example.test",
+        voicesanj_api_key="test-key",
+        decision_api_key="test-key",
+        aiservice_decision_path="/v1/decisions",
     )
-    assert questions["resolved"]["instructions"] == (
-        "حل مسئله را بررسی کن\n\nفقط بر اساس شواهد تصمیم بگیر"
+    direct = Settings(
+        environment="development",
+        voicesanj_base_url="https://aiservice.example.test",
+        voicesanj_api_key="test-key",
+        decision_api_key="test-key",
+        active_ai_provider="ninerouter_direct",
+        ninerouter_base_url="https://router.example.test",
+        ninerouter_api_key="9r_test_key",
+        aiservice_decision_path="/v1/decisions",
+        ninerouter_direct_prompt="فقط بر اساس شواهد تصمیم بگیر",
     )
+
+    proxy_client = AiServiceDecisionClient(proxy, request_namespace="test")
+    direct_client = AiServiceDecisionClient(direct, request_namespace="test")
+    try:
+        assert proxy_client._ninerouter_prompt == ""
+        assert direct_client._ninerouter_prompt == "فقط بر اساس شواهد تصمیم بگیر"
+    finally:
+        await proxy_client.close()
+        await direct_client.close()

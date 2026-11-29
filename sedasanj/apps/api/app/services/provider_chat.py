@@ -9,8 +9,10 @@ import httpx
 from app.services.provider_errors import ProviderError, inspect_payload
 
 
-def _invalid(detail: str = "قالب پاسخ مدل نامعتبر است.") -> ProviderError:
-    return ProviderError("llm_provider_response", detail, retryable=False)
+def _invalid(
+    detail: str = "قالب پاسخ مدل نامعتبر است.", *, stop_reason: str | None = None
+) -> ProviderError:
+    return ProviderError("llm_provider_response", detail, retryable=False, stop_reason=stop_reason)
 
 
 def content_text(value: Any) -> str:
@@ -46,7 +48,7 @@ def chat_message(payload: Any) -> dict[str, Any]:
     if isinstance(choices, list) and choices and isinstance(choices[0], dict):
         choice = choices[0]
         if choice.get("finish_reason") in {"length", "content_filter"}:
-            raise _invalid("پاسخ مدل به‌دلیل محدودیت خروجی کامل نشد.")
+            raise _invalid("پاسخ مدل به‌دلیل محدودیت خروجی کامل نشد.", stop_reason="length")
         message = choice.get("message")
         if not isinstance(message, dict):
             raise _invalid()
@@ -155,7 +157,7 @@ class ChatStream:
             raise _invalid()
         choice = choices[0]
         if choice.get("finish_reason") in {"length", "content_filter"}:
-            raise _invalid("پاسخ مدل به‌دلیل محدودیت خروجی کامل نشد.")
+            raise _invalid("پاسخ مدل به‌دلیل محدودیت خروجی کامل نشد.", stop_reason="length")
         self.finished = self.finished or choice.get("finish_reason") in {
             "stop",
             "tool_calls",

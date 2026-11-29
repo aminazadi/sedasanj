@@ -52,6 +52,7 @@ from app.models import (
 )
 from app.schemas import (
     AuditEventOut,
+    BifrostConnectionInput,
     JobOut,
     KnowledgeRetryRequest,
     LoginRequest,
@@ -108,7 +109,15 @@ from app.services import (
 )
 from app.services.audio import DENOISER_MODELS, ENHANCEMENT_MODELS
 from app.services.commerce_settings import get_commerce_settings
-from app.services.ninerouter import NineRouterClient
+from app.services.llm_chain import CHAIN_KEYS
+from app.services.ninerouter import (
+    BIFROST,
+    NINE_ROUTER,
+    BifrostClient,
+    GatewayClient,
+    NineRouterClient,
+    is_direct,
+)
 from app.services.platform import (
     COACH_PROMPT_KEY,
     EXTRACT_PROMPT_KEY,
@@ -1405,18 +1414,18 @@ async def assistant_knowledge_status(staff: StaffDep, session: StaffSession) -> 
                         .limit(1)
                     )
                 ).scalar_one_or_none()
+    embedding_provider = settings["embedding_provider"]
+    if is_direct(embedding_provider):
+        gateway_prefix = "bifrost" if embedding_provider == BIFROST.provider else "ninerouter"
+        embedding_model = settings[f"{gateway_prefix}_embedding_model"]
+        embedding_configured = bool(embedding_model and settings[f"{gateway_prefix}_api_key"])
+    else:
+        embedding_model = settings["embedding_model"]
+        embedding_configured = bool(settings["embedding_model"] and settings["api_key"])
     return {
-        "embedding_model": (
-            settings["ninerouter_embedding_model"]
-            if settings["embedding_provider"] == "ninerouter_direct"
-            else settings["embedding_model"]
-        ),
-        "embedding_route": settings["embedding_provider"],
-        "embedding_configured": bool(
-            settings["ninerouter_embedding_model"] and settings["ninerouter_api_key"]
-            if settings["embedding_provider"] == "ninerouter_direct"
-            else settings["embedding_model"] and settings["api_key"]
-        ),
+        "embedding_model": embedding_model,
+        "embedding_provider": embedding_provider,
+        "embedding_configured": embedding_configured,
         **totals,
         "latest_error": latest_error[:500] if latest_error else None,
     }
@@ -1508,6 +1517,12 @@ async def update_platform_settings(
     payload: SettingsUpdate, request: Request, staff: SuperAdminDep, session: StaffSession
 ) -> dict[str, object]:
     changes = payload.model_dump(exclude_none=True)
+    for chain_key in CHAIN_KEYS:
+        if chain_key in changes:
+            steps = changes[chain_key]
+            changes[chain_key] = (
+                json.dumps(steps, ensure_ascii=False) if isinstance(steps, list) else ""
+            )
     if "call_asr_telephony_threshold" in payload.model_fields_set:
         changes.setdefault("call_asr_telephony_threshold", "")
     embedding_configuration_changed = bool(
@@ -1518,6 +1533,7 @@ async def update_platform_settings(
     decision_api_key = changes.pop("decision_api_key", None)
     embedding_api_key = changes.pop("embedding_api_key", None)
     ninerouter_api_key = changes.pop("ninerouter_api_key", None)
+    bifrost_api_key = changes.pop("bifrost_api_key", None)
     assistant_instructions = changes.pop("assistant_instructions", None)
     public_assistant_instructions = changes.pop("public_assistant_instructions", None)
     coach_prompt = changes.pop("coach_prompt", None)
@@ -1527,16 +1543,10 @@ async def update_platform_settings(
         "call_asr_model",
         "coach_model",
         "ninerouter_coach_model",
-        "ninerouter_coach_prompt",
         "ninerouter_direct_coach_prompt",
         "meeting_model",
         "ninerouter_meeting_model",
-        "ninerouter_meeting_prompt",
         "ninerouter_direct_meeting_prompt",
-        "ninerouter_asr_prompt",
-        "ninerouter_analysis_prompt",
-        "ninerouter_chat_prompt",
-        "ninerouter_decision_prompt",
         "ninerouter_asr_model",
         "ninerouter_analysis_model",
         "ninerouter_assistant_model",
@@ -1547,6 +1557,14 @@ async def update_platform_settings(
         "ninerouter_direct_assistant_prompt",
         "ninerouter_direct_correction_prompt",
         "ninerouter_direct_decision_prompt",
+        "bifrost_asr_model",
+        "bifrost_analysis_model",
+        "bifrost_assistant_model",
+        "bifrost_coach_model",
+        "bifrost_meeting_model",
+        "bifrost_decision_model",
+        "bifrost_embedding_model",
+        *CHAIN_KEYS,
     }
     for key, value in changes.items():
         if key in optional_blank_keys:
@@ -1586,46 +1604,60 @@ async def update_platform_settings(
         stripped_embedding_key = normalize_api_key(str(embedding_api_key))
         if stripped_embedding_key:
             changes["embedding_api_key"] = stripped_embedding_key
-    if ninerouter_api_key is not None:
-        stripped_ninerouter_key = normalize_api_key(str(ninerouter_api_key))
-        if stripped_ninerouter_key:
+    for secret_key, raw_secret in (
+        ("ninerouter_api_key", ninerouter_api_key),
+        ("bifrost_api_key", bifrost_api_key),
+    ):
+        if raw_secret is None:
+            continue
+        stripped_secret = normalize_api_key(str(raw_secret))
+        if stripped_secret:
             try:
-                changes["ninerouter_api_key"] = encrypt_secret(stripped_ninerouter_key)
+                changes[secret_key] = encrypt_secret(stripped_secret)
             except RuntimeError as exc:
                 raise ApiError("invalid_request", str(exc)) from exc
-    direct_provider_keys = {
-        "asr_ai_provider": "ninerouter_asr_model",
-        "analysis_provider": "ninerouter_analysis_model",
-        "assistant_provider": "ninerouter_assistant_model",
-        "correction_provider": "ninerouter_correction_models",
-        "decision_provider": "ninerouter_decision_model",
-        "embedding_provider": "ninerouter_embedding_model",
-        "coach_provider": "ninerouter_coach_model",
-        "meeting_provider": "ninerouter_meeting_model",
+    # Each capability runs on exactly one gateway; the credential and the model live on it.
+    direct_provider_models = {
+        "asr_ai_provider": "asr_model",
+        "analysis_provider": "analysis_model",
+        "assistant_provider": "assistant_model",
+        "correction_provider": "correction_models",
+        "decision_provider": "decision_model",
+        "embedding_provider": "embedding_model",
+        "coach_provider": "coach_model",
+        "meeting_provider": "meeting_model",
     }
-    for provider_key, model_key in direct_provider_keys.items():
-        if not {provider_key, model_key, "ninerouter_api_key"}.intersection(changes):
+    gateway_credentials = {
+        "ninerouter_direct": ("ninerouter", "9Router"),
+        "bifrost_direct": ("bifrost", "Bifrost"),
+    }
+    for provider_key, model_suffix in direct_provider_models.items():
+        touched = {provider_key, "ninerouter_api_key", "bifrost_api_key"}
+        touched.update({f"ninerouter_{model_suffix}", f"bifrost_{model_suffix}"})
+        if not touched.intersection(changes):
             continue
         saved_provider = await session.get(PlatformSetting, provider_key)
-        provider = changes.get(
-            provider_key, saved_provider.value if saved_provider else "aiservice"
+        provider = str(
+            changes.get(provider_key, saved_provider.value if saved_provider else "aiservice")
         )
-        if provider != "ninerouter_direct":
+        credential = gateway_credentials.get(provider)
+        if credential is None:
             continue
-        saved_secret = await session.get(PlatformSetting, "ninerouter_api_key")
-        encrypted = changes.get("ninerouter_api_key") or (
-            saved_secret.value if saved_secret else ""
-        )
+        prefix, label = credential
+        secret_key = f"{prefix}_api_key"
+        model_key = f"{prefix}_{model_suffix}"
+        saved_secret = await session.get(PlatformSetting, secret_key)
+        encrypted = changes.get(secret_key) or (saved_secret.value if saved_secret else "")
         try:
             if not decrypt_secret(encrypted):
-                raise ApiError("invalid_request", "9Router API key is required")
+                raise ApiError("invalid_request", f"{label} API key is required")
         except RuntimeError as exc:
             raise ApiError("invalid_request", str(exc)) from exc
         selected = changes.get(model_key)
         if selected is None:
             saved_model = await session.get(PlatformSetting, model_key)
             selected = saved_model.value if saved_model else None
-        if model_key == "ninerouter_correction_models":
+        if model_suffix == "correction_models":
             if isinstance(selected, str):
                 try:
                     selected = json.loads(selected)
@@ -1912,41 +1944,85 @@ async def list_provider_models(staff: StaffDep, session: StaffSession) -> list[P
     )
 
 
-async def _ninerouter_runtime(
-    session: AsyncSession, payload: NineRouterConnectionInput | None = None
+_GATEWAY_DEFAULTS = {
+    "ninerouter": "http://127.0.0.1:20128",
+    "bifrost": "http://127.0.0.1:8080",
+}
+_GATEWAY_FIELDS = ("base_url", "api_key", "connect_timeout_seconds", "read_timeout_seconds")
+
+
+async def _gateway_runtime(
+    session: AsyncSession, prefix: str, payload: BaseModel | None = None
 ) -> Settings:
+    """Build a runtime settings object for one external gateway.
+
+    Connection discovery must not depend on models or on the other gateway's
+    configuration, so every value falls back to the stored setting and then to
+    the documented default.
+    """
     updates = payload.model_dump(exclude_none=True) if payload else {}
-    # Connection discovery must not depend on models or the other provider's configuration.
     values: dict[str, Any] = {}
-    for key in NineRouterConnectionInput.model_fields:
+    for field in _GATEWAY_FIELDS:
+        key = f"{prefix}_{field}"
         value = updates.get(key)
-        if key == "ninerouter_api_key":
+        if field == "api_key":
             value = normalize_api_key(value)
-        if value is None or (key == "ninerouter_api_key" and not value):
+            if not value:
+                row = await session.get(PlatformSetting, key)
+                if row is not None:
+                    value = decrypt_secret(row.value)
+        elif value is None:
             row = await session.get(PlatformSetting, key)
             if row is not None:
-                value = decrypt_secret(row.value) if key == "ninerouter_api_key" else row.value
+                value = row.value
         if value is not None:
             values[key] = value
     try:
-        values["ninerouter_base_url"] = normalize_provider_base_url(
-            str(values.get("ninerouter_base_url") or "http://127.0.0.1:20128")
+        values[f"{prefix}_base_url"] = normalize_provider_base_url(
+            str(values.get(f"{prefix}_base_url") or _GATEWAY_DEFAULTS[prefix])
         )
-        await assert_provider_host_public(str(values["ninerouter_base_url"]))
+        await assert_provider_host_public(str(values[f"{prefix}_base_url"]))
     except ValueError as exc:
         raise ApiError("invalid_request", str(exc)) from exc
-    for key in ("ninerouter_connect_timeout_seconds", "ninerouter_read_timeout_seconds"):
+    for field in ("connect_timeout_seconds", "read_timeout_seconds"):
+        key = f"{prefix}_{field}"
         if key in values:
             values[key] = float(values[key])
     return get_settings().model_copy(update=values)
 
 
-async def _ninerouter_models(
-    session: AsyncSession, kind: str, payload: NineRouterConnectionInput | None = None
+async def _ninerouter_runtime(
+    session: AsyncSession, payload: NineRouterConnectionInput | None = None
+) -> Settings:
+    return await _gateway_runtime(session, "ninerouter", payload)
+
+
+async def _bifrost_runtime(
+    session: AsyncSession, payload: BifrostConnectionInput | None = None
+) -> Settings:
+    return await _gateway_runtime(session, "bifrost", payload)
+
+
+async def _gateway_client(
+    session: AsyncSession, provider: str, payload: BaseModel | None = None
+) -> GatewayClient:
+    if provider == BIFROST.provider:
+        runtime = await _bifrost_runtime(
+            session, payload if isinstance(payload, BifrostConnectionInput) else None
+        )
+        return BifrostClient(runtime)
+    runtime = await _ninerouter_runtime(
+        session, payload if isinstance(payload, NineRouterConnectionInput) else None
+    )
+    return NineRouterClient(runtime)
+
+
+async def _gateway_models(
+    session: AsyncSession, provider: str, kind: str, payload: BaseModel | None = None
 ) -> list[ProviderModelOut]:
     client = None
     try:
-        client = NineRouterClient(await _ninerouter_runtime(session, payload))
+        client = await _gateway_client(session, provider, payload)
         rows = await client.list_models(kind)
     except ProviderError as exc:
         raise ApiError(
@@ -1977,7 +2053,7 @@ async def list_ninerouter_models(
     session: StaffSession,
     kind: Annotated[str, Query(pattern="^(chat|stt|embedding)$")] = "chat",
 ) -> list[ProviderModelOut]:
-    return await _ninerouter_models(session, kind)
+    return await _gateway_models(session, NINE_ROUTER.provider, kind)
 
 
 @router.post("/ninerouter/models", response_model=list[ProviderModelOut])
@@ -1987,19 +2063,42 @@ async def preview_ninerouter_models(
     session: StaffSession,
     kind: Annotated[str, Query(pattern="^(chat|stt|embedding)$")] = "chat",
 ) -> list[ProviderModelOut]:
-    return await _ninerouter_models(session, kind, payload)
+    return await _gateway_models(session, NINE_ROUTER.provider, kind, payload)
 
 
-@router.post("/ninerouter/test")
-async def test_ninerouter_connection(
-    request: Request,
+@router.get("/bifrost/models", response_model=list[ProviderModelOut])
+async def list_bifrost_models(
+    staff: StaffDep,
+    session: StaffSession,
+    kind: Annotated[str, Query(pattern="^(chat|stt|embedding)$")] = "chat",
+) -> list[ProviderModelOut]:
+    return await _gateway_models(session, BIFROST.provider, kind)
+
+
+@router.post("/bifrost/models", response_model=list[ProviderModelOut])
+async def preview_bifrost_models(
+    payload: BifrostConnectionInput,
     staff: SuperAdminDep,
     session: StaffSession,
-    payload: NineRouterConnectionInput | None = None,
+    kind: Annotated[str, Query(pattern="^(chat|stt|embedding)$")] = "chat",
+) -> list[ProviderModelOut]:
+    return await _gateway_models(session, BIFROST.provider, kind, payload)
+
+
+_GATEWAY_AUDIT = {NINE_ROUTER.provider: "ninerouter", BIFROST.provider: "bifrost"}
+
+
+async def _test_gateway_connection(
+    request: Request,
+    staff: StaffDep,
+    session: AsyncSession,
+    provider: str,
+    payload: BaseModel | None = None,
 ) -> dict[str, Any]:
+    action = f"{_GATEWAY_AUDIT[provider]}.connection_test"
     client = None
     try:
-        client = NineRouterClient(await _ninerouter_runtime(session, payload))
+        client = await _gateway_client(session, provider, payload)
         health = await client.health()
         chat_models = await client.list_models("chat")
     except ProviderError as exc:
@@ -2007,8 +2106,8 @@ async def test_ninerouter_connection(
             session,
             actor_type="staff",
             actor_id=staff.id,
-            action="ninerouter.connection_test",
-            payload={"provider": "ninerouter_direct", "status": "failed"},
+            action=action,
+            payload={"provider": provider, "status": "failed"},
             ip=client_ip(request),
         )
         await session.commit()
@@ -2024,14 +2123,181 @@ async def test_ninerouter_connection(
         session,
         actor_type="staff",
         actor_id=staff.id,
-        action="ninerouter.connection_test",
-        payload={"provider": "ninerouter_direct", "status": "connected"},
+        action=action,
+        payload={"provider": provider, "status": "connected"},
         ip=client_ip(request),
     )
     return {
         "status": "connected",
         "version": health.get("version"),
         "chat_models": len(chat_models),
+    }
+
+
+@router.post("/ninerouter/test")
+async def test_ninerouter_connection(
+    request: Request,
+    staff: SuperAdminDep,
+    session: StaffSession,
+    payload: NineRouterConnectionInput | None = None,
+) -> dict[str, Any]:
+    return await _test_gateway_connection(request, staff, session, NINE_ROUTER.provider, payload)
+
+
+@router.post("/bifrost/test")
+async def test_bifrost_connection(
+    request: Request,
+    staff: SuperAdminDep,
+    session: StaffSession,
+    payload: BifrostConnectionInput | None = None,
+) -> dict[str, Any]:
+    return await _test_gateway_connection(request, staff, session, BIFROST.provider, payload)
+
+
+_ROUTE_CHECK_TARGETS: tuple[tuple[str, str, str, str], ...] = (
+    ("asr", "asr_ai_provider", "ninerouter_asr_model", "stt"),
+    ("analysis", "analysis_provider", "ninerouter_analysis_model", "chat"),
+    ("assistant", "assistant_provider", "ninerouter_assistant_model", "chat"),
+    ("correction", "correction_provider", "ninerouter_correction_models", "chat"),
+    ("coach", "coach_provider", "ninerouter_coach_model", "chat"),
+    ("meeting", "meeting_provider", "ninerouter_meeting_model", "chat"),
+    ("decision", "decision_provider", "ninerouter_decision_model", "chat"),
+    ("embedding", "embedding_provider", "ninerouter_embedding_model", "embedding"),
+)
+
+
+def _first_direct_model(value: str) -> str:
+    """Correction stores a JSON list; every other capability stores a single id."""
+    if not value:
+        return ""
+    try:
+        parsed = json.loads(value)
+    except ValueError:
+        return value.strip()
+    if isinstance(parsed, list):
+        return str(parsed[0]).strip() if parsed else ""
+    return value.strip()
+
+
+@router.post("/route-check")
+async def check_provider_routes(staff: StaffDep, session: StaffSession) -> dict[str, Any]:
+    """Report what each capability would actually call, and whether the gateway knows the model."""
+    values = await effective_models(session)
+    targets: list[tuple[str, str, str, str]] = []
+    for capability, provider_key, model_key, kind in _ROUTE_CHECK_TARGETS:
+        provider = values.get(provider_key, "aiservice")
+        prefix = "bifrost" if provider == BIFROST.provider else "ninerouter"
+        direct_key = model_key.replace("ninerouter_", f"{prefix}_", 1)
+        targets.append(
+            (
+                capability,
+                provider,
+                _first_direct_model(values.get(direct_key, "")),
+                kind,
+            )
+        )
+    gateways: dict[str, dict[str, Any]] = {}
+    catalogs: dict[tuple[str, str], set[str] | None] = {}
+    for provider in dict.fromkeys(provider for _, provider, _, _ in targets if is_direct(provider)):
+        flavor = BIFROST if provider == BIFROST.provider else NINE_ROUTER
+        prefix = "bifrost" if provider == BIFROST.provider else "ninerouter"
+        info: dict[str, Any] = {
+            "provider": provider,
+            "label": flavor.label,
+            "status": "connected",
+            "url": str(values.get(f"{prefix}_base_url", "")),
+            "version": None,
+            "message": "",
+        }
+        client = None
+        try:
+            client = await _gateway_client(session, provider)
+            health = await client.health()
+            info["version"] = health.get("version")
+            kinds = {kind for _, item, _, kind in targets if item == provider}
+            for kind in kinds:
+                try:
+                    catalogs[(provider, kind)] = {
+                        str(row["id"]) for row in await client.list_models(kind)
+                    }
+                except ProviderError:
+                    # An older gateway may not expose this catalog; the model is then unverified.
+                    catalogs[(provider, kind)] = None
+        except ProviderError as exc:
+            info.update({"status": "unreachable", "message": exc.detail})
+        except (RuntimeError, ValueError) as exc:
+            info.update({"status": "unreachable", "message": str(exc)})
+        finally:
+            if client is not None:
+                await client.close()
+        gateways[provider] = info
+    rows: list[dict[str, Any]] = []
+    for capability, provider, model, kind in targets:
+        flavor = BIFROST if provider == BIFROST.provider else NINE_ROUTER
+        gateway = gateways.get(provider)
+        item: dict[str, Any] = {
+            "capability": capability,
+            "provider": provider,
+            "gateway": flavor.label if is_direct(provider) else None,
+            "model": model,
+            "status": "ok",
+            "code": None,
+            "message": "",
+        }
+        if not is_direct(provider):
+            item.update({"status": "local", "message": "اجرای محلی از AISERVICE"})
+        elif not model:
+            item.update(
+                {
+                    "status": "error",
+                    "code": "ninerouter_model_missing",
+                    "message": f"برای اجرای مستقیم از {flavor.label}، انتخاب مدل الزامی است.",
+                }
+            )
+        elif flavor.requires_provider_prefix and "/" not in model:
+            item.update(
+                {
+                    "status": "error",
+                    "code": "bifrost_model_format",
+                    "message": f"شناسهٔ مدل {flavor.label} باید به شکل provider/model باشد.",
+                }
+            )
+        elif gateway is None or gateway["status"] != "connected":
+            item.update(
+                {
+                    "status": "error",
+                    "code": "gateway_unreachable",
+                    "message": (gateway or {}).get("message")
+                    or f"اتصال به {flavor.label} برقرار نشد. آدرس و دسترسی شبکه را بررسی کنید.",
+                }
+            )
+        else:
+            catalog = catalogs.get((provider, kind))
+            if catalog is None:
+                item.update(
+                    {
+                        "status": "unknown",
+                        "message": f"کاتالوگ این نوع مدل از {flavor.label} خوانده نشد؛ "
+                        "انطباق مدل بررسی نشد.",
+                    }
+                )
+            elif model not in catalog:
+                item.update(
+                    {
+                        "status": "error",
+                        "code": "gateway_model_missing",
+                        "message": (
+                            f"مدل «{model}» در فهرست {flavor.label} نیست. "
+                            f"آن را دقیقاً مطابق «بازیابی مدل‌های {flavor.label}» وارد کنید."
+                        ),
+                    }
+                )
+        rows.append(item)
+    return {
+        "gateways": list(gateways.values()),
+        "gateway": next(iter(gateways.values()), None),
+        "capabilities": rows,
+        "ok": all(item["status"] in {"ok", "local", "unknown"} for item in rows),
     }
 
 
@@ -2055,7 +2321,7 @@ async def test_correction_path(staff: StaffDep, session: StaffSession) -> dict[s
     client = CorrectionClient(runtime)
     current_stage = "submit"
     try:
-        if runtime.active_ai_provider == "ninerouter_direct":
+        if is_direct(runtime.active_ai_provider):
             model = runtime.correction_text_models[0]
             result = await client.complete_direct(
                 source,

@@ -273,12 +273,12 @@ def test_every_meeting_setting_is_an_override_key() -> None:
         "meeting_model",
         "meeting_block_chars",
         "ninerouter_meeting_model",
-        "ninerouter_meeting_prompt",
         "ninerouter_direct_meeting_prompt",
     ):
         assert key in platform.OVERRIDE_KEYS
         assert len(key) <= 64
-    assert platform.AISERVICE_ROUTES["meeting_route"]["ninerouter"].startswith("/v1/ninerouter")
+    assert "meeting_route" not in platform.AISERVICE_PATHS
+    assert platform.CHAT_EXECUTION_PATHS["synchronous"] == "/v1/chat/completions"
 
 
 @pytest.mark.asyncio
@@ -334,14 +334,14 @@ async def test_settings_update_persists_the_meeting_prompt_and_route(
 
     await admin.update_platform_settings(
         SettingsUpdate(
-            meeting_prompt="  منشی دقیق  ", meeting_route="ninerouter", meeting_model="gpt-x"
+            meeting_prompt="  منشی دقیق  ", meeting_route="synchronous", meeting_model="gpt-x"
         ),
         None,  # type: ignore[arg-type]
         type("S", (), {"id": uuid4()})(),  # type: ignore[arg-type]
         FakeSession(),  # type: ignore[arg-type]
     )
     assert saved[platform.MEETING_PROMPT_KEY].value == "منشی دقیق"
-    assert saved["meeting_route"].value == "ninerouter"
+    assert saved["meeting_route"].value == "synchronous"
     assert saved["meeting_model"].value == "gpt-x"
     assert "meeting_prompt" in audited["changed_settings"]  # type: ignore[operator]
 

@@ -41,11 +41,19 @@ ASR_NO_SPEECH_DETAIL = (
 class ProviderError(RuntimeError):
     """Typed failure from VoiceSanj / OpenAI-compatible ASR or LLM HTTP APIs."""
 
-    def __init__(self, code: str, detail: str, *, retryable: bool = True) -> None:
+    def __init__(
+        self,
+        code: str,
+        detail: str,
+        *,
+        retryable: bool = True,
+        stop_reason: str | None = None,
+    ) -> None:
         super().__init__(detail)
         self.code = code
         self.detail = detail
         self.retryable = retryable
+        self.stop_reason = stop_reason
 
 
 def looks_like_credit(text: str) -> bool:

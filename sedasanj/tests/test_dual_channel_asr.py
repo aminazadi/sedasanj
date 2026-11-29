@@ -164,7 +164,7 @@ async def test_legacy_admin_api_key_selects_voicesanj_llm(
 
 
 @pytest.mark.asyncio
-async def test_resolve_provider_settings_routes_9router_through_aiservice(
+async def test_resolve_provider_settings_ignores_legacy_route_rows(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from app.config import Settings
@@ -181,21 +181,15 @@ async def test_resolve_provider_settings_routes_9router_through_aiservice(
     )
     rows = [
         type("Row", (), {"key": "asr_provider", "value": "openai_compatible"})(),
+        # Rows written before the route axis was removed must be ignored; only
+        # the provider selection decides where a capability runs.
         type("Row", (), {"key": "asr_route", "value": "ninerouter"})(),
-        type(
-            "Row",
-            (),
-            {"key": "asr_base_url", "value": "https://router.sedasanj.ir/"},
-        )(),
-        type("Row", (), {"key": "asr_api_key", "value": 'Bearer "router-secret"'})(),
-        type("Row", (), {"key": "asr_model", "value": "openai/whisper-1"})(),
         type("Row", (), {"key": "analysis_route", "value": "ninerouter"})(),
-        type("Row", (), {"key": "chat_route", "value": "ninerouter"})(),
         type("Row", (), {"key": "decision_route", "value": "ninerouter"})(),
-        type("Row", (), {"key": "ninerouter_asr_prompt", "value": "asr"})(),
-        type("Row", (), {"key": "ninerouter_analysis_prompt", "value": "analysis"})(),
-        type("Row", (), {"key": "ninerouter_chat_prompt", "value": "chat"})(),
-        type("Row", (), {"key": "ninerouter_decision_prompt", "value": "decision"})(),
+        # A legacy execution-mode value outside the supported set falls back to
+        # the durable queue instead of producing an unknown path.
+        type("Row", (), {"key": "chat_route", "value": "ninerouter"})(),
+        type("Row", (), {"key": "asr_model", "value": "openai/whisper-1"})(),
         type("Row", (), {"key": "api_key", "value": "voicesanj-secret"})(),
     ]
 
@@ -211,14 +205,12 @@ async def test_resolve_provider_settings_routes_9router_through_aiservice(
 
     assert runtime.asr_engine == "voicesanj"
     assert runtime.whisper_model == "openai/whisper-1"
-    assert runtime.asr_provider_base_url == "https://aiservice.voicesanj.ir"
-    assert runtime.asr_provider_api_key == "voicesanj-secret"
     assert runtime.aiservice_asr_path == "/v1/audio/transcriptions"
-    assert runtime.aiservice_analysis_path == "/v1/ninerouter/chat/completions"
-    assert runtime.ninerouter_asr_prompt == "asr"
-    assert runtime.ninerouter_analysis_prompt == "analysis"
-    assert runtime.ninerouter_chat_prompt == "chat"
-    assert runtime.ninerouter_decision_prompt == "decision"
+    assert runtime.aiservice_analysis_path == "/v1/chat/tasks"
+    assert runtime.aiservice_chat_path == "/v1/chat/tasks"
+    assert runtime.aiservice_decision_path == "/v1/decisions"
+    assert runtime.aiservice_embedding_path == "/v1/embeddings"
+    assert runtime.active_ai_provider == "aiservice"
     assert runtime.voicesanj_api_key == "voicesanj-secret"
 
 

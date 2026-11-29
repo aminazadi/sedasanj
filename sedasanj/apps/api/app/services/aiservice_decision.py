@@ -10,7 +10,7 @@ import httpx
 
 from app.config import Settings, normalize_api_key
 from app.services.ai_usage import record_usage, usage_dict
-from app.services.ninerouter import NineRouterClient, retry_json_chat
+from app.services.ninerouter import direct_client, is_direct, retry_json_chat
 from app.services.provider_errors import ProviderError, classify_http
 
 
@@ -19,19 +19,15 @@ class AiServiceDecisionClient:
 
     def __init__(self, settings: Settings, *, request_namespace: str) -> None:
         self._settings = settings
-        self._direct = settings.active_ai_provider == "ninerouter_direct"
-        self._ninerouter = NineRouterClient(settings) if self._direct else None
+        self._direct = is_direct(settings.active_ai_provider)
+        self._ninerouter = direct_client(settings) if self._direct else None
         self._path = settings.aiservice_decision_path
         self._base = (settings.voicesanj_base_url or "").rstrip("/")
         key = normalize_api_key(settings.decision_api_key or settings.voicesanj_api_key)
         if not self._direct and (not self._base or not key):
             raise ProviderError("decision_provider_config", "تنظیمات سرویس تصمیم‌گیری کامل نیست.")
         self._threshold = settings.decision_confidence_threshold
-        self._ninerouter_prompt = (
-            settings.ninerouter_direct_prompt
-            if self._direct
-            else settings.ninerouter_decision_prompt
-        )
+        self._ninerouter_prompt = settings.ninerouter_direct_prompt if self._direct else ""
         self._namespace = request_namespace
         self._timeout = min(max(settings.llm_timeout_seconds, 30.0), 300.0)
         self._client = httpx.AsyncClient(

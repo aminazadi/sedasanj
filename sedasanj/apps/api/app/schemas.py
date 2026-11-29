@@ -18,6 +18,7 @@ from pydantic import (
 )
 from pydantic.networks import validate_email
 
+from app.config import AI_PROVIDER
 from app.sentiment import delta_and_trajectory, normalize_sentiment, valence
 from app.services.api_scopes import DEFAULT_NEW_KEY_SCOPES, MAX_ALLOWED_CIDRS, normalize_cidrs
 from app.services.panel_access import PanelSection, effective_sections
@@ -1368,6 +1369,20 @@ class NineRouterConnectionInput(BaseModel):
     ninerouter_read_timeout_seconds: int | None = Field(default=None, ge=10, le=3600)
 
 
+class BifrostConnectionInput(BaseModel):
+    bifrost_base_url: str | None = None
+    bifrost_api_key: str | None = Field(default=None, max_length=4096)
+    bifrost_connect_timeout_seconds: int | None = Field(default=None, ge=1, le=60)
+    bifrost_read_timeout_seconds: int | None = Field(default=None, ge=10, le=3600)
+
+
+class ChainStepInput(BaseModel):
+    """One executable step of a capability chain (primary first, fallbacks after)."""
+
+    provider: AI_PROVIDER
+    model: str = Field(default="", max_length=200)
+
+
 class SettingsUpdate(BaseModel):
     asr_model: str | None = None
     llm_provider: Literal["local", "voicesanj"] | None = None
@@ -1402,17 +1417,16 @@ class SettingsUpdate(BaseModel):
     embedding_base_url: str | None = None
     embedding_api_key: str | None = None
     embedding_model: str | None = Field(default=None, min_length=1, max_length=200)
-    asr_route: Literal["native", "ninerouter"] | None = None
-    analysis_route: Literal["durable", "ninerouter"] | None = None
-    chat_route: Literal["durable", "synchronous", "ninerouter"] | None = None
-    coach_route: Literal["durable", "synchronous", "ninerouter"] | None = None
-    meeting_route: Literal["durable", "synchronous", "ninerouter"] | None = None
-    decision_route: Literal["native", "ninerouter", "typed"] | None = None
-    embedding_route: Literal["native", "ninerouter"] | None = None
-    ninerouter_asr_prompt: str | None = Field(default=None, max_length=20_000)
-    ninerouter_analysis_prompt: str | None = Field(default=None, max_length=20_000)
-    ninerouter_chat_prompt: str | None = Field(default=None, max_length=20_000)
-    ninerouter_decision_prompt: str | None = Field(default=None, max_length=20_000)
+    chat_route: Literal["durable", "synchronous"] | None = None
+    coach_route: Literal["durable", "synchronous"] | None = None
+    meeting_route: Literal["durable", "synchronous"] | None = None
+    asr_chain: list[ChainStepInput] | None = Field(default=None, max_length=3)
+    analysis_chain: list[ChainStepInput] | None = Field(default=None, max_length=3)
+    assistant_chain: list[ChainStepInput] | None = Field(default=None, max_length=3)
+    coach_chain: list[ChainStepInput] | None = Field(default=None, max_length=3)
+    meeting_chain: list[ChainStepInput] | None = Field(default=None, max_length=3)
+    correction_chain: list[ChainStepInput] | None = Field(default=None, max_length=3)
+    decision_chain: list[ChainStepInput] | None = Field(default=None, max_length=3)
     assistant_tool_mode: Literal["auto", "native", "structured"] | None = None
     assistant_max_tool_calls: int | None = Field(default=None, ge=1, le=4)
     assistant_max_discovery_rounds: int | None = Field(default=None, ge=0, le=2)
@@ -1450,14 +1464,14 @@ class SettingsUpdate(BaseModel):
     correction_timeout_seconds: int | None = Field(default=None, ge=60, le=3600)
     correction_max_retries: int | None = Field(default=None, ge=1, le=5)
     correction_failure_policy: Literal["stop"] | None = None
-    asr_ai_provider: Literal["aiservice", "ninerouter_direct"] | None = None
-    analysis_provider: Literal["aiservice", "ninerouter_direct"] | None = None
-    assistant_provider: Literal["aiservice", "ninerouter_direct"] | None = None
-    correction_provider: Literal["aiservice", "ninerouter_direct"] | None = None
-    coach_provider: Literal["aiservice", "ninerouter_direct"] | None = None
-    meeting_provider: Literal["aiservice", "ninerouter_direct"] | None = None
-    decision_provider: Literal["aiservice", "ninerouter_direct"] | None = None
-    embedding_provider: Literal["aiservice", "ninerouter_direct"] | None = None
+    asr_ai_provider: AI_PROVIDER | None = None
+    analysis_provider: AI_PROVIDER | None = None
+    assistant_provider: AI_PROVIDER | None = None
+    correction_provider: AI_PROVIDER | None = None
+    coach_provider: AI_PROVIDER | None = None
+    meeting_provider: AI_PROVIDER | None = None
+    decision_provider: AI_PROVIDER | None = None
+    embedding_provider: AI_PROVIDER | None = None
     ninerouter_base_url: str | None = None
     ninerouter_api_key: str | None = Field(default=None, max_length=4096)
     ninerouter_connect_timeout_seconds: int | None = Field(default=None, ge=1, le=60)
@@ -1478,7 +1492,6 @@ class SettingsUpdate(BaseModel):
     coach_history_limit: int | None = Field(default=None, ge=0, le=30)
     coach_min_duration_seconds: int | None = Field(default=None, ge=0, le=3600)
     ninerouter_coach_model: str | None = Field(default=None, max_length=200)
-    ninerouter_coach_prompt: str | None = Field(default=None, max_length=20_000)
     ninerouter_direct_coach_prompt: str | None = Field(default=None, max_length=20_000)
     jalase_standalone_enabled: bool | None = None
     jalase_tokens_per_hour: int | None = Field(default=None, ge=1_000, le=1_000_000)
@@ -1487,8 +1500,19 @@ class SettingsUpdate(BaseModel):
     meeting_model: str | None = Field(default=None, max_length=200)
     meeting_block_chars: int | None = Field(default=None, ge=2000, le=60_000)
     ninerouter_meeting_model: str | None = Field(default=None, max_length=200)
-    ninerouter_meeting_prompt: str | None = Field(default=None, max_length=20_000)
     ninerouter_direct_meeting_prompt: str | None = Field(default=None, max_length=20_000)
+    bifrost_base_url: str | None = None
+    bifrost_api_key: str | None = Field(default=None, max_length=4096)
+    bifrost_connect_timeout_seconds: int | None = Field(default=None, ge=1, le=60)
+    bifrost_read_timeout_seconds: int | None = Field(default=None, ge=10, le=3600)
+    bifrost_asr_model: str | None = Field(default=None, max_length=200)
+    bifrost_analysis_model: str | None = Field(default=None, max_length=200)
+    bifrost_assistant_model: str | None = Field(default=None, max_length=200)
+    bifrost_correction_models: list[str] | None = Field(default=None, max_length=5)
+    bifrost_coach_model: str | None = Field(default=None, max_length=200)
+    bifrost_meeting_model: str | None = Field(default=None, max_length=200)
+    bifrost_decision_model: str | None = Field(default=None, max_length=200)
+    bifrost_embedding_model: str | None = Field(default=None, max_length=200)
 
 
 class KnowledgeRetryRequest(BaseModel):

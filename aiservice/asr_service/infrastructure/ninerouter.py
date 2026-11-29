@@ -177,6 +177,19 @@ def configured_model(kind):
     return None
 
 
+def catalog_models(kind):
+    """Return cached gateway model ids for a kind, regardless of route enablement.
+
+    Model pickers must not depend on the execution toggles: a gateway model stays selectable
+    for a direct connection that bypasses AISERVICE entirely.
+    """
+    return {
+        str(item.get("id") or "").strip()
+        for item in cached_models()
+        if item.get("kind") == kind and str(item.get("id") or "").strip()
+    }
+
+
 def configured_models(kind):
     """Return every cached model executable through the enabled 9Router route."""
     settings = resolve_settings()

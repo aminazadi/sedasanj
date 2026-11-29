@@ -5,6 +5,7 @@ import ipaddress
 import json
 import re
 import socket
+from typing import Any
 from urllib.parse import urlsplit
 
 from sqlalchemy import select
@@ -13,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import Settings, get_settings, normalize_api_key
 from app.db import get_sessionmaker
 from app.models import KpiConfiguration, PlatformSetting, Tenant
+from app.services.ai_gateways import BIFROST, NINE_ROUTER, is_direct
 from app.services.audio import DENOISER_MODELS, ENHANCEMENT_MODELS
 from app.services.platform_secrets import decrypt_secret, secret_storage_error
 from app.services.provider_errors import ProviderError
@@ -62,15 +64,7 @@ OVERRIDE_KEYS = (
     "embedding_base_url",
     "embedding_api_key",
     "embedding_model",
-    "asr_route",
-    "analysis_route",
     "chat_route",
-    "decision_route",
-    "embedding_route",
-    "ninerouter_asr_prompt",
-    "ninerouter_analysis_prompt",
-    "ninerouter_chat_prompt",
-    "ninerouter_decision_prompt",
     "assistant_tool_mode",
     "assistant_max_tool_calls",
     "assistant_max_discovery_rounds",
@@ -88,6 +82,7 @@ OVERRIDE_KEYS = (
     "correction_max_retries",
     "correction_failure_policy",
     "asr_ai_provider",
+    "asr_chain",
     "analysis_provider",
     "assistant_provider",
     "correction_provider",
@@ -108,6 +103,22 @@ OVERRIDE_KEYS = (
     "ninerouter_direct_assistant_prompt",
     "ninerouter_direct_correction_prompt",
     "ninerouter_direct_decision_prompt",
+    "analysis_chain",
+    "assistant_chain",
+    "correction_chain",
+    "decision_chain",
+    "bifrost_base_url",
+    "bifrost_api_key",
+    "bifrost_connect_timeout_seconds",
+    "bifrost_read_timeout_seconds",
+    "bifrost_asr_model",
+    "bifrost_analysis_model",
+    "bifrost_assistant_model",
+    "bifrost_correction_models",
+    "bifrost_coach_model",
+    "bifrost_meeting_model",
+    "bifrost_decision_model",
+    "bifrost_embedding_model",
     "coach_enabled",
     "coach_provider",
     "coach_route",
@@ -115,8 +126,8 @@ OVERRIDE_KEYS = (
     "coach_history_limit",
     "coach_min_duration_seconds",
     "ninerouter_coach_model",
-    "ninerouter_coach_prompt",
     "ninerouter_direct_coach_prompt",
+    "coach_chain",
     "jalase_standalone_enabled",
     "jalase_tokens_per_hour",
     "jalase_reward_cap_percent",
@@ -126,46 +137,35 @@ OVERRIDE_KEYS = (
     "meeting_model",
     "meeting_block_chars",
     "ninerouter_meeting_model",
-    "ninerouter_meeting_prompt",
     "ninerouter_direct_meeting_prompt",
+    "meeting_chain",
 )
 
-AISERVICE_ROUTES = {
-    "asr_route": {
-        "native": "/v1/audio/transcriptions",
-        "ninerouter": "/v1/audio/transcriptions",
-    },
-    "analysis_route": {
-        "durable": "/v1/chat/tasks",
-        "ninerouter": "/v1/ninerouter/chat/completions",
-    },
-    "chat_route": {
-        "durable": "/v1/chat/tasks",
-        "synchronous": "/v1/chat/completions",
-        "ninerouter": "/v1/ninerouter/chat/completions",
-    },
-    "coach_route": {
-        "durable": "/v1/chat/tasks",
-        "synchronous": "/v1/chat/completions",
-        "ninerouter": "/v1/ninerouter/chat/completions",
-    },
-    "meeting_route": {
-        "durable": "/v1/chat/tasks",
-        "synchronous": "/v1/chat/completions",
-        "ninerouter": "/v1/ninerouter/chat/completions",
-    },
-    "decision_route": {
-        "native": "/v1/decisions",
-        "typed": "/v1/decisions",
-        "ninerouter": "/v1/ninerouter/decisions",
-    },
-    "embedding_route": {
-        "native": "/v1/embeddings",
-        "ninerouter": "/v1/ninerouter/embeddings",
-    },
+# AISERVICE exposes exactly one endpoint per capability. Gateway access is a provider
+# choice (`<capability>_provider`), never a path under the AISERVICE base URL.
+AISERVICE_PATHS = {
+    "asr": "/v1/audio/transcriptions",
+    "analysis": "/v1/chat/tasks",
+    "decision": "/v1/decisions",
+    "embedding": "/v1/embeddings",
 }
 
+# Chat-shaped capabilities keep one legitimate choice: run through the durable queue or
+# answer synchronously. This is an execution mode, not a provider.
+CHAT_EXECUTION_PATHS = {
+    "durable": "/v1/chat/tasks",
+    "synchronous": "/v1/chat/completions",
+}
+
+
+def _chat_path(execution: str) -> str:
+    """Resolve the chat execution mode; unknown legacy values fall back to the queue."""
+    return CHAT_EXECUTION_PATHS.get(execution, CHAT_EXECUTION_PATHS["durable"])
+
+
 __all__ = (
+    "AISERVICE_PATHS",
+    "CHAT_EXECUTION_PATHS",
     "OVERRIDE_KEYS",
     "effective_models",
     "capability_model",
@@ -183,19 +183,10 @@ __all__ = (
 
 def capability_model(values: dict[str, str], capability: str) -> str:
     provider_key = "asr_ai_provider" if capability == "asr" else f"{capability}_provider"
-    if values.get(provider_key) == "ninerouter_direct":
-        return values.get(
-            {
-                "asr": "ninerouter_asr_model",
-                "analysis": "ninerouter_analysis_model",
-                "assistant": "ninerouter_assistant_model",
-                "coach": "ninerouter_coach_model",
-                "meeting": "ninerouter_meeting_model",
-                "decision": "ninerouter_decision_model",
-                "embedding": "ninerouter_embedding_model",
-            }.get(capability, ""),
-            "",
-        )
+    provider = values.get(provider_key, "aiservice")
+    if is_direct(provider):
+        prefix = "bifrost" if provider == BIFROST.provider else "ninerouter"
+        return values.get(f"{prefix}_{capability}_model", "")
     return values.get(
         {
             "asr": "asr_model",
@@ -490,16 +481,8 @@ async def effective_models(session: AsyncSession) -> dict[str, str]:
         "embedding_base_url": settings.embedding_base_url or settings.voicesanj_base_url,
         "embedding_api_key": "",
         "embedding_model": settings.embedding_model,
-        "asr_route": "native",
-        "analysis_route": "durable",
         "chat_route": "durable",
         "coach_route": "durable",
-        "decision_route": "native",
-        "embedding_route": "native",
-        "ninerouter_asr_prompt": "",
-        "ninerouter_analysis_prompt": "",
-        "ninerouter_chat_prompt": "",
-        "ninerouter_decision_prompt": "",
         "assistant_tool_mode": "auto",
         "assistant_max_tool_calls": "4",
         "assistant_max_discovery_rounds": "2",
@@ -529,6 +512,7 @@ async def effective_models(session: AsyncSession) -> dict[str, str]:
         "correction_max_retries": "3",
         "correction_failure_policy": "stop",
         "asr_ai_provider": "aiservice",
+        "asr_chain": "",
         "analysis_provider": "aiservice",
         "assistant_provider": "aiservice",
         "correction_provider": "aiservice",
@@ -547,6 +531,10 @@ async def effective_models(session: AsyncSession) -> dict[str, str]:
         "ninerouter_direct_asr_prompt": "",
         "ninerouter_direct_analysis_prompt": "",
         "ninerouter_direct_assistant_prompt": "",
+        "analysis_chain": "",
+        "assistant_chain": "",
+        "correction_chain": "",
+        "decision_chain": "",
         "ninerouter_direct_correction_prompt": "",
         "ninerouter_direct_decision_prompt": "",
         "coach_enabled": "true",
@@ -555,8 +543,8 @@ async def effective_models(session: AsyncSession) -> dict[str, str]:
         "coach_history_limit": "8",
         "coach_min_duration_seconds": "30",
         "ninerouter_coach_model": "",
-        "ninerouter_coach_prompt": "",
         "ninerouter_direct_coach_prompt": "",
+        "coach_chain": "",
         "jalase_standalone_enabled": "false",
         "jalase_tokens_per_hour": "40000",
         "jalase_reward_cap_percent": "20",
@@ -566,8 +554,20 @@ async def effective_models(session: AsyncSession) -> dict[str, str]:
         "meeting_model": "",
         "meeting_block_chars": "12000",
         "ninerouter_meeting_model": "",
-        "ninerouter_meeting_prompt": "",
         "ninerouter_direct_meeting_prompt": "",
+        "meeting_chain": "",
+        "bifrost_base_url": "http://127.0.0.1:8080",
+        "bifrost_api_key": "",
+        "bifrost_connect_timeout_seconds": "15",
+        "bifrost_read_timeout_seconds": "300",
+        "bifrost_asr_model": "",
+        "bifrost_analysis_model": "",
+        "bifrost_assistant_model": "",
+        "bifrost_correction_models": "[]",
+        "bifrost_coach_model": "",
+        "bifrost_meeting_model": "",
+        "bifrost_decision_model": "",
+        "bifrost_embedding_model": "",
     }
     settings_session = session
     if get_settings().tenant_databases_enabled:
@@ -584,14 +584,16 @@ async def effective_models(session: AsyncSession) -> dict[str, str]:
     rows = scalar_rows.all() if hasattr(scalar_rows, "all") else list(scalar_rows)
     row_keys = {row.key for row in rows}
     values["ninerouter_configuration_error"] = ""
+    values["bifrost_configuration_error"] = ""
     for row in rows:
-        if row.key == "ninerouter_api_key":
+        if row.key in {"ninerouter_api_key", "bifrost_api_key"}:
             try:
                 values[row.key] = decrypt_secret(row.value)
             except RuntimeError:
                 values[row.key] = ""
-                values["ninerouter_configuration_error"] = (
-                    "کلید ذخیره‌شدهٔ 9Router قابل خواندن نیست؛ "
+                label = "9Router" if row.key == "ninerouter_api_key" else "Bifrost"
+                values[row.key.removesuffix("_api_key") + "_configuration_error"] = (
+                    f"کلید ذخیره‌شدهٔ {label} قابل خواندن نیست؛ "
                     "تنظیم کلید رمزنگاری سرور را بررسی کنید."
                 )
         else:
@@ -675,15 +677,7 @@ async def settings_public_view(session: AsyncSession) -> dict[str, object]:
         "embedding_model": values["embedding_model"],
         "embedding_api_key_configured": bool(embedding_api_key.strip()),
         "embedding_api_key_hint": mask_api_key(embedding_api_key),
-        "asr_route": values["asr_route"],
-        "analysis_route": values["analysis_route"],
         "chat_route": values["chat_route"],
-        "decision_route": values["decision_route"],
-        "embedding_route": values["embedding_route"],
-        "ninerouter_asr_prompt": values["ninerouter_asr_prompt"],
-        "ninerouter_analysis_prompt": values["ninerouter_analysis_prompt"],
-        "ninerouter_chat_prompt": values["ninerouter_chat_prompt"],
-        "ninerouter_decision_prompt": values["ninerouter_decision_prompt"],
         "assistant_tool_mode": values["assistant_tool_mode"],
         "assistant_max_tool_calls": int(values["assistant_max_tool_calls"]),
         "assistant_max_discovery_rounds": int(values["assistant_max_discovery_rounds"]),
@@ -703,6 +697,7 @@ async def settings_public_view(session: AsyncSession) -> dict[str, object]:
         "audio_denoiser_models": _audio_catalog(DENOISER_MODELS),
         "audio_enhancement_models": _audio_catalog(ENHANCEMENT_MODELS),
         "asr_ai_provider": values["asr_ai_provider"],
+        "asr_chain": values["asr_chain"],
         "analysis_provider": values["analysis_provider"],
         "assistant_provider": values["assistant_provider"],
         "correction_provider": values["correction_provider"],
@@ -723,9 +718,13 @@ async def settings_public_view(session: AsyncSession) -> dict[str, object]:
         "ninerouter_embedding_model": values["ninerouter_embedding_model"],
         "ninerouter_direct_asr_prompt": values["ninerouter_direct_asr_prompt"],
         "ninerouter_direct_analysis_prompt": values["ninerouter_direct_analysis_prompt"],
+        "analysis_chain": values["analysis_chain"],
         "ninerouter_direct_assistant_prompt": values["ninerouter_direct_assistant_prompt"],
+        "assistant_chain": values["assistant_chain"],
         "ninerouter_direct_correction_prompt": values["ninerouter_direct_correction_prompt"],
+        "correction_chain": values["correction_chain"],
         "ninerouter_direct_decision_prompt": values["ninerouter_direct_decision_prompt"],
+        "decision_chain": values["decision_chain"],
         "coach_enabled": _as_bool(values["coach_enabled"]),
         "coach_provider": values["coach_provider"],
         "coach_route": values["coach_route"],
@@ -733,8 +732,8 @@ async def settings_public_view(session: AsyncSession) -> dict[str, object]:
         "coach_history_limit": int(values["coach_history_limit"]),
         "coach_min_duration_seconds": int(values["coach_min_duration_seconds"]),
         "ninerouter_coach_model": values["ninerouter_coach_model"],
-        "ninerouter_coach_prompt": values["ninerouter_coach_prompt"],
         "ninerouter_direct_coach_prompt": values["ninerouter_direct_coach_prompt"],
+        "coach_chain": values["coach_chain"],
         "jalase_standalone_enabled": _as_bool(values["jalase_standalone_enabled"]),
         "jalase_tokens_per_hour": int(values["jalase_tokens_per_hour"]),
         "jalase_reward_cap_percent": int(values["jalase_reward_cap_percent"]),
@@ -744,8 +743,23 @@ async def settings_public_view(session: AsyncSession) -> dict[str, object]:
         "meeting_model": values["meeting_model"],
         "meeting_block_chars": int(values["meeting_block_chars"]),
         "ninerouter_meeting_model": values["ninerouter_meeting_model"],
-        "ninerouter_meeting_prompt": values["ninerouter_meeting_prompt"],
         "ninerouter_direct_meeting_prompt": values["ninerouter_direct_meeting_prompt"],
+        "meeting_chain": values["meeting_chain"],
+        "bifrost_base_url": values["bifrost_base_url"],
+        "bifrost_configuration_error": values["bifrost_configuration_error"]
+        or secret_storage_error(),
+        "bifrost_api_key_configured": bool(values["bifrost_api_key"].strip()),
+        "bifrost_api_key_hint": mask_api_key(values["bifrost_api_key"]),
+        "bifrost_connect_timeout_seconds": int(values["bifrost_connect_timeout_seconds"]),
+        "bifrost_read_timeout_seconds": int(values["bifrost_read_timeout_seconds"]),
+        "bifrost_asr_model": values["bifrost_asr_model"],
+        "bifrost_analysis_model": values["bifrost_analysis_model"],
+        "bifrost_assistant_model": values["bifrost_assistant_model"],
+        "bifrost_correction_models": _string_list(values["bifrost_correction_models"]),
+        "bifrost_coach_model": values["bifrost_coach_model"],
+        "bifrost_meeting_model": values["bifrost_meeting_model"],
+        "bifrost_decision_model": values["bifrost_decision_model"],
+        "bifrost_embedding_model": values["bifrost_embedding_model"],
     }
 
 
@@ -826,35 +840,11 @@ async def resolve_provider_settings(
             "correction_timeout_seconds": int(overrides["correction_timeout_seconds"]),
             "correction_max_retries": int(overrides["correction_max_retries"]),
             "correction_failure_policy": overrides["correction_failure_policy"],
-            "aiservice_asr_path": AISERVICE_ROUTES["asr_route"][overrides["asr_route"]],
-            "aiservice_analysis_path": AISERVICE_ROUTES["analysis_route"][
-                overrides["analysis_route"]
-            ],
-            "aiservice_chat_path": AISERVICE_ROUTES["chat_route"][overrides["chat_route"]],
-            "aiservice_decision_path": AISERVICE_ROUTES["decision_route"][
-                overrides["decision_route"]
-            ],
-            "aiservice_embedding_path": AISERVICE_ROUTES["embedding_route"][
-                overrides["embedding_route"]
-            ],
-            "ninerouter_asr_prompt": (
-                overrides["ninerouter_asr_prompt"] if overrides["asr_route"] == "ninerouter" else ""
-            ),
-            "ninerouter_analysis_prompt": (
-                overrides["ninerouter_analysis_prompt"]
-                if overrides["analysis_route"] == "ninerouter"
-                else ""
-            ),
-            "ninerouter_chat_prompt": (
-                overrides["ninerouter_chat_prompt"]
-                if overrides["chat_route"] == "ninerouter"
-                else ""
-            ),
-            "ninerouter_decision_prompt": (
-                overrides["ninerouter_decision_prompt"]
-                if overrides["decision_route"] == "ninerouter"
-                else ""
-            ),
+            "aiservice_asr_path": AISERVICE_PATHS["asr"],
+            "aiservice_analysis_path": AISERVICE_PATHS["analysis"],
+            "aiservice_chat_path": _chat_path(overrides["chat_route"]),
+            "aiservice_decision_path": AISERVICE_PATHS["decision"],
+            "aiservice_embedding_path": AISERVICE_PATHS["embedding"],
         }
     )
     if capability == "coach":
@@ -862,12 +852,7 @@ async def resolve_provider_settings(
             update={
                 "llm_model": overrides["coach_model"] or runtime.llm_model,
                 "voicesanj_llm_model": overrides["coach_model"] or runtime.voicesanj_llm_model,
-                "aiservice_chat_path": AISERVICE_ROUTES["coach_route"][overrides["coach_route"]],
-                "ninerouter_chat_prompt": (
-                    overrides["ninerouter_coach_prompt"]
-                    if overrides["coach_route"] == "ninerouter"
-                    else ""
-                ),
+                "aiservice_chat_path": _chat_path(overrides["coach_route"]),
             }
         )
     if capability == "meeting":
@@ -875,89 +860,115 @@ async def resolve_provider_settings(
             update={
                 "llm_model": overrides["meeting_model"] or runtime.llm_model,
                 "voicesanj_llm_model": overrides["meeting_model"] or runtime.voicesanj_llm_model,
-                "aiservice_chat_path": AISERVICE_ROUTES["meeting_route"][
-                    overrides["meeting_route"]
-                ],
-                "ninerouter_chat_prompt": (
-                    overrides["ninerouter_meeting_prompt"]
-                    if overrides["meeting_route"] == "ninerouter"
-                    else ""
-                ),
+                "aiservice_chat_path": _chat_path(overrides["meeting_route"]),
             }
         )
     if capability is None:
         return runtime
     provider_key = "asr_ai_provider" if capability == "asr" else f"{capability}_provider"
     provider = provider_override or overrides.get(provider_key, "aiservice")
-    if provider != "ninerouter_direct" or (capability == "asr" and call_mode == "vad_segment"):
+    if not is_direct(provider):
         return runtime.model_copy(update={"active_ai_provider": "aiservice"})
-    if overrides.get("ninerouter_configuration_error"):
+    gateway = BIFROST if provider == BIFROST.provider else NINE_ROUTER
+    prefix = "bifrost" if gateway is BIFROST else "ninerouter"
+    if overrides.get(f"{prefix}_configuration_error"):
         raise ProviderError(
-            "ninerouter_configuration", overrides["ninerouter_configuration_error"], retryable=False
+            gateway.configuration_code, overrides[f"{prefix}_configuration_error"], retryable=False
         )
-    direct_key = normalize_api_key(overrides.get("ninerouter_api_key")) or None
-    direct_base = normalize_provider_base_url(overrides["ninerouter_base_url"])
+    direct_key = normalize_api_key(overrides.get(f"{prefix}_api_key")) or None
+    direct_base = normalize_provider_base_url(overrides[f"{prefix}_base_url"])
     model_key = {
-        "asr": "ninerouter_asr_model",
-        "analysis": "ninerouter_analysis_model",
-        "assistant": "ninerouter_assistant_model",
-        "coach": "ninerouter_coach_model",
-        "meeting": "ninerouter_meeting_model",
-        "decision": "ninerouter_decision_model",
-        "embedding": "ninerouter_embedding_model",
+        "asr": f"{prefix}_asr_model",
+        "analysis": f"{prefix}_analysis_model",
+        "assistant": f"{prefix}_assistant_model",
+        "coach": f"{prefix}_coach_model",
+        "meeting": f"{prefix}_meeting_model",
+        "decision": f"{prefix}_decision_model",
+        "embedding": f"{prefix}_embedding_model",
     }.get(capability)
-    direct_model = overrides.get(model_key, "") if model_key else ""
-    direct_correction_models = _string_list(overrides["ninerouter_correction_models"])
-    prompt_key = {
-        "asr": "ninerouter_direct_asr_prompt",
-        "analysis": "ninerouter_direct_analysis_prompt",
-        "assistant": "ninerouter_direct_assistant_prompt",
-        "coach": "ninerouter_direct_coach_prompt",
-        "meeting": "ninerouter_direct_meeting_prompt",
-        "correction": "ninerouter_direct_correction_prompt",
-        "decision": "ninerouter_direct_decision_prompt",
-    }.get(capability)
-    return runtime.model_copy(
-        update={
-            "active_ai_provider": "ninerouter_direct",
-            "analysis_provider": overrides["analysis_provider"],
-            "assistant_provider": overrides["assistant_provider"],
-            "coach_provider": overrides["coach_provider"],
-            "meeting_provider": overrides["meeting_provider"],
-            "correction_provider": overrides["correction_provider"],
-            "decision_provider": overrides["decision_provider"],
-            "embedding_provider": overrides["embedding_provider"],
-            "ninerouter_base_url": direct_base,
-            "ninerouter_api_key": direct_key,
-            "ninerouter_connect_timeout_seconds": float(
-                overrides["ninerouter_connect_timeout_seconds"]
-            ),
-            "ninerouter_read_timeout_seconds": float(overrides["ninerouter_read_timeout_seconds"]),
-            "ninerouter_direct_prompt": overrides.get(prompt_key, "") if prompt_key else "",
-            "llm_client": "ninerouter"
-            if capability in {"analysis", "assistant", "coach", "meeting", "correction"}
-            else runtime.llm_client,
-            "llm_model": direct_model or runtime.llm_model,
-            "voicesanj_llm_model": direct_model or runtime.voicesanj_llm_model,
-            "llama_server_urls": direct_base,
-            "openai_api_key": direct_key,
-            "asr_engine": "whisper" if capability == "asr" else runtime.asr_engine,
-            "asr_model_name": direct_model if capability == "asr" else runtime.asr_model_name,
-            "whisper_model": direct_model or runtime.whisper_model,
-            "asr_provider_base_url": direct_base,
-            "asr_provider_api_key": direct_key,
-            "correction_text_models": direct_correction_models or runtime.correction_text_models,
-            "decision_model": direct_model or runtime.decision_model,
-            "decision_api_key": direct_key,
-            "embedding_base_url": direct_base,
-            "embedding_api_key": direct_key,
-            "embedding_model": direct_model or runtime.embedding_model,
-        }
-    )
+    direct_model = (overrides.get(model_key, "") if model_key else "").strip()
+    if model_key and not direct_model:
+        raise ProviderError(
+            f"{prefix}_model_missing",
+            f"برای اجرای مستقیم از {gateway.label}، انتخاب مدل الزامی است.",
+            retryable=False,
+        )
+    direct_correction_models = _string_list(overrides[f"{prefix}_correction_models"])
+    updates: dict[str, Any] = {
+        "active_ai_provider": provider,
+        "analysis_provider": overrides["analysis_provider"],
+        "assistant_provider": overrides["assistant_provider"],
+        "coach_provider": overrides["coach_provider"],
+        "meeting_provider": overrides["meeting_provider"],
+        "correction_provider": overrides["correction_provider"],
+        "decision_provider": overrides["decision_provider"],
+        "embedding_provider": overrides["embedding_provider"],
+        f"{prefix}_base_url": direct_base,
+        f"{prefix}_api_key": direct_key,
+        f"{prefix}_connect_timeout_seconds": float(overrides[f"{prefix}_connect_timeout_seconds"]),
+        f"{prefix}_read_timeout_seconds": float(overrides[f"{prefix}_read_timeout_seconds"]),
+        "ninerouter_direct_prompt": _direct_prompt(overrides, capability),
+    }
+    # Only the capability being resolved may touch its own runtime fields. Overwriting the
+    # embedding/decision model here used to leak the chat model into unrelated capabilities.
+    if capability in {"analysis", "assistant", "coach", "meeting", "correction"}:
+        updates.update(
+            {
+                "llm_client": gateway.name,
+                "llm_model": direct_model or runtime.llm_model,
+                "voicesanj_llm_model": direct_model or runtime.voicesanj_llm_model,
+                "llama_server_urls": direct_base,
+                "openai_api_key": direct_key,
+            }
+        )
+    if capability == "correction" and direct_correction_models:
+        updates["correction_text_models"] = direct_correction_models
+    if capability == "asr":
+        updates.update(
+            {
+                "asr_engine": "whisper",
+                "asr_model_name": direct_model,
+                "whisper_model": direct_model,
+                "asr_provider_base_url": direct_base,
+                "asr_provider_api_key": direct_key,
+            }
+        )
+    if capability == "decision":
+        updates.update({"decision_model": direct_model, "decision_api_key": direct_key})
+    if capability == "embedding":
+        updates.update(
+            {
+                "embedding_base_url": direct_base,
+                "embedding_api_key": direct_key,
+                "embedding_model": direct_model,
+            }
+        )
+    return runtime.model_copy(update=updates)
 
 
 def _as_bool(value: str) -> bool:
     return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+_DIRECT_PROMPT_KEYS = {
+    "asr": "ninerouter_direct_asr_prompt",
+    "analysis": "ninerouter_direct_analysis_prompt",
+    "assistant": "ninerouter_direct_assistant_prompt",
+    "coach": "ninerouter_direct_coach_prompt",
+    "meeting": "ninerouter_direct_meeting_prompt",
+    "correction": "ninerouter_direct_correction_prompt",
+    "decision": "ninerouter_direct_decision_prompt",
+}
+
+
+def _direct_prompt(overrides: dict[str, str], capability: str | None) -> str:
+    """Gateway prompt for the capability; blank when the capability has none.
+
+    The setting keys still carry the ``ninerouter`` name, but the value belongs to the direct
+    gateway of the resolved capability, whichever one that is.
+    """
+    key = _DIRECT_PROMPT_KEYS.get(capability or "")
+    return str(overrides.get(key, "")) if key else ""
 
 
 def _string_list(value: str) -> list[str]:

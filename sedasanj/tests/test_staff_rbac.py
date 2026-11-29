@@ -27,6 +27,7 @@ SUPPORT_ALLOWED: set[tuple[str, str]] = {
     ("POST", "/v1/admin/auth/totp/disable"),
     ("POST", "/v1/admin/jobs/{job_id}/requeue"),
     ("POST", "/v1/admin/settings/test-correction"),
+    ("POST", "/v1/admin/route-check"),
     ("PUT", "/v1/admin/tenants/{tenant_id}/ai-instructions"),
     ("PATCH", "/v1/admin/commerce/leads/{lead_id}"),
     ("POST", "/v1/admin/commerce/subscriptions/{subscription_id}/actions"),

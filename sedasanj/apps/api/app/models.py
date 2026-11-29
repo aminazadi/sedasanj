@@ -1981,6 +1981,7 @@ class Job(Base):
         Text, nullable=False, server_default=text("'aiservice'")
     )
     ai_model: Mapped[str | None] = mapped_column(Text)
+    ai_attempts: Mapped[list[dict[str, object]] | None] = mapped_column(JSONB)
     status: Mapped[str] = mapped_column(Text, nullable=False)
     attempt: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
     run_after: Mapped[datetime] = mapped_column(TSTZ, server_default=func.now(), nullable=False)

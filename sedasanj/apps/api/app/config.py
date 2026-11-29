@@ -8,6 +8,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 INSECURE_DEFAULTS = frozenset({"change-me-change-me-change-me-32"})
 
+# Every capability is executed either by the platform's own AISERVICE or by one of the
+# OpenAI-compatible gateways connected to it. The value names the execution path only; the
+# gateway connection and the model are chosen per capability.
+AI_PROVIDER = Literal["aiservice", "ninerouter_direct", "bifrost_direct"]
+
 
 def normalize_api_key(value: str | None) -> str:
     """Strip whitespace, wrapping quotes, and an accidental Bearer prefix."""
@@ -94,10 +99,6 @@ class Settings(BaseSettings):
     aiservice_chat_path: str = "/v1/chat/tasks"
     aiservice_decision_path: str = "/v1/decisions"
     aiservice_embedding_path: str = "/v1/embeddings"
-    ninerouter_asr_prompt: str = ""
-    ninerouter_analysis_prompt: str = ""
-    ninerouter_chat_prompt: str = ""
-    ninerouter_decision_prompt: str = ""
 
     # Optional, admin-managed audio preparation performed before ASR.  The
     # remote provider receives the resulting PCM WAV through its documented
@@ -197,19 +198,23 @@ class Settings(BaseSettings):
     outbox_dispatch_interval_seconds: float = Field(default=1.0, ge=0.25, le=30.0)
     # Runtime carrier only — set from admin Settings via resolve_provider_settings.
     openai_api_key: str | None = None
-    active_ai_provider: Literal["aiservice", "ninerouter_direct"] = "aiservice"
-    analysis_provider: Literal["aiservice", "ninerouter_direct"] = "aiservice"
-    assistant_provider: Literal["aiservice", "ninerouter_direct"] = "aiservice"
-    coach_provider: Literal["aiservice", "ninerouter_direct"] = "aiservice"
-    meeting_provider: Literal["aiservice", "ninerouter_direct"] = "aiservice"
-    correction_provider: Literal["aiservice", "ninerouter_direct"] = "aiservice"
-    decision_provider: Literal["aiservice", "ninerouter_direct"] = "aiservice"
-    embedding_provider: Literal["aiservice", "ninerouter_direct"] = "aiservice"
+    active_ai_provider: AI_PROVIDER = "aiservice"
+    analysis_provider: AI_PROVIDER = "aiservice"
+    assistant_provider: AI_PROVIDER = "aiservice"
+    coach_provider: AI_PROVIDER = "aiservice"
+    meeting_provider: AI_PROVIDER = "aiservice"
+    correction_provider: AI_PROVIDER = "aiservice"
+    decision_provider: AI_PROVIDER = "aiservice"
+    embedding_provider: AI_PROVIDER = "aiservice"
     ninerouter_base_url: str = "http://127.0.0.1:20128"
     ninerouter_api_key: str | None = None
     ninerouter_connect_timeout_seconds: float = Field(default=15.0, ge=1.0, le=60.0)
     ninerouter_read_timeout_seconds: float = Field(default=300.0, ge=10.0, le=3600.0)
     ninerouter_direct_prompt: str = ""
+    bifrost_base_url: str = "http://127.0.0.1:8080"
+    bifrost_api_key: str | None = None
+    bifrost_connect_timeout_seconds: float = Field(default=15.0, ge=1.0, le=60.0)
+    bifrost_read_timeout_seconds: float = Field(default=300.0, ge=10.0, le=3600.0)
 
     smtp_url: str | None = None
     notify_from_email: str = "noreply@example.com"
@@ -315,6 +320,7 @@ class Settings(BaseSettings):
         "asr_provider_api_key",
         "decision_api_key",
         "ninerouter_api_key",
+        "bifrost_api_key",
         mode="before",
     )
     @classmethod

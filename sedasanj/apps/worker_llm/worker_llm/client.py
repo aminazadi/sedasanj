@@ -17,7 +17,7 @@ import httpx
 from app.config import Settings, normalize_api_key
 from app.metrics import llm_tokens_per_second
 from app.services.ai_usage import record_usage
-from app.services.ninerouter import response_json
+from app.services.ninerouter import BIFROST, NINE_ROUTER, is_direct, response_json
 from app.services.provider_chat import ChatStream, chat_message, post_streamed_chat, stream_chat
 from app.services.provider_errors import ProviderError, classify_http, inspect_payload
 from app.services.voicesanj import VOICESANJ_USER_AGENT
@@ -206,7 +206,12 @@ class LlamaClient(LlmClient):
         self._cycle = itertools.cycle(self._urls)
         self._model = settings.llm_model
         self._max_tokens = settings.llm_max_tokens
-        self._direct = settings.active_ai_provider == "ninerouter_direct"
+        self._direct = is_direct(settings.active_ai_provider)
+        self._gateway = (
+            (BIFROST if settings.active_ai_provider == BIFROST.provider else NINE_ROUTER)
+            if self._direct
+            else None
+        )
         self._extra_prompt = settings.ninerouter_direct_prompt.strip()
         headers: dict[str, str] = {}
         api_key = normalize_api_key(settings.openai_api_key)
@@ -214,18 +219,23 @@ class LlamaClient(LlmClient):
         if self._direct and not api_key:
             raise ProviderError(
                 "ninerouter_configuration",
-                "کلید اتصال مستقیم 9Router تنظیم نشده است.",
+                "کلید اتصال مسیر مستقیم تنظیم نشده است.",
                 retryable=False,
             )
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
         timeout: float | httpx.Timeout = settings.llm_timeout_seconds
-        if settings.active_ai_provider == "ninerouter_direct":
+        if self._direct:
+            gateway_prefix = (
+                "bifrost" if settings.active_ai_provider == BIFROST.provider else "ninerouter"
+            )
+            connect = float(getattr(settings, f"{gateway_prefix}_connect_timeout_seconds"))
+            read = float(getattr(settings, f"{gateway_prefix}_read_timeout_seconds"))
             timeout = httpx.Timeout(
-                connect=settings.ninerouter_connect_timeout_seconds,
-                read=settings.ninerouter_read_timeout_seconds,
-                write=max(settings.ninerouter_read_timeout_seconds, 120.0),
-                pool=settings.ninerouter_connect_timeout_seconds,
+                connect=connect,
+                read=read,
+                write=max(read, 120.0),
+                pool=connect,
             )
         self._client = httpx.AsyncClient(timeout=timeout, headers=headers)
 
@@ -315,9 +325,9 @@ class LlamaClient(LlmClient):
     async def _record(self, payload: Any, model: object) -> None:
         await record_usage(
             payload.get("usage") if isinstance(payload, dict) else None,
-            provider="ninerouter_direct" if self._direct else "llama_server",
+            provider=self._gateway.provider if self._gateway else "llama_server",
             model=str(payload.get("model") or model) if isinstance(payload, dict) else str(model),
-            origin="9router" if self._direct else "local",
+            origin=self._gateway.origin if self._gateway else "local",
         )
 
     async def stream(
@@ -497,11 +507,6 @@ class VoiceSanjChatClient(LlmClient):
         self._path = (
             settings.aiservice_chat_path if purpose == "chat" else settings.aiservice_analysis_path
         )
-        self._ninerouter_prompt = (
-            settings.ninerouter_chat_prompt
-            if purpose == "chat"
-            else settings.ninerouter_analysis_prompt
-        )
         self._max_tokens = settings.llm_max_tokens
         self._poll_interval = max(settings.voicesanj_poll_interval_seconds, 0.1)
         self._poll_timeout = min(
@@ -577,10 +582,15 @@ class VoiceSanjChatClient(LlmClient):
         self, system: str, user: str, *, json_object: bool, model: str | None
     ) -> str:
         body = self._request_body(system, user, model=model)
-        if json_object and self._path.startswith("/v1/ninerouter/"):
+        if json_object:
             body["response_format"] = {"type": "json_object"}
         try:
             response = await self._client.post(f"{self._base}{self._path}", json=body)
+            if response.status_code == 400 and "response_format" in body:
+                # A model that rejects response_format must not break the analysis:
+                # retry once with the plain chat contract the prompt already documents.
+                retry_body = {key: value for key, value in body.items() if key != "response_format"}
+                response = await self._client.post(f"{self._base}{self._path}", json=retry_body)
         except httpx.TimeoutException as exc:
             raise ProviderError(
                 "llm_provider_timeout",
@@ -667,13 +677,11 @@ class VoiceSanjChatClient(LlmClient):
             payload.get("usage"),
             provider="aiservice",
             model=str(payload.get("model") or body.get("model")),
-            origin="9router" if self._path.startswith("/v1/ninerouter/") else "local",
+            origin="local",
         )
         return message
 
     def _request_body(self, system: str, user: str, *, model: str | None = None) -> dict[str, Any]:
-        if self._ninerouter_prompt:
-            system = f"{system.rstrip()}\n\n{self._ninerouter_prompt}"
         return {
             "model": model or self._model,
             "temperature": 0.2,

@@ -290,13 +290,13 @@ async def test_settings_update_allows_blank_optional_ninerouter_prompt(
     monkeypatch.setattr(admin, "client_ip", lambda request: "127.0.0.1")
 
     result = await admin.update_platform_settings(
-        SettingsUpdate(ninerouter_decision_prompt=""),
+        SettingsUpdate(ninerouter_direct_decision_prompt=""),
         None,  # type: ignore[arg-type]
         type("S", (), {"id": uuid4()})(),  # type: ignore[arg-type]
         FakeSession(),  # type: ignore[arg-type]
     )
 
-    assert result == {"ninerouter_decision_prompt": ""}
+    assert result == {"ninerouter_direct_decision_prompt": ""}
 
 
 @pytest.mark.asyncio
@@ -386,10 +386,10 @@ async def test_settings_update_persists_and_redacts_ninerouter_prompts(
 
     result = await admin.update_platform_settings(
         SettingsUpdate(
-            ninerouter_asr_prompt="  واژگان تخصصی را حفظ کن  ",
-            ninerouter_analysis_prompt="تحلیل تکمیلی",
-            ninerouter_chat_prompt="راهنمای دستیار",
-            ninerouter_decision_prompt="قاعده تصمیم",
+            ninerouter_direct_asr_prompt="  واژگان تخصصی را حفظ کن  ",
+            ninerouter_direct_analysis_prompt="تحلیل تکمیلی",
+            ninerouter_direct_assistant_prompt="راهنمای دستیار",
+            ninerouter_direct_decision_prompt="قاعده تصمیم",
         ),
         None,  # type: ignore[arg-type]
         type("S", (), {"id": uuid4()})(),  # type: ignore[arg-type]
@@ -397,10 +397,10 @@ async def test_settings_update_persists_and_redacts_ninerouter_prompts(
     )
 
     assert result == {
-        "ninerouter_asr_prompt": "واژگان تخصصی را حفظ کن",
-        "ninerouter_analysis_prompt": "تحلیل تکمیلی",
-        "ninerouter_chat_prompt": "راهنمای دستیار",
-        "ninerouter_decision_prompt": "قاعده تصمیم",
+        "ninerouter_direct_asr_prompt": "واژگان تخصصی را حفظ کن",
+        "ninerouter_direct_analysis_prompt": "تحلیل تکمیلی",
+        "ninerouter_direct_assistant_prompt": "راهنمای دستیار",
+        "ninerouter_direct_decision_prompt": "قاعده تصمیم",
     }
     assert seen["audit"] == {"changed_settings": sorted(result)}
 
