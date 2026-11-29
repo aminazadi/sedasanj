@@ -38,6 +38,9 @@ CHANNELS = ("stable", "beta")
 _VERSION_RE = re.compile(r"^(\d{1,4})\.(\d{1,4})\.(\d{1,4})$")
 _MAX_ZIP_ENTRIES = 5000
 _MAX_UNCOMPRESSED_BYTES = 1024 * 1024 * 1024
+# module.xml is a few kilobytes; anything near this is either corrupt or a bomb.
+_MAX_MODULE_XML_BYTES = 65536
+_MAX_COMPRESSION_RATIO = 100
 _PUBLIC_KEY_ENTRY = f"{MODULE_RAWNAME}/assets/release-signing.pub"
 
 
@@ -83,6 +86,7 @@ def inspect_zip(path: Path) -> ZipInspection:
             raise ApiError("archive_unsafe", "zip has no entries or too many entries")
         total = 0
         seen: set[str] = set()
+        module_xml_entry: zipfile.ZipInfo | None = None
         prefix = f"{MODULE_RAWNAME}/"
         for entry in entries:
             name = entry.filename
@@ -97,12 +101,18 @@ def inspect_zip(path: Path) -> ZipInspection:
             if stat.S_ISLNK(entry.external_attr >> 16):
                 raise ApiError("archive_unsafe", f"symlinks are not allowed: {name}")
             total += entry.file_size
+            if name == f"{prefix}module.xml":
+                module_xml_entry = entry
         if total > _MAX_UNCOMPRESSED_BYTES:
             raise ApiError("archive_too_large", "zip expands beyond the allowed size")
-        try:
-            module_xml = archive.read(f"{prefix}module.xml")
-        except KeyError as exc:
-            raise ApiError("invalid_request", f"zip has no {prefix}module.xml") from exc
+        # A tiny upload must not expand into gigabytes: cap the ratio as well as the total.
+        if size and total > size * _MAX_COMPRESSION_RATIO:
+            raise ApiError("archive_too_large", "zip compression ratio is implausible")
+        if module_xml_entry is None:
+            raise ApiError("invalid_request", f"zip has no {prefix}module.xml")
+        if module_xml_entry.file_size > _MAX_MODULE_XML_BYTES:
+            raise ApiError("archive_unsafe", "module.xml is too large")
+        module_xml = archive.read(module_xml_entry)
     try:
         root = ElementTree.fromstring(module_xml)
     except ElementTree.ParseError as exc:

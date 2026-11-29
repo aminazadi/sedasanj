@@ -16,9 +16,14 @@ from app.services import module_releases as releases
 MODULE_XML = "<module><rawname>{rawname}</rawname><version>{version}</version></module>"
 
 
-def _zip(tmp_path: Path, entries: dict[str, bytes], name: str = "module.zip") -> Path:
+def _zip(
+    tmp_path: Path,
+    entries: dict[str, bytes],
+    name: str = "module.zip",
+    compression: int = zipfile.ZIP_STORED,
+) -> Path:
     path = tmp_path / name
-    with zipfile.ZipFile(path, "w") as archive:
+    with zipfile.ZipFile(path, "w", compression=compression) as archive:
         for entry, body in entries.items():
             archive.writestr(entry, body)
     return path
@@ -85,6 +90,36 @@ def test_inspect_zip_rejects_unsafe_paths(tmp_path: Path, entry: str) -> None:
     with pytest.raises(ApiError) as caught:
         releases.inspect_zip(path)
     assert caught.value.code == "archive_unsafe"
+
+
+def test_inspect_zip_rejects_an_oversized_module_xml(tmp_path: Path) -> None:
+    path = _zip(
+        tmp_path,
+        {
+            "recuploader/module.xml": MODULE_XML.format(
+                rawname="recuploader", version="1.0.0"
+            ).encode()
+            + b" " * (releases._MAX_MODULE_XML_BYTES + 1),
+        },
+    )
+    with pytest.raises(ApiError, match="module.xml is too large"):
+        releases.inspect_zip(path)
+
+
+def test_inspect_zip_rejects_a_compression_bomb(tmp_path: Path) -> None:
+    path = _zip(
+        tmp_path,
+        {
+            "recuploader/module.xml": MODULE_XML.format(
+                rawname="recuploader", version="1.0.0"
+            ).encode(),
+            "recuploader/padding.bin": b"\x00" * (5 * 1024 * 1024),
+        },
+        compression=zipfile.ZIP_DEFLATED,
+    )
+    with pytest.raises(ApiError) as caught:
+        releases.inspect_zip(path)
+    assert caught.value.code == "archive_too_large"
 
 
 def test_inspect_zip_rejects_symlinks(tmp_path: Path) -> None:
