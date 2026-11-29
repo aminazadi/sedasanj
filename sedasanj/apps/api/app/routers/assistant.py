@@ -1235,34 +1235,9 @@ def _enabled_assistant_tools(settings: dict[str, str]) -> set[str]:
 async def _reserve_assistant_usage(
     session: Any, tenant_id: UUID, user_id: UUID
 ) -> tuple[entitlements.Entitlements, AssistantUsage]:
-    """Check quotas and reserve one message in its own short transaction.
-
-    The subscription row lock is held only for the check and the insert, not for the whole
-    LLM call, so one slow answer cannot block the tenant's other requests.
-    """
+    """Reserve one message in its own short transaction (see assistant_quota.reserve_message)."""
     async with session_scope(tenant_id) as short:
-        entitlement = await entitlements.effective(short, tenant_id, lock=True)
-        if not entitlement.consumption_allowed:
-            raise ApiError(
-                "subscription_inactive", "assistant is unavailable without an active subscription"
-            )
-        if entitlement.period_start is None:
-            raise ApiError("quota_exceeded", "assistant quota period is unavailable")
-        now = datetime.now(UTC)
-        period_start = assistant_quota.period_start(entitlement.period_start, now)
-        used = await assistant_quota.used_messages(short, tenant_id, period_start)
-        if used >= entitlement.assistant_monthly_messages:
-            raise ApiError("quota_exceeded", "assistant monthly message quota is exhausted")
-        await token_quota.require_budget(short, tenant_id)
-        reserved = AssistantUsage(
-            tenant_id=tenant_id,
-            user_id=user_id,
-            period_start=period_start,
-            status="reserved",
-            model=entitlement.assistant_model,
-        )
-        short.add(reserved)
-        await short.flush()
+        entitlement, reserved = await assistant_quota.reserve_message(short, tenant_id, user_id)
         usage_id = reserved.id
     usage = await session.get(AssistantUsage, usage_id)
     assert usage is not None

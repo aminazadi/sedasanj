@@ -20,6 +20,7 @@ from app.errors import ApiError
 from app.metrics import assistant_socket_connections_total, assistant_socket_events_total
 from app.models import AssistantRun, AssistantRunEvent, ChatConversation, ChatMessage, Tenant, User
 from app.security import decode_access_token
+from app.services import assistant_quota, ratelimit
 from app.services.assistant_tool_runs import for_messages as tool_runs_for_messages
 from app.services.queue import enqueue_assistant
 
@@ -354,6 +355,11 @@ async def send_message(sid: str, data: dict[str, Any]) -> dict[str, Any]:
     except (KeyError, ValueError, TypeError):
         return {"ok": False, "code": "invalid_request"}
     tenant_id, owner_id = identity["tenant_id"], identity["owner_id"]
+    # The same bucket as the HTTP transport, so switching transports does not double the limit.
+    try:
+        await ratelimit.enforce(f"assistant:{owner_id}", 20)
+    except ApiError as exc:
+        return {"ok": False, "code": exc.code, "message": exc.message}
     async with session_scope(tenant_id) as session:
         await session.execute(
             text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": idempotency_key}
@@ -410,6 +416,10 @@ async def send_message(sid: str, data: dict[str, Any]) -> dict[str, Any]:
             ).scalar_one_or_none()
             if active_run is not None:
                 return {"ok": False, "code": "run_active", "run_id": str(active_run.id)}
+            try:
+                await assistant_quota.reserve_message(session, tenant_id, owner_id)
+            except ApiError as exc:
+                return {"ok": False, "code": exc.code, "message": exc.message}
             user_message = ChatMessage(
                 conversation_id=conversation.id,
                 tenant_id=tenant_id,

@@ -228,3 +228,88 @@ async def test_stopping_after_first_delta_closes_the_provider_stream() -> None:
     assert await anext(batches) == "پاسخ"
     await batches.aclose()
     assert closed.is_set()
+
+
+@pytest.mark.asyncio
+async def test_socket_message_send_shares_the_http_rate_limit_bucket(monkeypatch) -> None:
+    from app.errors import ApiError
+
+    owner_id = uuid4()
+    sid = "socket-session"
+    opened = []
+
+    @asynccontextmanager
+    async def fake_session_scope(_tenant_id):
+        opened.append(_tenant_id)
+        yield SimpleNamespace()
+
+    async def get_session(_sid):
+        return {"tenant_id": uuid4(), "owner_id": owner_id, "role": "operator"}
+
+    async def limited(bucket, limit, window_seconds=60):
+        assert (bucket, limit) == (f"assistant:{owner_id}", 20)
+        raise ApiError("rate_limited", "limit exceeded")
+
+    monkeypatch.setattr(assistant_socket.sio, "get_session", get_session)
+    monkeypatch.setattr(assistant_socket.ratelimit, "enforce", limited)
+    monkeypatch.setattr(assistant_socket, "session_scope", fake_session_scope)
+
+    result = await assistant_socket.send_message(
+        sid,
+        {"conversation_id": str(uuid4()), "idempotency_key": "k", "content": "salam"},
+    )
+
+    assert result == {"ok": False, "code": "rate_limited", "message": "limit exceeded"}
+    assert opened == []
+
+
+@pytest.mark.asyncio
+async def test_socket_message_send_reserves_quota_before_creating_a_run(monkeypatch) -> None:
+    from app.errors import ApiError
+
+    tenant_id, owner_id = uuid4(), uuid4()
+    conversation_id = uuid4()
+    sid = "socket-session"
+    conversation = SimpleNamespace(
+        id=conversation_id, tenant_id=tenant_id, owner_id=owner_id, mode="standard"
+    )
+    reserved = []
+
+    class _Session:
+        async def get(self, model, key):
+            assert key == conversation_id
+            return conversation
+
+        async def execute(self, statement, params=None):
+            return SimpleNamespace(scalar_one_or_none=lambda: None)
+
+    @asynccontextmanager
+    async def fake_session_scope(_tenant_id):
+        yield _Session()
+
+    async def get_session(_sid):
+        return {"tenant_id": tenant_id, "owner_id": owner_id, "role": "operator"}
+
+    async def no_limit(bucket, limit, window_seconds=60):
+        assert bucket == f"assistant:{owner_id}"
+
+    async def exhausted(session, tenant, user):
+        reserved.append((tenant, user))
+        raise ApiError("quota_exceeded", "assistant monthly message quota is exhausted")
+
+    monkeypatch.setattr(assistant_socket.sio, "get_session", get_session)
+    monkeypatch.setattr(assistant_socket.ratelimit, "enforce", no_limit)
+    monkeypatch.setattr(assistant_socket.assistant_quota, "reserve_message", exhausted)
+    monkeypatch.setattr(assistant_socket, "session_scope", fake_session_scope)
+
+    result = await assistant_socket.send_message(
+        sid,
+        {"conversation_id": str(conversation_id), "idempotency_key": "k", "content": "salam"},
+    )
+
+    assert result == {
+        "ok": False,
+        "code": "quota_exceeded",
+        "message": "assistant monthly message quota is exhausted",
+    }
+    assert reserved == [(tenant_id, owner_id)]
