@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -14,7 +15,7 @@ from app.config import get_settings
 from app.db import session_scope
 from app.errors import ApiError
 from app.logging import log_context
-from app.metrics import credit_rejects_total, ingest_total
+from app.metrics import credit_rejects_total, ingest_total, upload_latency_seconds
 from app.models import (
     AudioObject,
     Call,
@@ -128,6 +129,7 @@ async def accept_upload(
     voicemail_message_id: str | None = None,
 ) -> IngestResult:
     """§4.3 upload contract: validate, reserve credit, store, queue ASR."""
+    upload_started = time.monotonic()
     settings = get_settings()
     unique_id = resolve_uniqueid(asterisk_uniqueid)
     raw_caller, raw_dialed = caller_number, dialed_number
@@ -161,6 +163,7 @@ async def accept_upload(
     )
     if replay is not None:
         ingest_total.labels(result="replay").inc()
+        upload_latency_seconds.labels(result="replay").observe(time.monotonic() - upload_started)
         return IngestResult(accepted=replay, replayed=True)
 
     payload_size = payload.stat().st_size if isinstance(payload, Path) else len(payload)
@@ -326,6 +329,7 @@ async def accept_upload(
                 "internal", "upload conflicted with a failed attempt; retry", retryable=True
             ) from None
         ingest_total.labels(result="replay").inc()
+        upload_latency_seconds.labels(result="replay").observe(time.monotonic() - upload_started)
         return IngestResult(accepted=replay, replayed=True)
 
     object_key = f"{tenant_id}/{call_id}.wav"
@@ -362,6 +366,9 @@ async def accept_upload(
                     "کد مرجع: storage_unavailable"
                 ),
             )
+        upload_latency_seconds.labels(result="storage_error").observe(
+            time.monotonic() - upload_started
+        )
         ingest_total.labels(result="storage_error").inc()
         logger.exception(
             "audio storage failed",
@@ -461,6 +468,9 @@ async def accept_upload(
                     "کد مرجع: storage_unavailable"
                 ),
             )
+        upload_latency_seconds.labels(result="metadata_error").observe(
+            time.monotonic() - upload_started
+        )
         ingest_total.labels(result="metadata_error").inc()
         raise ApiError("internal", "could not record the upload") from exc
 
@@ -471,6 +481,7 @@ async def accept_upload(
             "immediate ASR dispatch failed; durable dispatcher will retry",
             extra={"extra_fields": {"call_id": str(call_id)}},
         )
+    upload_latency_seconds.labels(result="accepted").observe(time.monotonic() - upload_started)
     ingest_total.labels(result="accepted").inc()
     return IngestResult(
         accepted=IngestAccepted(call_id=call_id, status="queued", reservation_id=reservation_id),

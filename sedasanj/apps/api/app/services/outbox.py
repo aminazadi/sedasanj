@@ -10,7 +10,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import session_scope
 from app.logging import request_id_var
-from app.metrics import outbox_dispatch_seconds, outbox_oldest_seconds, outbox_pending
+from app.metrics import (
+    outbox_dispatch_seconds,
+    outbox_oldest_seconds,
+    outbox_pending,
+    queue_blocked_total,
+)
 from app.models import JobOutbox, Tenant, TenantDatabaseRegistry
 from app.services import queue
 
@@ -203,6 +208,7 @@ async def dispatch_one(outbox_id: UUID, tenant_id: UUID | None = None) -> bool:
                     job_id=f"outbox:{row.id}",
                 )
             except Exception as exc:
+                queue_blocked_total.labels(queue=row.queue_name).inc()
                 row.attempts += 1
                 row.last_error = repr(exc)[:2000]
                 logger.exception(

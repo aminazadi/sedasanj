@@ -9,6 +9,12 @@ logger = logging.getLogger(__name__)
 ingest_total = Counter("cbi_ingest_total", "Accepted ingest uploads", ["result"])
 audio_cleanup_total = Counter("cbi_audio_cleanup_total", "Audio deletion outcomes", ["result"])
 credit_rejects_total = Counter("cbi_credit_rejects_total", "Ingests rejected for credit")
+upload_latency_seconds = Histogram(
+    "cbi_upload_latency_seconds", "Seconds from ingest start to a stored recording", ["result"]
+)
+queue_blocked_total = Counter(
+    "cbi_queue_blocked_total", "Outbox deliveries that could not reach the queue", ["queue"]
+)
 meeting_chunks_total = Counter(
     "cbi_meeting_chunks_total", "Meeting chunk uploads by outcome", ["result"]
 )
