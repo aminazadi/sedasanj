@@ -95,7 +95,12 @@ mypy_path = "apps/api:apps/worker_asr:apps/worker_emotion:apps/worker_llm:apps/w
 explicit_package_bases = true
 
 [[tool.mypy.overrides]]
-module = ["arq.*", "aioboto3.*", "onnxruntime.*", "asterisk.*", "funasr.*", "torch.*", "pyzipper.*", "cryptography.*", "openpyxl.*", "reportlab.*", "arabic_reshaper.*", "bidi.*"]
+# python-socketio ships no stubs, so its decorators are Any; the handlers are annotated below.
+module = ["app.services.assistant_socket"]
+disallow_untyped_decorators = false
+
+[[tool.mypy.overrides]]
+module = ["arq.*", "aioboto3.*", "onnxruntime.*", "asterisk.*", "funasr.*", "torch.*", "pyzipper.*", "cryptography.*", "openpyxl.*", "reportlab.*", "arabic_reshaper.*", "bidi.*", "socketio.*", "engineio.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

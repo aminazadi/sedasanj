@@ -111,9 +111,9 @@ async def publish(
             "owner_id": str(run.owner_id),
         }
     room = room_for(
-        UUID(envelope["tenant_id"]),
-        UUID(envelope["owner_id"]),
-        UUID(envelope["conversation_id"]),
+        UUID(str(envelope["tenant_id"])),
+        UUID(str(envelope["owner_id"])),
+        UUID(str(envelope["conversation_id"])),
     )
     await publisher().emit(f"assistant:{event}", envelope, room=room)
     assistant_socket_events_total.labels(event=event).inc()
@@ -451,7 +451,7 @@ async def send_message(sid: str, data: dict[str, Any]) -> dict[str, Any]:
     await sio.enter_room(sid, room)
     await sio.emit("assistant:message:accepted", accepted, to=sid)
     try:
-        await enqueue_assistant(tenant_id, UUID(accepted["run_id"]))
+        await enqueue_assistant(tenant_id, UUID(str(accepted["run_id"])))
     except Exception:
         logger.exception("failed to enqueue assistant run")
     return accepted
@@ -503,7 +503,9 @@ async def cancel_message(sid: str, data: dict[str, Any]) -> dict[str, Any]:
                 conversation.updated_at = datetime.now(UTC)
     import redis.asyncio as redis
 
-    client = redis.from_url(get_settings().redis_url, decode_responses=True)
+    client = redis.from_url(  # type: ignore[no-untyped-call]
+        get_settings().redis_url, decode_responses=True
+    )
     try:
         await client.setex(f"assistant:cancel:{run_id}", 3600, "1")
     finally:
@@ -529,11 +531,13 @@ async def send_ephemeral(sid: str, data: dict[str, Any]) -> dict[str, Any]:
         request_id = str(data.get("request_id", ""))
         if not content or len(content) > 4000:
             raise ValueError
-        payload = EphemeralChatMessageCreate(
-            content=content,
-            attachments=data.get("attachments") or {},
-            call_id=data.get("call_id"),
-            history=data.get("history") or [],
+        payload = EphemeralChatMessageCreate.model_validate(
+            {
+                "content": content,
+                "attachments": data.get("attachments") or {},
+                "call_id": data.get("call_id"),
+                "history": data.get("history") or [],
+            }
         )
     except (KeyError, ValueError, TypeError):
         return {"ok": False, "code": "invalid_request"}
