@@ -14,8 +14,10 @@ from sqlalchemy import select, text
 from app import db
 from app.errors import ApiError
 from app.models import (
+    AiUsageEvent,
     ApiKey,
     CreditReservation,
+    JalaseCreditLedger,
     Meeting,
     MeetingDocument,
     Tenant,
@@ -169,7 +171,47 @@ async def test_deleting_a_meeting_removes_it_and_its_documents(created: list[UUI
 
 async def test_a_deleted_account_leaves_no_active_key(created: list[UUID]) -> None:
     tenant_id, user_id = await personal(created)
+    async with db.session_scope(tenant_id) as session:
+        session.add(
+            TokenGrant(
+                tenant_id=tenant_id,
+                source="purchase",
+                total_tokens=500,
+                remaining_tokens=500,
+            )
+        )
+        session.add(
+            AiUsageEvent(
+                tenant_id=tenant_id,
+                feature="minutes",
+                provider="test",
+                usage_source="reported",
+                total_tokens=100,
+            )
+        )
+        await session.flush()
+        await jalase_ledger.record(
+            session,
+            tenant_id,
+            500,
+            source="purchase",
+            description="اعتبار آزمایشی برای حذف حساب",
+            idempotency_key="delete-account-test",
+        )
     await jalase_accounts.delete_account(tenant_id=tenant_id, user_id=user_id)
+    async with db.session_scope(tenant_id) as session:
+        assert (
+            await session.execute(
+                select(JalaseCreditLedger).where(
+                    JalaseCreditLedger.tenant_id == tenant_id
+                )
+            )
+        ).first() is None
+        assert (
+            await session.execute(
+                select(AiUsageEvent).where(AiUsageEvent.tenant_id == tenant_id)
+            )
+        ).first() is None
     async with db.session_scope(staff=True) as session:
         keys = (
             (await session.execute(select(ApiKey).where(ApiKey.tenant_id == tenant_id)))

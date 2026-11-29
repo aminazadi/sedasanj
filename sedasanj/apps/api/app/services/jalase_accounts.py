@@ -13,9 +13,11 @@ from app.config import get_settings
 from app.db import control_session_scope, session_scope
 from app.errors import ApiError
 from app.models import (
+    AiUsageEvent,
     ApiKey,
     AudioObject,
     JalaseAccountLink,
+    JalaseCreditLedger,
     JalaseEarnedAchievement,
     JalaseInviteCode,
     JalasePushInstallation,
@@ -282,6 +284,12 @@ async def _purge_tenant_data(
     )
     await session.execute(delete(JalaseXpEvent).where(JalaseXpEvent.tenant_id == tenant_id))
     await session.execute(delete(TokenGrant).where(TokenGrant.tenant_id == tenant_id))
+    await session.execute(
+        delete(AiUsageEvent).where(AiUsageEvent.tenant_id == tenant_id)
+    )
+    await session.execute(
+        delete(JalaseCreditLedger).where(JalaseCreditLedger.tenant_id == tenant_id)
+    )
     user.mobile_number = None
     user.display_name = "حساب حذف‌شده"
     user.email = f"deleted-{user.id}@accounts.sedasanj.ir"
