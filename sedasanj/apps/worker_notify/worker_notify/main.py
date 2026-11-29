@@ -2,14 +2,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
 import httpx
 from arq import cron
 from arq.connections import RedisSettings
-from sqlalchemy import select
+from sqlalchemy import select, text, update
 
 from app.config import get_settings
 from app.db import dispose_engine, resolve_tenant_for_call, session_scope
@@ -154,52 +154,117 @@ async def _active_hooks(tenant_id: UUID, event: str) -> list[Webhook]:
     return [hook for hook in hooks if event in hook.events]
 
 
-async def _record_delivery(
+# A delivery attempt is claimed by inserting a row with no outcome. If the worker dies
+# between the claim and the request, the row stays "in flight"; the next attempt may
+# take it over after this window, which must stay well above the HTTP timeout (20s).
+CLAIM_STALE_AFTER = timedelta(minutes=5)
+
+
+def _delivery_key(hook_id: UUID, event: str, call_id: UUID | None) -> str:
+    return f"cbi-webhook:{hook_id}:{event}:{call_id or 'none'}"
+
+
+async def _claim_delivery(
     tenant_id: UUID,
     hook_id: UUID,
     call_id: UUID | None,
     event: str,
     body: dict[str, Any],
     attempt: int,
-    result: webhook_delivery.DeliveryResult,
-    next_retry_at: datetime | None,
-) -> None:
+) -> UUID | None:
+    """Reserve the only in-flight attempt for this delivery, or return None.
+
+    The partial unique index `uq_webhook_deliveries_inflight` turns the insert into the
+    claim: two workers racing for the same `(webhook, event, call)` cannot both pass.
+    Rows that already succeeded are skipped here so a retried job cannot POST twice.
+    """
+    now = datetime.now(UTC)
+    key = _delivery_key(hook_id, event, call_id)
     async with session_scope(tenant_id) as session:
-        session.add(
-            WebhookDelivery(
-                webhook_id=hook_id,
-                tenant_id=tenant_id,
-                call_id=call_id,
-                event=event,
-                payload=body,
-                attempt=attempt,
-                status_code=result.status_code,
-                next_retry_at=next_retry_at,
-                delivery_id=webhook_delivery.delivery_id_for(hook_id, event, call_id),
-                error=result.error,
-                latency_ms=result.latency_ms,
-            )
+        # Serialise claim against finish for this delivery. Without it a retry could read
+        # "not delivered" just before the first attempt commits its 2xx row.
+        await session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtext(:key)::bigint)"), {"key": key}
         )
-
-
-async def _already_delivered(tenant_id: UUID, hook_id: UUID, call_id: UUID, event: str) -> bool:
-    """A retried job must not call an endpoint that already accepted this event."""
-    async with session_scope(tenant_id) as session:
-        found = (
+        delivered = (
             await session.execute(
                 select(WebhookDelivery.id)
                 .where(
                     WebhookDelivery.tenant_id == tenant_id,
                     WebhookDelivery.webhook_id == hook_id,
-                    WebhookDelivery.call_id == call_id,
                     WebhookDelivery.event == event,
+                    WebhookDelivery.call_id.is_not_distinct_from(call_id),
                     WebhookDelivery.status_code >= 200,
                     WebhookDelivery.status_code < 300,
                 )
                 .limit(1)
             )
         ).first()
-    return found is not None
+        if delivered is not None:
+            return None
+        inflight = (
+            await session.execute(
+                select(WebhookDelivery.id)
+                .where(
+                    WebhookDelivery.tenant_id == tenant_id,
+                    WebhookDelivery.webhook_id == hook_id,
+                    WebhookDelivery.event == event,
+                    WebhookDelivery.call_id.is_not_distinct_from(call_id),
+                    WebhookDelivery.status_code.is_(None),
+                    WebhookDelivery.error.is_(None),
+                    WebhookDelivery.created_at >= now - CLAIM_STALE_AFTER,
+                )
+                .limit(1)
+            )
+        ).first()
+        if inflight is not None:
+            return None
+        await session.execute(
+            update(WebhookDelivery)
+            .where(
+                WebhookDelivery.tenant_id == tenant_id,
+                WebhookDelivery.webhook_id == hook_id,
+                WebhookDelivery.event == event,
+                WebhookDelivery.call_id.is_not_distinct_from(call_id),
+                WebhookDelivery.status_code.is_(None),
+                WebhookDelivery.error.is_(None),
+                WebhookDelivery.created_at < now - CLAIM_STALE_AFTER,
+            )
+            .values(error="stale claim released", latency_ms=0)
+        )
+        row = WebhookDelivery(
+            webhook_id=hook_id,
+            tenant_id=tenant_id,
+            call_id=call_id,
+            event=event,
+            payload=body,
+            attempt=attempt,
+            delivery_id=webhook_delivery.delivery_id_for(hook_id, event, call_id),
+        )
+        session.add(row)
+        await session.flush()
+    return row.id
+
+
+async def _finish_delivery(
+    tenant_id: UUID,
+    delivery_row_id: UUID,
+    result: webhook_delivery.DeliveryResult,
+    next_retry_at: datetime | None,
+) -> None:
+    async with session_scope(tenant_id) as session:
+        row = await session.get(WebhookDelivery, delivery_row_id)
+        if row is None:
+            return
+        # Same lock as the claim, so a retry cannot slip in between the checks and this write.
+        await session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtext(:key)::bigint)"),
+            {"key": _delivery_key(row.webhook_id, row.event, row.call_id)},
+        )
+        row.status_code = result.status_code
+        row.next_retry_at = next_retry_at
+        row.error = result.error
+        row.latency_ms = result.latency_ms
 
 
 async def _track_outcome(tenant_id: UUID, hook: Webhook, ok: bool) -> None:
@@ -278,8 +343,11 @@ async def _notify_balance_low(client: httpx.AsyncClient, tenant_id: UUID) -> str
         "data": {"balance_seconds": cache.seconds, "balance_toman": cache.toman},
     }
     for hook in await _active_hooks(tenant_id, "balance.low"):
+        delivery_row_id = await _claim_delivery(tenant_id, hook.id, None, "balance.low", body, 1)
+        if delivery_row_id is None:
+            continue
         result = await _post_webhook(client, hook, body, call_id=None, attempt=1)
-        await _record_delivery(tenant_id, hook.id, None, "balance.low", body, 1, result, None)
+        await _finish_delivery(tenant_id, delivery_row_id, result, None)
         await _track_outcome(tenant_id, hook, result.ok)
 
     subject = "هشدار اعتبار کم — CBI Voice Analytics"
@@ -339,7 +407,10 @@ async def deliver_event(ctx: dict[str, Any], payload: dict[str, Any]) -> str:
 
         failures: list[str] = []
         for hook, delivery_event, delivery_body in deliveries:
-            if await _already_delivered(tenant_id, hook.id, call_id, delivery_event):
+            delivery_row_id = await _claim_delivery(
+                tenant_id, hook.id, call_id, delivery_event, delivery_body, attempt
+            )
+            if delivery_row_id is None:
                 continue
             result = await _post_webhook(
                 client, hook, delivery_body, call_id=call_id, attempt=attempt
@@ -349,16 +420,7 @@ async def deliver_event(ctx: dict[str, Any], payload: dict[str, Any]) -> str:
                 if not result.ok
                 else None
             )
-            await _record_delivery(
-                tenant_id,
-                hook.id,
-                call_id,
-                delivery_event,
-                delivery_body,
-                attempt,
-                result,
-                next_retry_at,
-            )
+            await _finish_delivery(tenant_id, delivery_row_id, result, next_retry_at)
             await _track_outcome(tenant_id, hook, result.ok)
             if not result.ok:
                 failures.append(f"{hook.url}: {result.error}")
