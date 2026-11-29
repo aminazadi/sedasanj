@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
-from app.db import control_session_scope, session_scope
+from app.db import session_scope
 from app.errors import ApiError
 from app.logging import log_context
 from app.metrics import credit_rejects_total, ingest_total
@@ -21,9 +21,6 @@ from app.models import (
     CallOperatorAssignment,
     CreditReservation,
     Job,
-    Plan,
-    PlanVersion,
-    Subscription,
     Tenant,
 )
 from app.schemas import IngestAccepted
@@ -45,56 +42,6 @@ from app.services.storage import get_storage
 logger = logging.getLogger(__name__)
 
 DIRECTIONS = ("inbound", "outbound", "internal")
-
-
-async def _ensure_monthly_plan_credit(session: AsyncSession, tenant_id: UUID, now: datetime) -> int:
-    async with control_session_scope() as control:
-        row = (
-            await control.execute(
-                select(
-                    Subscription.id,
-                    Subscription.plan_version_id,
-                    Subscription.period_start,
-                    Subscription.period_end,
-                    PlanVersion.intro_minutes,
-                    PlanVersion.overage_price_per_minute_toman,
-                    Plan.code,
-                )
-                .join(PlanVersion, PlanVersion.id == Subscription.plan_version_id)
-                .join(Plan, Plan.id == PlanVersion.plan_id)
-                .where(
-                    Subscription.tenant_id == tenant_id,
-                    Subscription.status.in_(("active", "trialing")),
-                    Subscription.period_end > now,
-                )
-                .order_by(Subscription.created_at.desc())
-                .limit(1)
-            )
-        ).one_or_none()
-    if row is None:
-        return 0
-    (
-        subscription_id,
-        plan_version_id,
-        period_start,
-        period_end,
-        intro_minutes,
-        price_per_minute,
-        plan_code,
-    ) = row
-    await plan_credit.ensure_period_credit(
-        session,
-        tenant_id,
-        subscription_id=subscription_id,
-        subscription_start=period_start,
-        subscription_end=period_end,
-        minutes=intro_minutes,
-        now=now,
-    )
-    return int(price_per_minute)
-
-
-ensure_monthly_plan_credit = _ensure_monthly_plan_credit
 
 
 @dataclass(frozen=True)
@@ -247,15 +194,17 @@ async def accept_upload(
             },
         )
 
+    now = datetime.now(UTC)
+    plan_term = await plan_credit.current_plan_term(tenant_id, now) if billable else None
+    plan_price = plan_term.price_per_minute_toman if plan_term is not None else 0
     try:
         async with session_scope(tenant_id) as session:
             tenant = await session.get(Tenant, tenant_id)
             if tenant is None:
                 raise ApiError("unauthorized", "tenant not found")
             if billable:
-                plan_price = await _ensure_monthly_plan_credit(
-                    session, tenant_id, datetime.now(UTC)
-                )
+                if plan_term is not None:
+                    await plan_credit.ensure_term_credit(session, tenant_id, plan_term, now)
                 entitlement = await entitlements.effective(session, tenant_id)
                 entitlement = await entitlements.require_upload_consumption(
                     session,

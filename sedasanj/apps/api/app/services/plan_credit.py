@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import CreditGrant, LedgerEntry, TenantBalanceCache
+from app.db import control_session_scope
+from app.models import CreditGrant, LedgerEntry, Plan, PlanVersion, Subscription, TenantBalanceCache
 from app.services import billing
 from app.services.quotas import monthly_period_end, quota_period_start
 
@@ -58,6 +60,72 @@ async def expire_lapsed_grants(
                 idempotency_key=f"expire:{grant.id}",
             )
         )
+
+
+@dataclass(frozen=True)
+class PlanTerm:
+    """The live subscription window, resolved on the control plane before the tenant write."""
+
+    subscription_id: UUID
+    start: datetime
+    end: datetime
+    minutes: int
+    price_per_minute_toman: int
+
+
+async def current_plan_term(tenant_id: UUID, now: datetime) -> PlanTerm | None:
+    """Read the tenant's live subscription window; returns None when there is none.
+
+    Kept separate from :func:`ensure_term_credit` so callers can resolve the price before
+    opening a tenant transaction: no control-plane connection stays checked out while the
+    tenant write runs.
+    """
+    async with control_session_scope() as control:
+        row = (
+            await control.execute(
+                select(
+                    Subscription.id,
+                    Subscription.period_start,
+                    Subscription.period_end,
+                    PlanVersion.intro_minutes,
+                    PlanVersion.overage_price_per_minute_toman,
+                )
+                .join(PlanVersion, PlanVersion.id == Subscription.plan_version_id)
+                .join(Plan, Plan.id == PlanVersion.plan_id)
+                .where(
+                    Subscription.tenant_id == tenant_id,
+                    Subscription.status.in_(("active", "trialing")),
+                    Subscription.period_end > now,
+                )
+                .order_by(Subscription.created_at.desc())
+                .limit(1)
+            )
+        ).one_or_none()
+    if row is None:
+        return None
+    subscription_id, period_start, period_end, minutes, price_per_minute = row
+    return PlanTerm(
+        subscription_id=subscription_id,
+        start=period_start,
+        end=period_end,
+        minutes=minutes,
+        price_per_minute_toman=int(price_per_minute),
+    )
+
+
+async def ensure_term_credit(
+    session: AsyncSession, tenant_id: UUID, term: PlanTerm, now: datetime
+) -> bool:
+    """Grant the plan minutes of ``term``'s window inside the caller's tenant transaction."""
+    return await ensure_period_credit(
+        session,
+        tenant_id,
+        subscription_id=term.subscription_id,
+        subscription_start=term.start,
+        subscription_end=term.end,
+        minutes=term.minutes,
+        now=now,
+    )
 
 
 async def ensure_period_credit(

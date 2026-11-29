@@ -52,6 +52,32 @@ async def test_period_credit_is_granted_once_per_window(scratch: None) -> None:
         await drop_org(org)
 
 
+async def test_current_plan_term_snapshots_the_live_subscription(scratch: None) -> None:
+    from app import db
+    from app.models import PlanVersion, Subscription
+    from app.services import plan_credit
+
+    org = await make_org("bronze")
+    try:
+        now = datetime.now(UTC)
+        term = await plan_credit.current_plan_term(org.tenant_id, now)
+        assert term is not None
+        async with db.session_scope(staff=True) as session:
+            sub = await session.get(Subscription, org.subscription_id)
+            assert sub is not None
+            version = await session.get(PlanVersion, sub.plan_version_id)
+            assert version is not None
+            assert term.subscription_id == sub.id
+            assert (term.start, term.end) == (sub.period_start, sub.period_end)
+            assert term.minutes == version.intro_minutes
+            assert term.price_per_minute_toman == version.overage_price_per_minute_toman
+            assert await plan_credit.ensure_term_credit(session, org.tenant_id, term, now)
+            assert not await plan_credit.ensure_term_credit(session, org.tenant_id, term, now)
+            assert await plan_credit.current_plan_term(org.tenant_id, sub.period_end) is None
+    finally:
+        await drop_org(org)
+
+
 async def test_next_window_grants_again_and_expires_the_old_one(scratch: None) -> None:
     from app import db
     from app.models import Subscription, TenantBalanceCache

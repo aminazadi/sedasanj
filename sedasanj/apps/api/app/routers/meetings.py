@@ -92,6 +92,7 @@ from app.services import (
     meeting_documents,
     meeting_ingest,
     meeting_progress,
+    plan_credit,
     ratelimit,
     speaker_profiles,
     token_quota,
@@ -99,7 +100,6 @@ from app.services import (
 from app.services.api_scopes import MOBILE_KEY_SCOPES
 from app.services.audio_lifecycle import has_audio_reference, retire_audio
 from app.services.call_export import to_jalali
-from app.services.ingest import ensure_monthly_plan_credit
 from app.services.meeting_scope import (
     apply_meeting_scope,
     sees_all,
@@ -452,7 +452,11 @@ async def create_session(
         )
 
     tenant = await _tenant_active_check(session, tenant_id)
-    plan_price = await ensure_monthly_plan_credit(session, tenant_id, datetime.now(UTC))
+    now = datetime.now(UTC)
+    plan_term = await plan_credit.current_plan_term(tenant_id, now)
+    if plan_term is not None:
+        await plan_credit.ensure_term_credit(session, tenant_id, plan_term, now)
+    plan_price = plan_term.price_per_minute_toman if plan_term is not None else 0
     entitlement = await entitlements.effective(session, tenant_id)
     entitlement = await entitlements.require_upload_consumption(
         session,
