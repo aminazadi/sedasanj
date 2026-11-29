@@ -3,6 +3,8 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
@@ -235,6 +237,51 @@ async def _record_attempts(
         )
 
 
+@dataclass
+class _ChainOutcome:
+    """What the analysis chain produced: an answer, a queued durable run, or nothing."""
+
+    step: ChainStep | None = None
+    result: ExtractionResult | None = None
+    raw: str = ""
+    durable: bool = False
+    attempts: list[dict[str, object]] = field(default_factory=list)
+
+
+async def _run_chain(
+    steps: list[ChainStep],
+    *,
+    deadline: float,
+    run_step: Callable[[ChainStep, float], Awaitable[tuple[ExtractionResult, str]]],
+    on_failure: Callable[[ChainStep, list[dict[str, object]]], Awaitable[None]],
+) -> _ChainOutcome:
+    """Walk the chain until a step answers, a durable step takes over, or every step fails.
+
+    A durable step hands the run to the AISERVICE queue, so the caller returns immediately.
+    Failures that another provider cannot fix (invalid request, truncated answer) are raised
+    at once; everything else moves on to the next step within the shared deadline.
+    """
+    attempts: list[dict[str, object]] = []
+    for index, step in enumerate(steps):
+        if step.mode == "durable":
+            return _ChainOutcome(step=step, durable=True, attempts=attempts)
+        try:
+            budget = step_budget(deadline, len(steps) - index)
+            result, raw = await run_step(step, budget)
+        except Exception as exc:
+            attempts.append(_attempt(step, exc))
+            await on_failure(step, list(attempts))
+            if index == len(steps) - 1 or not should_fallback(exc):
+                raise
+            logger.warning(
+                "analysis step failed, trying the next provider",
+                extra={"extra_fields": {"provider": step.provider, "code": attempts[-1]}},
+            )
+            continue
+        return _ChainOutcome(step=step, result=result, raw=raw, attempts=attempts)
+    raise ChainExhausted("analysis", attempts)
+
+
 async def analyze_call(ctx: dict[str, Any], payload: dict[str, Any]) -> str:
     call_id = UUID(str(payload["call_id"]))
     run_id_raw = payload.get("analysis_run_id")
@@ -374,54 +421,47 @@ async def analyze_call(ctx: dict[str, Any], payload: dict[str, Any]) -> str:
         settings = get_settings()
         steps = await _analysis_steps(run)
         deadline = deadline_after(max(settings.analysis_timeout_seconds, 60.0))
-        attempts: list[dict[str, object]] = []
-        result: ExtractionResult | None = None
-        raw = ""
-        chosen: ChainStep | None = None
-        for index, step in enumerate(steps):
-            budget = step_budget(deadline, len(steps) - index)
-            try:
-                if step.mode == "durable":
-                    return await start_analysis(
-                        tenant_id=tenant_id,
-                        call_id=call_id,
-                        run_id=run_id,
-                        text=text,
-                        duration_ms=duration_ms,
-                        reanalysis=reanalysis,
-                        previous_status=previous_status,
-                    )
-                async with session_scope(None, staff=True) as session:
-                    runtime = await resolve_provider_settings(
-                        session, capability="analysis", provider_override=step.provider
-                    )
-                async with asyncio.timeout(budget):
-                    result, raw = await _run_model_analysis(
-                        client=client,
-                        runtime=runtime,
-                        tenant_id=tenant_id,
-                        call_id=call_id,
-                        text=text,
-                        prompt_version=prompt_version,
-                        system_prompt=run_system_prompt,
-                        memory_context=run_memory_context,
-                        model=step.model or run_llm_model,
-                        run_id=run_id,
-                    )
-            except Exception as exc:
-                attempts.append(_attempt(step, exc))
-                await _record_attempts(tenant_id, call_id, attempts)
-                if index == len(steps) - 1 or not should_fallback(exc):
-                    raise
-                logger.warning(
-                    "analysis step failed, trying the next provider",
-                    extra={"extra_fields": {"provider": step.provider, "code": attempts[-1]}},
+
+        async def run_step(step: ChainStep, budget: float) -> tuple[ExtractionResult, str]:
+            async with session_scope(None, staff=True) as session:
+                runtime = await resolve_provider_settings(
+                    session, capability="analysis", provider_override=step.provider
                 )
-                continue
-            chosen = step
-            break
-        if result is None or chosen is None:
-            raise ChainExhausted("analysis", attempts)
+            async with asyncio.timeout(budget):
+                return await _run_model_analysis(
+                    client=client,
+                    runtime=runtime,
+                    tenant_id=tenant_id,
+                    call_id=call_id,
+                    text=text,
+                    prompt_version=prompt_version,
+                    system_prompt=run_system_prompt,
+                    memory_context=run_memory_context,
+                    model=step.model or run_llm_model,
+                    run_id=run_id,
+                )
+
+        async def record_failure(step: ChainStep, attempts: list[dict[str, object]]) -> None:
+            await _record_attempts(tenant_id, call_id, attempts)
+
+        outcome = await _run_chain(
+            steps, deadline=deadline, run_step=run_step, on_failure=record_failure
+        )
+        if outcome.durable:
+            return await start_analysis(
+                tenant_id=tenant_id,
+                call_id=call_id,
+                run_id=run_id,
+                text=text,
+                duration_ms=duration_ms,
+                reanalysis=reanalysis,
+                previous_status=previous_status,
+            )
+        if outcome.result is None or outcome.step is None:
+            raise ChainExhausted("analysis", outcome.attempts)
+        result = outcome.result
+        raw = outcome.raw
+        chosen = outcome.step
 
         notify_outbox_id: UUID | None = None
         async with session_scope(tenant_id) as session:

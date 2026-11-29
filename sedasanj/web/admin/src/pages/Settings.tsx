@@ -1131,13 +1131,39 @@ export default function Settings() {
             )) : <p className="text-xs text-slate-500">هیچ قابلیتی روی گیت‌وی مستقیم تنظیم نشده است.</p>}
             <ul className="space-y-1 text-sm">
               {routeCheck.capabilities.map((item) => (
-                <li key={item.capability} className="flex flex-wrap items-center gap-2">
-                  <span className="w-32 text-slate-600">{routeCheckLabels[item.capability] ?? item.capability}</span>
-                  {item.gateway ? <span className="rounded bg-slate-100 px-1 text-[11px] text-slate-600">{item.gateway}</span> : null}
-                  <span className="text-xs text-slate-500" dir="ltr">{item.model || "—"}</span>
-                  <span className={`text-xs ${item.status === "error" ? "text-rose-700" : item.status === "unknown" ? "text-amber-700" : item.status === "ok" ? "text-emerald-700" : "text-slate-500"}`}>
-                    {item.message || "آماده"}
-                  </span>
+                <li key={item.capability} className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="w-32 text-slate-600">{routeCheckLabels[item.capability] ?? item.capability}</span>
+                    {item.gateway ? <span className="rounded bg-slate-100 px-1 text-[11px] text-slate-600">{item.gateway}</span> : null}
+                    <span className="text-xs text-slate-500" dir="ltr">{item.model || "—"}</span>
+                    <span className={`text-xs ${item.status === "error" ? "text-rose-700" : item.status === "unknown" ? "text-amber-700" : item.status === "ok" ? "text-emerald-700" : "text-slate-500"}`}>
+                      {item.message || "آماده"}
+                    </span>
+                  </div>
+                  {item.steps.length > 1 ? (
+                    <ul className="ms-32 space-y-0.5">
+                      {item.steps.map((step, index) => (
+                        <li key={`${item.capability}-${step.provider}-${step.model}-${index}`} className="flex flex-wrap items-center gap-2 text-[11px]">
+                          <span className="text-slate-400">{index === 0 ? "اصلی" : `پشتیبان ${index}`}</span>
+                          <span className="text-slate-600">{step.label}</span>
+                          <span className="text-slate-500" dir="ltr">{step.model || "—"}</span>
+                          <span
+                            className={
+                              step.status === "error"
+                                ? "text-rose-700"
+                                : step.status === "unknown"
+                                  ? "text-amber-700"
+                                  : step.status === "ok"
+                                    ? "text-emerald-700"
+                                    : "text-slate-500"
+                            }
+                          >
+                            {step.message || (step.status === "local" ? "اجرای محلی" : "آماده")}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
                 </li>
               ))}
             </ul>

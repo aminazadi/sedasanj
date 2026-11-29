@@ -109,7 +109,7 @@ from app.services import (
 )
 from app.services.audio import DENOISER_MODELS, ENHANCEMENT_MODELS
 from app.services.commerce_settings import get_commerce_settings
-from app.services.llm_chain import CHAIN_KEYS
+from app.services.llm_chain import CHAIN_CAPABILITIES, CHAIN_KEYS, ChainStep, capability_chain
 from app.services.ninerouter import (
     BIFROST,
     NINE_ROUTER,
@@ -2154,51 +2154,105 @@ async def test_bifrost_connection(
     return await _test_gateway_connection(request, staff, session, BIFROST.provider, payload)
 
 
-_ROUTE_CHECK_TARGETS: tuple[tuple[str, str, str, str], ...] = (
-    ("asr", "asr_ai_provider", "ninerouter_asr_model", "stt"),
-    ("analysis", "analysis_provider", "ninerouter_analysis_model", "chat"),
-    ("assistant", "assistant_provider", "ninerouter_assistant_model", "chat"),
-    ("correction", "correction_provider", "ninerouter_correction_models", "chat"),
-    ("coach", "coach_provider", "ninerouter_coach_model", "chat"),
-    ("meeting", "meeting_provider", "ninerouter_meeting_model", "chat"),
-    ("decision", "decision_provider", "ninerouter_decision_model", "chat"),
-    ("embedding", "embedding_provider", "ninerouter_embedding_model", "embedding"),
-)
+_KIND_BY_CAPABILITY: dict[str, str] = {
+    "asr": "stt",
+    "analysis": "chat",
+    "assistant": "chat",
+    "correction": "chat",
+    "coach": "chat",
+    "meeting": "chat",
+    "decision": "chat",
+    "embedding": "embedding",
+}
+_ROUTE_CHECK_CAPABILITIES: tuple[str, ...] = (*CHAIN_CAPABILITIES, "embedding")
 
 
-def _first_direct_model(value: str) -> str:
-    """Correction stores a JSON list; every other capability stores a single id."""
-    if not value:
-        return ""
-    try:
-        parsed = json.loads(value)
-    except ValueError:
-        return value.strip()
-    if isinstance(parsed, list):
-        return str(parsed[0]).strip() if parsed else ""
-    return value.strip()
+def _step_report(
+    capability: str,
+    step: ChainStep,
+    gateways: dict[str, dict[str, Any]],
+    catalogs: dict[tuple[str, str], set[str] | None],
+) -> dict[str, Any]:
+    """Explain whether this single step would reach its model right now."""
+    flavor = BIFROST if step.provider == BIFROST.provider else NINE_ROUTER
+    item: dict[str, Any] = {
+        "provider": step.provider,
+        "label": step.label,
+        "model": step.model,
+        "mode": step.mode,
+        "status": "ok",
+        "code": None,
+        "message": "",
+    }
+    if not is_direct(step.provider):
+        item.update({"status": "local", "message": "اجرای محلی از AISERVICE"})
+        return item
+    gateway = gateways.get(step.provider)
+    if not step.model:
+        item.update(
+            {
+                "status": "error",
+                "code": "ninerouter_model_missing",
+                "message": f"برای اجرای مستقیم از {flavor.label}، انتخاب مدل الزامی است.",
+            }
+        )
+    elif flavor.requires_provider_prefix and "/" not in step.model:
+        item.update(
+            {
+                "status": "error",
+                "code": "bifrost_model_format",
+                "message": f"شناسهٔ مدل {flavor.label} باید به شکل provider/model باشد.",
+            }
+        )
+    elif gateway is None or gateway["status"] != "connected":
+        item.update(
+            {
+                "status": "error",
+                "code": "gateway_unreachable",
+                "message": (gateway or {}).get("message")
+                or f"اتصال به {flavor.label} برقرار نشد. آدرس و دسترسی شبکه را بررسی کنید.",
+            }
+        )
+    else:
+        catalog = catalogs.get((step.provider, _KIND_BY_CAPABILITY[capability]))
+        if catalog is None:
+            item.update(
+                {
+                    "status": "unknown",
+                    "message": f"کاتالوگ این نوع مدل از {flavor.label} خوانده نشد؛ "
+                    "انطباق مدل بررسی نشد.",
+                }
+            )
+        elif step.model not in catalog:
+            item.update(
+                {
+                    "status": "error",
+                    "code": "gateway_model_missing",
+                    "message": (
+                        f"مدل «{step.model}» در فهرست {flavor.label} نیست. "
+                        f"آن را دقیقاً مطابق «بازیابی مدل‌های {flavor.label}» وارد کنید."
+                    ),
+                }
+            )
+    return item
 
 
 @router.post("/route-check")
 async def check_provider_routes(staff: StaffDep, session: StaffSession) -> dict[str, Any]:
-    """Report what each capability would actually call, and whether the gateway knows the model."""
+    """Report every step of each capability chain and whether the gateway knows the model."""
     values = await effective_models(session)
-    targets: list[tuple[str, str, str, str]] = []
-    for capability, provider_key, model_key, kind in _ROUTE_CHECK_TARGETS:
-        provider = values.get(provider_key, "aiservice")
-        prefix = "bifrost" if provider == BIFROST.provider else "ninerouter"
-        direct_key = model_key.replace("ninerouter_", f"{prefix}_", 1)
-        targets.append(
-            (
-                capability,
-                provider,
-                _first_direct_model(values.get(direct_key, "")),
-                kind,
-            )
-        )
+    chains = {
+        capability: capability_chain(values, capability) for capability in _ROUTE_CHECK_CAPABILITIES
+    }
+    needed: dict[str, set[str]] = {}
+    for capability, steps in chains.items():
+        kind = _KIND_BY_CAPABILITY[capability]
+        for step in steps:
+            if is_direct(step.provider):
+                needed.setdefault(step.provider, set()).add(kind)
     gateways: dict[str, dict[str, Any]] = {}
     catalogs: dict[tuple[str, str], set[str] | None] = {}
-    for provider in dict.fromkeys(provider for _, provider, _, _ in targets if is_direct(provider)):
+    for provider, kinds in needed.items():
         flavor = BIFROST if provider == BIFROST.provider else NINE_ROUTER
         prefix = "bifrost" if provider == BIFROST.provider else "ninerouter"
         info: dict[str, Any] = {
@@ -2214,8 +2268,7 @@ async def check_provider_routes(staff: StaffDep, session: StaffSession) -> dict[
             client = await _gateway_client(session, provider)
             health = await client.health()
             info["version"] = health.get("version")
-            kinds = {kind for _, item, _, kind in targets if item == provider}
-            for kind in kinds:
+            for kind in sorted(kinds):
                 try:
                     catalogs[(provider, kind)] = {
                         str(row["id"]) for row in await client.list_models(kind)
@@ -2232,72 +2285,30 @@ async def check_provider_routes(staff: StaffDep, session: StaffSession) -> dict[
                 await client.close()
         gateways[provider] = info
     rows: list[dict[str, Any]] = []
-    for capability, provider, model, kind in targets:
-        flavor = BIFROST if provider == BIFROST.provider else NINE_ROUTER
-        gateway = gateways.get(provider)
-        item: dict[str, Any] = {
-            "capability": capability,
-            "provider": provider,
-            "gateway": flavor.label if is_direct(provider) else None,
-            "model": model,
-            "status": "ok",
-            "code": None,
-            "message": "",
-        }
-        if not is_direct(provider):
-            item.update({"status": "local", "message": "اجرای محلی از AISERVICE"})
-        elif not model:
-            item.update(
-                {
-                    "status": "error",
-                    "code": "ninerouter_model_missing",
-                    "message": f"برای اجرای مستقیم از {flavor.label}، انتخاب مدل الزامی است.",
-                }
-            )
-        elif flavor.requires_provider_prefix and "/" not in model:
-            item.update(
-                {
-                    "status": "error",
-                    "code": "bifrost_model_format",
-                    "message": f"شناسهٔ مدل {flavor.label} باید به شکل provider/model باشد.",
-                }
-            )
-        elif gateway is None or gateway["status"] != "connected":
-            item.update(
-                {
-                    "status": "error",
-                    "code": "gateway_unreachable",
-                    "message": (gateway or {}).get("message")
-                    or f"اتصال به {flavor.label} برقرار نشد. آدرس و دسترسی شبکه را بررسی کنید.",
-                }
-            )
-        else:
-            catalog = catalogs.get((provider, kind))
-            if catalog is None:
-                item.update(
-                    {
-                        "status": "unknown",
-                        "message": f"کاتالوگ این نوع مدل از {flavor.label} خوانده نشد؛ "
-                        "انطباق مدل بررسی نشد.",
-                    }
-                )
-            elif model not in catalog:
-                item.update(
-                    {
-                        "status": "error",
-                        "code": "gateway_model_missing",
-                        "message": (
-                            f"مدل «{model}» در فهرست {flavor.label} نیست. "
-                            f"آن را دقیقاً مطابق «بازیابی مدل‌های {flavor.label}» وارد کنید."
-                        ),
-                    }
-                )
-        rows.append(item)
+    for capability in _ROUTE_CHECK_CAPABILITIES:
+        steps = [
+            _step_report(capability, step, gateways, catalogs) for step in chains[capability]
+        ]
+        primary = steps[0]
+        rows.append(
+            {
+                "capability": capability,
+                "provider": primary["provider"],
+                "gateway": primary["label"] if is_direct(primary["provider"]) else None,
+                "model": primary["model"],
+                "status": primary["status"],
+                "code": primary["code"],
+                "message": primary["message"],
+                "steps": steps,
+            }
+        )
     return {
         "gateways": list(gateways.values()),
         "gateway": next(iter(gateways.values()), None),
         "capabilities": rows,
-        "ok": all(item["status"] in {"ok", "local", "unknown"} for item in rows),
+        "ok": all(
+            step["status"] in {"ok", "local", "unknown"} for row in rows for step in row["steps"]
+        ),
     }
 
 

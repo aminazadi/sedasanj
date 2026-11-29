@@ -522,6 +522,16 @@ export interface HelpMedia {
   url: string;
 }
 
+export interface RouteCheckStep {
+  provider: string;
+  label: string;
+  model: string;
+  mode: "sync" | "durable";
+  status: "ok" | "local" | "unknown" | "error";
+  code: string | null;
+  message: string;
+}
+
 export interface RouteCheckItem {
   capability: string;
   provider: string;
@@ -530,6 +540,7 @@ export interface RouteCheckItem {
   status: "ok" | "local" | "unknown" | "error";
   code: string | null;
   message: string;
+  steps: RouteCheckStep[];
 }
 
 export interface RouteCheckGateway {
