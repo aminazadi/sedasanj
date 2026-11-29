@@ -315,6 +315,54 @@ async def test_the_subscription_view_offers_a_manual_monthly_renewal(
     assert view["cancel_at_period_end"] is False
 
 
+async def test_a_plan_change_is_scheduled_for_the_next_term(
+    created: list[UUID],
+) -> None:
+    tenant_id, user_id = await personal(created)
+    buyer = principal(tenant_id, user_id)
+    async with db.session_scope(staff=True) as session:
+        tenant = await session.get(Tenant, tenant_id)
+        user = await session.get(User, user_id)
+        assert tenant is not None and user is not None
+        order = await commerce.create_subscription_order(
+            session,
+            tenant=tenant,
+            plan_code="jn_silver",
+            period="monthly",
+            extra_operators=0,
+            customer_name="سارا",
+            customer_email=user.email,
+            customer_mobile=user.mobile_number or "",
+            invoice_profile={},
+            idempotency_key=uuid4().hex,
+            product="jalase_negar",
+        )
+        await session.flush()
+        await payments.fulfill_order(session, order)
+
+    scheduled = await jalase_negar_app.schedule_plan_change(  # type: ignore[arg-type]
+        jalase_negar_app.SubscriptionChange(plan_code="jn_gold"), buyer
+    )
+    assert scheduled["status"] == "scheduled"
+    assert scheduled["plan"]["code"] == "jn_gold"
+
+    view = await jalase_negar_app.get_subscription(buyer)  # type: ignore[arg-type]
+    assert view["plan"]["code"] == "jn_silver"
+    assert view["next_plan"]["code"] == "jn_gold"
+    assert view["next_plan"]["name"] == "جلسه‌نگار طلایی"
+    assert view["cancel_at_period_end"] is False
+
+    with pytest.raises(ApiError) as conflict:
+        await jalase_negar_app.schedule_plan_change(  # type: ignore[arg-type]
+            jalase_negar_app.SubscriptionChange(plan_code="jn_silver"), buyer
+        )
+    assert conflict.value.code == "change_conflict"
+
+    await jalase_negar_app.cancel_plan_change(buyer)  # type: ignore[arg-type]
+    view = await jalase_negar_app.get_subscription(buyer)  # type: ignore[arg-type]
+    assert view["next_plan"] is None
+
+
 async def test_canceling_stops_the_next_renewal_but_keeps_the_term(
     created: list[UUID],
 ) -> None:

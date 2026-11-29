@@ -92,6 +92,10 @@ class ProfileUpdate(BaseModel):
     display_name: str = Field(min_length=2, max_length=80)
 
 
+class SubscriptionChange(BaseModel):
+    plan_code: str = Field(min_length=2, max_length=32)
+
+
 async def _require_open(session: PublicSession) -> None:
     if not await platform.jalase_standalone_enabled(session):
         raise ApiError(
@@ -1042,6 +1046,15 @@ async def get_subscription(principal: MeetingsKeyDep) -> dict[str, object]:
                 .limit(1)
             )
         ).first()
+        next_row = None
+        if row is not None and row[0].next_plan_version_id is not None:
+            next_row = (
+                await session.execute(
+                    select(Plan, PlanVersion)
+                    .join(PlanVersion, PlanVersion.plan_id == Plan.id)
+                    .where(PlanVersion.id == row[0].next_plan_version_id)
+                )
+            ).first()
     if row is None:
         return {"status": "missing", "plan": None}
     subscription, plan, version = row
@@ -1051,6 +1064,15 @@ async def get_subscription(principal: MeetingsKeyDep) -> dict[str, object]:
     return {
         "status": value.status,
         "plan": {"code": plan.code, "name": plan.name},
+        "next_plan": (
+            {
+                "code": next_row[0].code,
+                "name": next_row[0].name,
+                "effective_at": end,
+            }
+            if next_row is not None
+            else None
+        ),
         "billing_period": subscription.billing_period,
         "period_start": subscription.period_start,
         "period_end": end,
@@ -1117,6 +1139,85 @@ async def resume_subscription(principal: MeetingsKeyDep) -> dict[str, object]:
             "cancel_at_period_end": False,
             "period_end": subscription.period_end,
         }
+
+
+@router.post("/subscription/change")
+async def schedule_plan_change(
+    payload: SubscriptionChange, principal: MeetingsKeyDep
+) -> dict[str, object]:
+    """Choose the plan for the next term. The paid term is never cut short."""
+    tenant_id, _ = await _personal(principal)
+    async with session_scope(tenant_id) as session:
+        subscription = (
+            await session.execute(
+                select(Subscription)
+                .where(
+                    Subscription.tenant_id == tenant_id,
+                    Subscription.status.in_(("active", "trialing")),
+                )
+                .order_by(Subscription.created_at.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if subscription is None or subscription.period_end <= datetime.now(UTC):
+            raise ApiError(
+                "subscription_inactive",
+                "پلن فعالی برای تغییر پیدا نشد؛ اول پلن را تمدید کنید.",
+            )
+        target = (
+            await session.execute(
+                select(Plan).where(
+                    Plan.code == payload.plan_code,
+                    Plan.product == jalase_accounts.PRODUCT,
+                )
+            )
+        ).scalar_one_or_none()
+        if target is None or not target.active or not target.sellable:
+            raise ApiError("plan_not_sellable", "این پلن در حال حاضر قابل خرید نیست.")
+        version = (
+            await session.execute(
+                select(PlanVersion)
+                .where(
+                    PlanVersion.plan_id == target.id,
+                    PlanVersion.status == "published",
+                )
+                .order_by(PlanVersion.version.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if version is None:
+            raise ApiError("plan_not_sellable", "نسخهٔ منتشرشده‌ای برای این پلن نیست.")
+        if version.id == subscription.plan_version_id:
+            raise ApiError("change_conflict", "همین حالا روی این پلن هستید.")
+        subscription.next_plan_version_id = version.id
+        subscription.cancel_at_period_end = False
+        return {
+            "status": "scheduled",
+            "effective_at": subscription.period_end,
+            "plan": {"code": target.code, "name": target.name},
+        }
+
+
+@router.post("/subscription/change/cancel")
+async def cancel_plan_change(principal: MeetingsKeyDep) -> dict[str, object]:
+    """Forget a plan chosen for the next term; the current term is unchanged."""
+    tenant_id, _ = await _personal(principal)
+    async with session_scope(tenant_id) as session:
+        subscription = (
+            await session.execute(
+                select(Subscription)
+                .where(
+                    Subscription.tenant_id == tenant_id,
+                    Subscription.status.in_(("active", "trialing")),
+                )
+                .order_by(Subscription.created_at.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if subscription is None or subscription.next_plan_version_id is None:
+            raise ApiError("not_found", "تغییری برای لغو ثبت نشده است.")
+        subscription.next_plan_version_id = None
+        return {"status": "ok"}
 
 
 @router.post("/orders", status_code=status.HTTP_201_CREATED)
