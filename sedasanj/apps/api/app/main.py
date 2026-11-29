@@ -15,6 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.docs import get_redoc_html
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
+from app.body_limit import BodyLimitMiddleware
 from app.config import get_settings
 from app.db import assert_database_runtime_ready, assert_rls_enforced, dispose_engine
 from app.errors import error_body, install_error_handlers
@@ -298,6 +299,11 @@ def create_app() -> FastAPI:
     )
     settings = get_settings()
     origins = settings.cors_origin_list
+    app.add_middleware(
+        BodyLimitMiddleware,
+        json_limit=settings.max_json_body_bytes,
+        absolute_limit=settings.max_request_bytes,
+    )
     app.add_middleware(
         CORSMiddleware,
         allow_origins=origins,

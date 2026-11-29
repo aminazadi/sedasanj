@@ -278,6 +278,11 @@ class Settings(BaseSettings):
 
     max_upload_bytes: int = 512 * 1024 * 1024
     max_extracted_audio_bytes: int = 512 * 1024 * 1024
+    # Request-body ceilings enforced before routing (app/body_limit.py). JSON, form and text
+    # bodies are parsed in memory, so they stay small; multipart uploads get the absolute
+    # ceiling and are then checked against their own limits by the handler.
+    max_json_body_bytes: int = Field(default=8 * 1024 * 1024, ge=1024, le=64 * 1024 * 1024)
+    max_request_bytes: int = Field(default=640 * 1024 * 1024, ge=1024)
     max_module_release_bytes: int = 200 * 1024 * 1024
     # Jalase-Negar Android releases: the APK is checked with aapt2 and apksigner, and only a
     # signing certificate listed here (comma separated SHA-256 fingerprints) is accepted.

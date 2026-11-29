@@ -13,6 +13,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 logger = logging.getLogger(__name__)
 
 ERROR_STATUS: dict[str, int] = {
+    "request_too_large": status.HTTP_413_CONTENT_TOO_LARGE,
     "jalase_signup_disabled": status.HTTP_403_FORBIDDEN,
     "bulk_action_too_large": 422,
     "sms_template_missing": 422,
