@@ -81,6 +81,31 @@ The restore helper verifies every checksum, rejects paths outside the fixed mana
 
 Upgrades from older module releases are supported when `callrecording/functions.inc.php` is already patched but the new rollback state is absent. The installer accepts that state only when a legacy `.orig` or state-directory backup reproduces the installed patched file exactly; it then imports the verified original into the new checksum-protected rollback state. Any mismatch aborts before installation changes.
 
+### Recording hook modes
+
+`hook_mode` selects how the module starts recordings. It lives in `/var/lib/asterisk-recording-uploader/hook-mode` and is inspected or changed with the module CLI on the PBX:
+
+```bash
+php /var/www/html/admin/modules/recuploader/hook-mode.php status
+```
+
+| Mode | What happens | Signed FreePBX files |
+| --- | --- | --- |
+| `patch` (default) | Two exact-string replacements in `callrecording/functions.inc.php` wrap the MixMonitor options and `MIXMON_POST` in `${EVAL(...)}` so the post-record command runs. Keeps working on installations that predate the setting. | `callrecording` shows **TAMPERED** in FreePBX and is reverted by module upgrades (the watchdog reports `SS-HOOK-1005`). |
+| `dialplan` | The module's own FreePBX dialplan hook (`myDialplanHooks()`/`doDialplanHook()`) replaces the two MixMonitor lines in the *generated* `/etc/asterisk/extensions_additional.conf`. Nothing signed is touched, so `callrecording` stays verified across upgrades and `fwconsole reload` rebuilds the hook. | Byte-identical to upstream; no TAMPERED notice. |
+| `off` | No recording hook is installed: the managed MixMonitor globals are removed and `callrecording` records to disk with its own settings only. Nothing is uploaded. | Byte-identical to upstream. |
+
+Switching is opt-in and reversible, and the command does the whole transition atomically (mode file, checksum-verified rollback or re-apply of the core file, globals, `fwconsole reload`, then verification):
+
+```bash
+php /var/www/html/admin/modules/recuploader/hook-mode.php set dialplan
+php /var/www/html/admin/modules/recuploader/hook-mode.php set patch
+```
+
+`set dialplan` restores the signed file through the existing checksum-verified rollback helper (it refuses when the core or backup hash changed) and fails with `SS-HOOK-1005` if the hook did not appear in the generated dialplan; a failed switch keeps the previous mode active. `install.sh` and `activate.sh` honour the stored mode: a `dialplan` install never patches the core file, and an install with the old patch keeps recording during the upgrade. The AMI and AGI designs from the decision memo are not implemented; `set ami` is reserved and rejected with `SS-HOOK-1006`. The patch-free mode is designed and tested against FreePBX 16/17 sources and the generated dialplan format; the full PBX lab matrix (fresh install, upgrade, each call type with stereo output) is listed in `TESTING.md` §7 and must pass before it becomes the default.
+
+The watchdog (`Engine\CorePatch`, reported as `SS-HOOK-1005`) understands the mode: in `dialplan` it requires the generated hook and an unpatched core file, in `patch` it requires the verified patch, in `off` it reports the deliberate disabled state instead of drift. The MixMonitor globals block stays required in `patch`/`dialplan` and is removed in `off`.
+
 The installer sets executable permissions on all bundled encoder directories, including GSM, in both the FreePBX module tree and the deployed runtime tree. Import validation also repairs a missing executable bit when permitted and checks the deployed runtime encoder as a fallback.
 
 SQLite persistence uses legacy-compatible `INSERT OR IGNORE` plus `UPDATE` transactions rather than UPSERT syntax, so FreePBX distributions with older SQLite libraries can record state and queue jobs. Existing stereo recordings that stopped immediately after `Starting upload` remain in the monitor tree and are recovered by the first sweep after upgrade. Metadata for older inbound sidecars is completed from the stable FreePBX recording filename when destination or direction was not recorded.

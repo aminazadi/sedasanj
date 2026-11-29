@@ -270,14 +270,41 @@ ARTICLES = [
     ),
     (
         "ss-hook-1005",
-        "تغییر callrecording توسط FreePBX و توقف هوک",
+        "هوک ضبط تماس از کار افتاده است",
         ["SS-HOOK-1005"],
         body(
-            "ضبط‌های جدید دیگر به صداسنج نمی‌رسند و در صفحهٔ سلامت patch «missing» است.",
-            "ماژول callrecording به‌روز شده و patch ما پاک شده است.",
-            ["دستور activate.sh را دوباره به‌عنوان root اجرا کنید."],
-            "در تب Health & Dependencies همه‌چیز سبز است.",
-            "پس از هر به‌روزرسانی FreePBX این دستور را اجرا کنید.",
+            "تماس‌های جدید دیگر به صداسنج نمی‌رسند و در صفحهٔ سلامت، ردیف «Recording hook» با "
+            "کد SS-HOOK-1005 قرمز است. در حالت patch پیام «missing» و در حالت dialplan پیام "
+            "«not found in extensions_additional.conf» دیده می‌شود.",
+            "یا ماژول callrecording به‌روز شده و patch ما را پاک کرده است، یا فایل تولیدشدهٔ "
+            "extensions_additional.conf با hook_mode فعلی هم‌خوان نیست (مثلاً بعد از تغییر "
+            "حالت، fwconsole reload اجرا نشده یا dialplan با فایل قدیمی بازنویسی شده است).",
+            [
+                "حالت فعلی را ببینید: php /var/www/html/admin/modules/recuploader/hook-mode.php status",
+                "اگر mode=patch است، دستور root activation را دوباره اجرا کنید: bash /var/www/html/admin/modules/recuploader/activate.sh",
+                "اگر mode=dialplan است، ابتدا fwconsole reload را به‌عنوان root اجرا کنید و بعد از ۱۰ ثانیه وضعیت را دوباره ببینید.",
+                "اگر در حالت dialplan ماند، با php /var/www/html/admin/modules/recuploader/hook-mode.php set dialplan حالت را دوباره اعمال کنید تا dialplan بازسازی و بررسی شود.",
+                "اگر هیچ‌کدام درست نشد، موقتاً به حالت patch برگردید: php /var/www/html/admin/modules/recuploader/hook-mode.php set patch",
+            ],
+            "خروجی hook-mode.php status باید mode معتبر و dialplan=ok (یا core_patch=present در حالت patch) نشان دهد و در صفحهٔ سلامت ردیف Recording hook سبز باشد. با یک تماس آزمایشی، فایل استریو در spool ساخته و آپلود شود.",
+            "پس از هر به‌روزرسانی FreePBX یا callrecording، صفحهٔ سلامت را بررسی کنید؛ در حالت dialplan، هر بار که fwconsole reload اجرا می‌شود hook دوباره ساخته می‌شود و نیازی به patch نیست.",
+        ),
+    ),
+    (
+        "ss-hook-1006",
+        "حالت هوک ضبط نامعتبر است",
+        ["SS-HOOK-1006"],
+        body(
+            "صفحهٔ سلامت و لاگ سرویس کد SS-HOOK-1006 را نشان می‌دهند و ضبط تماس‌ها شروع نمی‌شود.",
+            "در فایل حالت هوک مقدار ناشناخته یا حالت مستندشدهٔ ami نوشته شده است. مقدارهای معتبر patch، dialplan و off هستند؛ ami هنوز پیاده‌سازی نشده است.",
+            [
+                "حالت فعلی را ببینید: php /var/www/html/admin/modules/recuploader/hook-mode.php status",
+                "یک حالت معتبر انتخاب کنید؛ برای نصب بدون patch: php /var/www/html/admin/modules/recuploader/hook-mode.php set dialplan",
+                "برای بازگشت به روش قبلی: php /var/www/html/admin/modules/recuploader/hook-mode.php set patch",
+                "اگر می‌خواهید ضبط فعلاً غیرفعال باشد: php /var/www/html/admin/modules/recuploader/hook-mode.php set off",
+            ],
+            "خروجی status باید valid=yes و یکی از modeهای patch، dialplan یا off را نشان دهد و ردیف Recording hook در صفحهٔ سلامت دیگر کد SS-HOOK-1006 نداشته باشد.",
+            "حالت را فقط با همین دستور تغییر دهید؛ ویرایش دستی فایل حالت در /var/lib/asterisk-recording-uploader/hook-mode پشتیبانی نمی‌شود.",
         ),
     ),
     (

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — AMINAZADI
+
+- Added a patch-free recording hook: `hook_mode` (`patch`, `dialplan`, `off`; default `patch`) selects between the existing callrecording patch and a BMO dialplan hook that replaces the two recording `MixMonitor` lines in the generated dialplan, so the signed `callrecording` module stays unmodified and is no longer reported as TAMPERED. Switching modes uses `hook-mode.php` and the existing checksum-verified rollback; `ami` is rejected as not implemented.
+- `hook-mode.php status|set` reads and writes the mode atomically, keeps the managed MixMonitor globals block in step (removed in `off`), and verifies the generated dialplan after a reload (`SS-HOOK-1005` on a half-applied switch).
+- The watchdog, diagnostics, `doctor` and the service start/hourly check now follow the active mode, and an unknown or `ami` mode is reported with the new `SS-HOOK-1006` instead of silently falling back. Persian help articles cover `SS-HOOK-1005` and `SS-HOOK-1006`.
+- `install.sh` reads the mode before changing anything, applies or restores the patch accordingly, keeps the globals block in sync and verifies the hook after the reload; `uninstall.sh` still restores the original `functions.inc.php` and removes the globals block.
+- Fixed the flaky `SecretBoxTest.php` tamper case (it could change only base64 padding bits) and `SecretBox::load()` trimming a raw key whose first or last byte was whitespace or NUL, which made a valid key fail with `SS-CFG-1005`; raw 32-byte keys are now used verbatim.
+
 ## 1.5.6 — AMINAZADI
 
 - Added installation identity to extension sync and separated answered CDR endpoints from dialed numbers.
