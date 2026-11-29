@@ -200,11 +200,11 @@ class Config
                 if ($encoded === '') {
                     continue;
                 }
-                $decoded = base64_decode((string) $encoded, true);
-                if ($decoded === false) {
-                    throw new ConfigError("{$section}.{$encodedKey} is not valid base64");
+                try {
+                    $cfg[$section][$key] = SecretBox::decodeValue((string) $encoded);
+                } catch (SecretBoxError $exc) {
+                    throw new ConfigError("{$section}.{$encodedKey}: " . $exc->getMessage());
                 }
-                $cfg[$section][$key] = $decoded;
             }
         }
         if (!in_array($cfg['upload']['format'], ['wav', 'gzip', 'zip'], true)) {

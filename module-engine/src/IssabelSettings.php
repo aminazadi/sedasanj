@@ -13,6 +13,11 @@ class IssabelSettings
 
     public static function write(array $cfg, string $path): void
     {
+        try {
+            $box = SecretBox::load(true);
+        } catch (SecretBoxError $exc) {
+            throw new \RuntimeException('SS-CFG-1005', 0, $exc);
+        }
         $ini = '';
         foreach ($cfg as $section => $values) {
             if (!isset(Config::DEFAULTS[$section]) || !is_array($values)) {
@@ -23,10 +28,11 @@ class IssabelSettings
                 if (!array_key_exists($key, Config::DEFAULTS[$section]) || !is_scalar($value)) {
                     throw new \RuntimeException('SS-CFG-1003');
                 }
-                // Encode strings to prevent INI interpolation, quoting and newline ambiguity.
+                // Seal strings so a copied config.ini does not reveal the API key, the
+                // archive password or local paths; the key lives outside this file.
                 if (is_string($value)) {
                     if (strlen($value) > 8192 || strpos($value, "\0") !== false) { throw new \RuntimeException('SS-CFG-1003'); }
-                    $ini .= $key . '_b64 = "' . base64_encode($value) . "\"\n";
+                    $ini .= $key . '_b64 = "' . $box->seal($value) . "\"\n";
                 } else {
                     $ini .= $key . ' = ' . (is_bool($value) ? ($value ? 'true' : 'false') : (string) $value) . "\n";
                 }

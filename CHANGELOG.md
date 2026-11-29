@@ -2,6 +2,8 @@
 
 ## 2026-11-29 — AMINAZADI
 
+- Encrypted the secrets in `config.ini`: `SecretBox` seals every string setting with AES-256-GCM using a 32-byte key outside the file (`/var/lib/asterisk-recording-uploader/config.key`, mode 0600, created by the first settings save), and the loader still accepts legacy base64 values so an upgrade needs no migration; a missing or mismatched key fails with the new `SS-CFG-1005` instead of silently returning empty settings. Tests: `SecretBoxTest.php` (round trip, tamper, wrong key, legacy base64, key file mode, missing key) passes with the whole module suite on PHP 7.4 and 8.2. Not run on a FreePBX install; not deployed.
+
 - Pinned the vendored engine binaries by SHA-256: `freepbx-module/assets/vendor-binaries.sha256` lists the x86_64/aarch64 `7zip` and `ffmpeg` builds and the x86_64 `gsm` encoder, and the new `scripts/verify-vendor-binaries.sh` runs inside the release build and refuses to package a binary whose hash differs, so a re-downloaded or tampered upstream build needs a reviewed manifest change (`?` marks optional entries such as the aarch64 gsm encoder). Verified with a full build from the 1.5.6 release binaries and with a corrupted binary that produced no artifact; the aarch64 gsm encoder is not present in 1.5.6 and is therefore unpinned.
 
 - Refused to package an unsigned FreePBX release: `scripts/build-freepbx-module-release.sh` now exits when `assets/release-signing.pub` has no valid Ed25519 key (the sentinel or a malformed line) instead of warning, so an artifact that disables automatic updates cannot be published by accident; `SEDA_SANJ_ALLOW_UNSIGNED=1` builds an unpublished preview. Both branches of the gate were exercised; the full build was not run because the vendored binaries are not on this machine.

@@ -18,6 +18,7 @@ spl_autoload_register(function (string $class) {
         'Engine\\UploadError' => 'Uploader.php',
         'Engine\\StagingError' => 'Staging.php',
         'Engine\\ConfigError' => 'Config.php',
+        'Engine\\SecretBoxError' => 'SecretBox.php',
         'Engine\\ConfigProfileError' => 'ConfigProfile.php',
         'Engine\\ModuleUpdateError' => 'ModuleUpdate.php',
         'Engine\\StateStoreInterface' => 'StateStore.php',

@@ -1863,18 +1863,27 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 			}
 			return '"' . $value . '"';
 		};
+		try {
+			$box = \Engine\SecretBox::load(true);
+		} catch (\Engine\SecretBoxError $exc) {
+			$this->lastSaveError = 'Could not create or read the configuration key file.';
+			return false;
+		}
+		$seal = function ($value) use ($box) {
+			return $box->seal((string) $value);
+		};
 		$ini = "; Managed by the FreePBX Recording Uploader module.\n"
 			. "; Edit via Admin > Seda Sanj in the FreePBX GUI - manual changes\n"
 			. "; here will be overwritten the next time settings are saved.\n\n"
 			. "[general]\n"
 			. "endpoint = \"\"\n"
-			. "endpoint_b64 = " . $q(base64_encode($s['endpoint'])) . "\n"
+			. "endpoint_b64 = " . $q($seal($s['endpoint'])) . "\n"
 			. "api_key = \"\"\n"
-			. "api_key_b64 = " . $q(base64_encode($s['api_key'])) . "\n"
+			. "api_key_b64 = " . $q($seal($s['api_key'])) . "\n"
 			. "auth_header = " . $q($s['auth_header']) . "\n"
 			. "auth_scheme = " . $q($s['auth_scheme']) . "\n"
 			. "archive_password = \"\"\n"
-			. "archive_password_b64 = " . $q(base64_encode($s['archive_password'])) . "\n"
+			. "archive_password_b64 = " . $q($seal($s['archive_password'])) . "\n"
 			. "verify_tls = {$verifyTls}\n"
 			. "timeout_seconds = {$s['timeout_seconds']}\n"
 			. "immediate_retries = {$s['immediate_retries']}\n\n"
@@ -1889,22 +1898,22 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 			. "[post_upload]\n"
 			. "on_success = {$s['on_success']}\n"
 			. "move_dir = \"\"\n"
-			. "move_dir_b64 = " . $q(base64_encode($s['move_dir'])) . "\n\n"
+			. "move_dir_b64 = " . $q($seal($s['move_dir'])) . "\n\n"
 			. "[archive]\n"
 			. "format = " . $q($s['archive_format']) . "\n\n"
 			. "[watcher]\n"
 			. "watch_dir = \"\"\n"
-			. "watch_dir_b64 = " . $q(base64_encode($s['watch_dir'])) . "\n"
+			. "watch_dir_b64 = " . $q($seal($s['watch_dir'])) . "\n"
 			. "filename_pattern = \"\"\n"
-			. "filename_pattern_b64 = " . $q(base64_encode($s['filename_pattern'])) . "\n"
+			. "filename_pattern_b64 = " . $q($seal($s['filename_pattern'])) . "\n"
 			. "state_file = " . self::STATE_DIR . "/watcher_state.json\n"
 			. "min_file_age_seconds = {$s['min_file_age_seconds']}\n\n"
 			. "[voicemail]\n"
 			. "enabled = " . (($s['voicemail_enabled'] ?? '0') === '1' ? 'true' : 'false') . "\n"
 			. "spool_dir = \"\"\n"
-			. "spool_dir_b64 = " . $q(base64_encode($s['voicemail_spool_dir'])) . "\n"
+			. "spool_dir_b64 = " . $q($seal($s['voicemail_spool_dir'])) . "\n"
 			. "folders = \"\"\n"
-			. "folders_b64 = " . $q(base64_encode($s['voicemail_folders'])) . "\n"
+			. "folders_b64 = " . $q($seal($s['voicemail_folders'])) . "\n"
 			. "mailbox_filter = " . $q($s['voicemail_mailbox_filter']) . "\n"
 			. "backfill = " . (($s['voicemail_backfill'] ?? '0') === '1' ? 'true' : 'false') . "\n"
 			. "sweep_interval_seconds = " . (int) $s['voicemail_sweep_interval_seconds'] . "\n"
@@ -1930,7 +1939,7 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 			. "stale_processing_seconds = {$s['stale_processing_seconds']}\n"
 			. "recursive_scan = true\n"
 			. "exclude_patterns = \"\"\n"
-			. "exclude_patterns_b64 = " . $q(base64_encode($s['exclude_patterns'])) . "\n"
+			. "exclude_patterns_b64 = " . $q($seal($s['exclude_patterns'])) . "\n"
 			. "retention_days = {$s['retention_days']}\n\n"
 			. "[logging]\n"
 			. "log_file = " . self::LOG_DIR . "/uploader.log\n"
