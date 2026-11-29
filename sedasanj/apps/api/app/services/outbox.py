@@ -120,11 +120,11 @@ async def stage_job(
         retranscription=retranscription,
     )
     payload["tenant_id"] = str(tenant_id)
-    if kind == "asr":
-        try:
-            payload["request_id"] = str(UUID(request_id_var.get() or ""))
-        except ValueError:
-            payload["request_id"] = str(call_id)
+    try:
+        # Every worker log line and alert can then point back at the request that staged it.
+        payload["request_id"] = str(UUID(request_id_var.get() or ""))
+    except ValueError:
+        payload["request_id"] = str(call_id)
     return await stage(
         session,
         tenant_id=tenant_id,
