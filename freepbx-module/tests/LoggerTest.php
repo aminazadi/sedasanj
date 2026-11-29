@@ -22,6 +22,15 @@ foreach (['sk_live_supersecretvalue123', 'abcdefgh12345678', '09121234567', 'hun
 }
 if (!preg_match('/\] ERROR aru\.test: Upload failed.* \| code=SS-UPL-0401 src=\*{8}567 http_status=401 /', $out)) { $fail("format: $out"); }
 if (substr_count($out, "\n") !== 2) { $fail('control characters were not neutralised'); }
+
+// Phone numbers: structured keys get last-3 masking, free text and the new phone-ish keys
+// must not leak the full number.
+$log->info('callback for +989121234567 failed', ['phone' => '09121234567', 'mobile' => '0912 123 4567']);
+$out = file_get_contents($file);
+if (strpos($out, '09121234567') !== false || strpos($out, '0912 123 4567') !== false) { $fail('phone leaked'); }
+if (strpos($out, '9121234567') !== false) { $fail('free-text phone leaked'); }
+if (strpos($out, '[REDACTED_PHONE]') === false) { $fail('free-text phone was not masked'); }
+if (!preg_match('/phone=\*{8}567/', $out) || !preg_match('/mobile=\*{8}567/', $out)) { $fail("phone keys: $out"); }
 if (!preg_match('/\]\s+(DEBUG|INFO|WARNING|ERROR)\s/', $out)) { $fail('viewer regex'); }
 if (substr(sprintf('%o', fileperms($file)), -4) !== '0640') { $fail('log file mode'); }
 

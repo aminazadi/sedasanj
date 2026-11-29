@@ -26,7 +26,10 @@ class Logger
     const MAX_BYTES = 10 * 1024 * 1024;
     const KEEP_FILES = 5;
     const MAX_VALUE_LENGTH = 300;
-    const NUMBER_KEYS = ['src', 'dst', 'caller', 'dialed', 'number', 'from', 'to', 'cid'];
+    const NUMBER_KEYS = ['src', 'dst', 'caller', 'dialed', 'number', 'from', 'to', 'cid',
+        'phone', 'mobile', 'msisdn', 'callerid', 'ani', 'dnis'];
+    /** Iranian mobile numbers in free text; structured number keys are masked separately. */
+    const PHONE_PATTERN = '/(?<!\d)(?:\+?98|0098|98|0)?9\d{9}(?!\d)/';
 
     private string $name;
     private int $level;
@@ -88,6 +91,12 @@ class Logger
         return str_repeat('*', strlen($digits) - 3) . substr($digits, -3);
     }
 
+    /** Replaces phone numbers embedded in free text; structured keys use maskNumber(). */
+    public static function maskPhones(string $text): string
+    {
+        return preg_replace(self::PHONE_PATTERN, '[REDACTED_PHONE]', $text) ?? $text;
+    }
+
     private function formatContext(array $ctx): string
     {
         $parts = [];
@@ -107,6 +116,8 @@ class Logger
             }
             if ($this->maskNumbers && in_array(strtolower($key), self::NUMBER_KEYS, true)) {
                 $text = self::maskNumber($text);
+            } elseif ($this->maskNumbers) {
+                $text = self::maskPhones($text);
             }
             if (strlen($text) > self::MAX_VALUE_LENGTH) {
                 $text = substr($text, 0, self::MAX_VALUE_LENGTH) . '...';
@@ -149,7 +160,11 @@ class Logger
         if (self::LEVELS[$level] < $this->level) {
             return;
         }
-        $message = self::redact($message, $this->secrets) . $this->formatContext($ctx);
+        $redacted = self::redact($message, $this->secrets);
+        if ($this->maskNumbers) {
+            $redacted = self::maskPhones($redacted);
+        }
+        $message = $redacted . $this->formatContext($ctx);
         $line = sprintf('%s [%d] %s %s: %s', date('Y-m-d H:i:sO'), getmypid(), $level, $this->name, $message);
 
         $wrote = false;

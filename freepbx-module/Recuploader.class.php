@@ -1740,7 +1740,15 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 	}
 
 	protected function safeError($message) {
-		return preg_replace('/sk_live_[A-Za-z0-9_\-]+/', '[REDACTED]', (string) $message);
+		// Engine logs already redact, but a server response or exception can echo credentials or
+		// a phone number straight into the admin page and the FreePBX log; scrub both here.
+		$message = (string) $message;
+		$message = preg_replace('/sk_(?:live|test)_[A-Za-z0-9_\-]+/', '[REDACTED]', $message);
+		$message = preg_replace('/(Authorization|X-API-Key|X-CBI-Archive-Password)\s*[:=]\s*[^\r\n"\'&]+/i', '$1: [REDACTED]', $message);
+		$message = preg_replace('/\bBearer\s+[A-Za-z0-9._~+\/=\-]{8,}/i', 'Bearer [REDACTED]', $message);
+		$message = preg_replace('/([?&](?:api_key|apikey|token|password|secret)=)[^&\s]+/i', '$1[REDACTED]', $message);
+		$message = preg_replace('/(?<!\d)(?:\+?98|0098|98|0)?9\d{9}(?!\d)/', '[REDACTED_PHONE]', $message);
+		return $message;
 	}
 
 	/* ------------------------------------------------------------------ *

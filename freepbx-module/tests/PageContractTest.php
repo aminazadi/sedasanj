@@ -30,4 +30,11 @@ if ($pageSteps !== preg_split('/\\s+/', trim($steps[1]))) {
     throw new RuntimeException('Update steps differ between the helper (' . $steps[1] . ') and the page (' . implode(' ', $pageSteps) . ').');
 }
 
+// Errors shown on the page must not echo credentials or phone numbers.
+foreach (array('sk_(?:live|test)_', 'Bearer', 'X-CBI-Archive-Password', '[REDACTED_PHONE]') as $marker) {
+    if (strpos($class, $marker) === false) {
+        throw new RuntimeException("safeError is missing redaction for {$marker}.");
+    }
+}
+
 echo "FreePBX page contract passed.\n";

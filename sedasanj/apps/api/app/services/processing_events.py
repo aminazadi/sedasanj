@@ -17,6 +17,9 @@ _SECRET_PATTERNS = (
     re.compile(r"(sk_(?:live|test)_)[A-Za-z0-9_-]+"),
 )
 
+# Iranian mobile numbers; a caller ID or a support note should never persist in a pipeline event.
+_PHONE_PATTERN = re.compile(r"(?<!\d)(?:\+?98|0098|98|0)?9\d{9}(?!\d)")
+
 
 def sanitize_detail(value: str | None, *, limit: int = 2000) -> str | None:
     if not value:
@@ -24,6 +27,7 @@ def sanitize_detail(value: str | None, *, limit: int = 2000) -> str | None:
     sanitized = value.replace("\x00", " ")
     for pattern in _SECRET_PATTERNS:
         sanitized = pattern.sub(r"\1[REDACTED]", sanitized)
+    sanitized = _PHONE_PATTERN.sub("[REDACTED_PHONE]", sanitized)
     return sanitized[:limit]
 
 

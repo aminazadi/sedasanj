@@ -57,3 +57,19 @@ def test_sanitize_detail_removes_nuls_and_applies_public_limit() -> None:
 
     assert sanitized == "failure detailxxxxxx"
     assert len(sanitized) == 20
+
+
+def test_sanitize_detail_masks_iranian_mobile_numbers() -> None:
+    detail = "caller 09121234567 and +989121234567 and 9121234567 failed"
+
+    sanitized = sanitize_detail(detail)
+
+    assert sanitized == "caller [REDACTED_PHONE] and [REDACTED_PHONE] and [REDACTED_PHONE] failed"
+
+
+def test_sanitize_detail_keeps_short_numbers_and_ids() -> None:
+    detail = "uniqueid=1730123456789 attempt 3"
+
+    sanitized = sanitize_detail(detail)
+
+    assert sanitized == detail
