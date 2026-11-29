@@ -2,6 +2,8 @@
 
 ## 2026-11-29 — AMINAZADI
 
+- Refused to package an unsigned FreePBX release: `scripts/build-freepbx-module-release.sh` now exits when `assets/release-signing.pub` has no valid Ed25519 key (the sentinel or a malformed line) instead of warning, so an artifact that disables automatic updates cannot be published by accident; `SEDA_SANJ_ALLOW_UNSIGNED=1` builds an unpublished preview. Both branches of the gate were exercised; the full build was not run because the vendored binaries are not on this machine.
+
 - Fixed the post-record hook dying with an uncatchable fatal on a very long call: `bin/mix-stereo.php` merges both legs in memory (two full reads plus the interleaved result) under a 768M limit, so a recording whose legs exceed ~128 MiB reached the PHP memory limit inside `Wav::read()` and the call was lost with no error code. The hook now checks the combined leg size first (`SEDA_SANJ_MAX_MERGE_BYTES`, default 134217728) and takes the existing mono fallback with `SS-HOOK-1003`, which still uploads the recording. Test: `MixStereoMemoryCapTest.php`.
 
 ## 2026-11-28 — AMINAZADI

@@ -1,5 +1,6 @@
 # Seda Sanj release signing public key (Ed25519, raw 32 bytes, base64).
 # This is the key the API signs releases with (MODULE_RELEASE_SIGNING_KEY).
-# To publish unsigned builds on purpose, use REPLACE_WITH_BASE64_ED25519_PUBLIC_KEY here;
-# the release build then warns and every PBX keeps automatic updates disabled.
+# To build an unpublished preview without a key, use REPLACE_WITH_BASE64_ED25519_PUBLIC_KEY here
+# and set SEDA_SANJ_ALLOW_UNSIGNED=1; the release build otherwise refuses and every PBX keeps
+# automatic updates disabled.
 Nd0s4ZehQ0vcvWfskWXCy8u3/gDBAYwtnNGsNKjOXQo=

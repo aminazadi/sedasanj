@@ -29,9 +29,10 @@ if [ "${SEDA_SANJ_SKIP_TESTS:-0}" != 1 ]; then
 fi
 
 # A release is signed by the API when it is uploaded, which replaces this file with the real
-# public key; the build only ships whatever is checked in. Warn when that file carries no usable
-# Ed25519 key (the REPLACE_WITH_ sentinel, or a malformed line), because every server running
-# this build then refuses automatic updates.
+# public key; the build only ships whatever is checked in. Refuse to build when that file carries
+# no usable Ed25519 key (the REPLACE_WITH_ sentinel, or a malformed line), because every server
+# running the artifact then refuses automatic updates. Set SEDA_SANJ_ALLOW_UNSIGNED=1 only for a
+# local preview build that must not be published.
 if ! PYTHONPATH= python3 - "$MODULE/assets/release-signing.pub" <<'PY'
 import base64, sys
 try:
@@ -42,8 +43,15 @@ except (OSError, ValueError):
 sys.exit(0 if 1 <= len(keys) <= 3 and all(len(k) == 32 for k in keys) else 1)
 PY
 then
-  echo "WARNING: assets/release-signing.pub has no valid Ed25519 public key - automatic updates" >&2
-  echo "         will be disabled on servers running this build (see README.md)." >&2
+  if [ "${SEDA_SANJ_ALLOW_UNSIGNED:-0}" = 1 ]; then
+    echo "WARNING: assets/release-signing.pub has no valid Ed25519 public key; building an" >&2
+    echo "         unsigned preview because SEDA_SANJ_ALLOW_UNSIGNED=1." >&2
+  else
+    echo "ERROR: assets/release-signing.pub has no valid Ed25519 public key; every server" >&2
+    echo "       running this build would refuse automatic updates. Put the real public key" >&2
+    echo "       there, or set SEDA_SANJ_ALLOW_UNSIGNED=1 for an unpublished preview." >&2
+    exit 1
+  fi
 fi
 
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/sedasanj-build.XXXXXXXX")

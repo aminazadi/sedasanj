@@ -111,7 +111,7 @@ tail -c 32 release-signing.der | base64
 openssl pkey -inform DER -in release-signing.der -pubout -outform DER | tail -c 32 | base64
 ```
 
-The first base64 value (the 32-byte private seed) goes only into the API's `MODULE_RELEASE_SIGNING_KEY` environment variable; the second (the public key) is the single data line in `assets/release-signing.pub`, which must match that seed. Delete `release-signing.der` once both are stored safely. A file with no valid 32-byte key, or with the `REPLACE_WITH_BASE64_ED25519_PUBLIC_KEY` sentinel, disables automatic updates, and the release build warns about it.
+The first base64 value (the 32-byte private seed) goes only into the API's `MODULE_RELEASE_SIGNING_KEY` environment variable; the second (the public key) is the single data line in `assets/release-signing.pub`, which must match that seed. Delete `release-signing.der` once both are stored safely. A file with no valid 32-byte key, or with the `REPLACE_WITH_BASE64_ED25519_PUBLIC_KEY` sentinel, disables automatic updates, and the release build refuses to package that artifact unless `SEDA_SANJ_ALLOW_UNSIGNED=1` is set for a local preview.
 
 ## Transport and local archive
 
