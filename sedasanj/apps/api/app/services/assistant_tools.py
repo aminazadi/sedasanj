@@ -219,7 +219,10 @@ def _base_calls(ctx: ToolContext) -> Any:
 
 
 async def _hide_internal(ctx: ToolContext, direction: str | None) -> bool:
-    """Analytics are customer metrics: skip internal calls unless asked or opted in via KPI settings."""
+    """Analytics are customer metrics: skip internal calls unless asked or opted in.
+
+    KPI settings can opt them in.
+    """
     if direction:
         return False
     assert ctx.principal.tenant_id is not None
@@ -1044,7 +1047,10 @@ TOOLS = (
     ToolDefinition(
         "visualize_statistics",
         "ترسیم نمودار آماری",
-        "Create exact, access-controlled charts. Choose up to four suitable types from bar, horizontal_bar, line, area, pie, donut, radar, radial_bar, scatter, composed, treemap, and funnel. Use call_trend for time-based charts, call_status for distributions, and operator_performance for comparisons.",
+        "Create exact, access-controlled charts. Choose up to four suitable types from "
+        "bar, horizontal_bar, line, area, pie, donut, radar, radial_bar, scatter, "
+        "composed, treemap, and funnel. Use call_trend for time-based charts, "
+        "call_status for distributions, and operator_performance for comparisons.",
         VisualizeStatisticsArguments,
         _visualize_statistics,
     ),

@@ -380,7 +380,8 @@ async def export_calls(
     if len(rows) > call_export.MAX_ROWS:
         raise ApiError(
             "export_too_large",
-            f"تعداد تماس‌ها از {call_export.MAX_ROWS} بیشتر است؛ بازهٔ تاریخ یا فیلترها را محدودتر کنید",
+            f"تعداد تماس‌ها از {call_export.MAX_ROWS} بیشتر است؛ "
+            "بازهٔ تاریخ یا فیلترها را محدودتر کنید",
         )
     names = await contacts.names_for_numbers(
         session,

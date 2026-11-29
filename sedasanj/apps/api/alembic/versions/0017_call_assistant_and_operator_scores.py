@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """Add tenant call assistant and operator scoring records.
 
 Revision ID: 0017_call_assistant_and_operator_scores

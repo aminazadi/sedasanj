@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """Add immutable ASR transcript revisions.
 
 Revision ID: 0040_asr_transcript_revisions

@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """Add assistant tool executions and durable knowledge retry metadata.
 
 Revision ID: 0030_assistant_tool_agent

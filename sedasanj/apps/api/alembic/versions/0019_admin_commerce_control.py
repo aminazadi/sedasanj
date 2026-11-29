@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """Add controlled commerce administration and refunds.
 
 Revision ID: 0019_admin_commerce_control

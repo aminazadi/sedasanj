@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """Add voicemail call metadata and classification.
 
 Revision ID: 0047_voicemail_calls

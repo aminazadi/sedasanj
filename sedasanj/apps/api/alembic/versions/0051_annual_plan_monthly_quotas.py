@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """Publish annual plan pricing and prepare plan controlled monthly usage."""
 
 from alembic import op

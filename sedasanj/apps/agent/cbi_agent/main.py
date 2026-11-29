@@ -50,7 +50,8 @@ def _pending_from_event(config: AgentConfig, event: dict[str, str], wav: Path) -
     return PendingCall(
         asterisk_uniqueid=event.get("Uniqueid", ""),
         wav_path=str(wav),
-        # The ingest API needs digits; "unknown"/"s"/"h" would be rejected for good, so use a neutral "0".
+        # The ingest API needs digits; "unknown"/"s"/"h" would be rejected for good,
+        # so use a neutral "0".
         caller_number=_digits_or_zero(event.get("CallerIDNum", "")),
         dialed_number=_digits_or_zero(event.get("Exten") or event.get("ConnectedLineNum", "")),
         started_at=rfc3339(started),

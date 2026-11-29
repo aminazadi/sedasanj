@@ -352,7 +352,8 @@ class Call(Base):
     __table_args__ = (
         UniqueConstraint("tenant_id", "asterisk_uniqueid", name="calls_tenant_uniqueid_key"),
         CheckConstraint(
-            "call_type IN ('answered','no_answer','busy','congestion','failed','canceled','voicemail')",
+            "call_type IN ('answered','no_answer','busy','congestion','failed',"
+            "'canceled','voicemail')",
             name="calls_call_type_check",
         ),
         CheckConstraint(
@@ -1300,7 +1301,8 @@ class OrganizationMemory(Base):
 
     __table_args__ = (
         CheckConstraint(
-            "category IN ('organization_profile','products_services','terminology','policies','analysis_rules','freeform')",
+            "category IN ('organization_profile','products_services','terminology',"
+            "'policies','analysis_rules','freeform')",
             name="organization_memories_category_check",
         ),
         CheckConstraint(
@@ -3468,7 +3470,10 @@ class ScheduledReport(Base):
             "schedule_mode IN ('interval','fixed')", name="scheduled_reports_mode_check"
         ),
         CheckConstraint(
-            "(schedule_mode = 'interval' AND interval_hours IS NOT NULL AND interval_hours BETWEEN 1 AND 8760 AND cardinality(fixed_hours) = 0) OR (schedule_mode = 'fixed' AND interval_hours IS NULL AND cardinality(fixed_hours) BETWEEN 1 AND 24 AND 0 <= ALL(fixed_hours) AND 23 >= ALL(fixed_hours))",
+            "(schedule_mode = 'interval' AND interval_hours IS NOT NULL AND interval_hours "
+            "BETWEEN 1 AND 8760 AND cardinality(fixed_hours) = 0) OR (schedule_mode = "
+            "'fixed' AND interval_hours IS NULL AND cardinality(fixed_hours) BETWEEN 1 "
+            "AND 24 AND 0 <= ALL(fixed_hours) AND 23 >= ALL(fixed_hours))",
             name="scheduled_reports_schedule_check",
         ),
         CheckConstraint(
@@ -3542,7 +3547,8 @@ class ScheduledReportRun(Base):
         ),
         CheckConstraint("from_date < to_date", name="scheduled_report_runs_window_check"),
         CheckConstraint(
-            "attempt_count >= 0 AND max_retries BETWEEN 0 AND 3 AND retry_base_minutes BETWEEN 1 AND 60",
+            "attempt_count >= 0 AND max_retries BETWEEN 0 AND 3 AND retry_base_minutes "
+            "BETWEEN 1 AND 60",
             name="scheduled_report_runs_retry_policy_check",
         ),
         Index("idx_scheduled_report_runs_archive", "tenant_id", "created_at"),

@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """Add metadata-only missed calls.
 
 Revision ID: 0045_missed_calls

@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """Add tenant organization memory and assistant training mode.
 
 Revision ID: 0043_organization_memory

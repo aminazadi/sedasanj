@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """Add durable retry policy and attempt state to scheduled reports.
 
 Revision ID: 0052_scheduled_report_retries

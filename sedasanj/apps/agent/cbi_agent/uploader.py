@@ -84,7 +84,8 @@ def remove_source_legs(wav: Path) -> None:
         (wav.parent / f"{stem}{suffix}").unlink(missing_ok=True)
 
 
-# Server codes meaning "the key/account/format is wrong": keep the call and pause, never dead-letter.
+# Server codes meaning "the key/account/format is wrong": keep the call and pause,
+# never dead-letter.
 CONFIG_BLOCKING_CODES = frozenset(
     {
         "unauthorized",

@@ -96,7 +96,8 @@ def classify_http(status_code: int, body: str, *, kind: str) -> ProviderError | 
     if status_code in (301, 302, 307, 308):
         return ProviderError(
             f"{kind}_provider_redirect",
-            "آدرس پایه سرویس هوش مصنوعی تغییر کرده است. آدرس HTTPS را در تنظیمات مدل پنل ادمین بررسی کنید.",
+            "آدرس پایه سرویس هوش مصنوعی تغییر کرده است. آدرس HTTPS را در تنظیمات مدل "
+            "پنل ادمین بررسی کنید.",
             retryable=False,
         )
     lowered = body.lower()

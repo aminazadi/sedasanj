@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """Add plans, subscriptions, commerce, expiring credit, installations and leads.
 
 Revision ID: 0018_commerce_subscriptions

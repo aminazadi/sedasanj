@@ -2962,7 +2962,9 @@ def _gateway_view(state: gateway_settings.GatewayState) -> dict[str, Any]:
             }
             for name, label in gateway_settings.CREDENTIAL_FIELDS[state.code].items()
         ],
-        "callback_url": f"{get_settings().public_base_url.rstrip('/')}/v1/payments/{state.code}/callback",
+        "callback_url": (
+            f"{get_settings().public_base_url.rstrip('/')}/v1/payments/{state.code}/callback"
+        ),
     }
 
 
