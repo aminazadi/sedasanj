@@ -16,6 +16,16 @@ jobs:
       - name: Lint and test the FreePBX module on PHP ${{ matrix.php }}
         run: scripts/test-freepbx-module.sh ${{ matrix.php }}
 
+  issabel-module:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lint and test the Issabel module on PHP 5.6, 7.4 and 8.2
+        env:
+          # The snapshot is bind-mounted into the PHP containers; /tmp is shared on a runner.
+          SEDA_SANJ_MOUNT_ROOT: /tmp
+        run: scripts/test-issabel-module.sh
+
   api:
     runs-on: ubuntu-latest
     defaults:
