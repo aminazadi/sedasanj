@@ -417,6 +417,9 @@ async def assert_provider_host_public(raw: str) -> None:
 
     `normalize_provider_base_url` only sees literal IPs; a name like `metadata.google.internal`
     would otherwise pass the syntax check and reach the instance metadata service.
+
+    A name that does not resolve yet is accepted: split-horizon DNS may only answer from the
+    deployment network, and the admin is the only one who can set this value.
     """
     host = urlsplit(raw).hostname
     if not host:
@@ -426,13 +429,10 @@ async def assert_provider_host_public(raw: str) -> None:
     except ValueError:
         try:
             infos = await asyncio.to_thread(socket.getaddrinfo, host, None, type=socket.SOCK_STREAM)
-        except OSError as exc:
-            raise ValueError("دامنهٔ سرویس قابل resolve نیست") from exc
-        addresses = {ipaddress.ip_address(info[4][0]) for info in infos}
-        if not addresses:
-            raise ValueError("دامنهٔ سرویس قابل resolve نیست") from None
-        for address in addresses:
-            _reject_unsafe_provider_address(address)
+        except OSError:
+            return
+        for info in infos:
+            _reject_unsafe_provider_address(ipaddress.ip_address(info[4][0]))
     else:
         _reject_unsafe_provider_address(ip)
 

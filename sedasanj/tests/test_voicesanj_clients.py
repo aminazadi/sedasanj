@@ -94,6 +94,17 @@ async def test_provider_host_rejects_literal_link_local() -> None:
         await assert_provider_host_public("http://169.254.169.254")
 
 
+@pytest.mark.asyncio
+async def test_provider_host_allows_a_name_that_does_not_resolve_yet(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fake_getaddrinfo(host: str, port: object, **kwargs: object) -> list[tuple]:
+        raise socket.gaierror(socket.EAI_NONAME, "unknown host")
+
+    monkeypatch.setattr("app.services.platform.socket.getaddrinfo", fake_getaddrinfo)
+    await assert_provider_host_public("http://router.test")
+
+
 def test_build_client_points_at_voicesanj() -> None:
     client = build_client(_voicesanj_settings(voicesanj_poll_timeout_seconds=1800.0))
     assert isinstance(client, VoiceSanjChatClient)
