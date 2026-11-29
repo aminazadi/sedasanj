@@ -11,6 +11,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select, text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import operational_tenant_ids, session_scope
 from app.deps import Principal
@@ -125,8 +126,16 @@ def next_run_at(report: Any, after: datetime, timezone: str) -> datetime:
 
 
 async def create_run(
-    session, report, until, timezone, trigger, key, actor_id=None, *, from_date=None
-):
+    session: AsyncSession,
+    report: ScheduledReport,
+    until: datetime,
+    timezone: str,
+    trigger: str,
+    key: str,
+    actor_id: UUID | None = None,
+    *,
+    from_date: datetime | None = None,
+) -> ScheduledReportRun:
     memories = (
         (
             await session.execute(
@@ -189,7 +198,9 @@ async def create_run(
     return run
 
 
-async def _record_failure(session, run, exc: Exception, now: datetime) -> bool:
+async def _record_failure(
+    session: AsyncSession, run: ScheduledReportRun, exc: BaseException, now: datetime
+) -> bool:
     usage = await session.get(AssistantUsage, run.usage_id) if run.usage_id else None
     if usage is not None and usage.status == "reserved":
         usage.status = "failed"
@@ -290,6 +301,8 @@ async def schedule_due_reports() -> int:
                     if active:
                         continue
                     scheduled = report.next_run_at
+                    if scheduled is None:
+                        continue
                     await create_run(
                         session,
                         report,
@@ -299,6 +312,7 @@ async def schedule_due_reports() -> int:
                         f"scheduled:{scheduled.isoformat()}",
                     )
                     if report.schedule_mode == "interval":
+                        assert report.interval_hours is not None
                         interval = timedelta(hours=report.interval_hours)
                         report.next_run_at = scheduled + interval * (
                             (now - scheduled) // interval + 1
@@ -315,13 +329,13 @@ async def schedule_due_reports() -> int:
     return count
 
 
-async def _tool(principal, name, arguments):
+async def _tool(principal: Principal, name: str, arguments: dict[str, Any]) -> Any:
     async with session_scope(principal.tenant_id) as session:
         context = assistant_tools.ToolContext(session, principal, None)
         return (await assistant_tools.execute(name, arguments, context))[0]
 
 
-async def generate_scheduled_report(ctx: dict, payload: dict) -> str:
+async def generate_scheduled_report(ctx: dict[str, Any], payload: dict[str, Any]) -> str:
     set_ai_feature("scheduled_report")
     tenant_id, run_id = UUID(payload["tenant_id"]), UUID(payload["run_id"])
     log_context(tenant_id=str(tenant_id))
@@ -408,7 +422,7 @@ async def generate_scheduled_report(ctx: dict, payload: dict) -> str:
             "from_date": start.isoformat(),
             "to_date": (end - timedelta(microseconds=1)).isoformat(),
         }
-        coverage = {}
+        coverage: dict[str, Any] = {}
         async with session_scope(tenant_id) as session:
             coverage["calls"] = (
                 await session.execute(
@@ -478,7 +492,9 @@ async def generate_scheduled_report(ctx: dict, payload: dict) -> str:
         )
         memories = snapshot["memory_snapshot"]
         # Process every active memory in bounded batches instead of silently truncating it.
-        blocks, batch, used = [], [], 0
+        blocks: list[list[Any]] = []
+        batch: list[Any] = []
+        used = 0
         for memory in memories:
             encoded = json.dumps(memory, ensure_ascii=False)
             if batch and used + len(encoded) > 16000:
@@ -604,8 +620,9 @@ async def generate_scheduled_report(ctx: dict, payload: dict) -> str:
                 )
                 row.status, row.completed_at = "succeeded", datetime.now(UTC)
                 row.next_attempt_at = None
-                usage = await session.get(AssistantUsage, usage_id)
-                usage.status, usage.model = "succeeded", model
+                usage_row = await session.get(AssistantUsage, usage_id)
+                if usage_row is not None:
+                    usage_row.status, usage_row.model = "succeeded", model
                 if row.trigger == "scheduled":
                     report = (
                         await session.execute(
@@ -642,9 +659,9 @@ async def generate_scheduled_report(ctx: dict, payload: dict) -> str:
             if row and row.status == "running" and row.attempt_count == attempt_number:
                 retry_scheduled = await _record_failure(session, row, exc, datetime.now(UTC))
             elif usage_id:
-                usage = await session.get(AssistantUsage, usage_id)
-                if usage and usage.status == "reserved":
-                    usage.status = "failed"
+                usage_row = await session.get(AssistantUsage, usage_id)
+                if usage_row and usage_row.status == "reserved":
+                    usage_row.status = "failed"
             superseded = row is not None and row.attempt_count != attempt_number
         scheduled_report_attempts_total.labels(result="failed").inc()
         if isinstance(exc, asyncio.CancelledError):

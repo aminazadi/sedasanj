@@ -1,16 +1,17 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
-from app.deps import OrgAdminDep, TenantSession, client_ip
+from app.deps import OrgAdminDep, Principal, TenantSession, client_ip
 from app.errors import ApiError
 from app.models import ScheduledReport, ScheduledReportRun, Tenant
 from app.schemas import DocumentEdit
@@ -76,17 +77,17 @@ class RunSummary(BaseModel):
     attempt_count: int
     max_retries: int
     next_attempt_at: datetime | None
-    coverage: dict = Field(default_factory=dict)
+    coverage: dict[str, Any] = Field(default_factory=dict)
 
 
 class RunOut(RunSummary):
     instructions: str
     timezone: str
     content: str | None
-    charts: list[dict] = Field(default_factory=list)
-    sources: list[dict]
-    coverage: dict
-    memory_snapshot: list[dict]
+    charts: list[dict[str, Any]] = Field(default_factory=list)
+    sources: list[dict[str, Any]]
+    coverage: dict[str, Any]
+    memory_snapshot: list[dict[str, Any]]
     model: str | None
     started_at: datetime | None
     completed_at: datetime | None
@@ -101,7 +102,24 @@ class RunRequest(BaseModel):
     idempotency_key: UUID
 
 
-async def get_report(session, tenant_id: UUID, report_id: UUID, *, lock=False):
+
+def _tenant_id(principal: Principal) -> UUID:
+    tenant_id = principal.tenant_id
+    if tenant_id is None:
+        raise ApiError("forbidden", "این حساب به هیچ سازمانی متصل نیست.")
+    return tenant_id
+
+
+async def _tenant_or_404(session: AsyncSession, tenant_id: UUID) -> Tenant:
+    tenant = await session.get(Tenant, tenant_id)
+    if tenant is None:
+        raise ApiError("not_found", "سازمان پیدا نشد.")
+    return tenant
+
+
+async def get_report(
+    session: AsyncSession, tenant_id: UUID, report_id: UUID, *, lock: bool = False
+) -> ScheduledReport:
     query = select(ScheduledReport).where(
         ScheduledReport.id == report_id, ScheduledReport.tenant_id == tenant_id
     )
@@ -113,7 +131,9 @@ async def get_report(session, tenant_id: UUID, report_id: UUID, *, lock=False):
     return row
 
 
-async def load_run(session, tenant_id: UUID, run_id: UUID, *, lock=False) -> ScheduledReportRun:
+async def load_run(
+    session: AsyncSession, tenant_id: UUID, run_id: UUID, *, lock: bool = False
+) -> ScheduledReportRun:
     query = select(ScheduledReportRun).where(
         ScheduledReportRun.id == run_id, ScheduledReportRun.tenant_id == tenant_id
     )
@@ -126,26 +146,27 @@ async def load_run(session, tenant_id: UUID, run_id: UUID, *, lock=False) -> Sch
 
 
 @router.get("", response_model=list[ReportOut])
-async def list_reports(principal: OrgAdminDep, session: TenantSession, archived: bool = False):
-    query = select(ScheduledReport).where(ScheduledReport.tenant_id == principal.tenant_id)
+async def list_reports(
+    principal: OrgAdminDep, session: TenantSession, archived: bool = False
+) -> list[ScheduledReport]:
+    query = select(ScheduledReport).where(ScheduledReport.tenant_id == _tenant_id(principal))
     query = query.where(
         ScheduledReport.archived_at.is_not(None)
         if archived
         else ScheduledReport.archived_at.is_(None)
     )
-    return (
-        (await session.execute(query.order_by(ScheduledReport.created_at.desc()))).scalars().all()
-    )
+    rows = (await session.execute(query.order_by(ScheduledReport.created_at.desc()))).scalars()
+    return list(rows.all())
 
 
 @router.post("", response_model=ReportOut, status_code=201)
 async def add_report(
     payload: ReportInput, request: Request, principal: OrgAdminDep, session: TenantSession
-):
+) -> ScheduledReport:
     now = datetime.now(UTC)
-    tenant = await session.get(Tenant, principal.tenant_id)
+    tenant = await _tenant_or_404(session, _tenant_id(principal))
     row = ScheduledReport(
-        tenant_id=principal.tenant_id,
+        tenant_id=_tenant_id(principal),
         created_by=principal.id,
         window_start=now,
         **payload.model_dump(),
@@ -157,7 +178,7 @@ async def add_report(
         session,
         actor_type="user",
         actor_id=principal.id,
-        tenant_id=principal.tenant_id,
+        tenant_id=_tenant_id(principal),
         action="scheduled_report.create",
         payload={"report_id": str(row.id)},
         ip=client_ip(request),
@@ -172,8 +193,8 @@ async def edit_report(
     request: Request,
     principal: OrgAdminDep,
     session: TenantSession,
-):
-    row = await get_report(session, principal.tenant_id, report_id, lock=True)
+) -> ScheduledReport:
+    row = await get_report(session, _tenant_id(principal), report_id, lock=True)
     if row.archived_at is not None:
         raise ApiError("invalid_request", "archived report cannot be edited")
     now = datetime.now(UTC)
@@ -184,7 +205,7 @@ async def edit_report(
     )
     for key, value in payload.model_dump().items():
         setattr(row, key, value)
-    tenant = await session.get(Tenant, principal.tenant_id)
+    tenant = await _tenant_or_404(session, _tenant_id(principal))
     if not row.enabled:
         row.next_run_at = None
     elif changed or (payload.enabled and row.next_run_at is None):
@@ -194,7 +215,7 @@ async def edit_report(
         session,
         actor_type="user",
         actor_id=principal.id,
-        tenant_id=principal.tenant_id,
+        tenant_id=_tenant_id(principal),
         action="scheduled_report.update",
         payload={"report_id": str(row.id)},
         ip=client_ip(request),
@@ -205,8 +226,8 @@ async def edit_report(
 @router.delete("/{report_id}", status_code=204)
 async def archive_report(
     report_id: UUID, request: Request, principal: OrgAdminDep, session: TenantSession
-):
-    row = await get_report(session, principal.tenant_id, report_id, lock=True)
+) -> None:
+    row = await get_report(session, _tenant_id(principal), report_id, lock=True)
     row.enabled = False
     row.next_run_at = None
     row.archived_at = row.archived_at or datetime.now(UTC)
@@ -215,7 +236,7 @@ async def archive_report(
         session,
         actor_type="user",
         actor_id=principal.id,
-        tenant_id=principal.tenant_id,
+        tenant_id=_tenant_id(principal),
         action="scheduled_report.archive",
         payload={"report_id": str(row.id)},
         ip=client_ip(request),
@@ -229,13 +250,13 @@ async def run_now(
     request: Request,
     principal: OrgAdminDep,
     session: TenantSession,
-):
-    row = await get_report(session, principal.tenant_id, report_id, lock=True)
+) -> ScheduledReportRun:
+    row = await get_report(session, _tenant_id(principal), report_id, lock=True)
     existing = (
         await session.execute(
             select(ScheduledReportRun).where(
                 ScheduledReportRun.report_id == row.id,
-                ScheduledReportRun.tenant_id == principal.tenant_id,
+                ScheduledReportRun.tenant_id == _tenant_id(principal),
                 ScheduledReportRun.idempotency_key == str(payload.idempotency_key),
             )
         )
@@ -254,7 +275,7 @@ async def run_now(
     ).scalar_one_or_none()
     if active:
         raise ApiError("conflict_idempotency", "a report is already queued or running")
-    tenant = await session.get(Tenant, principal.tenant_id)
+    tenant = await _tenant_or_404(session, _tenant_id(principal))
     run = await create_run(
         session,
         row,
@@ -268,7 +289,7 @@ async def run_now(
         session,
         actor_type="user",
         actor_id=principal.id,
-        tenant_id=principal.tenant_id,
+        tenant_id=_tenant_id(principal),
         action="scheduled_report.run",
         payload={"report_id": str(row.id), "run_id": str(run.id)},
         ip=client_ip(request),
@@ -285,8 +306,8 @@ async def list_runs(
     trigger: Literal["scheduled", "manual"] | None = None,
     offset: int = Query(default=0, ge=0),
     limit: int = Query(default=25, ge=1, le=200),
-):
-    filters = [ScheduledReportRun.tenant_id == principal.tenant_id]
+) -> dict[str, Any]:
+    filters = [ScheduledReportRun.tenant_id == _tenant_id(principal)]
     if report_id:
         filters.append(ScheduledReportRun.report_id == report_id)
     if status:
@@ -326,14 +347,14 @@ async def list_runs(
 async def get_run(
     run_id: UUID, principal: OrgAdminDep, session: TenantSession
 ) -> ScheduledReportRun:
-    return await load_run(session, principal.tenant_id, run_id)
+    return await load_run(session, _tenant_id(principal), run_id)
 
 
 @router.delete("/runs/{run_id}", status_code=204)
 async def delete_run(
     run_id: UUID, request: Request, principal: OrgAdminDep, session: TenantSession
 ) -> None:
-    row = await load_run(session, principal.tenant_id, run_id, lock=True)
+    row = await load_run(session, _tenant_id(principal), run_id, lock=True)
     if row.status in ACTIVE_STATUSES:
         raise ApiError(
             "conflict",
@@ -344,7 +365,7 @@ async def delete_run(
         session,
         actor_type="user",
         actor_id=principal.id,
-        tenant_id=principal.tenant_id,
+        tenant_id=_tenant_id(principal),
         action="scheduled_report.run.delete",
         payload={"run_id": str(row.id), "report_id": str(row.report_id)},
         ip=client_ip(request),
@@ -360,19 +381,19 @@ async def reanalyze_run(
     session: TenantSession,
 ) -> ScheduledReportRun:
     """Analyse the same reporting window again with the report's current criteria."""
-    source = await load_run(session, principal.tenant_id, run_id)
+    source = await load_run(session, _tenant_id(principal), run_id)
     existing = (
         await session.execute(
             select(ScheduledReportRun).where(
                 ScheduledReportRun.report_id == source.report_id,
-                ScheduledReportRun.tenant_id == principal.tenant_id,
+                ScheduledReportRun.tenant_id == _tenant_id(principal),
                 ScheduledReportRun.idempotency_key == str(payload.idempotency_key),
             )
         )
     ).scalar_one_or_none()
     if existing:
         return existing
-    report = await get_report(session, principal.tenant_id, source.report_id, lock=True)
+    report = await get_report(session, _tenant_id(principal), source.report_id, lock=True)
     active = (
         await session.execute(
             select(ScheduledReportRun.id).where(
@@ -400,7 +421,7 @@ async def reanalyze_run(
         session,
         actor_type="user",
         actor_id=principal.id,
-        tenant_id=principal.tenant_id,
+        tenant_id=_tenant_id(principal),
         action="scheduled_report.run.reanalyze",
         payload={
             "report_id": str(report.id),
@@ -425,7 +446,7 @@ async def edit_run(
             select(ScheduledReportRun)
             .where(
                 ScheduledReportRun.id == run_id,
-                ScheduledReportRun.tenant_id == principal.tenant_id,
+                ScheduledReportRun.tenant_id == _tenant_id(principal),
             )
             .with_for_update()
         )
@@ -444,7 +465,7 @@ async def edit_run(
         session,
         actor_type="user",
         actor_id=principal.id,
-        tenant_id=principal.tenant_id,
+        tenant_id=_tenant_id(principal),
         action="scheduled_report.run.edit",
         payload={"run_id": str(run.id)},
         ip=client_ip(request),
