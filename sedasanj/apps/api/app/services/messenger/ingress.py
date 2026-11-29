@@ -1,0 +1,501 @@
+"""Inbound webhook handling: the one place a messenger platform talks to us unprompted.
+
+Everything about this module is shaped by one fact — **the caller is not our user**. A webhook
+arrives with no session, no tenant and no proof of identity beyond a secret we put in the webhook
+URL when we registered it. So, in order:
+
+1. The bot is resolved from the path by `(platform, external_id)` in the control database. An
+   unknown or disabled bot is answered **200** and logged, never 404: a 404 would tell a stranger
+   which bots exist, and both Telegram and Bale redeliver any non-2xx.
+2. The secret is compared in constant time *before* anything is read from the body. A bad secret is
+   the one case that earns a 401 — it must be loud, and repeated failures eventually make Telegram
+   disable the webhook, which is exactly what should happen during a misconfiguration.
+3. The update is claimed in `messenger_updates` with an insert-on-conflict. The claim is the
+   dedupe: the platform redelivers until it gets a 200, and a second delivery of the same
+   `update_id` must not run a second assistant turn.
+4. Only then is the adapter asked to parse it. Commands (`/start`, `/help`, `/unlink`, `کد`) are
+   answered here; anything else from a linked chat is staged for the assistant worker.
+
+The response contract is part of the design, not an afterthought: **every** case except a bad
+secret answers 200. A malformed update, an unlinked chat and a duplicate are all legitimate
+outcomes, and none of them may turn into a retry storm.
+
+Replies are sent *after* the database transaction commits, never inside it: a network call to the
+platform must not hold a control-plane transaction open, and a reply that fails must not roll back
+a link that was genuinely created.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from dataclasses import dataclass
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy import update as sa_update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db import control_session_scope, session_scope
+from app.errors import ApiError
+from app.models import MessengerBot, MessengerUpdate, Tenant
+from app.security import constant_time_equals
+from app.services import audit, outbox, queue
+from app.services.messenger import bots as bot_service
+from app.services.messenger import links as link_service
+from app.services.messenger import registry
+from app.services.messenger.base import InboundUpdate, MessengerSendError
+
+logger = logging.getLogger(__name__)
+
+# Telegram documents this header for `setWebhook(secret_token=...)`. Bale is Telegram-shaped and is
+# expected to send it too; the `?s=` fallback below covers the platforms that cannot.
+# ⚠ Neither Bale's nor Soroush's header behaviour has been observed in the lab.
+SECRET_HEADER = "X-Telegram-Bot-Api-Secret-Token"
+# Platforms with no documented `secret_token` (Rubika has none at all) carry the secret in the
+# query string of the registered webhook URL, compared in constant time like the header.
+SECRET_QUERY_KEY = "s"
+
+# A command is `/start`, `کد <code>`, `/help` or `/unlink`. The separator is permissive on purpose:
+# a phone keyboard inserts every kind of space, and a code forwarded from the panel usually brings
+# a line break with it.
+_COMMAND_SEPARATOR = re.compile(r"[\s‌‏:،]+")
+
+# Codes issued by `links.issue_code` come from this alphabet and are exactly this long. Only that
+# shape is redeemed, so `/start hello there` is a start attempt with no code — answered with the
+# instructions rather than by burning a guess against the limiter.
+_CODE_SHAPE = re.compile(
+    rf"^[{link_service.PAIRING_ALPHABET}]{{{link_service.PAIRING_CODE_LENGTH}}}$"
+)
+
+_WELCOME = "سلام! به ربات صداسنج خوش آمدید."
+_HELP = (
+    "برای اتصال این گفتگو به حساب سازمانی، از پنل صداسنج کد اتصال بسازید و آن را این‌گونه "
+    "بفرستید: /start CODE\n"
+    "برای دیدن همین راهنما: /help\n"
+    "برای قطع اتصال این گفتگو: /unlink"
+)
+_PAIRING_FAILED = "کد اتصال نامعتبر یا منقضی است؛ در پنل صداسنج کد تازه بسازید و دوباره بفرستید."
+_NOT_LINKED = (
+    "این گفتگو به هیچ سازمانی متصل نیست؛ در پنل صداسنج کد اتصال بسازید و آن را این‌گونه بفرستید: "
+    "/start CODE"
+)
+_UNLINK_DONE = "اتصال این گفتگو به سازمان قطع شد."
+_PRIVATE_ONLY = "کد اتصال فقط در گفتگوی خصوصی با ربات کار می‌کند؛ ابتدا در گفتگوی خصوصی متصل شوید."
+
+
+@dataclass(frozen=True)
+class IngressOutcome:
+    """What to answer the platform, plus a status a test or a log line may assert on."""
+
+    status_code: int
+    content: dict[str, Any]
+    status: str
+
+    @classmethod
+    def accepted(cls, status: str) -> IngressOutcome:
+        return cls(200, {"ok": True, "status": status}, status)
+
+
+@dataclass(frozen=True)
+class _Reply:
+    """A decision taken inside the transaction, sent once it has committed."""
+
+    chat_id: str
+    text: str
+
+
+def presented_secret(platform: str, *, header: str | None, query: str | None) -> str | None:
+    """Which of the two carriers counts for this platform.
+
+    The header is preferred everywhere it exists. The query value is honoured only for a platform
+    whose registration cannot send a header: reading it for Telegram too would be harmless, but it
+    would suggest the header is optional, and a Telegram webhook that silently lacks one is a
+    misconfiguration worth seeing in the logs rather than papering over.
+    """
+    spec = registry.get_platform(platform)
+    header_free = spec is not None and not spec.documented_webhook_secret
+    if header_free and not header:
+        return query
+    return header
+
+
+def verify_secret(bot: MessengerBot, presented: str | None) -> bool:
+    """Constant-time comparison against the secret stored when the webhook was registered.
+
+    A bot with no stored secret has no verified webhook, so every request is refused: the platform
+    lets anyone who knows the path point an endpoint at it, and only our own registration proves
+    the caller is the platform.
+    """
+    expected = bot.webhook_secret or ""
+    if not expected or not presented:
+        return False
+    return constant_time_equals(expected, presented)
+
+
+def parse_command(text: str | None) -> tuple[str, str | None]:
+    """`("/start", "ABC12345")`, `("/help", None)` … or `("", None)` for ordinary chat.
+
+    The argument of `/start` is only ever a well-shaped code, so `/start hello there` describes
+    itself as a start attempt with *no* usable code.
+    """
+    if not text or not text.strip():
+        return "", None
+    parts = [part for part in _COMMAND_SEPARATOR.split(text.strip()) if part]
+    head = parts[0].lower()
+    if head == "کد":
+        head = "/start"
+    if head not in {"/start", "/help", "/unlink"}:
+        return "", None
+    argument = parts[1].upper() if len(parts) > 1 else None
+    if argument is not None and not _CODE_SHAPE.match(argument):
+        argument = None
+    return head, argument
+
+
+async def find_bot(control: AsyncSession, platform: str, bot_key: str) -> MessengerBot | None:
+    """Resolve the bot by the platform's own id — the only webhook lookup key."""
+    return (
+        await control.execute(
+            select(MessengerBot).where(
+                MessengerBot.platform == platform,
+                MessengerBot.external_id == bot_key,
+            )
+        )
+    ).scalar_one_or_none()
+
+
+async def claim_update(
+    control: AsyncSession,
+    *,
+    platform: str,
+    bot_key: str,
+    update_id: str,
+    tenant_id: UUID | None,
+) -> UUID | None:
+    """Insert the ledger row and return its id; None means this update was already processed.
+
+    `ON CONFLICT DO NOTHING` on the unique key is the whole dedupe. The platform retries until it
+    sees a 200, so a second delivery must find the row already there — never compare message text,
+    which an edited or forwarded message would defeat.
+    """
+    return (
+        await control.execute(
+            pg_insert(MessengerUpdate)
+            .values(
+                tenant_id=tenant_id,
+                platform=platform,
+                bot_key=bot_key,
+                update_id=update_id,
+                status="processing",
+            )
+            .on_conflict_do_nothing(
+                index_elements=[
+                    MessengerUpdate.platform,
+                    MessengerUpdate.bot_key,
+                    MessengerUpdate.update_id,
+                ]
+            )
+            .returning(MessengerUpdate.id)
+        )
+    ).scalar_one_or_none()
+
+
+async def finish_update(control: AsyncSession, ledger_id: UUID, status: str) -> None:
+    """Mark the outcome on the ledger. Public because the worker settles the row it was given."""
+    await control.execute(
+        sa_update(MessengerUpdate).where(MessengerUpdate.id == ledger_id).values(status=status)
+    )
+
+
+async def _send_once(adapter: Any, chat_id: str, text: str) -> tuple[bool, str]:
+    try:
+        result = await adapter.send_text(chat_id, text)
+    except MessengerSendError as exc:
+        return False, exc.reason
+    return result.ok, result.reason
+
+
+async def send_reply(platform: str, token: str, chat_id: str, text: str) -> bool:
+    """Send one plain-text reply. A failure is logged and swallowed: the platform already got its
+    200, and a reply that did not arrive must not become a redelivered update."""
+    adapter = registry.build_bot(platform, token)
+    if adapter is None:
+        return False
+    sent, reason = await _send_once(adapter, chat_id, text)
+    if not sent:
+        logger.warning(
+            "messenger reply failed",
+            extra={
+                "extra_fields": {
+                    "code": "messenger_send_failed",
+                    "platform": platform,
+                    "chat_id": link_service.masked_chat_id(chat_id),
+                    "reason": reason,
+                }
+            },
+        )
+    return sent
+
+
+async def _tenant_name(tenant_id: UUID) -> str | None:
+    async with session_scope(tenant_id) as tenant:
+        row = await tenant.get(Tenant, tenant_id)
+    return row.name if row is not None else None
+
+
+async def _start(
+    control: AsyncSession, bot: MessengerBot, update: InboundUpdate, code: str | None
+) -> tuple[str, _Reply, Any | None]:
+    """Redeem `/start <code>` in the control transaction; the confirmation is sent after commit.
+
+    The third element is the redeemed pair code, which the caller needs after the commit to write
+    the tenant mirror — it carries the tenant and the user the link belongs to.
+    """
+    if update.chat_type != "private":
+        # Assistant history isolation assumes one person per chat, and the platform-default bot
+        # cannot bind a group at all (`UNIQUE (platform, bot_id, chat_id)`).
+        return "ignored", _Reply(update.chat_id, _PRIVATE_ONLY), None
+
+    if code is None:
+        return "ignored", _Reply(update.chat_id, _WELCOME + "\n" + _NOT_LINKED), None
+
+    try:
+        pair = await link_service.redeem(
+            control,
+            raw_code=code,
+            platform=bot.platform,
+            bot_id=bot.id,
+            chat_id=update.chat_id,
+            chat_type=update.chat_type,
+        )
+    except ApiError:
+        return "ignored", _Reply(update.chat_id, _PAIRING_FAILED), None
+
+    name = await _tenant_name(pair.tenant_id)
+    body = _WELCOME
+    if name:
+        body += f"\nاین گفتگو به «{name}» متصل شد."
+    body += "\nاکنون سؤال‌های خود را دربارهٔ تماس‌ها و عملکرد تیم بپرسید."
+    return "answered", _Reply(update.chat_id, body), pair
+
+
+async def _mirror(
+    control: AsyncSession, bot: MessengerBot, update: InboundUpdate, pair: Any
+) -> None:
+    """Write the tenant-visible copy of a freshly redeemed link.
+
+    Its own transaction, and its failure never un-redeems the code: the control link is what routes
+    traffic, and the mirror is rebuilt the next time the same chat pairs. Losing the mirror must
+    not cost the user a working connection, which is why nothing here can raise past this point.
+    """
+    try:
+        async with session_scope(pair.tenant_id) as tenant:
+            link = await link_service.find_link(
+                control, platform=bot.platform, bot_id=bot.id, chat_id=update.chat_id
+            )
+            if link is not None:
+                await link_service.mirror_link(
+                    tenant, link=link, title=update.display_name, user_id=pair.user_id
+                )
+            await audit.record(
+                tenant,
+                actor_type="user",
+                actor_id=pair.user_id,
+                tenant_id=pair.tenant_id,
+                action="messenger.link.create",
+                payload={
+                    "platform": bot.platform,
+                    "chat_id": link_service.masked_chat_id(update.chat_id),
+                    "bot_id": str(bot.id),
+                },
+            )
+    except Exception:  # noqa: BLE001 - a mirror is recoverable; the link is not
+        logger.exception(
+            "messenger link mirror failed",
+            extra={
+                "extra_fields": {
+                    "code": "messenger_send_failed",
+                    "platform": bot.platform,
+                    "bot_key": bot.external_id,
+                }
+            },
+        )
+
+
+async def _unlink(
+    control: AsyncSession, bot: MessengerBot, update: InboundUpdate
+) -> tuple[str, _Reply]:
+    link = await link_service.find_link(
+        control, platform=bot.platform, bot_id=bot.id, chat_id=update.chat_id
+    )
+    if link is None:
+        return "ignored", _Reply(update.chat_id, _NOT_LINKED)
+    async with session_scope(link.tenant_id) as tenant:
+        await link_service.revoke(control, tenant, link.tenant_id, link.id)
+    return "answered", _Reply(update.chat_id, _UNLINK_DONE)
+
+
+def _help_reply(linked: bool) -> str:
+    return _HELP if linked else _NOT_LINKED + "\n\n" + _HELP
+
+
+@dataclass(frozen=True)
+class _Handled:
+    outcome: IngressOutcome
+    reply: _Reply | None = None
+    # A redeemed pair code, when this update created a link; the caller writes the mirror after the
+    # commit so the tenant transaction never overlaps the control one.
+    pair: Any | None = None
+
+
+async def handle_update(
+    control: AsyncSession, *, bot: MessengerBot, update: InboundUpdate, ledger_id: UUID
+) -> _Handled:
+    """Route one claimed update: commands now, everything else to the assistant worker."""
+    command, code = parse_command(update.text)
+    if command == "/start":
+        status, reply, pair = await _start(control, bot, update, code)
+        await finish_update(control, ledger_id, status)
+        return _Handled(IngressOutcome.accepted(status), reply, pair)
+    if command == "/help":
+        linked = (
+            await link_service.find_link(
+                control, platform=bot.platform, bot_id=bot.id, chat_id=update.chat_id
+            )
+            is not None
+        )
+        await finish_update(control, ledger_id, "answered")
+        return _Handled(
+            IngressOutcome.accepted("answered"), _Reply(update.chat_id, _help_reply(linked))
+        )
+    if command == "/unlink":
+        status, reply = await _unlink(control, bot, update)
+        await finish_update(control, ledger_id, status)
+        return _Handled(IngressOutcome.accepted(status), reply)
+
+    link = await link_service.find_link(
+        control, platform=bot.platform, bot_id=bot.id, chat_id=update.chat_id
+    )
+    if link is None:
+        await finish_update(control, ledger_id, "ignored")
+        return _Handled(IngressOutcome.accepted("ignored"), _Reply(update.chat_id, _NOT_LINKED))
+    if not (update.text or "").strip():
+        # A sticker, a photo or a voice note: nothing for the assistant to read yet.
+        await finish_update(control, ledger_id, "ignored")
+        return _Handled(IngressOutcome.accepted("ignored"))
+
+    await outbox.stage(
+        control,
+        tenant_id=link.tenant_id,
+        queue_name=queue.QUEUE_LLM,
+        function_name="run_messenger_assistant",
+        payload={
+            "tenant_id": str(link.tenant_id),
+            "user_id": str(link.user_id),
+            "platform": bot.platform,
+            "bot_id": str(bot.id),
+            "chat_id": update.chat_id,
+            "chat_type": update.chat_type,
+            "text": update.text,
+            "update_id": str(ledger_id),
+        },
+    )
+    await control.execute(
+        sa_update(MessengerUpdate)
+        .where(MessengerUpdate.id == ledger_id)
+        .values(tenant_id=link.tenant_id)
+    )
+    return _Handled(IngressOutcome.accepted("queued"))
+
+
+async def receive(
+    *,
+    platform: str,
+    bot_key: str,
+    presented_secret: str | None,
+    payload: dict[str, Any],
+) -> IngressOutcome:
+    """The whole ingress, callable without FastAPI so a test can drive it directly."""
+    if registry.get_platform(platform) is None:
+        return IngressOutcome.accepted("ignored")
+
+    handled: _Handled | None = None
+    token = ""
+    bot_ref: MessengerBot | None = None
+    parsed: InboundUpdate | None = None
+    async with control_session_scope() as control:
+        bot = await find_bot(control, platform, bot_key)
+        if bot is None or bot.status != "active":
+            logger.info(
+                "messenger update for an unknown or disabled bot",
+                extra={
+                    "extra_fields": {
+                        "code": "messenger_update_invalid",
+                        "platform": platform,
+                        "bot_key": bot_key,
+                    }
+                },
+            )
+            return IngressOutcome.accepted("ignored")
+
+        if not verify_secret(bot, presented_secret):
+            logger.warning(
+                "messenger webhook secret rejected",
+                extra={
+                    "extra_fields": {
+                        "code": "messenger_webhook_secret_invalid",
+                        "platform": platform,
+                        "bot_key": bot_key,
+                    }
+                },
+            )
+            return IngressOutcome(
+                401,
+                {"ok": False, "code": "messenger_webhook_secret_invalid"},
+                "unauthorized",
+            )
+
+        # A tenantless bot is the deployment's fallback, so the admin's per-platform switch applies
+        # to it. A tenant-owned bot has made its own choice by saving a token.
+        if bot.tenant_id is None and not (await bot_service.enabled_platforms(control)).get(
+            platform, False
+        ):
+            return IngressOutcome.accepted("ignored")
+
+        adapter = registry.build_bot(platform, bot_service.unseal(bot.token_secret))
+        parsed = adapter.normalize_update(payload) if adapter is not None else None
+        if parsed is None or not parsed.update_id or not parsed.chat_id:
+            # Without an update id there is no dedupe key, and without a chat there is no one to
+            # answer — both are ignored rather than stored under a colliding key.
+            return IngressOutcome.accepted("ignored")
+
+        ledger_id = await claim_update(
+            control,
+            platform=platform,
+            bot_key=bot_key,
+            update_id=parsed.update_id,
+            tenant_id=bot.tenant_id,
+        )
+        if ledger_id is None:
+            return IngressOutcome.accepted("duplicate")
+
+        handled = await handle_update(control, bot=bot, update=parsed, ledger_id=ledger_id)
+        # Read the token while the row is live; unsealing is pure and the value is never logged.
+        token = bot_service.unseal(bot.token_secret)
+        bot_ref = bot
+
+    # Past the commit: the tenant mirror, then the reply. Both are best-effort by design.
+    if handled.pair is not None and bot_ref is not None and parsed is not None:
+        await _mirror_after_commit(bot_ref, parsed, handled.pair)
+    if handled.reply is not None:
+        await send_reply(platform, token, handled.reply.chat_id, handled.reply.text)
+    return handled.outcome
+
+
+async def _mirror_after_commit(bot: MessengerBot, update: InboundUpdate, pair: Any) -> None:
+    """Write the tenant copy of a link created by this update, in its own transaction."""
+    async with control_session_scope() as control:
+        await _mirror(control, bot, update, pair)

@@ -15,12 +15,14 @@ Session choice is deliberate and is the one thing to read carefully in this file
 
 from __future__ import annotations
 
+import json
 import secrets
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Request, status
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -32,8 +34,8 @@ from app.errors import ApiError
 from app.models import MessengerBot, MessengerChatLink, MessengerLink
 from app.services import audit, ratelimit
 from app.services.messenger import bots as bot_service
+from app.services.messenger import ingress, registry
 from app.services.messenger import links as link_service
-from app.services.messenger import registry
 from app.services.messenger.base import code_for
 
 router = APIRouter(prefix="/v1/messenger", tags=["messenger"])
@@ -486,5 +488,53 @@ async def _dispatch_test_send(
     return {"ok": True, "message_id": result.message_id}
 
 
-# The webhook secret comparison lives with the ingress (phase 5). It is deliberately absent here so
-# this router holds no credential-comparison code of its own to drift from it.
+# ----------------------------------------------------------------------------------------- webhook
+
+
+@router.post("/webhook/{platform}/{bot_key}", include_in_schema=False)
+async def messenger_webhook(platform: str, bot_key: str, request: Request) -> JSONResponse:
+    """Inbound updates from a messenger platform. Not a panel route, and not authenticated.
+
+    The caller is the platform, so there is no `UserDep` here and nothing in the body is trusted.
+    The path carries only the platform and the bot's own id — never the token, because the path is
+    what ends up in the platform's configuration and in our own access trail.
+
+    Every outcome except a bad secret answers 200. That is not politeness: Telegram and Bale
+    redeliver any non-2xx, so a 404 for an unknown bot or a 4xx for a malformed update would become
+    a retry loop that never ends. The bad secret is the exception because it must be loud, and
+    because repeated failures there correctly make the platform disable the webhook.
+
+    The body is read as raw JSON with a size guard rather than as a Pydantic model: a model that
+    rejects a shape returns 422 through the app's error handler, and 422 is exactly the response
+    that makes the platform retry forever.
+    """
+    settings = get_settings()
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > settings.max_json_body_bytes:
+        # An oversized body is dropped before it is parsed, and the platform is told "handled" so
+        # it stops: no legitimate update is anywhere near this size.
+        return JSONResponse({"ok": True, "status": "ignored"}, status_code=200)
+
+    raw = await request.body()
+    if len(raw) > settings.max_json_body_bytes:
+        return JSONResponse({"ok": True, "status": "ignored"}, status_code=200)
+    try:
+        payload = json.loads(raw or b"{}")
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        # Not JSON at all. There is no bot to attribute it to and no update id to dedupe on, so it
+        # is answered and dropped rather than stored.
+        return JSONResponse({"ok": True, "status": "ignored"}, status_code=200)
+    if not isinstance(payload, dict):
+        return JSONResponse({"ok": True, "status": "ignored"}, status_code=200)
+
+    outcome = await ingress.receive(
+        platform=platform,
+        bot_key=bot_key,
+        presented_secret=ingress.presented_secret(
+            platform,
+            header=request.headers.get(ingress.SECRET_HEADER),
+            query=request.query_params.get(ingress.SECRET_QUERY_KEY),
+        ),
+        payload=payload,
+    )
+    return JSONResponse(outcome.content, status_code=outcome.status_code)

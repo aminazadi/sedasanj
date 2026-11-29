@@ -33,6 +33,7 @@ from app.models import (
     LedgerEntry,
     Meeting,
     MeetingChunk,
+    MessengerUpdate,
     Order,
     OrderItem,
     PaymentAttempt,
@@ -601,9 +602,39 @@ async def purge_processing_history(tenant_id: UUID) -> int:
     return purged
 
 
+# How long an inbound dedupe row is kept. The platforms redeliver for hours, not days, so a week
+# is generous; the ledger holds no message content and only exists to stop a double answer.
+MESSENGER_UPDATE_RETENTION_DAYS = 7
+
+
+async def purge_messenger_updates(now: datetime | None = None) -> int:
+    """Drop settled inbound ledger rows past their horizon.
+
+    `messenger_updates` is control-plane: it is keyed by the platform's update id, has no tenant
+    column that matters for retention, and grows with every message a bot receives. `processing`
+    rows are kept regardless of age — one of those is a worker that never finished, and deleting it
+    would let the platform's redelivery run the same turn a second time.
+    """
+    cutoff = (now or datetime.now(UTC)) - timedelta(days=MESSENGER_UPDATE_RETENTION_DAYS)
+    async with session_scope(None, staff=True) as session:
+        result = await session.execute(
+            delete(MessengerUpdate).where(
+                MessengerUpdate.received_at < cutoff,
+                MessengerUpdate.status != "processing",
+            )
+        )
+        return int(getattr(result, "rowcount", 0) or 0)
+
+
 async def run_retention() -> int:
     """Expire audio and settled pipeline history without touching active work."""
     retired = 0
+    pruned = await purge_messenger_updates()
+    if pruned:
+        logger.info(
+            "messenger update ledger pruned",
+            extra={"extra_fields": {"rows": pruned}},
+        )
     for tenant_id in await operational_tenant_ids():
         try:
             # Use independent transactions so a large backlog or a bad tenant cannot stall
