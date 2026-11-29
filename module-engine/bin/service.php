@@ -128,6 +128,9 @@ function service_main(array $argv): int
         if ($hook['ok']) {
             return;
         }
+        if (isset($hook['mode']) && $hook['mode'] === 'off') {
+            return; // deliberate: no recording hook, nothing to report every hour
+        }
         if ($hook['patch'] === 'unknown' && $hook['globals'] === 'missing') {
             $log->info('Callrecording hook is not provisioned on this host: ' . CorePatch::describe($hook));
             return;

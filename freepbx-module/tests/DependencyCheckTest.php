@@ -18,6 +18,8 @@ $healthy = [
 		'cdr' => ['status' => 'enabled', 'version' => '16.0.5'], 'voicemail' => ['status' => 'enabled', 'version' => '16.0.2']],
 	'binaries' => ['unzip' => '/usr/bin/unzip', 'sudo' => '/usr/bin/sudo', 'systemctl' => '/bin/systemctl', 'flock' => '/usr/bin/flock', 'ffmpeg' => '/x/ffmpeg', 'gsm' => '/x/gsm'],
 	'asterisk' => 'Asterisk 18.20.0', 'patch_state' => 'ok', 'globals_state' => 'ok', 'activation' => 'ok', 'service_active' => true,
+	'hook_mode' => 'patch', 'hook_mode_source' => 'file', 'hook_mode_valid' => true,
+	'dialplan_state' => 'ok', 'dialplan_detail' => 'both MixMonitor lines carry the module hook',
 	'writable' => ['/var/lib/asterisk-recording-uploader' => true], 'disk_free_mb' => 50000,
 ];
 $report = DependencyCheck::evaluate($healthy);
@@ -50,7 +52,42 @@ $env = $healthy;
 $env['patch_state'] = 'drift';
 $env['globals_state'] = 'outdated';
 $r = DependencyCheck::evaluate($env);
-if ($row($r, 'patch')['code'] !== 'SS-HOOK-1005' || $row($r, 'globals')['status'] !== 'fail' || $r['blocking'] < 2) { $fail('drift handling'); }
+if ($row($r, 'hook')['code'] !== 'SS-HOOK-1005' || $row($r, 'globals')['status'] !== 'fail' || $r['blocking'] < 2) { $fail('drift handling'); }
+
+// Dialplan mode: an unpatched core plus the generated hook is clean.
+$env = $healthy;
+$env['hook_mode'] = 'dialplan';
+$report = DependencyCheck::evaluate($env);
+if (!$report['ok'] || $row($report, 'hook')['status'] !== 'ok' || $row($report, 'hook')['detail'] !== 'present in extensions_additional.conf (mode=dialplan)') {
+	$fail('dialplan mode healthy: ' . json_encode($row($report, 'hook')));
+}
+
+// Dialplan mode with a missing generated hook is blocking and names the reload.
+$env['dialplan_state'] = 'drift';
+$env['dialplan_detail'] = 'sub-record-check,recordcheck(monitorcmd) not found';
+$r = DependencyCheck::evaluate($env);
+$hook = $row($r, 'hook');
+if ($hook['status'] !== 'fail' || $hook['code'] !== 'SS-HOOK-1005' || strpos($hook['detail'], 'monitorcmd') === false) { $fail('dialplan drift: ' . json_encode($hook)); }
+
+// Dialplan mode must not leave the signed file patched.
+$env = $healthy;
+$env['hook_mode'] = 'dialplan';
+$env['patch_state'] = 'drift';
+$r = DependencyCheck::evaluate($env);
+if ($row($r, 'hook')['status'] !== 'fail' || strpos($row($r, 'hook')['detail'], 'still patched') === false) { $fail('dialplan mode must reject a patched core'); }
+
+// An invalid or unimplemented mode is blocking and coded.
+$env = $healthy;
+$env['hook_mode_valid'] = false;
+$env['hook_mode_source'] = 'invalid:ami';
+$r = DependencyCheck::evaluate($env);
+if ($row($r, 'hook')['code'] !== 'SS-HOOK-1006' || $row($r, 'hook')['status'] !== 'fail') { $fail('invalid hook mode: ' . json_encode($row($r, 'hook'))); }
+
+// hook_mode=off disables the row without blocking, but warns.
+$env = $healthy;
+$env['hook_mode'] = 'off';
+$r = DependencyCheck::evaluate($env);
+if (!$r['ok'] || $row($r, 'hook')['status'] !== 'warn' || $row($r, 'hook')['required'] !== false) { $fail('off mode: ' . json_encode($row($r, 'hook'))); }
 
 // Only allow-listed modules are installable, and every code used exists in the catalog.
 foreach (DependencyCheck::evaluate(array_merge($healthy, ['modules' => [], 'cli_extensions' => [], 'web_extensions' => [], 'binaries' => [], 'patch_state' => 'drift', 'globals_state' => 'outdated', 'activation' => 'pending', 'service_active' => false, 'writable' => ['/x' => false], 'disk_free_mb' => 10]))['rows'] as $r) {

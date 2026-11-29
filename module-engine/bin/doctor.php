@@ -66,21 +66,35 @@ function doctor_run(array $cfg, bool $network): array
     // distro updates, which stops every recording without any other symptom.
     try {
         $hook = Engine\CorePatch::check($cfg);
-        $unprovisioned = $hook['patch'] === 'unknown' && $hook['globals'] === 'missing';
-        $add(
-            'core_patch',
-            'FreePBX callrecording patch',
-            $hook['patch'] === 'ok' ? 'ok' : ($unprovisioned ? 'warn' : 'fail'),
-            $hook['patch_detail'],
-            'SS-HOOK-1005'
-        );
-        $add(
-            'mixmon_globals',
-            'MixMonitor globals',
-            $hook['globals'] === 'ok' ? 'ok' : ($unprovisioned ? 'warn' : 'fail'),
-            $hook['globals_detail'],
-            'SS-HOOK-1005'
-        );
+        $mode = isset($hook['mode']) ? (string) $hook['mode'] : 'patch';
+        if ($mode === 'off') {
+            $add('core_patch', 'Recording hook', 'warn', 'disabled by hook_mode=off; recordings stay on disk', '');
+            $add('mixmon_globals', 'MixMonitor globals', 'warn', $hook['globals_detail'], '');
+        } else {
+            $unprovisioned = $hook['patch'] === 'unknown' && $hook['globals'] === 'missing';
+            $dialplanMode = $mode === 'dialplan';
+            $state = $dialplanMode ? $hook['dialplan'] : $hook['patch'];
+            $detail = $dialplanMode ? $hook['dialplan_detail'] : $hook['patch_detail'];
+            if ($dialplanMode && $hook['patch'] !== 'ok') {
+                // The signed file must stay unpatched; a leftover core patch is a half-applied switch.
+                $state = $hook['patch'];
+                $detail = $hook['patch_detail'];
+            }
+            $add(
+                'core_patch',
+                $dialplanMode ? 'FreePBX dialplan hook' : 'FreePBX callrecording patch',
+                $state === 'ok' ? 'ok' : ($unprovisioned ? 'warn' : 'fail'),
+                $detail,
+                'SS-HOOK-1005'
+            );
+            $add(
+                'mixmon_globals',
+                'MixMonitor globals',
+                $hook['globals'] === 'ok' ? 'ok' : ($unprovisioned ? 'warn' : 'fail'),
+                $hook['globals_detail'],
+                'SS-HOOK-1005'
+            );
+        }
     } catch (\Throwable $exc) {
         $add('core_patch', 'FreePBX callrecording patch', 'warn', $exc->getMessage(), 'SS-HOOK-1005');
     }

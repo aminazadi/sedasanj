@@ -44,7 +44,8 @@ class ErrorCatalog
         'SS-HOOK-1002' => ['error', false, 'Recording hook rejected an unsafe argument', 'Normally harmless (a caller ID with unusual characters). If it affects normal calls, check the MIXMON_POST globals.'],
         'SS-HOOK-1003' => ['error', true, 'Stereo merge of the call legs failed', 'Check that MON_FMT is wav and that disk space is available; the recording is kept and retried.'],
         'SS-HOOK-1004' => ['error', true, 'Metadata sidecar could not be written', 'Free disk space or fix ownership of the monitor directory.'],
-        'SS-HOOK-1005' => ['critical', false, 'FreePBX callrecording patch is missing (updated by FreePBX?)', 'Re-apply the module activation (bash /var/www/html/admin/modules/recuploader/activate.sh as root); the service logs this code at start and on every hourly diagnostics report until the patch is back, and no recording reaches the hook meanwhile.'],
+        'SS-HOOK-1005' => ['critical', false, 'Recording hook is missing (callrecording was updated or the hook mode changed)', 'Run the activation command (bash /var/www/html/admin/modules/recuploader/activate.sh) as root and check the hook mode with php /var/www/html/admin/modules/recuploader/hook-mode.php status; until the hook is back, recordings stay on disk and are not uploaded.'],
+        'SS-HOOK-1006' => ['critical', false, 'Recording hook mode is invalid or not implemented', 'Set a supported mode with php /var/www/html/admin/modules/recuploader/hook-mode.php set dialplan (or patch, or off); "ami" is documented but not available.'],
         // Audio
         'SS-AUD-1001' => ['error', false, 'Audio file cannot be read', 'Check that the file exists and is readable by the asterisk user.'],
         'SS-AUD-1002' => ['error', false, 'Audio file is not a valid or complete WAV', 'The recording was cut off; nothing to fix unless it happens on every call.'],

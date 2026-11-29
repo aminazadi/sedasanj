@@ -123,20 +123,60 @@ class DependencyCheck
         $asterisk = $env['asterisk'] ?? null;
         $add('asterisk', 'System', 'Asterisk', true, $asterisk ? 'ok' : 'warn', $asterisk ? (string) $asterisk : 'version could not be read');
 
-        // Recording hook health
-        $patch = (string) ($env['patch_state'] ?? 'unknown');
-        if ($patch === 'ok') {
-            $add('patch', 'Recording hook', 'FreePBX callrecording patch', true, 'ok', 'applied');
-        } elseif ($patch === 'drift') {
-            $add('patch', 'Recording hook', 'FreePBX callrecording patch', true, 'fail', 'missing - callrecording was updated or the module is not activated',
-                'SS-HOOK-1005', 'Run the activation command as root; until then recordings are not passing through the hook.');
+        // Recording hook health. hook_mode decides which mechanism is authoritative:
+        //   patch    - the signed callrecording file must carry the verified patch
+        //   dialplan - the generated dialplan must carry the module's MixMonitor replacement
+        //   off      - deliberately disabled (recordings stay on disk)
+        $mode = (string) ($env['hook_mode'] ?? 'patch');
+        $modeValid = (bool) ($env['hook_mode_valid'] ?? true);
+        if (!$modeValid) {
+            $add('hook', 'Recording hook', 'Recording hook mode', true, 'fail',
+                'invalid value in the hook-mode file (' . (string) ($env['hook_mode_source'] ?? 'unknown') . ')',
+                'SS-HOOK-1006', 'Set a valid mode: php /var/www/html/admin/modules/recuploader/hook-mode.php set dialplan');
+        } elseif ($mode === 'dialplan') {
+            $dial = (string) ($env['dialplan_state'] ?? 'unknown');
+            $core = (string) ($env['patch_state'] ?? 'unknown');
+            if ($core === 'drift') {
+                $add('hook', 'Recording hook', 'FreePBX dialplan hook', true, 'fail',
+                    'signed callrecording is still patched (mode=dialplan)',
+                    'SS-HOOK-1005', 'Run: php /var/www/html/admin/modules/recuploader/hook-mode.php set dialplan');
+            } elseif ($dial === 'ok') {
+                $add('hook', 'Recording hook', 'FreePBX dialplan hook', true, 'ok',
+                    'present in extensions_additional.conf (mode=dialplan)');
+            } elseif ($dial === 'drift') {
+                $add('hook', 'Recording hook', 'FreePBX dialplan hook', true, 'fail',
+                    (string) ($env['dialplan_detail'] ?? 'missing') . ' (mode=dialplan)',
+                    'SS-HOOK-1005', 'Run "fwconsole reload" as root; if it stays missing, run the activation command.');
+            } else {
+                $add('hook', 'Recording hook', 'FreePBX dialplan hook', true, 'warn',
+                    'could not read extensions_additional.conf (mode=dialplan)');
+            }
+        } elseif ($mode === 'off') {
+            $add('hook', 'Recording hook', 'Recording hook', false, 'warn',
+                'disabled by hook_mode=off; recordings stay on disk and are not uploaded', '',
+                'Set the hook mode to dialplan or patch to start uploading recordings again.');
         } else {
-            $add('patch', 'Recording hook', 'FreePBX callrecording patch', true, 'warn', 'could not be verified');
+            $patch = (string) ($env['patch_state'] ?? 'unknown');
+            if ($patch === 'ok') {
+                $add('hook', 'Recording hook', 'FreePBX callrecording patch', true, 'ok', 'applied (mode=patch)');
+            } elseif ($patch === 'drift') {
+                $add('hook', 'Recording hook', 'FreePBX callrecording patch', true, 'fail',
+                    'missing - callrecording was updated or the module is not activated (mode=patch)',
+                    'SS-HOOK-1005', 'Run the activation command as root; or switch to the patch-free dialplan hook with hook-mode.php set dialplan.');
+            } else {
+                $add('hook', 'Recording hook', 'FreePBX callrecording patch', true, 'warn', 'could not be verified (mode=patch)');
+            }
         }
         $globals = (string) ($env['globals_state'] ?? 'unknown');
-        $add('globals', 'Recording hook', 'MixMonitor globals block', true, $globals === 'ok' ? 'ok' : (in_array($globals, ['outdated', 'missing'], true) ? 'fail' : 'warn'),
-            $globals === 'ok' ? 'current' : ($globals === 'outdated' ? 'present but not the shipped version' : ($globals === 'missing' ? 'not installed' : $globals)),
-            'SS-HOOK-1005', 'Run the activation command as root to rewrite the globals block.');
+        if ($mode === 'off') {
+            $add('globals', 'Recording hook', 'MixMonitor globals block', false, 'warn',
+                'removed by hook_mode=off (callrecording records to disk only)', '',
+                'Set the hook mode to dialplan or patch to restore the globals and upload recordings.');
+        } else {
+            $add('globals', 'Recording hook', 'MixMonitor globals block', true, $globals === 'ok' ? 'ok' : (in_array($globals, ['outdated', 'missing'], true) ? 'fail' : 'warn'),
+                $globals === 'ok' ? 'current' : ($globals === 'outdated' ? 'present but not the shipped version' : ($globals === 'missing' ? 'not installed' : $globals)),
+                'SS-HOOK-1005', 'Run the activation command as root to rewrite the globals block.');
+        }
 
         // Activation and service
         $activation = (string) ($env['activation'] ?? 'pending');

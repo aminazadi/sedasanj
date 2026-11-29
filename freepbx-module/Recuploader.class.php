@@ -38,6 +38,7 @@ if (!defined('FREEPBX_IS_AUTH')) {
 }
 
 require_once __DIR__ . '/engine/autoload.php';
+require_once __DIR__ . '/lib/DialplanHook.php';
 
 class Recuploader extends \FreePBX_Helpers implements \BMO {
 
@@ -99,6 +100,9 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 	protected $importPreview = null;
 	protected $importMessage = null;
 
+	/** @var array{legacy:bool,mode:string,source:string,valid:bool}|null memoised Engine\HookMode::read() */
+	protected $hookModeCache = null;
+
 	public function __construct($freepbx = null) {
 		if ($freepbx == null) {
 			throw new \Exception('Not given a FreePBX Object');
@@ -106,6 +110,164 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 		parent::__construct($freepbx);
 		$this->FreePBX = $freepbx;
 	}
+
+	/* ------------------------------------------------------------------ *
+	 * Recording hook mode / dialplan hook
+	 * ------------------------------------------------------------------ */
+
+	/**
+	 * Active recording hook mode: patch | dialplan | off (see docs/plans/phase5-decision.md).
+	 *
+	 * @return array{mode:string,source:string,valid:bool}
+	 */
+	public function hookMode() {
+		if ($this->hookModeCache === null) {
+			try {
+				$cfg = \Engine\Config::load(self::CONF_FILE);
+			} catch (\Throwable $exc) {
+				$cfg = array();
+			}
+			$this->hookModeCache = \Engine\HookMode::read($cfg);
+		}
+		return $this->hookModeCache;
+	}
+
+	/**
+	 * BMO dialplan hook declaration. Returning false (patch/off mode, invalid mode) leaves the
+	 * generated dialplan exactly as callrecording built it.
+	 */
+	public function myDialplanHooks() {
+		$mode = $this->hookMode();
+		return ($mode['valid'] && $mode['mode'] === 'dialplan') ? 500 : false;
+	}
+
+	/**
+	 * Replace the two callrecording MixMonitor priorities in the dialplan being generated.
+	 * Runs after callrecording's legacy get_config hook (priority 100) on every retrieve_conf,
+	 * so a callrecording upgrade is healed by the next reload without touching a signed file.
+	 *
+	 * @param object $ext FreePBX extensions object
+	 * @param string $engine
+	 * @param int $priority
+	 */
+	public function doDialplanHook($ext, $engine, $priority) {
+		if ($engine !== 'asterisk') {
+			return;
+		}
+		$result = \FreePBX\modules\Recuploader\DialplanHook::apply($ext);
+		$this->writeHookState(array(
+			'mode' => 'dialplan',
+			'priority' => (int) $priority,
+			'ok' => $result['ok'],
+			'applied' => $result['applied'],
+			'skipped' => $result['skipped'],
+			'time' => gmdate('c'),
+		));
+		if (!$result['ok']) {
+			// The generated dialplan is only written after every hook ran, so the authoritative
+			// check is the diagnostics pass over extensions_additional.conf (SS-HOOK-1005);
+			// this line makes the cause visible in the FreePBX log even before that.
+			error_log('recuploader: dialplan hook incomplete: ' . implode('; ', $result['skipped']));
+		}
+	}
+
+	/** State written by the last doDialplanHook() run; null when the hook never ran. */
+	public function dialplanHookState() {
+		$state = json_decode((string) @file_get_contents(self::STATE_DIR . '/dialplan-hook.json'), true);
+		return is_array($state) ? $state : null;
+	}
+
+	/** 'ok' | 'drift' | 'unknown' for the generated dialplan, independent of the hook mode. */
+	public function dialplanState() {
+		$content = @file_get_contents(\FreePBX\modules\Recuploader\DialplanHook::GENERATED_FILE);
+		if ($content === false) {
+			return array('state' => 'unknown', 'detail' => 'cannot read ' . \FreePBX\modules\Recuploader\DialplanHook::GENERATED_FILE);
+		}
+		$result = \FreePBX\modules\Recuploader\DialplanHook::verifyGenerated($content);
+		return array('state' => $result['ok'] ? 'ok' : 'drift', 'detail' => $result['detail']);
+	}
+
+	/** Atomic JSON state write (temp file in the same directory + rename). */
+	protected function writeHookState(array $payload) {
+		$file = self::STATE_DIR . '/dialplan-hook.json';
+		$dir = self::STATE_DIR;
+		if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) {
+			error_log('recuploader: cannot create ' . $dir . ' for the dialplan hook state');
+			return;
+		}
+		$tmp = @tempnam($dir, '.dialplan-hook.');
+		if ($tmp === false) {
+			error_log('recuploader: cannot create a temporary dialplan hook state in ' . $dir);
+			return;
+		}
+		$encoded = json_encode($payload);
+		if ($encoded === false || @file_put_contents($tmp, $encoded, LOCK_EX) === false) {
+			@unlink($tmp);
+			error_log('recuploader: cannot write ' . $file);
+			return;
+		}
+		@chmod($tmp, 0644);
+		if (!@rename($tmp, $file)) {
+			@unlink($tmp);
+			error_log('recuploader: cannot replace ' . $file);
+		}
+	}
+
+	/**
+	 * Reconcile the core file with the requested mode, then reload and verify.
+	 *
+	 * Switching away from patch must leave the signed file byte-identical to upstream: the
+	 * rollback is the existing checksum-verified `patch-callrecording.php restore`, never a
+	 * hand edit. Switching back to patch re-applies through the same verified fixture.
+	 *
+	 * @return array{mode:string,actions:array<int,string>}
+	 */
+	public function applyHookMode($mode) {
+		\Engine\HookMode::assertSupported($mode);
+		$cfg = array();
+		try {
+			$cfg = \Engine\Config::load(self::CONF_FILE);
+		} catch (\Throwable $exc) {
+			$cfg = array();
+		}
+		\Engine\HookMode::write($cfg, $mode);
+		$this->hookModeCache = null;
+		$major = $this->freePbxMajor();
+		$actions = array();
+		if ($mode === 'patch') {
+			$this->injectMixmonGlobals();
+			// Reload first so the dialplan hook is gone before the core patch is applied.
+			$this->reloadDialplan();
+			$this->patchCallRecording('apply', $major);
+			$actions[] = 'patch applied';
+		} else {
+			if ($mode === 'off') {
+				// No recording hook at all: callrecording keeps recording to disk with its
+				// own settings, but nothing invokes mix-stereo.php/uploader.php any more.
+				$this->removeMixmonGlobals();
+				$actions[] = 'MixMonitor globals removed';
+			} else {
+				$this->injectMixmonGlobals();
+			}
+			if (is_file(self::STATE_DIR . '/core-patch.json')) {
+				$this->patchCallRecording('restore', 0);
+				$actions[] = 'core file restored';
+			}
+			@unlink(self::STATE_DIR . '/dialplan-hook.json');
+			$this->reloadDialplan();
+			$actions[] = 'dialplan reloaded';
+			if ($mode === 'dialplan') {
+				$state = $this->dialplanState();
+				if ($state['state'] !== 'ok') {
+					throw new \RuntimeException('The dialplan hook did not appear after fwconsole reload: '
+						. $state['detail'] . ' (SS-HOOK-1005). Run "fwconsole reload" and retry.');
+				}
+				$actions[] = 'dialplan hook verified';
+			}
+		}
+		return array('mode' => $mode, 'actions' => $actions);
+	}
+
 
 	/* ------------------------------------------------------------------ *
 	 * BMO lifecycle
@@ -156,21 +318,44 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 		$freePbxMajor = $this->freePbxMajor();
 		$this->createInstallationBackup();
 		$this->ensureDirectories();
+		$mode = $this->hookMode();
+		if (!$mode['valid']) {
+			throw new \RuntimeException('The configured recording hook mode is invalid (' . $mode['source']
+				. '); set it to patch, dialplan or off (SS-HOOK-1006).');
+		}
 		$patchStateExisted = is_file(self::STATE_DIR . '/core-patch.json');
-		$this->patchCallRecording('apply', $freePbxMajor);
+		if ($mode['mode'] === 'patch') {
+			$this->patchCallRecording('apply', $freePbxMajor);
+		} elseif ($patchStateExisted) {
+			// dialplan/off: the signed file must be byte-identical to upstream.
+			$this->patchCallRecording('restore', 0);
+		}
 		try {
 			$this->installEngine();
 			$this->writeConfigIniIfMissing();
 			$this->installSystemdUnit();
 			$this->installSudoers();
 			$this->installUpdateHelper();
-			$this->injectMixmonGlobals();
+			if ($mode['mode'] === 'off') {
+				// hook_mode=off: remove the MixMonitor globals so callrecording keeps its
+				// upstream behaviour (record to disk, no post-processing/upload).
+				$this->removeMixmonGlobals();
+			} else {
+				$this->injectMixmonGlobals();
+			}
 			$this->removeLegacyDialplanHook();
 			$this->reloadDialplan();
+			if ($mode['mode'] === 'dialplan') {
+				$state = $this->dialplanState();
+				if ($state['state'] !== 'ok') {
+					throw new \RuntimeException('The dialplan hook did not appear after fwconsole reload: '
+						. $state['detail'] . ' (SS-HOOK-1005).');
+				}
+			}
 			$this->serviceControl('enable');
 			$this->serviceControl('restart');
 		} catch (\Throwable $exc) {
-			if (!$patchStateExisted) {
+			if ($mode['mode'] === 'patch' && !$patchStateExisted) {
 				$this->patchCallRecording('restore', 0);
 			}
 			$this->recordActivation('failed', 'SS-SYS-1004', $exc->getMessage());
@@ -626,13 +811,20 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 
 		$webroot = (string) $this->FreePBX->Config->get('AMPWEBROOT');
 		$webroot = $webroot !== '' ? $webroot : '/var/www/html';
+		$mode = $this->hookMode();
 		$patchState = 'unknown';
 		$helper = __DIR__ . '/patch-callrecording.php';
 		if (is_file($helper)) {
 			$state = $this->runQuiet(escapeshellarg($php) . ' ' . escapeshellarg($helper) . ' status '
 				. escapeshellarg($webroot . '/admin/modules/callrecording/functions.inc.php') . ' 0 ' . escapeshellarg(self::STATE_DIR));
-			$patchState = $state === 'patched' ? 'ok' : ($state === 'unpatched' ? 'drift' : 'unknown');
+			// In dialplan/off mode an unpatched core file is the healthy state, not drift.
+			if ($state === 'patched') {
+				$patchState = $mode['mode'] === 'patch' ? 'ok' : 'drift';
+			} elseif ($state === 'unpatched') {
+				$patchState = $mode['mode'] === 'patch' ? 'drift' : 'ok';
+			}
 		}
+		$dialplan = $this->dialplanState();
 
 		$writable = array();
 		foreach (array(self::STATE_DIR, self::SPOOL_DIR, self::LOG_DIR) as $dir) {
@@ -653,6 +845,11 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 			'binaries' => $binaries,
 			'asterisk' => $engine,
 			'patch_state' => $patchState,
+			'hook_mode' => $mode['mode'],
+			'hook_mode_source' => $mode['source'],
+			'hook_mode_valid' => $mode['valid'],
+			'dialplan_state' => $dialplan['state'],
+			'dialplan_detail' => $dialplan['detail'],
 			'globals_state' => $this->globalsState(),
 			'activation' => $activation['state'],
 			'service_active' => function_exists('exec') ? $this->serviceIsActive() : null,

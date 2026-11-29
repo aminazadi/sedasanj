@@ -73,4 +73,53 @@ file_put_contents($globals, "nothing here\n");
 $text = CorePatch::describe(CorePatch::check($cfg, $globals));
 if (strpos($text, 'globals=missing') === false) { $fail('describe() hid the globals failure: ' . $text); }
 
+// 7. hook_mode=dialplan: the generated dialplan is authoritative and the signed core file must
+//    stay unpatched. A leftover core-patch.json means a half-applied switch.
+$goodGlobals = CorePatch::BEGIN_MARKER . "\nMIXMON_DIR=/tmp/\nMONITOR_REC_OPTION=b\nMIXMON_POST=true\n" . CorePatch::END_MARKER . "\n";
+$mon = '${MIXMON_DIR}${YEAR}/${MONTH}/${DAY}/${CALLFILENAME}.${MON_FMT}';
+file_put_contents($globals, $goodGlobals);
+$goodDialplan = "[sub-record-check]\n"
+	. 'exten => recordcheck,n(monitorcmd),MixMonitor(' . $mon . ',a${EVAL(${MONITOR_REC_OPTION})}i(${LOCAL_MIXMON_ID})${MIXMON_BEEP},${EVAL(${MIXMON_POST})})' . "\n"
+	. "[macro-one-touch-record]\n"
+	. 'exten => s,n(startrec),MixMonitor(' . $mon . ',a${EVAL(${MONITOR_REC_OPTION})}i(LOCAL_MIXMON_ID)${MIXMON_BEEP},${EVAL(${MIXMON_POST})})' . "\n";
+$dialplan = "$root/extensions_additional.conf";
+file_put_contents($dialplan, $goodDialplan);
+@unlink("$root/state/core-patch.json");
+$result = CorePatch::check($cfg, $globals, $dialplan, 'dialplan');
+if (!$result['ok'] || $result['dialplan'] !== 'ok' || $result['patch'] !== 'ok' || $result['mode'] !== 'dialplan') {
+	$fail('dialplan mode with a good hook should be ok, got ' . json_encode($result));
+}
+
+// 8. The hook disappeared (callrecording renamed a tag, reload not run): drift + SS-HOOK-1005.
+file_put_contents($dialplan, "[sub-record-check]\nexten => recordcheck,n,NoOp(nothing)\n");
+$result = CorePatch::check($cfg, $globals, $dialplan, 'dialplan');
+if ($result['ok'] || $result['dialplan'] !== 'drift' || strpos($result['dialplan_detail'], 'not') === false) {
+	$fail('a missing dialplan hook should be drift, got ' . json_encode($result));
+}
+file_put_contents($dialplan, str_replace('a${EVAL(${MONITOR_REC_OPTION})}', 'a${MONITOR_REC_OPTION}', $goodDialplan));
+$result = CorePatch::check($cfg, $globals, $dialplan, 'dialplan');
+if ($result['dialplan'] !== 'drift' || strpos($result['dialplan_detail'], 'EVAL') === false) {
+	$fail('an unpatched dialplan line should be drift, got ' . json_encode($result));
+}
+
+// 9. dialplan mode while the signed file is still patched must not look healthy.
+file_put_contents("$root/state/core-patch.json", json_encode(['path' => $core, 'patched_sha256' => hash_file('sha256', $core)]));
+$result = CorePatch::check($cfg, $globals, $dialplan, 'dialplan');
+if ($result['patch'] !== 'drift' || $result['ok']) {
+	$fail('a leftover core patch must be drift in dialplan mode, got ' . json_encode($result));
+}
+file_put_contents($dialplan, $goodDialplan);
+$result = CorePatch::check($cfg, $globals, $dialplan, 'dialplan');
+if ($result['ok']) { $fail('dialplan mode must not report ok while core is patched'); }
+@unlink("$root/state/core-patch.json");
+
+// 10. hook_mode=off is a deliberate state: reported as disabled, never as ok/active.
+$result = CorePatch::check($cfg, $globals, $dialplan, 'off');
+if ($result['ok'] || $result['patch'] !== 'disabled' || $result['mode'] !== 'off') {
+	$fail('off mode should be reported as disabled, got ' . json_encode($result));
+}
+if (strpos(CorePatch::describe($result), 'hook disabled') === false) {
+	$fail('describe() should state that the hook is disabled');
+}
+
 echo "OK CorePatchTest\n";
