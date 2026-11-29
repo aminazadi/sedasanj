@@ -1078,6 +1078,28 @@ class ApiClient implements MeetingUploadApi, SpeakerSyncApi {
     }
   }
 
+  /// Chooses the plan for the next term; the paid term is not cut short.
+  Future<void> changePlan(String planCode) async {
+    try {
+      await _dio.post<Map<String, dynamic>>(
+        '/v1/jalase-negar/subscription/change',
+        data: {'plan_code': planCode},
+      );
+    } on DioException catch (e) {
+      throw mapMessageError(e);
+    }
+  }
+
+  Future<void> cancelPlanChange() async {
+    try {
+      await _dio.post<Map<String, dynamic>>(
+        '/v1/jalase-negar/subscription/change/cancel',
+      );
+    } on DioException catch (e) {
+      throw mapMessageError(e);
+    }
+  }
+
   /// The person's own purchases, newest first.
   Future<OrdersPage> orders({int offset = 0, int limit = 20}) async {
     try {

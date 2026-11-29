@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:jalase_negar/features/catalog/application/catalog_providers.dart';
+import 'package:jalase_negar/features/account/application/account_providers.dart';
 import 'package:jalase_negar/app/widgets/ss_toast.dart';
 import 'package:jalase_negar/core/platform/api_client.dart';
 import 'package:jalase_negar/core/platform/platform_config.dart';
@@ -492,6 +493,114 @@ void main() {
     expect(fake.redeemed, ['WXYZ6789']);
     await tester.pump(const Duration(seconds: 6));
   });
+
+  testWidgets('the next plan can be chosen and cancelled', (tester) async {
+    final fake = _FakeClient();
+    const plans = PlansResult(
+      free: null,
+      plans: [
+        PlanInfo(
+          code: 'jn_bronze',
+          name: 'برنزی',
+          monthlyPriceToman: 280000,
+          monthlyHours: 20,
+          buyable: true,
+        ),
+        PlanInfo(
+          code: 'jn_silver',
+          name: 'نقره‌ای',
+          monthlyPriceToman: 480000,
+          monthlyHours: 40,
+          buyable: true,
+        ),
+      ],
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          usageProvider.overrideWith((ref) async => UsageInfo.fromJson(_usage)),
+          plansProvider.overrideWith((ref) => Stream.value(plans)),
+          tokenPackagesProvider.overrideWith((ref) => Stream.value(const [])),
+          connectionControllerProvider.overrideWith(_PersonalConnected.new),
+          personalClientProvider.overrideWith((ref) async => fake),
+          subscriptionProvider.overrideWith(
+            (ref) async => SubscriptionInfo(
+              status: 'active',
+              planCode: 'jn_bronze',
+              planName: 'برنزی',
+              periodEnd: DateTime.utc(2026, 12, 1),
+              daysLeft: 12,
+              renewPriceToman: 280000,
+              canRenew: true,
+              monthlyHours: 20,
+            ),
+          ),
+        ],
+        child: MaterialApp(
+          home: SsToastHost(child: PlansScreen(launcher: (url) async => true)),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    final choose = find.widgetWithText(OutlinedButton, 'انتخاب برای دورهٔ بعد');
+    await tester.ensureVisible(choose);
+    await tester.pump();
+    await tester.tap(choose);
+    await tester.pump();
+    expect(find.text('پلن بعدی: نقره‌ای'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'ثبت پلن بعدی'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(fake.changedPlans, ['jn_silver']);
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('a scheduled change is shown and can be cancelled', (
+    tester,
+  ) async {
+    final fake = _FakeClient();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          usageProvider.overrideWith((ref) async => UsageInfo.fromJson(_usage)),
+          plansProvider.overrideWith(
+            (ref) => Stream.value(PlansResult.fromJson(_plans)),
+          ),
+          tokenPackagesProvider.overrideWith((ref) => Stream.value(const [])),
+          connectionControllerProvider.overrideWith(_PersonalConnected.new),
+          personalClientProvider.overrideWith((ref) async => fake),
+          subscriptionProvider.overrideWith(
+            (ref) async => SubscriptionInfo(
+              status: 'active',
+              planCode: 'jn_bronze',
+              planName: 'برنزی',
+              periodEnd: DateTime.utc(2026, 12, 1),
+              daysLeft: 12,
+              renewPriceToman: 280000,
+              canRenew: true,
+              monthlyHours: 20,
+              nextPlanCode: 'jn_silver',
+              nextPlanName: 'نقره‌ای',
+              nextPlanEffectiveAt: DateTime.utc(2026, 12, 1),
+            ),
+          ),
+        ],
+        child: MaterialApp(
+          home: SsToastHost(child: PlansScreen(launcher: (url) async => true)),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.textContaining('پلن بعدی: نقره‌ای'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, 'لغو تغییر پلن'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(fake.canceledChanges, 1);
+    await tester.pump(const Duration(seconds: 6));
+  });
 }
 
 class _FakeClient extends ApiClient {
@@ -501,9 +610,17 @@ class _FakeClient extends ApiClient {
   final paidOrders = <String>[];
   final checked = <String>[];
   final redeemed = <String>[];
+  final changedPlans = <String>[];
+  var canceledChanges = 0;
 
   @override
   Future<void> redeemInvite(String code) async => redeemed.add(code);
+
+  @override
+  Future<void> changePlan(String planCode) async => changedPlans.add(planCode);
+
+  @override
+  Future<void> cancelPlanChange() async => canceledChanges++;
 
   @override
   Future<({String orderId, int amountToman})> createPurchaseOrder({

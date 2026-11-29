@@ -167,6 +167,63 @@ class _PlansScreenState extends ConsumerState<PlansScreen>
     }
   }
 
+  Future<void> _schedulePlan(String code, String name) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text('پلن بعدی: $name'),
+        content: const Text(
+          'این انتخاب از دورهٔ بعد اعمال می‌شود و همین حالا مبلغی کسر نمی‌شود. '
+          'ساعت‌های دورهٔ فعلی تا پایان آن قابل استفاده می‌مانند. برای شروع '
+          'دورهٔ بعد، تمدید را خودتان انجام می‌دهید.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialog).pop(false),
+            child: const Text('بی‌خیال'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialog).pop(true),
+            child: const Text('ثبت پلن بعدی'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      final client = await ref.read(personalClientProvider.future);
+      await client.changePlan(code);
+      ref.invalidate(subscriptionProvider);
+      if (!mounted) return;
+      await SsToastHost.show(
+        context,
+        'پلن بعدی ثبت شد؛ از دورهٔ بعد اعمال می‌شود.',
+      );
+    } on Object catch (error) {
+      if (!mounted) return;
+      await SsToastHost.show(context, _errorText(error));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _cancelPlanChange() async {
+    setState(() => _busy = true);
+    try {
+      final client = await ref.read(personalClientProvider.future);
+      await client.cancelPlanChange();
+      ref.invalidate(subscriptionProvider);
+      if (!mounted) return;
+      await SsToastHost.show(context, 'تغییر پلن لغو شد.');
+    } on Object catch (error) {
+      if (!mounted) return;
+      await SsToastHost.show(context, _errorText(error));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   void _paidDone() {
     ref
       ..invalidate(usageProvider)
@@ -327,11 +384,30 @@ class _PlansScreenState extends ConsumerState<PlansScreen>
                         canBuy: canBuy,
                         busy: _busy,
                         onRenew: s.canRenew && s.planCode != null
-                            ? () => _buy(
-                                planCode: s.planCode,
-                                title: 'تمدید ${s.planName ?? 'پلن'}',
-                                basePriceToman: s.renewPriceToman,
-                              )
+                            ? () {
+                                final nextCode = s.nextPlanCode;
+                                final catalogue = ref
+                                    .read(plansProvider)
+                                    .value
+                                    ?.plans;
+                                PlanInfo? nextPlan;
+                                if (nextCode != null && catalogue != null) {
+                                  for (final p in catalogue) {
+                                    if (p.code == nextCode) nextPlan = p;
+                                  }
+                                }
+                                _buy(
+                                  planCode: nextCode ?? s.planCode,
+                                  title:
+                                      'تمدید ${nextPlan?.name ?? s.planName ?? 'پلن'}',
+                                  basePriceToman:
+                                      nextPlan?.monthlyPriceToman ??
+                                      s.renewPriceToman,
+                                );
+                              }
+                            : null,
+                        onCancelChange: s.nextPlanCode != null
+                            ? _cancelPlanChange
                             : null,
                         onStopRenewal: s.usable && !s.cancelAtPeriodEnd
                             ? _stopRenewal
@@ -368,13 +444,28 @@ class _PlansScreenState extends ConsumerState<PlansScreen>
                     plan: plan,
                     busy: _busy,
                     current: current?.planCode == plan.code,
-                    onChoose: plan.buyable && canBuy
+                    next: current?.nextPlanCode == plan.code,
+                    onChoose:
+                        plan.buyable &&
+                            canBuy &&
+                            (current == null ||
+                                current.missing ||
+                                current.planCode == plan.code)
                         ? () => _select(
                             personal: personal,
                             planCode: plan.code,
                             title: plan.name,
                             basePriceToman: plan.monthlyPriceToman,
                           )
+                        : null,
+                    onSchedule:
+                        plan.buyable &&
+                            canBuy &&
+                            current != null &&
+                            !current.missing &&
+                            current.planCode != plan.code &&
+                            current.nextPlanCode != plan.code
+                        ? () => _schedulePlan(plan.code, plan.name)
                         : null,
                   ),
               ],
@@ -887,6 +978,7 @@ class _SubscriptionCard extends StatelessWidget {
     this.onRenew,
     this.onStopRenewal,
     this.onResumeRenewal,
+    this.onCancelChange,
   });
 
   final SubscriptionInfo subscription;
@@ -895,6 +987,7 @@ class _SubscriptionCard extends StatelessWidget {
   final VoidCallback? onRenew;
   final Future<void> Function()? onStopRenewal;
   final Future<void> Function()? onResumeRenewal;
+  final Future<void> Function()? onCancelChange;
 
   @override
   Widget build(BuildContext context) {
@@ -957,6 +1050,25 @@ class _SubscriptionCard extends StatelessWidget {
                 ),
               ),
             ),
+          if (subscription.nextPlanCode != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              [
+                'پلن بعدی: ${subscription.nextPlanName ?? subscription.nextPlanCode}',
+                if (subscription.nextPlanEffectiveAt != null)
+                  'از ${formatJalaliDay(subscription.nextPlanEffectiveAt!.toLocal())}',
+              ].join(' · '),
+              style: theme.textTheme.bodySmall?.copyWith(color: colors.primary),
+            ),
+            if (onCancelChange != null)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton(
+                  onPressed: busy ? null : () => onCancelChange!(),
+                  child: const Text('لغو تغییر پلن'),
+                ),
+              ),
+          ],
           if (needsRenewal) ...[
             const SizedBox(height: 8),
             Text(
@@ -1012,6 +1124,8 @@ class _PlanCard extends StatelessWidget {
     required this.busy,
     required this.current,
     required this.onChoose,
+    this.next = false,
+    this.onSchedule,
   });
 
   final PlanInfo plan;
@@ -1020,8 +1134,14 @@ class _PlanCard extends StatelessWidget {
   /// The person already has this plan; buying it again renews the term.
   final bool current;
 
+  /// The plan chosen for the next term, applied when the person renews.
+  final bool next;
+
   /// Null: no buy button (the free plan, a plan that is not for sale, or iOS).
   final VoidCallback? onChoose;
+
+  /// Null: there is no active term to schedule this plan after.
+  final VoidCallback? onSchedule;
 
   @override
   Widget build(BuildContext context) {
@@ -1044,6 +1164,10 @@ class _PlanCard extends StatelessWidget {
                   child: Text(plan.name, style: theme.textTheme.titleMedium),
                 ),
                 if (current) const SsBadge('پلن فعلی'),
+                if (next) ...[
+                  const SizedBox(width: 6),
+                  const SsBadge('پلن بعدی'),
+                ],
               ],
             ),
             const SizedBox(height: 10),
@@ -1081,12 +1205,18 @@ class _PlanCard extends StatelessWidget {
                   ),
                 ),
               ),
-            if (onChoose != null) ...[
+            if (onChoose != null || onSchedule != null) ...[
               const SizedBox(height: 14),
-              FilledButton(
-                onPressed: busy ? null : onChoose,
-                child: Text(current ? 'تمدید یک ماه' : 'خرید'),
-              ),
+              if (onChoose != null)
+                FilledButton(
+                  onPressed: busy ? null : onChoose,
+                  child: Text(current ? 'تمدید یک ماه' : 'خرید'),
+                )
+              else
+                OutlinedButton(
+                  onPressed: busy ? null : onSchedule,
+                  child: const Text('انتخاب برای دورهٔ بعد'),
+                ),
             ],
           ],
         ),

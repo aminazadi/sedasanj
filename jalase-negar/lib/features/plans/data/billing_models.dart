@@ -130,10 +130,14 @@ class SubscriptionInfo {
     this.renewPriceToman = 0,
     this.canRenew = false,
     this.monthlyHours = 0,
+    this.nextPlanCode,
+    this.nextPlanName,
+    this.nextPlanEffectiveAt,
   });
 
   factory SubscriptionInfo.fromJson(Map<String, dynamic> json) {
     final plan = json['plan'] as Map?;
+    final next = json['next_plan'] as Map?;
     return SubscriptionInfo(
       status: (json['status'] ?? 'missing') as String,
       planCode: plan?['code'] as String?,
@@ -150,6 +154,11 @@ class SubscriptionInfo {
       renewPriceToman: (json['renew_price_toman'] as num?)?.toInt() ?? 0,
       canRenew: json['can_renew'] == true,
       monthlyHours: _hours(json['monthly_hours']),
+      nextPlanCode: next?['code'] as String?,
+      nextPlanName: next?['name'] as String?,
+      nextPlanEffectiveAt: next?['effective_at'] is String
+          ? DateTime.tryParse(next!['effective_at'] as String)
+          : null,
     );
   }
 
@@ -164,6 +173,11 @@ class SubscriptionInfo {
   final int renewPriceToman;
   final bool canRenew;
   final double monthlyHours;
+
+  /// The plan chosen for the next term, applied only when that term is paid.
+  final String? nextPlanCode;
+  final String? nextPlanName;
+  final DateTime? nextPlanEffectiveAt;
 
   bool get missing => status == 'missing';
   bool get usable => status == 'active' || status == 'trialing';
