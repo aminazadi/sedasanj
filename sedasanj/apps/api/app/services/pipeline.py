@@ -9,7 +9,7 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import session_scope
-from app.metrics import job_wait_seconds
+from app.metrics import dead_letter_total, job_wait_seconds
 from app.models import Call, Job, Tenant
 from app.services import billing, outbox, processing_events, progress
 
@@ -307,6 +307,8 @@ async def handle_failure(
         if job is None:
             # The call was deleted while this job was in flight; nothing to retry.
             return False
+        if not retry:
+            dead_letter_total.labels(kind=kind).inc()
         if touches_call:
             next_status = "failed_retryable" if retry else "failed_terminal"
             await session.execute(

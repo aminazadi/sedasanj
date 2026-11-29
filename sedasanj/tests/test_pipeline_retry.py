@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import pytest
 
+from app.metrics import dead_letter_total
 from app.models import AnalysisRun, Call, Job
 from app.services import pipeline, queue
 from app.services.maintenance import (
@@ -261,6 +262,40 @@ async def _run_failure(
         retryable=retryable,
     )
     return retried, job
+
+
+@pytest.mark.asyncio
+async def test_terminal_failure_increments_the_dead_letter_counter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    before = dead_letter_total.labels(kind="asr")._value.get()
+    retried, job = await _run_failure(
+        monkeypatch,
+        error_code="asr_failed",
+        attempt=RETRY_POLICY["asr"][0] - 1,
+        age=timedelta(minutes=5),
+        retryable=False,
+    )
+    assert retried is False
+    assert job.status == "failed_terminal"
+    assert dead_letter_total.labels(kind="asr")._value.get() == before + 1
+
+
+@pytest.mark.asyncio
+async def test_retryable_failure_does_not_increment_the_dead_letter_counter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    before = dead_letter_total.labels(kind="asr")._value.get()
+    retried, job = await _run_failure(
+        monkeypatch,
+        error_code="asr_failed",
+        attempt=0,
+        age=timedelta(minutes=5),
+        retryable=True,
+    )
+    assert retried is True
+    assert job.status == "failed_retryable"
+    assert dead_letter_total.labels(kind="asr")._value.get() == before
 
 
 @pytest.mark.asyncio

@@ -70,6 +70,9 @@ webhook_responses_total = Counter(
 jobs_failed_retryable = Gauge(
     "cbi_jobs_failed_retryable", "Jobs waiting for a retry after a failure"
 )
+dead_letter_total = Counter(
+    "cbi_dead_letter_total", "Jobs that exhausted retries or failed permanently", ["kind"]
+)
 calls_stuck = Gauge(
     "cbi_calls_stuck",
     "Calls the reconciler had to rescue, close or time out in the last pass",

@@ -1,5 +1,7 @@
 ## 2026-11-29 — AMINAZADI
 
+- Counted dead letters: `pipeline.handle_failure` increments the new `cbi_dead_letter_total{kind}` counter whenever a job goes terminal (retries exhausted or non-retryable), so the failure dashboard can alert on work that will never run again without scraping individual rows. Tests: `test_pipeline_retry.py` covers the terminal and retryable paths (29 pass); ruff and mypy pass. Not deployed.
+
 - Carried the API request id on every staged job: `outbox.stage_job` now writes `request_id` into the payload for `llm`, `emotion`, `notify` and `correction` jobs as well as `asr`, and falls back to the call id when the context has none, so a worker log line can be traced back to the request that staged it. Tests: `test_outbox_request_id.py` covers all five kinds and the fallback (6 pass); `test_durable_pipeline.py` still passes; ruff and mypy pass. Not deployed.
 
 - Refreshed per-tenant queue depth with a bounded fan-out: `refresh_queue_depth` now queries tenants concurrently (at most `QUEUE_DEPTH_CONCURRENCY = 8` in flight) instead of one by one, so a fleet with many tenant databases no longer turns each refresh into an O(tenants) string of sequential round trips; the results still fold into the global `oldest_job_seconds` and `provider_tasks` gauges. Tests: `test_queue_depth_refresh.py` checks the fan-out, the semaphore bound, the folded metrics and the empty fleet, and the retention tests still pass on PostgreSQL (5 pass); ruff and mypy pass. Not deployed.
