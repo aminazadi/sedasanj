@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
 import logging
+import os
+import tempfile
 from collections.abc import Mapping
 from datetime import UTC, date, datetime, time, timedelta
+from pathlib import Path
 from typing import Annotated, Any
 from typing import cast as type_cast
 from uuid import UUID
@@ -404,6 +408,35 @@ async def export_calls(
     )
 
 
+async def _spool_upload(file: UploadFile, limit: int) -> Path:
+    """Stream an upload to a temporary file so a large manual upload is never held in memory."""
+    if file.size is not None and file.size > limit:
+        raise ApiError("unsupported_audio", f"audio exceeds {limit // (1024 * 1024)} MB")
+
+    def _copy() -> Path:
+        descriptor, name = tempfile.mkstemp(prefix="cbi-upload-", suffix=".bin")
+        total = 0
+        try:
+            with os.fdopen(descriptor, "wb") as target:
+                file.file.seek(0)
+                while True:
+                    chunk = file.file.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    if total > limit:
+                        raise ApiError(
+                            "unsupported_audio", f"audio exceeds {limit // (1024 * 1024)} MB"
+                        )
+                    target.write(chunk)
+        except BaseException:
+            Path(name).unlink(missing_ok=True)
+            raise
+        return Path(name)
+
+    return await asyncio.to_thread(_copy)
+
+
 @router.post("/calls/upload", response_model=IngestAccepted, status_code=status.HTTP_201_CREATED)
 async def upload_call(
     request: Request,
@@ -435,18 +468,22 @@ async def upload_call(
             raise ApiError("forbidden", "operator extension is required for call ownership")
         resolved_extension = principal.extension
 
-    result = await accept_upload(
-        tenant_id=principal.tenant_id,
-        payload=await file.read(),
-        asterisk_uniqueid=asterisk_uniqueid,
-        caller_number=caller,
-        dialed_number=dialed,
-        started_at=started_at,
-        ended_at=ended_at,
-        direction=direction,
-        agent_extension=resolved_extension,
-        manual_operator_id=principal.id if operator_scope.is_operator(principal) else None,
-    )
+    payload_path = await _spool_upload(file, get_settings().max_extracted_audio_bytes)
+    try:
+        result = await accept_upload(
+            tenant_id=principal.tenant_id,
+            payload=payload_path,
+            asterisk_uniqueid=asterisk_uniqueid,
+            caller_number=caller,
+            dialed_number=dialed,
+            started_at=started_at,
+            ended_at=ended_at,
+            direction=direction,
+            agent_extension=resolved_extension,
+            manual_operator_id=principal.id if operator_scope.is_operator(principal) else None,
+        )
+    finally:
+        payload_path.unlink(missing_ok=True)
     if result.replayed:
         response.status_code = status.HTTP_200_OK
         return result.accepted

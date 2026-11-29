@@ -277,6 +277,8 @@ class Settings(BaseSettings):
     ai_usage_event_retention_days: int = Field(default=730, ge=365, le=3650)
 
     max_upload_bytes: int = 512 * 1024 * 1024
+    # CSV contact imports are small; the body limit alone would allow a 640 MB multipart upload.
+    max_contacts_import_bytes: int = Field(default=10 * 1024 * 1024, ge=1024, le=64 * 1024 * 1024)
     max_extracted_audio_bytes: int = 512 * 1024 * 1024
     # Request-body ceilings enforced before routing (app/body_limit.py). JSON, form and text
     # bodies are parsed in memory, so they stay small; multipart uploads get the absolute

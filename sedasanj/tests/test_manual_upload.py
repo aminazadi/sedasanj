@@ -38,3 +38,30 @@ def test_resolve_window_rejects_an_inverted_range() -> None:
     ended = started - timedelta(seconds=1)
     with pytest.raises(ApiError, match="ended_at"):
         resolve_window(started, ended, 1_000)
+
+
+async def test_manual_upload_spools_to_disk_without_reading_everything_into_memory() -> None:
+    from io import BytesIO
+
+    from fastapi import UploadFile
+
+    from app.routers.calls import _spool_upload
+
+    body = b"RIFF" + b"\x00" * 4096
+    path = await _spool_upload(UploadFile(filename="call.wav", file=BytesIO(body)), 1024 * 1024)
+    try:
+        assert path.read_bytes() == body
+    finally:
+        path.unlink(missing_ok=True)
+
+
+async def test_manual_upload_rejects_an_oversized_file_while_copying() -> None:
+    from io import BytesIO
+
+    from fastapi import UploadFile
+
+    from app.routers.calls import _spool_upload
+
+    with pytest.raises(ApiError) as caught:
+        await _spool_upload(UploadFile(filename="call.wav", file=BytesIO(b"\x00" * 2048)), 1024)
+    assert caught.value.code == "unsupported_audio"

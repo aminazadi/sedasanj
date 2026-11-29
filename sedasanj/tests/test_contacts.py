@@ -361,3 +361,18 @@ def test_import_help_migration_replaces_pause_text_and_can_restore_it(
     _, parameters = connection.execute.call_args.args
     assert parameters["previous"] == migration.NEW_TEXT
     assert parameters["replacement"] == migration.OLD_TEXT
+
+
+async def test_contact_import_rejects_an_oversized_csv_instead_of_buffering_it() -> None:
+    from io import BytesIO
+
+    from fastapi import UploadFile
+
+    from app.routers.contacts import _read_limited
+
+    with pytest.raises(ApiError) as caught:
+        await _read_limited(UploadFile(filename="contacts.csv", file=BytesIO(b"a" * 2048)), 1024)
+    assert caught.value.code == "request_too_large"
+    assert (
+        await _read_limited(UploadFile(filename="t.csv", file=BytesIO(b"a,b\n")), 1024) == b"a,b\n"
+    )

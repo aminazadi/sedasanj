@@ -1,5 +1,7 @@
 ## 2026-11-29 — AMINAZADI
 
+- Stopped buffering large uploads in memory: manual call uploads now stream to a temporary file in 1 MiB chunks (`_spool_upload`) and the ingest path stores it with `put_path`, so a 512 MB upload no longer sits in the API process; contact CSV imports read in chunks and refuse anything above the new `max_contacts_import_bytes` (10 MiB) with `request_too_large` instead of buffering the multipart part. Tests: `test_manual_upload.py` (spooling and the early limit) and the oversized-CSV case in `test_contacts.py` pass (52 in the two files); ruff clean except the pre-existing E501, mypy only the pre-existing Literal errors in `calls.py`. Not deployed.
+
 - Fixed the Jalase-Negar customer page answering 404 in production: `admin_jalase_customers` was never included in `app/main.py`, so both `/v1/admin/jalase/customers` routes existed only in tests. The router is mounted again and `tests/test_jalase_admin_routes.py` now asserts both paths are in the OpenAPI schema. Not deployed.
 
 - Removed tenant ids from the ingest counters: `cbi_ingest_total` now carries only a `result` label and `cbi_credit_rejects_total` carries none, so tenant identifiers no longer multiply time series or appear in dashboards. Test: `test_metric_labels.py` pins the label set; the upload suites pass; ruff and mypy pass. Not deployed.

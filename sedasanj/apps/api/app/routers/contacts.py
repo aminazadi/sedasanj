@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.deps import OrgAdminDep, TenantSession, UserDep, client_ip
 from app.errors import ApiError
 from app.models import Contact
@@ -130,6 +131,23 @@ async def contacts_template(principal: OrgAdminDep) -> Response:
     )
 
 
+async def _read_limited(file: UploadFile, limit: int) -> bytes:
+    """Read an import in chunks so an oversized CSV never becomes one in-memory string."""
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await file.read(1024 * 1024)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > limit:
+            raise ApiError(
+                "request_too_large", f"the CSV file is larger than {limit // (1024 * 1024)} MB"
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
 @router.post("/import", response_model=ContactImportReport)
 async def import_contacts(
     request: Request,
@@ -140,7 +158,7 @@ async def import_contacts(
     dry_run: Annotated[bool, Form()] = False,
 ) -> ContactImportReport:
     assert principal.tenant_id is not None
-    raw = await file.read()
+    raw = await _read_limited(file, get_settings().max_contacts_import_bytes)
     parsed = contacts.parse_import(raw)
     try:
         outcome = await contacts.apply_import(
