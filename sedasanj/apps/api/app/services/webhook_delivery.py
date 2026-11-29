@@ -20,7 +20,7 @@ from app.errors import ApiError
 from app.models import Webhook
 from app.security import sign_webhook
 from app.services import platform_secrets
-from app.services.urlguard import assert_safe_webhook_url_async
+from app.services.urlguard import pinned_target_async
 
 PAYLOAD_VERSION = 1
 # While a rotated secret is still accepted, deliveries carry a second signature made with it.
@@ -116,9 +116,15 @@ async def post(
         return int((time.perf_counter() - started) * 1000)
 
     try:
-        # Re-checked at delivery time because DNS can be repointed after registration (§12).
-        await assert_safe_webhook_url_async(hook.url)
-        response = await client.post(hook.url, content=body, headers=headers)
+        # Resolved once here and connected to by address: re-checking and then letting the
+        # client resolve again leaves a DNS rebinding window (§12).
+        target = await pinned_target_async(hook.url)
+        response = await client.post(
+            target.url,
+            content=body,
+            headers={**headers, "Host": target.host_header},
+            extensions={"sni_hostname": target.sni_hostname} if target.sni_hostname else {},
+        )
     except ApiError as exc:
         return DeliveryResult(None, _short(exc.message), elapsed())
     except httpx.HTTPError as exc:

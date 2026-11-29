@@ -16,7 +16,7 @@ from app import deps
 from app.config import get_settings
 from app.schemas import WebhookCreate, WebhookUpdate
 from app.security import sign_webhook
-from app.services import webhook_delivery
+from app.services import urlguard, webhook_delivery
 from worker_notify import main as notify
 
 
@@ -38,7 +38,11 @@ def _hook(**extra: Any) -> Any:
 
 @pytest.fixture(autouse=True)
 def public_dns(monkeypatch):
-    monkeypatch.setattr(webhook_delivery, "assert_safe_webhook_url_async", AsyncMock())
+    async def _pinned(url: str) -> urlguard.PinnedTarget:
+        # MockTransport never dials, so keep the name and supply the virtual host it would use.
+        return urlguard.PinnedTarget(url=url, host_header="hooks.example.com", sni_hostname=None)
+
+    monkeypatch.setattr(webhook_delivery, "pinned_target_async", _pinned)
 
 
 def _client(handler) -> httpx.AsyncClient:
@@ -146,6 +150,30 @@ async def test_failures_are_reported_without_leaking_urls_or_bodies() -> None:
     assert "token" not in (refused.error or "")
     assert failed.status_code == 500 and failed.error == "HTTP 500"
     assert not refused.ok and not failed.ok
+
+
+async def test_post_dials_the_validated_address_and_keeps_the_virtual_host(monkeypatch) -> None:
+    seen: dict[str, Any] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["host"] = request.url.host
+        seen["header"] = request.headers["host"]
+        return httpx.Response(200)
+
+    target = urlguard.PinnedTarget(
+        url="https://93.184.216.34/in",
+        host_header="hooks.example.com",
+        sni_hostname="hooks.example.com",
+    )
+    monkeypatch.setattr(webhook_delivery, "pinned_target_async", AsyncMock(return_value=target))
+    async with _client(handler) as client:
+        result = await webhook_delivery.post(
+            client, _hook(), {"event": "webhook.ping"}, delivery_id=uuid4(), attempt=1
+        )
+
+    assert result.ok
+    assert seen["host"] == "93.184.216.34"
+    assert seen["header"] == "hooks.example.com"
 
 
 def test_secret_storage_round_trips_and_reads_legacy_plaintext(monkeypatch) -> None:
