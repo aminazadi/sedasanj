@@ -29,6 +29,7 @@ MIGRATIONS = (
     "0072_operator_call_coachings.py",
     "0093_meetings.py",
     "0097_jalase_negar_releases.py",
+    "0175_messenger_tables.py",
 )
 
 

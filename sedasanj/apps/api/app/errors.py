@@ -131,6 +131,27 @@ ERROR_STATUS: dict[str, int] = {
     "document_edit_conflict": status.HTTP_409_CONFLICT,
     "document_not_ready": status.HTTP_409_CONFLICT,
     "document_pdf_unavailable": status.HTTP_503_SERVICE_UNAVAILABLE,
+    "messenger_proxy_invalid": 422,
+    "messenger_proxy_unreachable": status.HTTP_502_BAD_GATEWAY,
+    # A bot token the platform rejects. Not retryable: a revoked token stays revoked, and
+    # hammering it makes Telegram disable our webhook.
+    "messenger_bot_token_invalid": 422,
+    # The chat is gone, the bot was blocked or kicked, or it lost its rights.
+    "messenger_chat_unreachable": 409,
+    # No link row for this chat. Not an error the user can retry — they must pair first.
+    "messenger_not_linked": 403,
+    "messenger_file_too_large": status.HTTP_413_CONTENT_TOO_LARGE,
+    "messenger_rate_limited": status.HTTP_429_TOO_MANY_REQUESTS,
+    "messenger_provider_unreachable": status.HTTP_502_BAD_GATEWAY,
+    # A read timeout *after* the request left: the platform may or may not have delivered it.
+    # Deliberately absent from RETRYABLE_CODES — Telegram and Bale have no client idempotency key,
+    # so a retry can deliver the same report twice.
+    "messenger_send_timeout": status.HTTP_504_GATEWAY_TIMEOUT,
+    "messenger_send_failed": status.HTTP_502_BAD_GATEWAY,
+    "messenger_update_invalid": 422,
+    "messenger_webhook_secret_invalid": 401,
+    "messenger_pairing_invalid": status.HTTP_400_BAD_REQUEST,
+    "messenger_platform_unsupported": 422,
     "conflict": status.HTTP_409_CONFLICT,
     "pbx_source_conflict": status.HTTP_409_CONFLICT,
     "subscription_exists": status.HTTP_409_CONFLICT,
@@ -160,6 +181,12 @@ RETRYABLE_CODES = {
     "release_file_unavailable",
     "apk_inspection_unavailable",
     "speaker_storage_unavailable",
+    # Only the messenger reasons where the platform definitely did not take the message:
+    # a 429 (retry at its own `retry_after`), a connect/DNS/5xx failure, or a plain rejection.
+    # `messenger_send_timeout` is absent on purpose — see ERROR_STATUS.
+    "messenger_rate_limited",
+    "messenger_provider_unreachable",
+    "messenger_send_failed",
 }
 
 

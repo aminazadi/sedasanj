@@ -5,6 +5,7 @@ import { Icon, type IconifyIcon } from "@iconify/react";
 import bookOpenIcon from "@iconify-icons/lucide/book-open";
 import bookUserIcon from "@iconify-icons/lucide/book-user";
 import botIcon from "@iconify-icons/lucide/bot";
+import sendIcon from "@iconify-icons/lucide/send";
 import calendarClockIcon from "@iconify-icons/lucide/calendar-clock";
 import dashboardIcon from "@iconify-icons/lucide/layout-dashboard";
 import downloadIcon from "@iconify-icons/lucide/download";
@@ -93,6 +94,7 @@ const NAVIGATION: Array<{ label: string; items: NavigationItem[] }> = [
     label: "گزارش و ارزیابی",
     items: [
       { to: "/scheduled-reports", label: "گزارش‌های زمان‌بندی‌شده", icon: calendarClockIcon, orgAdminOnly: true },
+      { to: "/messenger-bots", label: "ربات‌های پیام‌رسان", icon: sendIcon, orgAdminOnly: true },
       { to: "/operator-scores", label: "امتیازها", icon: trophyIcon },
     ],
   },

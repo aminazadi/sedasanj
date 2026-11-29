@@ -35,6 +35,8 @@ import ModuleReleases from "./pages/ModuleReleases";
 import Packages from "./pages/Packages";
 import TokenPackages from "./pages/TokenPackages";
 import Settings from "./pages/Settings";
+import MessengerDefaultBots from "./pages/MessengerDefaultBots";
+import MessengerSettings from "./pages/MessengerSettings";
 import SitePages from "./pages/SitePages";
 import TenantDetailPage from "./pages/TenantDetail";
 import Tenants from "./pages/Tenants";
@@ -95,6 +97,8 @@ export default function App() {
         <Route path="/jalase-negar-intro" element={session.role === "super_admin" ? <JalaseSedasanjIntro /> : <Navigate to="/" replace />} />
         <Route path="/site-pages" element={<SitePages />} />
         <Route path="/settings" element={<Settings />} />
+        <Route path="/messenger-settings" element={<MessengerSettings />} />
+        <Route path="/messenger-default-bots" element={<MessengerDefaultBots />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </Layout>

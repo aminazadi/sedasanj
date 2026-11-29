@@ -144,6 +144,11 @@ def request_sections(path: str, method: str) -> tuple[str, ...] | None:
         ("/v1/webhooks", "integrations"),
         ("/v1/account", "data"),
         ("/v1/assistant", "assistant"),
+        # Messenger bots, pairing codes and linked chats are connection settings: a panel user who
+        # may manage API keys and webhooks is exactly who may connect a bot. The handlers are also
+        # `OrgAdminDep`, so this mapping is the outer of two consistent checks rather than the only
+        # one — but leaving it unmapped would refuse the page for every non-super-admin.
+        ("/v1/messenger", "integrations"),
         ("/v1/operator-score-rubric", "scoring_settings"),
         ("/v1/operator-ranking-visibility", "scoring_settings"),
         ("/v1/operator-scores", "scores"),

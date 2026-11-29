@@ -81,6 +81,12 @@ _CONTROL_ONLY = {
     "jalase_push_deliveries",
     # ML model registry (speaker models etc.): platform-wide artifacts, never a tenant's data.
     "ml_model_releases",
+    # A messenger webhook arrives before any tenant is known, so the token vault, the routing
+    # index, the pairing codes and the update ledger can only live in the control database.
+    "messenger_bots",
+    "messenger_links",
+    "messenger_pair_codes",
+    "messenger_updates",
 }
 _GLOBAL_REFERENCE = {"plans", "plan_versions"}
 

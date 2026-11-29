@@ -1125,6 +1125,8 @@ class ChatConversation(Base):
     )
     title: Mapped[str | None] = mapped_column(Text)
     mode: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'normal'"))
+    # {platform, chat_id, bot_id, message_id} when this conversation came from a messenger bot.
+    messenger_channel: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     archived_at: Mapped[datetime | None] = mapped_column(TSTZ)
     pinned_at: Mapped[datetime | None] = mapped_column(TSTZ)
     created_at: Mapped[datetime] = mapped_column(TSTZ, server_default=func.now(), nullable=False)
@@ -3461,6 +3463,8 @@ class ScheduledReport(Base):
     fixed_hours: Mapped[list[int]] = mapped_column(ARRAY(Integer), nullable=False, default=list)
     max_retries: Mapped[int] = mapped_column(Integer, nullable=False, default=3)
     retry_base_minutes: Mapped[int] = mapped_column(Integer, nullable=False, default=5)
+    # Messenger delivery options: {channels, formats, send_on, send_hour, digest_on_failure}.
+    delivery: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
     window_start: Mapped[datetime] = mapped_column(TSTZ, nullable=False)
     next_run_at: Mapped[datetime | None] = mapped_column(TSTZ)
     archived_at: Mapped[datetime | None] = mapped_column(TSTZ)
@@ -3562,6 +3566,282 @@ class ScheduledReportRun(Base):
     )
 
 
+class MessengerBot(Base):
+    """A bot token for one platform. Control database only; `tenant_id` NULL is the default bot.
+
+    The token itself is sealed with the platform secrets key. It is never indexed: webhook traffic
+    is keyed on `external_id`, which is what the platform's `getMe` reported.
+    """
+
+    __tablename__ = "messenger_bots"
+
+    id: Mapped[UUID] = mapped_column(
+        PgUUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    tenant_id: Mapped[UUID | None] = mapped_column(
+        PgUUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE")
+    )
+    platform: Mapped[str] = mapped_column(String(16), nullable=False)
+    external_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    label: Mapped[str | None] = mapped_column(String(120))
+    token_secret: Mapped[str] = mapped_column(Text, nullable=False)
+    token_hint: Mapped[str | None] = mapped_column(String(8))
+    webhook_secret: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, server_default=text("'active'"))
+    created_by: Mapped[UUID | None] = mapped_column(PgUUID(as_uuid=True))
+    created_at: Mapped[datetime] = mapped_column(TSTZ, nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(TSTZ, nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        CheckConstraint(
+            "platform IN ('telegram','bale','rubika','eitaa','soroush')",
+            name="messenger_bots_platform_check",
+        ),
+        CheckConstraint("status IN ('active','disabled')", name="messenger_bots_status_check"),
+        UniqueConstraint("platform", "external_id", name="messenger_bots_external_key"),
+        Index(
+            "idx_messenger_bots_default",
+            "platform",
+            unique=True,
+            postgresql_where=text("tenant_id IS NULL AND status = 'active'"),
+        ),
+        Index("idx_messenger_bots_tenant", "tenant_id", "platform"),
+    )
+
+
+class MessengerLink(Base):
+    """Cross-tenant routing index for an inbound update. Control database only."""
+
+    __tablename__ = "messenger_links"
+
+    id: Mapped[UUID] = mapped_column(
+        PgUUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    tenant_id: Mapped[UUID] = mapped_column(
+        PgUUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), nullable=False)
+    platform: Mapped[str] = mapped_column(String(16), nullable=False)
+    bot_id: Mapped[UUID] = mapped_column(
+        PgUUID(as_uuid=True), ForeignKey("messenger_bots.id", ondelete="CASCADE"), nullable=False
+    )
+    chat_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    chat_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, server_default=text("'linked'"))
+    linked_at: Mapped[datetime] = mapped_column(TSTZ, nullable=False, server_default=func.now())
+    revoked_at: Mapped[datetime | None] = mapped_column(TSTZ)
+
+    __table_args__ = (
+        CheckConstraint(
+            "platform IN ('telegram','bale','rubika','eitaa','soroush')",
+            name="messenger_links_platform_check",
+        ),
+        CheckConstraint(
+            "chat_type IN ('private','group','channel')", name="messenger_links_chat_type_check"
+        ),
+        CheckConstraint("status IN ('linked','revoked')", name="messenger_links_status_check"),
+        Index(
+            "idx_messenger_links_chat",
+            "platform",
+            "bot_id",
+            "chat_id",
+            unique=True,
+            postgresql_where=text("status = 'linked'"),
+        ),
+        Index("idx_messenger_links_user", "tenant_id", "user_id"),
+    )
+
+
+class MessengerPairCode(Base):
+    """One-time code redeemed by `/start <code>`. Only the hash is stored."""
+
+    __tablename__ = "messenger_pair_codes"
+
+    id: Mapped[UUID] = mapped_column(
+        PgUUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    tenant_id: Mapped[UUID] = mapped_column(
+        PgUUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), nullable=False)
+    platform: Mapped[str] = mapped_column(String(16), nullable=False)
+    bot_id: Mapped[UUID | None] = mapped_column(
+        PgUUID(as_uuid=True), ForeignKey("messenger_bots.id", ondelete="CASCADE")
+    )
+    code_hash: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    expires_at: Mapped[datetime] = mapped_column(TSTZ, nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(TSTZ)
+    chat_id: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(TSTZ, nullable=False, server_default=func.now())
+
+    __table_args__ = (Index("idx_messenger_pair_codes_user", "user_id", "created_at"),)
+
+
+class MessengerUpdate(Base):
+    """Inbound dedupe ledger: a platform redelivers an update on any non-2xx response."""
+
+    __tablename__ = "messenger_updates"
+
+    id: Mapped[UUID] = mapped_column(
+        PgUUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    tenant_id: Mapped[UUID | None] = mapped_column(
+        PgUUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE")
+    )
+    platform: Mapped[str] = mapped_column(String(16), nullable=False)
+    bot_key: Mapped[str] = mapped_column(String(120), nullable=False)
+    update_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, server_default=text("'processing'")
+    )
+    error_code: Mapped[str | None] = mapped_column(String(80))
+    received_at: Mapped[datetime] = mapped_column(TSTZ, nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('processing','answered','ignored','failed')",
+            name="messenger_updates_status_check",
+        ),
+        UniqueConstraint("platform", "bot_key", "update_id", name="messenger_updates_key"),
+        Index("idx_messenger_updates_received", "received_at"),
+    )
+
+
+class MessengerBotRegistration(Base):
+    """Tenant-visible mirror of a bot. Holds no secret: the token stays in the control database."""
+
+    __tablename__ = "messenger_bot_registrations"
+
+    id: Mapped[UUID] = mapped_column(
+        PgUUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    tenant_id: Mapped[UUID] = mapped_column(
+        PgUUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
+    )
+    control_bot_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), nullable=False)
+    platform: Mapped[str] = mapped_column(String(16), nullable=False)
+    external_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    label: Mapped[str | None] = mapped_column(String(120))
+    token_hint: Mapped[str | None] = mapped_column(String(8))
+    status: Mapped[str] = mapped_column(String(16), nullable=False, server_default=text("'active'"))
+    created_by: Mapped[UUID | None] = mapped_column(
+        PgUUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(TSTZ, nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(TSTZ, nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('active','disabled')", name="messenger_bot_registrations_status"
+        ),
+        UniqueConstraint(
+            "tenant_id", "platform", "external_id", name="messenger_bot_registrations_key"
+        ),
+    )
+
+
+class MessengerChatLink(Base):
+    """Canonical, tenant-visible link row for a chat (the control copy is only a routing index)."""
+
+    __tablename__ = "messenger_chat_links"
+
+    id: Mapped[UUID] = mapped_column(
+        PgUUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    tenant_id: Mapped[UUID] = mapped_column(
+        PgUUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[UUID | None] = mapped_column(
+        PgUUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE")
+    )
+    control_link_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), nullable=False)
+    platform: Mapped[str] = mapped_column(String(16), nullable=False)
+    chat_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    chat_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    title: Mapped[str | None] = mapped_column(String(200))
+    status: Mapped[str] = mapped_column(String(16), nullable=False, server_default=text("'linked'"))
+    linked_at: Mapped[datetime] = mapped_column(TSTZ, nullable=False, server_default=func.now())
+    revoked_at: Mapped[datetime | None] = mapped_column(TSTZ)
+
+    __table_args__ = (
+        CheckConstraint(
+            "chat_type IN ('private','group','channel')", name="messenger_chat_links_chat_type"
+        ),
+        CheckConstraint("status IN ('linked','revoked')", name="messenger_chat_links_status"),
+        Index(
+            "idx_messenger_chat_links_chat",
+            "tenant_id",
+            "platform",
+            "chat_id",
+            unique=True,
+            postgresql_where=text("status = 'linked'"),
+        ),
+    )
+
+
+class ScheduledReportDelivery(Base):
+    """One row per (run, platform, chat, format). The unique index is the send-once claim."""
+
+    __tablename__ = "scheduled_report_deliveries"
+
+    id: Mapped[UUID] = mapped_column(
+        PgUUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    tenant_id: Mapped[UUID] = mapped_column(
+        PgUUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
+    )
+    run_id: Mapped[UUID] = mapped_column(
+        PgUUID(as_uuid=True),
+        ForeignKey("scheduled_report_runs.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    report_id: Mapped[UUID] = mapped_column(
+        PgUUID(as_uuid=True), ForeignKey("scheduled_reports.id", ondelete="CASCADE"), nullable=False
+    )
+    destination: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    platform: Mapped[str] = mapped_column(String(16), nullable=False)
+    chat_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    chat_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    recipient_label: Mapped[str | None] = mapped_column(String(200))
+    format: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, server_default=text("'pending'")
+    )
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    next_attempt_at: Mapped[datetime | None] = mapped_column(TSTZ)
+    provider_message_id: Mapped[str | None] = mapped_column(String(128))
+    file_id: Mapped[str | None] = mapped_column(String(256))
+    error_code: Mapped[str | None] = mapped_column(String(80))
+    error_detail: Mapped[str | None] = mapped_column(Text)
+    sent_at: Mapped[datetime | None] = mapped_column(TSTZ)
+    created_at: Mapped[datetime] = mapped_column(TSTZ, nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(TSTZ, nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        CheckConstraint(
+            "format IN ('pdf','markdown','xlsx')", name="scheduled_report_deliveries_format"
+        ),
+        CheckConstraint(
+            "status IN ('pending','sending','sent','failed','skipped')",
+            name="scheduled_report_deliveries_status",
+        ),
+        Index(
+            "idx_scheduled_report_deliveries_dedupe",
+            "run_id",
+            "platform",
+            "chat_id",
+            "format",
+            unique=True,
+        ),
+        Index(
+            "idx_scheduled_report_deliveries_due",
+            "tenant_id",
+            "status",
+            "next_attempt_at",
+        ),
+    )
+
+
 TENANT_TABLES: tuple[str, ...] = (
     "users",
     "api_keys",
@@ -3616,6 +3896,9 @@ TENANT_TABLES: tuple[str, ...] = (
     "trial_claims",
     "webhooks",
     "webhook_deliveries",
+    "messenger_bot_registrations",
+    "messenger_chat_links",
+    "scheduled_report_deliveries",
 )
 
 
