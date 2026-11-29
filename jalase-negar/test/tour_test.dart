@@ -183,6 +183,11 @@ class _SettingsDatabase implements AppDatabase {
     if (failWrites) throw StateError('Settings storage is unavailable');
     settings[key] = value;
   }
+
+  @override
+  Future<void> wipeUserData() async {
+    // Only settings live in this fake; the tour test never deletes an account.
+  }
 }
 
 class _IdleModels extends ModelsController {

@@ -8,6 +8,27 @@ class AppDatabase {
 
   final Database db;
 
+  /// Removes everything this phone stored for the signed-in person. Google
+  /// models and the app's own preferences stay. Callers delete the audio
+  /// directories too, because the database only holds their names.
+  Future<void> wipeUserData() async {
+    await db.transaction((txn) async {
+      for (final table in const [
+        'upload_chunks',
+        'segments',
+        'meeting_attendees',
+        'server_deletes',
+        'sync_outbox',
+        'voiceprints',
+        'people',
+        'document_cache',
+        'meetings',
+      ]) {
+        await txn.delete(table);
+      }
+    });
+  }
+
   static AppDatabase? _instance;
 
   static Future<AppDatabase> instance() async {

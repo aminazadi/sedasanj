@@ -13,6 +13,7 @@ import '../../../core/providers.dart';
 import '../../meetings/application/meeting_providers.dart';
 import '../../meetings/data/meeting.dart';
 import '../../plans/data/billing_models.dart';
+import '../../plans/store_purchase_store.dart';
 import '../../recording/application/live_engine_provider.dart';
 import '../../upload/upload_controller.dart';
 
@@ -229,6 +230,28 @@ class ConnectionController extends AsyncNotifier<ConnectionState> {
   /// Forgets everything on this device after the server deleted the account.
   Future<void> forgetAfterDeletion() async {
     final store = await ref.read(connectionStoreProvider.future);
+    // The person asked for deletion: remove the local meetings, transcripts,
+    // cached documents and people too, not only the credentials.
+    final db = await ref.read(appDatabaseProvider.future);
+    await db.wipeUserData();
+    final paths = await ref.read(appPathsProvider.future);
+    for (final dir in [
+      paths.recordingsDir,
+      paths.chunksDir,
+      paths.derivedDir,
+    ]) {
+      if (await dir.exists()) {
+        await for (final entity in dir.list()) {
+          await entity.delete(recursive: true);
+        }
+      }
+    }
+    // A purchase that was never confirmed belongs to the deleted account too.
+    try {
+      await SecurePendingPurchaseStore().clear();
+    } on Object {
+      // The keychain can refuse deletes on macOS; the token itself is gone.
+    }
     await store.clear();
     ref.invalidate(orgLinkProvider);
     ref.invalidate(meetingsProvider);
