@@ -105,3 +105,43 @@ checked-in 15/16/17 `callrecording` sources: the replacement produces
 and an unknown tag is skipped instead of appended. Asterisk/FreePBX runtime and the items
 above remain open; the module reports `SS-HOOK-1005` until the hook is visible in the
 generated dialplan, so a failed hook is loud instead of silent.
+
+## Container lab run (2026-11-29, throwaway Docker containers, removed afterwards)
+
+Two containers were used; neither is a FreePBX install, so items 1-4 above stay open.
+
+**L2 — dialplan generation, FreePBX framework 16.0 `extensions` class + the 15/16/17
+`callrecording` fixtures (PHP 8.2).** For every major, `DialplanHook::apply()` replaced
+`sub-record-check,recordcheck(monitorcmd)` and `macro-one-touch-record,s(startrec)` in place
+(2 applied, 0 skipped), the three `MixMonitor` lines kept their count, the queue line
+`${EVAL(${MONITOR_OPTIONS})}` was untouched, `verifyGenerated()` passed, and a dialplan
+without the callrecording tags was left alone (both targets skipped, no `MixMonitor` added).
+Caveat: this used the 16.0 framework class for all three fixtures, so it proves tag/priority
+handling, not the real `fwconsole reload` order (`DialplanHooks`, priority 500).
+
+**L1 — Asterisk 20.7.0 built from source (Debian 12, `Local/` channel, the shipped globals
+block with the `SS=$` trick, `MixMonitor(...,a${EVAL(${MONITOR_REC_OPTION})}i(...),${EVAL(${MIXMON_POST})})`).**
+Results:
+
+* `MIXMON_POST` ran with the directory, `CALLFILENAME`, `UNIQUEID` and caller ID resolved
+  (`/tmp/rec/2026/11/29/`, `in-1001-1002-20261129-<uniqueid>`), i.e. the globals keep their
+  `${...}`/`FILTER()` text at load time and the EVAL wrapper expands them when the recording
+  starts. No literal `${` reached the shell.
+* A caller ID of `1001$(touch /tmp/ss-injection-test)` arrived as
+  `1001touchtmpss-injection-test` and no file appeared: the `FILTER()` allowlist holds.
+* **The options really need the EVAL wrapper**: without it the recording had only the base
+  `.wav` and no `recv_`/`trans_` legs, because `${MONITOR_REC_OPTION}` reached `MixMonitor` as
+  literal text and `br()/t()` were never applied. The post command was resolved either way on
+  Asterisk 20.7 (MixMonitor substitutes its command again at start), which is why the wrapper
+  is kept for parity with the old patch and the upstream 16.0.9 fix rather than for the
+  command alone.
+* `${CDR(duration)}` was empty when the hook ran, confirming that `mix-stereo.php` must fall
+  back to the merged file's duration.
+* Setting `MONITOR_REC_OPTION`/`MIXMON_POST` as channel variables before `MixMonitor` (the
+  rejected design A2) also expanded correctly, so channel-variable shadowing is a viable
+  fallback if the generated-dialplan route ever breaks.
+* Recording layout in the monitor directory matched the pipeline's expectation (base file plus
+  `recv_`/`trans_` legs), but no audio frames were captured in this synthetic unbridged
+  `Local/` call (files are header-only), so stereo content and `mix-stereo.php` output remain
+  unverified (⚠ item 3).
+
