@@ -160,7 +160,7 @@ async def accept_upload(
         parties=(caller_number, dialed_number) if idempotency_key else None,
     )
     if replay is not None:
-        ingest_total.labels(tenant=str(tenant_id), result="replay").inc()
+        ingest_total.labels(result="replay").inc()
         return IngestResult(accepted=replay, replayed=True)
 
     payload_size = payload.stat().st_size if isinstance(payload, Path) else len(payload)
@@ -299,10 +299,8 @@ async def accept_upload(
                     )
                 except ApiError as exc:
                     if exc.code == "insufficient_credit":
-                        credit_rejects_total.labels(tenant=str(tenant_id)).inc()
-                        ingest_total.labels(
-                            tenant=str(tenant_id), result="insufficient_credit"
-                        ).inc()
+                        credit_rejects_total.inc()
+                        ingest_total.labels(result="insufficient_credit").inc()
                     raise
 
                 call.status = "reserved"
@@ -327,7 +325,7 @@ async def accept_upload(
             raise ApiError(
                 "internal", "upload conflicted with a failed attempt; retry", retryable=True
             ) from None
-        ingest_total.labels(tenant=str(tenant_id), result="replay").inc()
+        ingest_total.labels(result="replay").inc()
         return IngestResult(accepted=replay, replayed=True)
 
     object_key = f"{tenant_id}/{call_id}.wav"
@@ -361,7 +359,7 @@ async def accept_upload(
                 error_code="storage_unavailable",
                 error_detail="ذخیره‌سازی یا ثبت فایل صوتی ناموفق بود؛ دوباره تلاش می‌شود. کد مرجع: storage_unavailable",
             )
-        ingest_total.labels(tenant=str(tenant_id), result="storage_error").inc()
+        ingest_total.labels(result="storage_error").inc()
         logger.exception(
             "audio storage failed",
             extra={"extra_fields": {"tenant_id": str(tenant_id), "call_id": str(call_id)}},
@@ -457,7 +455,7 @@ async def accept_upload(
                 error_code="internal",
                 error_detail="ذخیره‌سازی یا ثبت فایل صوتی ناموفق بود؛ دوباره تلاش می‌شود. کد مرجع: storage_unavailable",
             )
-        ingest_total.labels(tenant=str(tenant_id), result="metadata_error").inc()
+        ingest_total.labels(result="metadata_error").inc()
         raise ApiError("internal", "could not record the upload") from exc
 
     try:
@@ -467,7 +465,7 @@ async def accept_upload(
             "immediate ASR dispatch failed; durable dispatcher will retry",
             extra={"extra_fields": {"call_id": str(call_id)}},
         )
-    ingest_total.labels(tenant=str(tenant_id), result="accepted").inc()
+    ingest_total.labels(result="accepted").inc()
     return IngestResult(
         accepted=IngestAccepted(call_id=call_id, status="queued", reservation_id=reservation_id),
         replayed=False,

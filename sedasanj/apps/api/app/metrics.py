@@ -6,11 +6,9 @@ from app.config import Settings
 
 logger = logging.getLogger(__name__)
 
-ingest_total = Counter("cbi_ingest_total", "Accepted ingest uploads", ["tenant", "result"])
+ingest_total = Counter("cbi_ingest_total", "Accepted ingest uploads", ["result"])
 audio_cleanup_total = Counter("cbi_audio_cleanup_total", "Audio deletion outcomes", ["result"])
-credit_rejects_total = Counter(
-    "cbi_credit_rejects_total", "Ingests rejected for credit", ["tenant"]
-)
+credit_rejects_total = Counter("cbi_credit_rejects_total", "Ingests rejected for credit")
 meeting_chunks_total = Counter(
     "cbi_meeting_chunks_total", "Meeting chunk uploads by outcome", ["result"]
 )
