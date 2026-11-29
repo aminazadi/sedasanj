@@ -107,7 +107,7 @@ async def list_platforms(_: UserDep) -> list[dict[str, Any]]:
             "max_text_chars": spec.capabilities.max_text_chars,
             "max_file_bytes": spec.capabilities.max_file_bytes,
         }
-        for spec in (registry.PLATFORMS[code] for code in registry.PLATFORM_ORDER)
+        for spec in (registry.PLATFORMS[code] for code in registry.enabled_platforms())
     ]
 
 

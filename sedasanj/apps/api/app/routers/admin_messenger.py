@@ -182,7 +182,7 @@ async def list_default_bots(staff: SuperAdminDep, session: StaffSession) -> list
     flags = await bot_service.enabled_platforms(session)
     bots = {bot.platform: bot for bot in await bot_service.list_defaults(session)}
     out: list[dict[str, Any]] = []
-    for spec in (registry.PLATFORMS[code] for code in registry.PLATFORM_ORDER):
+    for spec in (registry.PLATFORMS[code] for code in registry.enabled_platforms()):
         bot = bots.get(spec.code)
         item: dict[str, Any] = {
             "platform": spec.code,

@@ -131,8 +131,18 @@ class MessengerBot(Protocol):
     async def send_text(self, chat_id: str, text: str) -> SendResult: ...
 
     async def send_document(
-        self, chat_id: str, document: OutboundFile, caption: str | None = None
+        self,
+        chat_id: str,
+        document: OutboundFile,
+        caption: str | None = None,
+        *,
+        file_id: str | None = None,
     ) -> SendResult: ...
+
+    @property
+    def caches_file_uploads(self) -> bool:
+        """Whether a `file_id` from one send is reusable. Rubika uploads separately, so it is."""
+        ...
 
     def normalize_update(self, payload: dict[str, Any]) -> InboundUpdate | None:
         """Return None for an update this bot does not act on (edits, joins, unknown shapes)."""

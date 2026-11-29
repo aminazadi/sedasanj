@@ -386,6 +386,9 @@ async def _deliver_one(row: ScheduledReportDelivery, run: ScheduledReportRun) ->
                 report_export.outbound_file(
                     title=run.title or run.name, run_id=run.id, fmt=row.format, content=content
                 ),
+                # Only Rubika uploads separately, and only a successful upload leaves an id worth
+                # reusing; for the other platforms this is None and the bytes go with the send.
+                file_id=row.file_id,
             )
             outcome = (result.ok, result.reason)
             row.provider_message_id = result.message_id

@@ -227,7 +227,9 @@ def _failed(reason: str) -> SendResult:
     return SendResult(False, reason)
 
 
-async def deliver_file(target: ChatTarget, file: OutboundFile) -> SendResult:
+async def deliver_file(
+    target: ChatTarget, file: OutboundFile, *, file_id: str | None = None
+) -> SendResult:
     """Send one document to a linked chat, recording the platform's own id when it gives one.
 
     Reports go through this rather than `deliver`: a report is one document per row, and the
@@ -238,7 +240,7 @@ async def deliver_file(target: ChatTarget, file: OutboundFile) -> SendResult:
     if adapter is None:
         return SendResult(False, SEND_PLATFORM_UNSUPPORTED)
     try:
-        return await adapter.send_document(target.link.chat_id, file)
+        return await adapter.send_document(target.link.chat_id, file, file_id=file_id)
     except MessengerSendError as exc:
         return SendResult(False, exc.reason)
 
@@ -589,7 +591,9 @@ async def open_chat_by_link(control_link_id: UUID) -> ChatTarget | None:
     """
     async with control_session_scope() as control:
         link = await control.get(MessengerLink, control_link_id)
-        if link is None or link.status != "linked":
+        # A platform this deployment has since switched off (Rubika ships off) stops delivering at
+        # send time, even for rows staged while it was on.
+        if link is None or link.status != "linked" or not registry.is_enabled(link.platform):
             return None
         bot = await control.get(MessengerBot, link.bot_id)
         if bot is None or bot.status != "active":

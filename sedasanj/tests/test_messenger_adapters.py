@@ -7,6 +7,7 @@ so a provider-side change shows up here rather than at a customer's chat.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -503,7 +504,20 @@ def test_rubika_group_update_is_typed_as_a_group() -> None:
 # --- Registry ---------------------------------------------------------------------------------
 
 
-def test_every_shipped_platform_has_an_adapter_and_a_fixed_host() -> None:
+@pytest.fixture
+def rubika_lab(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pretend a lab run confirmed Rubika, so the adapter tests can build one.
+
+    Rubika ships off (see `test_rubika_is_off_until_the_lab_confirms_it`); the tests below are about
+    the adapter itself, not about the deployment flag, so they opt in explicitly rather than
+    depending on whatever the environment happens to set.
+    """
+    monkeypatch.setattr(
+        registry, "get_settings", lambda: SimpleNamespace(messenger_rubika_enabled=True)
+    )
+
+
+def test_every_shipped_platform_has_an_adapter_and_a_fixed_host(rubika_lab: None) -> None:
     for platform in ("telegram", "bale", "rubika", "soroush"):
         assert registry.build_bot(platform, "token") is not None
         spec = registry.get_platform(platform)
@@ -518,14 +532,14 @@ def test_eitaa_has_no_adapter_but_keeps_its_database_value() -> None:
     assert registry.get_platform("eitaa") is None
 
 
-def test_three_platforms_share_the_telegram_adapter() -> None:
+def test_three_platforms_share_the_telegram_adapter(rubika_lab: None) -> None:
     assert type(registry.build_bot("telegram", "t")) is TelegramBot
     assert type(registry.build_bot("bale", "t")) is TelegramBot
     assert type(registry.build_bot("soroush", "t")) is TelegramBot
     assert type(registry.build_bot("rubika", "t")) is RubikaBot
 
 
-def test_each_adapter_carries_its_own_platform_code() -> None:
+def test_each_adapter_carries_its_own_platform_code(rubika_lab: None) -> None:
     """`InboundUpdate.platform` comes from the bot, so Bale must not report as Telegram."""
     for platform in ("telegram", "bale", "soroush", "rubika"):
         bot = registry.build_bot(platform, "t")
@@ -572,3 +586,52 @@ def test_every_send_reason_maps_to_a_messenger_code() -> None:
     ):
         code = code_for(reason)
         assert code.startswith("messenger_"), code
+
+
+@pytest.mark.asyncio
+async def test_a_retry_with_a_cached_file_id_skips_the_upload(monkeypatch) -> None:
+    """The id on the delivery row exists for one reason: not to push 2 MB twice after a failure."""
+    seen = _install(
+        monkeypatch, lambda request: _ok({"status": "OK", "data": {"message_id": "m-3"}}), rubika
+    )
+    document = OutboundFile("report.pdf", b"%PDF-1.4", "application/pdf")
+    result = await _rubika().send_document("c-1", document, file_id="F-9")
+
+    assert result.ok and result.file_id == "F-9"
+    assert [str(request.url) for request in seen] == [
+        "https://botapi.rubika.ir/v3/RUBIKA-SECRET/sendFile"
+    ]
+    assert b"F-9" in seen[0].content
+
+
+def test_rubika_reuses_uploads_and_telegram_does_not() -> None:
+    """Telegram carries the bytes inside `sendDocument`, so a cached id there would be a lie."""
+    assert RubikaBot("RUBIKA-SECRET").caches_file_uploads is True
+    telegram = TelegramBot("telegram", "SECRET", "https://api.telegram.org")
+    assert telegram.caches_file_uploads is False
+
+
+# --- the Rubika deployment flag ---------------------------------------------------------------
+
+
+def test_rubika_is_off_until_the_lab_confirms_it(monkeypatch) -> None:
+    """Unverified wire facts must fail as `unsupported`, not as a mystery send error."""
+    settings = SimpleNamespace(messenger_rubika_enabled=False)
+    monkeypatch.setattr(registry, "get_settings", lambda: settings)
+
+    assert registry.build_bot("rubika", "RUBIKA-SECRET") is None
+    assert registry.capabilities_for("rubika") is None
+    assert "rubika" not in registry.enabled_platforms()
+    # The other three are unconditional: the flag is about one platform's unknowns, not a global
+    # kill switch, and a typo in the env var must not take Telegram down.
+    assert registry.build_bot("telegram", "SECRET") is not None
+    assert set(registry.enabled_platforms()) == {"telegram", "bale", "soroush"}
+
+
+def test_turning_rubika_on_makes_it_registerable(monkeypatch) -> None:
+    settings = SimpleNamespace(messenger_rubika_enabled=True)
+    monkeypatch.setattr(registry, "get_settings", lambda: settings)
+
+    assert isinstance(registry.build_bot("rubika", "RUBIKA-SECRET"), RubikaBot)
+    assert registry.capabilities_for("rubika") is not None
+    assert registry.enabled_platforms() == registry.PLATFORM_ORDER

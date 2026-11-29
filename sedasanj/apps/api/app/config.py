@@ -120,6 +120,12 @@ class Settings(BaseSettings):
     turn_padding_seconds: float = Field(default=0.2, ge=0.0, le=1.0)
     turn_merge_gap_ms: int = Field(default=1200, ge=0, le=5000)
 
+    # Rubika's wire facts (text cap, webhook secret mechanism, the `requestSendFile` multipart field
+    # and size cap) are undocumented and unverified. It ships off: `registry.build_bot` refuses it,
+    # so no tenant can register a token, no webhook answers, and every delivery naming it reports
+    # `messenger_platform_unsupported` instead of failing in a way nobody can diagnose.
+    messenger_rubika_enabled: bool = False
+
     voice_sentiment_enabled: bool = False
     voice_sentiment_model: str = "iic/emotion2vec_plus_base"
     voice_sentiment_model_revision: str = "b318240bfe67db81a8c572ecb37ce9c3759b81c9"

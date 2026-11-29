@@ -102,6 +102,10 @@ def _row(**overrides):
         "status": "failed",
         "error_code": "messenger_send_failed",
         "next_attempt_at": None,
+        # Columns the send path reads and writes back. A fake without them would hide the very
+        # hand-off the Rubika retry depends on.
+        "file_id": None,
+        "provider_message_id": None,
     }
     values.update(overrides)
     return SimpleNamespace(**values)
@@ -261,8 +265,11 @@ async def test_a_document_send_keeps_the_platform_file_id(monkeypatch) -> None:
         assert fmt == "pdf"
         return b"%PDF-1.4 fake"
 
-    async def deliver_file(_target, file):
+    seen: dict[str, str | None] = {}
+
+    async def deliver_file(_target, file, *, file_id=None):
         assert file.filename.endswith(".pdf")
+        seen["file_id"] = file_id
         return SendResult(True, "ok", message_id="555", file_id="rubika-file")
 
     monkeypatch.setattr(report_delivery.messenger_ingress, "open_chat_by_link", open_link)
@@ -274,6 +281,35 @@ async def test_a_document_send_keeps_the_platform_file_id(monkeypatch) -> None:
     assert row.status == "sent"
     assert row.provider_message_id == "555"
     assert row.file_id == "rubika-file"
+    # A first attempt has no id to reuse; the upload happens inside the send.
+    assert seen["file_id"] is None
+
+
+@pytest.mark.asyncio
+async def test_a_retry_hands_the_cached_file_id_back_to_the_adapter(monkeypatch) -> None:
+    """The id on the row is the whole point of caching the upload: a retry must not re-upload."""
+
+    async def open_link(_control_link_id):
+        return _target()
+
+    async def render(_run, _fmt):
+        return b"%PDF-1.4 fake"
+
+    seen: dict[str, str | None] = {}
+
+    async def deliver_file(_target, _file, *, file_id=None):
+        seen["file_id"] = file_id
+        return SendResult(True, "ok", message_id="556", file_id=file_id)
+
+    monkeypatch.setattr(report_delivery.messenger_ingress, "open_chat_by_link", open_link)
+    monkeypatch.setattr(report_delivery, "_render_once", render)
+    monkeypatch.setattr(report_delivery.messenger_ingress, "deliver_file", deliver_file)
+
+    row = _row(format="pdf", destination={"control_link_id": str(uuid4())}, file_id="F-9")
+    await report_delivery._deliver_one(row, _run())
+    assert seen["file_id"] == "F-9"
+    assert row.status == "sent"
+    assert row.file_id == "F-9"
 
 
 @pytest.mark.asyncio
@@ -299,7 +335,7 @@ async def test_a_transient_failure_leaves_the_row_retryable(monkeypatch) -> None
     async def render(_run, _fmt):
         return b"bytes"
 
-    async def deliver_file(_target, _file):
+    async def deliver_file(_target, _file, *, file_id=None):
         return SendResult(False, "provider_unreachable")
 
     monkeypatch.setattr(report_delivery.messenger_ingress, "open_chat_by_link", open_link)

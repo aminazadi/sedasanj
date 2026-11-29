@@ -13,6 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
+from app.config import get_settings
 from app.services.messenger.base import Capabilities, MessengerBot
 from app.services.messenger.rubika import RubikaBot
 from app.services.messenger.telegram import TELEGRAM_TEXT_LIMIT, TelegramBot
@@ -96,10 +97,26 @@ def get_platform(platform: str) -> PlatformSpec | None:
     return spec
 
 
+def is_enabled(platform: str) -> bool:
+    """Whether this deployment can serve `platform` at all.
+
+    Only Rubika is conditional, and only because its wire facts are unverified: the setting is read
+    here rather than in the four call sites, so "is it turned on" has one answer everywhere.
+    """
+    if platform == "rubika":
+        return get_settings().messenger_rubika_enabled
+    return get_platform(platform) is not None
+
+
+def enabled_platforms() -> tuple[Platform, ...]:
+    """`PLATFORM_ORDER`, minus anything this deployment has switched off."""
+    return tuple(code for code in PLATFORM_ORDER if is_enabled(code))
+
+
 def build_bot(platform: str, token: str) -> MessengerBot | None:
     """Adapter for `(platform, token)`, or None when the platform is not enabled here."""
     spec = get_platform(platform)
-    if spec is None:
+    if spec is None or not is_enabled(platform):
         return None
     if spec.telegram_shaped:
         return TelegramBot(spec.code, token, spec.base_url, capabilities=spec.capabilities)
@@ -107,8 +124,13 @@ def build_bot(platform: str, token: str) -> MessengerBot | None:
 
 
 def capabilities_for(platform: str) -> Capabilities | None:
+    """The platform's limits, or None when it is off here — the same answer `build_bot` gives.
+
+    A caller that got capabilities for a disabled platform would go on to stage a delivery or a
+    reply whose adapter does not exist, so the two functions must refuse together.
+    """
     spec = get_platform(platform)
-    return spec.capabilities if spec else None
+    return spec.capabilities if spec and is_enabled(platform) else None
 
 
 def webhook_path(platform: str, bot_key: str) -> str:

@@ -81,6 +81,12 @@ class TelegramBot:
             max_file_bytes=50 * 1024 * 1024,
         )
 
+    @property
+    def caches_file_uploads(self) -> bool:
+        # The bytes go with the send request, so there is no upload to reuse; a retry must attach
+        # the document again.
+        return False
+
     def __repr__(self) -> str:
         # A repr that includes the token ends up in logs and tracebacks.
         return f"TelegramBot(platform={self.platform!r}, base={self._base_url!r})"
@@ -271,8 +277,14 @@ class TelegramBot:
         )
 
     async def send_document(
-        self, chat_id: str, document: OutboundFile, caption: str | None = None
+        self,
+        chat_id: str,
+        document: OutboundFile,
+        caption: str | None = None,
+        *,
+        file_id: str | None = None,
     ) -> SendResult:
+        del file_id  # accepted for the protocol; Telegram uploads inside the send request
         if document.size > self.capabilities.max_file_bytes:
             return SendResult(False, SEND_FILE_TOO_LARGE, detail="file exceeds the platform limit")
         body: dict[str, Any] = {"chat_id": chat_id}

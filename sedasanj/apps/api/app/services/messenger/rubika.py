@@ -72,6 +72,10 @@ class RubikaBot:
             supports_document_caption=True,
         )
 
+    @property
+    def caches_file_uploads(self) -> bool:
+        return True
+
     def __repr__(self) -> str:
         return f"RubikaBot(base={self._base_url!r})"
 
@@ -197,14 +201,26 @@ class RubikaBot:
         return SendResult(True, SEND_OK, message_id=self._message_id(data))
 
     async def send_document(
-        self, chat_id: str, document: OutboundFile, caption: str | None = None
+        self,
+        chat_id: str,
+        document: OutboundFile,
+        caption: str | None = None,
+        *,
+        file_id: str | None = None,
     ) -> SendResult:
+        """Upload once, send with `file_id`; a retry passes back the id it already has.
+
+        The upload is the expensive half (a 2 MB PDF to another host, up to 120 s), and the delivery
+        row keeps the id for exactly this: a retry after a `sendFile` failure re-sends without
+        pushing the bytes again. The caller must only reuse an id from a *successful* upload.
+        """
         if document.size > self.capabilities.max_file_bytes:
             return SendResult(False, SEND_FILE_TOO_LARGE, detail="file exceeds the platform limit")
-        try:
-            file_id = await self._upload(document)
-        except MessengerSendError as exc:
-            return SendResult(False, exc.reason, detail=exc.detail)
+        if not file_id:
+            try:
+                file_id = await self._upload(document)
+            except MessengerSendError as exc:
+                return SendResult(False, exc.reason, detail=exc.detail)
         body: dict[str, Any] = {"chat_id": chat_id, "file_id": file_id}
         if caption:
             # Rubika names this `text` for files; there is no `caption` field.
