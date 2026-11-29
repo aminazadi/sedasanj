@@ -2,6 +2,8 @@
 
 ## 2026-11-29 — AMINAZADI
 
+- Made mypy findings block CI: the `api` job now runs `uv run mypy apps` next to ruff, and the tree is clean (0 errors in 399 files), so an untyped or wrongly typed change fails the build instead of drifting.
+
 - Made ruff findings block CI: the `api` job no longer runs `ruff check` with `continue-on-error`, so a new lint finding fails the build now that the tree is clean; `uv run ruff check apps tests` passes locally.
 
 - Removed the dependency on patching the signed FreePBX `callrecording` module: a new `hook_mode` setting (`patch`, `dialplan`, `off`; `ami` is documented but rejected) is stored in `/var/lib/asterisk-recording-uploader/hook-mode`, and in `dialplan` mode a BMO dialplan hook (`myDialplanHooks()`/`doDialplanHook()`) rewrites the two recording `MixMonitor` lines in the *generated* `/etc/asterisk/extensions_additional.conf` through `extensions::replace()` — with a tag pre-check and 1-based priority so a missing tag is skipped instead of appended — which makes `MIXMON_POST` run under `${EVAL(...)}` while `callrecording` stays signed and unmodified. `patch` remains the default so existing installs behave exactly as before; switching to `dialplan` restores the original core file through the existing checksum-verified rollback before the reload, switching back re-applies the patch, both directions write the mode first and revert it on failure, and `off` disables the hook and removes the managed MixMonitor globals block. Tests: `DialplanHookTest.php`, `HookModeTest.php`, `HookModeCliTest.php` and extended `CorePatchTest.php`; the full module suite passes on PHP 7.4, 8.2 and 8.3. The FreePBX 16/17 lab matrix, the TAMPERED check on a real box and real-call stereo verification are not run yet.

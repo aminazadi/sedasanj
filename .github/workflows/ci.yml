@@ -36,6 +36,7 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - run: uv sync --extra dev
       - run: uv run ruff check apps tests
+      - run: uv run mypy apps
       - name: Unit tests
         run: uv run pytest -q
 
