@@ -36,9 +36,11 @@ DIRECT_MODEL_KEYS = {
 
 PROVIDERS = ("aiservice", NINE_ROUTER.provider, BIFROST.provider)
 
-# Capabilities that can carry a fallback chain. Embedding is excluded on purpose:
-# vectors from two different models are not comparable, so it stays single-provider.
-CHAIN_CAPABILITIES = ("asr", "analysis", "assistant", "coach", "meeting", "correction", "decision")
+# Capabilities whose chain the workers actually enforce. The streaming and single-shot
+# capabilities (assistant, coach, meeting, correction, decision) still run one provider, so a
+# chain there would be a silent no-op; they stay out until their call sites learn to fail over.
+# Embedding is excluded on purpose: vectors from two different models are not comparable.
+CHAIN_CAPABILITIES = ("asr", "analysis")
 CHAIN_KEYS = tuple(f"{capability}_chain" for capability in CHAIN_CAPABILITIES)
 
 # Persian names used in operator-facing messages.

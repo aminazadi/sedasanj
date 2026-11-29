@@ -208,7 +208,7 @@ const routeCheckLabels: Record<string, string> = {
 
 // Capabilities that support a primary provider plus fallbacks (embedding is excluded:
 // vectors from two models are not comparable).
-const CHAIN_CAPABILITIES = ["asr", "analysis", "assistant", "correction", "coach", "meeting", "decision"] as const;
+const CHAIN_CAPABILITIES = ["asr", "analysis"] as const;
 type ChainCapability = (typeof CHAIN_CAPABILITIES)[number];
 
 // ASR stores its provider under a different key than the chat capabilities.

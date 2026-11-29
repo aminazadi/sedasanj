@@ -109,7 +109,7 @@ from app.services import (
 )
 from app.services.audio import DENOISER_MODELS, ENHANCEMENT_MODELS
 from app.services.commerce_settings import get_commerce_settings
-from app.services.llm_chain import CHAIN_CAPABILITIES, CHAIN_KEYS, ChainStep, capability_chain
+from app.services.llm_chain import CHAIN_KEYS, ChainStep, capability_chain
 from app.services.ninerouter import (
     BIFROST,
     NINE_ROUTER,
@@ -2164,7 +2164,16 @@ _KIND_BY_CAPABILITY: dict[str, str] = {
     "decision": "chat",
     "embedding": "embedding",
 }
-_ROUTE_CHECK_CAPABILITIES: tuple[str, ...] = (*CHAIN_CAPABILITIES, "embedding")
+_ROUTE_CHECK_CAPABILITIES: tuple[str, ...] = (
+    "asr",
+    "analysis",
+    "assistant",
+    "correction",
+    "coach",
+    "meeting",
+    "decision",
+    "embedding",
+)
 
 
 def _step_report(
