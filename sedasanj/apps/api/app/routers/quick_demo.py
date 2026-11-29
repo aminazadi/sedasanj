@@ -84,7 +84,7 @@ async def available_seconds(
     if settings.max_calls_per_mobile and len(rows) >= settings.max_calls_per_mobile:
         raise ApiError("quota_exceeded", "سقف تعداد تست این شماره تکمیل شده است.")
     used_ms = sum(
-        row.duration_ms if row.call_id is not None else row.max_duration_seconds * 1000
+        (row.duration_ms or 0) if row.call_id is not None else row.max_duration_seconds * 1000
         for row in rows
     )
     remaining = (await limits(session, settings)) - (used_ms + 999) // 1000

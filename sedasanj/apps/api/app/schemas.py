@@ -473,11 +473,18 @@ class UtteranceOut(BaseModel):
     uncertain: bool = False
 
 
+CorrectionStatus = Literal["queued", "running", "validating", "succeeded", "failed"]
+CorrectionTrigger = Literal["automatic", "manual"]
+CorrectionMode = Literal["text_only", "audio_only", "two_stage"]
+AsrRevisionStatus = Literal["queued", "running", "succeeded", "failed"]
+AsrRevisionTrigger = Literal["initial", "manual"]
+
+
 class CorrectionStatusOut(BaseModel):
     id: UUID
-    status: Literal["queued", "running", "validating", "succeeded", "failed"]
-    trigger: Literal["automatic", "manual"]
-    mode: Literal["text_only", "audio_only", "two_stage"]
+    status: CorrectionStatus
+    trigger: CorrectionTrigger
+    mode: CorrectionMode
     audio_models: list[str] = Field(default_factory=list)
     text_models: list[str] = Field(default_factory=list)
     provider_model: str | None = None
@@ -494,8 +501,8 @@ class CorrectionStatusOut(BaseModel):
 
 class AsrTranscriptRevisionOut(BaseModel):
     id: UUID
-    status: Literal["queued", "running", "succeeded", "failed"]
-    trigger: Literal["initial", "manual"]
+    status: AsrRevisionStatus
+    trigger: AsrRevisionTrigger
     full_text: str | None = None
     asr_model: str | None = None
     asr_version: str | None = None
@@ -807,7 +814,11 @@ class AssistantMessageAttachments(BaseModel):
     def _validate_window(self) -> AssistantMessageAttachments:
         if (self.from_date is None) != (self.to_date is None):
             raise ValueError("both from_date and to_date are required")
-        if self.from_date is not None and self.from_date >= self.to_date:
+        if (
+            self.from_date is not None
+            and self.to_date is not None
+            and self.from_date >= self.to_date
+        ):
             raise ValueError("from_date must be earlier than to_date")
         if len(set(self.conversation_ids)) != len(self.conversation_ids):
             raise ValueError("conversation_ids must be unique")
@@ -1247,7 +1258,7 @@ class UserOut(BaseModel):
     profile_context: str | None = None
     created_at: datetime
 
-    @computed_field
+    @computed_field  # type: ignore[prop-decorator]
     @property
     def effective_panel_permissions(self) -> list[PanelSection]:
         return effective_sections(self.role, self.panel_permissions)

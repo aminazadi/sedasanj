@@ -70,7 +70,7 @@ async def active_rows(
                 select(OrganizationMemory).where(
                     OrganizationMemory.tenant_id == tenant_id,
                     OrganizationMemory.status == "active",
-                    OrganizationMemory.applies_to.any(scope),
+                    OrganizationMemory.applies_to.contains([scope]),
                 )
             )
         )

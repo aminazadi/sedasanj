@@ -6,7 +6,7 @@ import logging
 import re
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from fastapi import APIRouter, Query, Request, Response, status
@@ -2295,10 +2295,10 @@ async def check_provider_routes(staff: StaffDep, session: StaffSession) -> dict[
         gateways[provider] = info
     rows: list[dict[str, Any]] = []
     for capability in _ROUTE_CHECK_CAPABILITIES:
-        steps = [
+        step_rows = [
             _step_report(capability, step, gateways, catalogs) for step in chains[capability]
         ]
-        primary = steps[0]
+        primary = step_rows[0]
         rows.append(
             {
                 "capability": capability,
@@ -2308,7 +2308,7 @@ async def check_provider_routes(staff: StaffDep, session: StaffSession) -> dict[
                 "status": primary["status"],
                 "code": primary["code"],
                 "message": primary["message"],
-                "steps": steps,
+                "steps": step_rows,
             }
         )
     return {
@@ -2357,7 +2357,7 @@ async def test_correction_path(staff: StaffDep, session: StaffSession) -> dict[s
             stages.append({"stage": "validation", "status": "succeeded"})
             return {"status": "succeeded", "model": model, "stages": stages}
         task_id = await client.submit(
-            revision,
+            cast(TranscriptRevision, revision),
             source,
             runtime.correction_prompt,
             model=runtime.correction_text_models[0],

@@ -104,6 +104,8 @@ class ChatStream:
 
     def _snapshot(self, message: dict[str, Any]) -> str:
         text = message["content"]
+        if not isinstance(text, str):
+            raise _invalid()
         if self.text and not text.startswith(self.text):
             raise _invalid("متن نهایی مدل با جریان پاسخ سازگار نیست.")
         delta = text[len(self.text) :]
@@ -131,6 +133,8 @@ class ChatStream:
             self.usage = payload["usage"]
         if kind == "response.completed":
             final = payload.get("response")
+            if not isinstance(final, dict):
+                raise _invalid()
             delta = self._snapshot(chat_message(final))
             self.finished = True
             self.terminal = True
@@ -138,11 +142,11 @@ class ChatStream:
                 self.usage = final["usage"]
             return delta
         if kind in {"response.output_text.delta", "response.refusal.delta"}:
-            delta = payload.get("delta")
-            if not isinstance(delta, str):
+            text_delta = payload.get("delta")
+            if not isinstance(text_delta, str):
                 raise _invalid()
-            self.text += delta
-            return delta
+            self.text += text_delta
+            return text_delta
         if isinstance(kind, str) and kind.startswith("response."):
             # Responses carries the authoritative tool calls in response.completed.
             return ""
@@ -165,16 +169,16 @@ class ChatStream:
         }
         if isinstance(choice.get("message"), dict):
             return self._snapshot(chat_message(payload))
-        delta = choice.get("delta", {})
-        if delta is None and self.finished:
-            delta = {}
-        if not isinstance(delta, dict):
+        chunk = choice.get("delta", {})
+        if chunk is None and self.finished:
+            chunk = {}
+        if not isinstance(chunk, dict):
             raise _invalid()
-        text = content_text(delta.get("content")) or content_text(delta.get("refusal"))
+        text = content_text(chunk.get("content")) or content_text(chunk.get("refusal"))
         self.text += text
-        calls = delta.get("tool_calls") or []
-        if isinstance(delta.get("function_call"), dict):
-            calls = [{"index": 0, "id": "legacy-function", "function": delta["function_call"]}]
+        calls = chunk.get("tool_calls") or []
+        if isinstance(chunk.get("function_call"), dict):
+            calls = [{"index": 0, "id": "legacy-function", "function": chunk["function_call"]}]
         if not isinstance(calls, list):
             raise _invalid()
         for call in calls:
@@ -233,7 +237,7 @@ def _frame(lines: Iterable[str]) -> tuple[str, str]:
 
 
 async def sse_frames(lines: AsyncIterator[str]) -> AsyncIterator[tuple[str, str]]:
-    pending = []
+    pending: list[str] = []
     async for line in lines:
         if not line:
             event, data = _frame(pending)

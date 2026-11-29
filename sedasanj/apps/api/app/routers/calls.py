@@ -51,11 +51,17 @@ from app.schemas import (
     AnalyticsBucket,
     AnalyticsSummary,
     AnalyticsTrendPoint,
+    AsrRevisionStatus,
+    AsrRevisionTrigger,
     AsrTranscriptRevisionOut,
     CallDetail,
     CallPage,
     CallSummary,
+    CallType,
+    CorrectionMode,
+    CorrectionStatus,
     CorrectionStatusOut,
+    CorrectionTrigger,
     IngestAccepted,
     InsightsOut,
     ProcessingEventOut,
@@ -529,7 +535,7 @@ def _summary(
         ended_at=call.ended_at,
         updated_at=updated_at,
         duration_ms=call.duration_ms,
-        call_type=call.call_type,
+        call_type=type_cast(CallType, call.call_type),
         voicemail_context=call.voicemail_context,
         voicemail_folder=call.voicemail_folder,
         voicemail_message_id=call.voicemail_message_id,
@@ -830,9 +836,9 @@ async def get_call(call_id: UUID, principal: UserDep, session: TenantSession) ->
         correction=(
             CorrectionStatusOut(
                 id=latest_revision.id,
-                status=latest_revision.status,
-                trigger=latest_revision.trigger,
-                mode=latest_revision.mode,
+                status=type_cast(CorrectionStatus, latest_revision.status),
+                trigger=type_cast(CorrectionTrigger, latest_revision.trigger),
+                mode=type_cast(CorrectionMode, latest_revision.mode),
                 audio_models=latest_revision.audio_models,
                 text_models=latest_revision.text_models,
                 provider_model=latest_revision.provider_model,
@@ -1133,8 +1139,8 @@ async def transcript_versions(
         result.append(
             AsrTranscriptRevisionOut(
                 id=revision.id,
-                status=revision.status,
-                trigger=revision.trigger,
+                status=type_cast(AsrRevisionStatus, revision.status),
+                trigger=type_cast(AsrRevisionTrigger, revision.trigger),
                 full_text=revision.full_text,
                 asr_model=revision.asr_model,
                 asr_version=revision.asr_version,
@@ -1147,7 +1153,11 @@ async def transcript_versions(
                 completed_at=revision.completed_at,
                 activated_at=revision.activated_at,
                 active=bool(transcript and transcript.active_asr_revision_id == revision.id),
-                correction_status=correction.status if correction is not None else None,
+                correction_status=(
+                    type_cast(CorrectionStatus, correction.status)
+                    if correction is not None
+                    else None
+                ),
                 utterances=[
                     UtteranceOut(
                         channel=item.channel,

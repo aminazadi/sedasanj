@@ -8,7 +8,7 @@ import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal
+from typing import Any, Literal, cast
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -201,7 +201,7 @@ async def _validate_operator(ctx: ToolContext, operator_id: UUID | None) -> UUID
     if operator_scope.is_operator(principal):
         if operator_id is not None and operator_id != principal.id:
             raise ApiError("forbidden", "operator scope cannot be changed")
-        return principal.id
+        return cast(UUID, principal.id)
     if operator_id is None:
         return None
     row = await ctx.session.get(User, operator_id)
@@ -267,7 +267,7 @@ async def _search_calls(ctx: ToolContext, raw: ToolArguments) -> dict[str, Any]:
         if value:
             stmt = stmt.where(column == value)
     if args.topic:
-        stmt = stmt.where(CallInsight.topics.any(args.topic))
+        stmt = stmt.where(CallInsight.topics.contains([args.topic]))
     rows = (
         await ctx.session.execute(
             stmt.add_columns(CallInsight, Transcript)
@@ -325,7 +325,7 @@ async def _visible_calls(ctx: ToolContext, call_ids: list[UUID]) -> list[Call]:
     rows = (await ctx.session.execute(stmt)).scalars().all()
     if len({row.id for row in rows}) != len(set(call_ids)):
         raise ApiError("not_found", "call not found")
-    return rows
+    return list(rows)
 
 
 async def _call_details(ctx: ToolContext, raw: ToolArguments) -> dict[str, Any]:
@@ -367,7 +367,7 @@ async def _call_details(ctx: ToolContext, raw: ToolArguments) -> dict[str, Any]:
                 "voicemail_context": call.voicemail_context,
                 "voicemail_folder": call.voicemail_folder,
                 "voicemail_message_id": call.voicemail_message_id,
-                "summary": insights.get(call.id).summary if insights.get(call.id) else None,
+                "summary": insights[call.id].summary if call.id in insights else None,
                 "transcript": (
                     transcripts[call.id].corrected_text or transcripts[call.id].full_text
                     if call.id in transcripts
@@ -608,7 +608,7 @@ async def _analytics(ctx: ToolContext, raw: ToolArguments) -> dict[str, Any]:
         if args.sentiment:
             stmt = stmt.where(CallInsight.sentiment == args.sentiment)
         if args.topic:
-            stmt = stmt.where(CallInsight.topics.any(args.topic))
+            stmt = stmt.where(CallInsight.topics.contains([args.topic]))
     filtered = stmt.subquery()
     query = select(
         func.count(filtered.c.id),
@@ -802,7 +802,7 @@ async def _visualize_statistics(ctx: ToolContext, raw: ToolArguments) -> dict[st
             if args.sentiment:
                 trend_stmt = trend_stmt.where(CallInsight.sentiment == args.sentiment)
             if args.topic:
-                trend_stmt = trend_stmt.where(CallInsight.topics.any(args.topic))
+                trend_stmt = trend_stmt.where(CallInsight.topics.contains([args.topic]))
         filtered = trend_stmt.subquery()
         day = func.date_trunc("day", filtered.c.started_at).label("day")
         rows = (

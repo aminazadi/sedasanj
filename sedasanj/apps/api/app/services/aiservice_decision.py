@@ -127,10 +127,10 @@ class AiServiceDecisionClient:
                     "decision_provider_response", "وضعیت task تصمیم‌گیری نامعتبر است."
                 )
             if payload.get("status") == "succeeded":
-                result = await self._request(
+                result_response = await self._request(
                     "GET", f"/v1/tasks/{task['task_id']}/result", expected={200}
                 )
-                parsed = result.json()
+                parsed = result_response.json()
                 if (
                     not isinstance(parsed, dict)
                     or parsed.get("version") != "v1"

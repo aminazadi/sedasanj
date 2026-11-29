@@ -102,7 +102,6 @@ class RunRequest(BaseModel):
     idempotency_key: UUID
 
 
-
 def _tenant_id(principal: Principal) -> UUID:
     tenant_id = principal.tenant_id
     if tenant_id is None:

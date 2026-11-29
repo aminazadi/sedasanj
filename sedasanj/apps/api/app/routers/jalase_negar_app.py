@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Literal, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Header, Query, Request, Response, status
@@ -247,9 +247,7 @@ async def list_sessions(principal: MeetingsKeyDep) -> dict[str, object]:
 
 
 @router.delete("/me/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def revoke_session(
-    session_id: UUID, principal: MeetingsKeyDep
-) -> None:
+async def revoke_session(session_id: UUID, principal: MeetingsKeyDep) -> None:
     """Sign one phone out. Revoking the current one ends this session too."""
     assert principal.tenant_id is not None and principal.user_id is not None
     async with control_session_scope() as session:
@@ -292,9 +290,7 @@ async def me(principal: MeetingsKeyDep) -> dict[str, object]:
         # The 9999 sentinel on the free plan is not a renewal date; report no reset instead.
         usage = await jalase_billing.usage(session, tenant.id)
         remaining_seconds = (
-            0
-            if usage.get("unlimited")
-            else int(float(usage.get("remaining_hours") or 0) * 3600)
+            0 if usage.get("unlimited") else int(float(usage.get("remaining_hours") or 0) * 3600)
         )
     return {
         "product": tenant.product,
@@ -1341,7 +1337,10 @@ async def pay_order(
                     "payment_gateway_unavailable",
                     "درگاه پرداخت فعالی برای این مبلغ نیست؛ بعداً دوباره تلاش کنید.",
                 )
-            gateway = str(methods[0]["code"])
+            gateway = cast(
+                "Literal['zarinpal', 'zibal', 'saman', 'behpardakht']",
+                methods[0]["code"],
+            )
         attempt, redirect = await payments.initiate(session, order, gateway)
         await audit.record(
             session,
@@ -1560,9 +1559,7 @@ async def credit_ledger(
     """
     tenant_id, _ = await _personal(principal)
     async with session_scope(tenant_id) as session:
-        return await jalase_ledger.entries(
-            session, tenant_id, limit=limit, offset=offset
-        )
+        return await jalase_ledger.entries(session, tenant_id, limit=limit, offset=offset)
 
 
 @router.get("/progress")

@@ -182,7 +182,7 @@ async def invalidate_embeddings() -> int:
                         "WHERE embedding IS NOT NULL OR vector_status = 'ready'"
                     )
                 )
-                updated += int(result.rowcount or 0)
+                updated += int(getattr(result, "rowcount", 0) or 0)
     return updated
 
 

@@ -7,7 +7,7 @@ from fastapi import APIRouter, Query, Request, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.deps import OrgAdminDep, TenantSession, client_ip
+from app.deps import OrgAdminDep, Principal, TenantSession, client_ip
 from app.errors import ApiError
 from app.models import OrganizationMemory
 from app.schemas import (
@@ -19,6 +19,12 @@ from app.schemas import (
 from app.services import audit, organization_memory
 
 router = APIRouter(prefix="/v1/assistant/memories", tags=["organization memory"])
+
+
+def _tenant_id(principal: Principal) -> UUID:
+    if _tenant_id(principal) is None:
+        raise ApiError("forbidden", "این حساب به هیچ سازمانی متصل نیست.")
+    return _tenant_id(principal)
 
 
 async def _row(
@@ -66,7 +72,7 @@ async def list_memories(
     memory_status: str | None = Query(default=None, alias="status"),
     category: str | None = None,
 ) -> list[OrganizationMemoryOut]:
-    query = select(OrganizationMemory).where(OrganizationMemory.tenant_id == principal.tenant_id)
+    query = select(OrganizationMemory).where(OrganizationMemory.tenant_id == _tenant_id(principal))
     if memory_status:
         query = query.where(OrganizationMemory.status == memory_status)
     if category:
@@ -85,7 +91,7 @@ async def export_memories(principal: OrgAdminDep, session: TenantSession) -> Res
         (
             await session.execute(
                 select(OrganizationMemory)
-                .where(OrganizationMemory.tenant_id == principal.tenant_id)
+                .where(OrganizationMemory.tenant_id == _tenant_id(principal))
                 .order_by(OrganizationMemory.logical_key, OrganizationMemory.version)
             )
         )
@@ -105,7 +111,7 @@ async def preview_context(
     session: TenantSession,
     scope: str = Query(pattern="^(assistant|correction|analysis|scoring)$"),
 ) -> dict[str, object]:
-    context = await organization_memory.build_context(session, principal.tenant_id, scope)
+    context = await organization_memory.build_context(session, _tenant_id(principal), scope)
     return {"context": context.text, "snapshot": context.snapshot, "sha256": context.sha256}
 
 
@@ -113,7 +119,7 @@ async def preview_context(
 async def get_memory(
     memory_id: UUID, principal: OrgAdminDep, session: TenantSession
 ) -> OrganizationMemoryOut:
-    return await _out(session, await _row(session, principal.tenant_id, memory_id))
+    return await _out(session, await _row(session, _tenant_id(principal), memory_id))
 
 
 @router.get("/{logical_key}/versions", response_model=list[OrganizationMemoryOut])
@@ -125,7 +131,7 @@ async def memory_versions(
             await session.execute(
                 select(OrganizationMemory)
                 .where(
-                    OrganizationMemory.tenant_id == principal.tenant_id,
+                    OrganizationMemory.tenant_id == _tenant_id(principal),
                     OrganizationMemory.logical_key == logical_key,
                 )
                 .order_by(OrganizationMemory.version.desc())
@@ -145,7 +151,7 @@ async def update_draft(
     principal: OrgAdminDep,
     session: TenantSession,
 ) -> OrganizationMemoryOut:
-    row = await _row(session, principal.tenant_id, memory_id, lock=True)
+    row = await _row(session, _tenant_id(principal), memory_id, lock=True)
     _check_lock(row, payload.lock_version)
     values = payload.model_dump(exclude_none=True, exclude={"lock_version"})
     if row.status == "active":
@@ -153,7 +159,7 @@ async def update_draft(
             (
                 await session.execute(
                     select(func.max(OrganizationMemory.version)).where(
-                        OrganizationMemory.tenant_id == principal.tenant_id,
+                        OrganizationMemory.tenant_id == _tenant_id(principal),
                         OrganizationMemory.logical_key == row.logical_key,
                     )
                 )
@@ -161,7 +167,7 @@ async def update_draft(
             or 0
         )
         row = OrganizationMemory(
-            tenant_id=principal.tenant_id,
+            tenant_id=_tenant_id(principal),
             logical_key=row.logical_key,
             version=latest_version + 1,
             supersedes_id=row.id,
@@ -189,7 +195,7 @@ async def update_draft(
         session,
         actor_type="user",
         actor_id=principal.id,
-        tenant_id=principal.tenant_id,
+        tenant_id=_tenant_id(principal),
         action="assistant.memory_draft_update",
         payload={"memory_id": str(row.id)},
         ip=client_ip(request),
@@ -221,17 +227,17 @@ async def approve_memory(
     principal: OrgAdminDep,
     session: TenantSession,
 ) -> OrganizationMemoryOut:
-    existing = await _idempotent(session, principal.tenant_id, payload.idempotency_key)
+    existing = await _idempotent(session, _tenant_id(principal), payload.idempotency_key)
     if existing:
         return await _out(session, existing)
-    row = await _row(session, principal.tenant_id, memory_id, lock=True)
+    row = await _row(session, _tenant_id(principal), memory_id, lock=True)
     _check_lock(row, payload.lock_version)
     if row.status != "draft":
         raise ApiError("invalid_request", "only draft memories can be approved")
     active = (
         await session.execute(
             select(OrganizationMemory).where(
-                OrganizationMemory.tenant_id == principal.tenant_id,
+                OrganizationMemory.tenant_id == _tenant_id(principal),
                 OrganizationMemory.logical_key == row.logical_key,
                 OrganizationMemory.status == "active",
             )
@@ -245,7 +251,7 @@ async def approve_memory(
                 select(func.count())
                 .select_from(OrganizationMemory)
                 .where(
-                    OrganizationMemory.tenant_id == principal.tenant_id,
+                    OrganizationMemory.tenant_id == _tenant_id(principal),
                     OrganizationMemory.status == "active",
                 )
             )
@@ -264,7 +270,7 @@ async def approve_memory(
         session,
         actor_type="user",
         actor_id=principal.id,
-        tenant_id=principal.tenant_id,
+        tenant_id=_tenant_id(principal),
         action="assistant.memory_approve",
         payload={"memory_id": str(row.id)},
         ip=client_ip(request),
@@ -281,7 +287,7 @@ async def reject_memory(
     principal: OrgAdminDep,
     session: TenantSession,
 ) -> OrganizationMemoryOut:
-    row = await _row(session, principal.tenant_id, memory_id, lock=True)
+    row = await _row(session, _tenant_id(principal), memory_id, lock=True)
     _check_lock(row, payload.lock_version)
     if row.status != "draft":
         raise ApiError("invalid_request", "only draft memories can be rejected")
@@ -292,7 +298,7 @@ async def reject_memory(
         session,
         actor_type="user",
         actor_id=principal.id,
-        tenant_id=principal.tenant_id,
+        tenant_id=_tenant_id(principal),
         action="assistant.memory_reject",
         payload={"memory_id": str(row.id)},
         ip=client_ip(request),
@@ -309,10 +315,10 @@ async def replace_memory(
     principal: OrgAdminDep,
     session: TenantSession,
 ) -> OrganizationMemoryOut:
-    existing = await _idempotent(session, principal.tenant_id, payload.idempotency_key)
+    existing = await _idempotent(session, _tenant_id(principal), payload.idempotency_key)
     if existing:
         return await _out(session, existing)
-    draft = await _row(session, principal.tenant_id, memory_id, lock=True)
+    draft = await _row(session, _tenant_id(principal), memory_id, lock=True)
     _check_lock(draft, payload.lock_version)
     if draft.status != "draft":
         raise ApiError("invalid_request", "replacement must be a draft")
@@ -320,7 +326,7 @@ async def replace_memory(
         await session.execute(
             select(OrganizationMemory)
             .where(
-                OrganizationMemory.tenant_id == principal.tenant_id,
+                OrganizationMemory.tenant_id == _tenant_id(principal),
                 OrganizationMemory.logical_key == draft.logical_key,
                 OrganizationMemory.status == "active",
             )
@@ -333,7 +339,7 @@ async def replace_memory(
                 await session.execute(
                     select(OrganizationMemory)
                     .where(
-                        OrganizationMemory.tenant_id == principal.tenant_id,
+                        OrganizationMemory.tenant_id == _tenant_id(principal),
                         OrganizationMemory.status == "active",
                     )
                     .with_for_update()
@@ -355,7 +361,7 @@ async def replace_memory(
         (
             await session.execute(
                 select(func.max(OrganizationMemory.version)).where(
-                    OrganizationMemory.tenant_id == principal.tenant_id,
+                    OrganizationMemory.tenant_id == _tenant_id(principal),
                     OrganizationMemory.logical_key == current.logical_key,
                 )
             )
@@ -374,7 +380,7 @@ async def replace_memory(
         session,
         actor_type="user",
         actor_id=principal.id,
-        tenant_id=principal.tenant_id,
+        tenant_id=_tenant_id(principal),
         action="assistant.memory_replace",
         payload={"memory_id": str(draft.id), "replaced_id": str(current.id)},
         ip=client_ip(request),
@@ -390,7 +396,7 @@ async def merge_memories(
     principal: OrgAdminDep,
     session: TenantSession,
 ) -> OrganizationMemoryOut:
-    existing = await _idempotent(session, principal.tenant_id, payload.idempotency_key)
+    existing = await _idempotent(session, _tenant_id(principal), payload.idempotency_key)
     if existing:
         return await _out(session, existing)
     rows = list(
@@ -398,7 +404,7 @@ async def merge_memories(
             await session.execute(
                 select(OrganizationMemory)
                 .where(
-                    OrganizationMemory.tenant_id == principal.tenant_id,
+                    OrganizationMemory.tenant_id == _tenant_id(principal),
                     OrganizationMemory.id.in_(payload.memory_ids),
                 )
                 .with_for_update()
@@ -431,7 +437,7 @@ async def merge_memories(
             (
                 await session.execute(
                     select(func.max(OrganizationMemory.version)).where(
-                        OrganizationMemory.tenant_id == principal.tenant_id,
+                        OrganizationMemory.tenant_id == _tenant_id(principal),
                         OrganizationMemory.logical_key == logical_key,
                     )
                 )
@@ -441,7 +447,7 @@ async def merge_memories(
         + 1
     )
     merged = OrganizationMemory(
-        tenant_id=principal.tenant_id,
+        tenant_id=_tenant_id(principal),
         logical_key=logical_key,
         version=next_version,
         supersedes_id=latest.id,
@@ -463,7 +469,7 @@ async def merge_memories(
         session,
         actor_type="user",
         actor_id=principal.id,
-        tenant_id=principal.tenant_id,
+        tenant_id=_tenant_id(principal),
         action="assistant.memory_merge",
         payload={"memory_id": str(merged.id), "merged_ids": [str(row.id) for row in rows]},
         ip=client_ip(request),
@@ -479,7 +485,7 @@ async def archive_memory(
     principal: OrgAdminDep,
     session: TenantSession,
 ) -> OrganizationMemoryOut:
-    row = await _row(session, principal.tenant_id, memory_id, lock=True)
+    row = await _row(session, _tenant_id(principal), memory_id, lock=True)
     _check_lock(row, payload.lock_version)
     if row.status not in {"active", "draft"}:
         raise ApiError("invalid_request", "memory cannot be archived from its current state")
@@ -491,7 +497,7 @@ async def archive_memory(
         session,
         actor_type="user",
         actor_id=principal.id,
-        tenant_id=principal.tenant_id,
+        tenant_id=_tenant_id(principal),
         action="assistant.memory_archive",
         payload={"memory_id": str(row.id)},
         ip=client_ip(request),

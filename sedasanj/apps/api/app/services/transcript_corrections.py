@@ -376,7 +376,7 @@ class CorrectionClient:
                     retryable=False,
                 )
             payload = successful[0].get("result") or successful[0]
-        return payload
+        return dict(payload)
 
     @staticmethod
     def _check(response: httpx.Response, expected: int) -> None:

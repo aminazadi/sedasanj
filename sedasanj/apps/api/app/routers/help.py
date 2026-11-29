@@ -131,15 +131,14 @@ async def _link_codes(session: AsyncSession, article: HelpArticle, codes: list[s
 @router.get("/v1/help/categories", response_model=list[HelpCategoryOut])
 async def public_categories(request: Request, session: PublicSession) -> list[HelpCategoryOut]:
     await _limit(request)
-    counts = dict(
-        (
-            await session.execute(
-                select(HelpArticle.category_id, func.count())
-                .where(HelpArticle.status == "published")
-                .group_by(HelpArticle.category_id)
-            )
-        ).all()
-    )
+    count_rows = (
+        await session.execute(
+            select(HelpArticle.category_id, func.count())
+            .where(HelpArticle.status == "published")
+            .group_by(HelpArticle.category_id)
+        )
+    ).all()
+    counts: dict[UUID | None, int] = {row[0]: row[1] for row in count_rows}
     categories = (
         await session.execute(
             select(HelpCategory).order_by(HelpCategory.position, HelpCategory.title)
@@ -271,8 +270,8 @@ async def public_error_code(
     published = article is not None and article.status == "published"
     return HelpErrorCodeOut(
         code=entry.code,
-        source=entry.source,  # type: ignore[arg-type]
-        severity=entry.severity,  # type: ignore[arg-type]
+        source=entry.source,
+        severity=entry.severity,
         title=entry.title,
         quick_action=entry.quick_action,
         article_slug=article.slug if published else None,
@@ -354,13 +353,12 @@ async def public_media(
 
 @router.get("/v1/admin/help/categories", response_model=list[HelpCategoryOut])
 async def admin_categories(_: StaffDep, session: StaffSession) -> list[HelpCategoryOut]:
-    counts = dict(
-        (
-            await session.execute(
-                select(HelpArticle.category_id, func.count()).group_by(HelpArticle.category_id)
-            )
-        ).all()
-    )
+    count_rows = (
+        await session.execute(
+            select(HelpArticle.category_id, func.count()).group_by(HelpArticle.category_id)
+        )
+    ).all()
+    counts: dict[UUID | None, int] = {row[0]: row[1] for row in count_rows}
     rows = (
         await session.execute(
             select(HelpCategory).order_by(HelpCategory.position, HelpCategory.title)
@@ -688,7 +686,7 @@ async def admin_error_codes(
             HelpErrorCodeOut(
                 code=entry.code,
                 source=entry.source,
-                severity=entry.severity,  # type: ignore[arg-type]
+                severity=entry.severity,
                 title=entry.title,
                 quick_action=entry.quick_action,
                 article_slug=article.slug if article else None,

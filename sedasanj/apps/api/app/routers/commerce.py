@@ -2285,9 +2285,9 @@ async def admin_subscriptions(
         items = [_subscription_item(sub, plan, ver, name) for sub, plan, ver, name in rows]
         return _page(items, total, cursor, limit)
 
-    tenant_names: dict[UUID, str] = dict(
-        (await session.execute(select(Tenant.id, Tenant.name))).all()
-    )
+    tenant_names: dict[UUID, str] = {
+        row[0]: row[1] for row in (await session.execute(select(Tenant.id, Tenant.name))).all()
+    }
     collected: list[tuple[datetime, dict[str, Any]]] = []
     for tenant_id in await routable_tenant_ids():
         async with session_scope(tenant_id) as tenant_session:
@@ -2571,9 +2571,9 @@ async def admin_orders(
     cursor: int = 0,
     limit: int = Query(default=50, ge=1, le=200),
 ) -> dict[str, Any]:
-    tenant_names: dict[UUID, str] = dict(
-        (await session.execute(select(Tenant.id, Tenant.name))).all()
-    )
+    tenant_names: dict[UUID, str] = {
+        row[0]: row[1] for row in (await session.execute(select(Tenant.id, Tenant.name))).all()
+    }
     items: list[dict[str, Any]] = []
     normalized_query = q.strip().lower() if q else None
     for tenant_id in await routable_tenant_ids():
@@ -3044,9 +3044,9 @@ async def admin_installations(
     cursor: int = 0,
     limit: int = Query(default=50, ge=1, le=200),
 ) -> dict[str, Any]:
-    tenant_names: dict[UUID, str] = dict(
-        (await session.execute(select(Tenant.id, Tenant.name))).all()
-    )
+    tenant_names: dict[UUID, str] = {
+        row[0]: row[1] for row in (await session.execute(select(Tenant.id, Tenant.name))).all()
+    }
     rows: list[InstallationRequest] = []
     for tenant_id in await routable_tenant_ids():
         async with session_scope(tenant_id) as tenant_session:

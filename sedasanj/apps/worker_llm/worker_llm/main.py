@@ -37,7 +37,12 @@ from app.models import (
     User,
 )
 from app.routers.assistant import _generate_conversation_title, _tool_run_payload, stream_message
-from app.schemas import ChatMessageCreate, ChatMessageOut, ExtractionResult
+from app.schemas import (
+    AssistantMessageAttachments,
+    ChatMessageCreate,
+    ChatMessageOut,
+    ExtractionResult,
+)
 from app.sentiment import merge_sentiment_profile
 from app.services import (
     analysis_runs,
@@ -874,7 +879,7 @@ async def _run_assistant_chat(ctx: dict[str, Any], payload: dict[str, Any]) -> s
             conversation_id,
             ChatMessageCreate(
                 content=content,
-                attachments=attachments,
+                attachments=AssistantMessageAttachments.model_validate(attachments),
             ),
             request,
             principal,
