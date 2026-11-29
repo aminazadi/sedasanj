@@ -3,6 +3,7 @@
 # ruff: noqa: E501 - the article text is long Persian prose that does not wrap usefully
 
 import html
+from typing import Any
 
 import sqlalchemy as sa
 
@@ -17,7 +18,7 @@ CATEGORY_SLUG = "meetings"
 SLUG = "jalase-negar-android-install"
 TITLE = "نصب جلسه‌نگار روی گوشی اندروید"
 SUMMARY = "دانلود فایل نصب از صفحه اصلی صداسنج، اجازه نصب از مرورگر و اتصال اپ به سازمان."
-BLOCKS = [
+BLOCKS: list[Any] = [
     "نشانه‌ها: فایل دانلود شد ولی نصب نمی‌شود، اندروید هشدار «منبع ناشناس» می‌دهد یا دکمه دانلود در صفحه اصلی دیده نمی‌شود.",
     "علت: جلسه‌نگار از فروشگاه‌های رسمی اندروید نصب نمی‌شود؛ فایل نصب مستقیم از سرور صداسنج دریافت می‌شود و اندروید برای نصب چنین فایلی از مرورگر، اجازه جداگانه می‌خواهد.",
     [

@@ -3,6 +3,7 @@
 # ruff: noqa: E501 - the article text is long Persian prose that does not wrap usefully
 
 import html
+from typing import Any
 
 import sqlalchemy as sa
 
@@ -173,7 +174,7 @@ def _slug(code: str) -> str:
     return "error-" + code.replace("_", "-")
 
 
-def _body(blocks: list) -> tuple[str, str]:
+def _body(blocks: list[Any]) -> tuple[str, str]:
     parts: list[str] = []
     plain: list[str] = []
     for block in blocks:
@@ -187,7 +188,7 @@ def _body(blocks: list) -> tuple[str, str]:
     return "".join(parts), " ".join(plain)
 
 
-def error_blocks(cause: str, steps: list[str], code: str) -> list:
+def error_blocks(cause: str, steps: list[str], code: str) -> list[Any]:
     return [
         "علائم: درخواست یا پردازش جلسه با خطا برگشت داده شد.",
         f"علت: {cause}",

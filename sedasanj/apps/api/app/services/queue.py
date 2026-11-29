@@ -9,7 +9,8 @@ from arq import create_pool
 from arq.connections import ArqRedis, RedisSettings
 
 from app.config import get_settings
-from app.services.queue_serialization import job_deserializer, job_serializer
+from app.services.queue_serialization import job_deserializer as job_deserializer
+from app.services.queue_serialization import job_serializer as job_serializer
 
 QUEUE_ASR = "q:asr"
 QUEUE_EMOTION = "q:emotion"
