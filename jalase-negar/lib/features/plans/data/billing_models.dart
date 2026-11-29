@@ -123,6 +123,7 @@ class SubscriptionInfo {
     this.planCode,
     this.planName,
     this.billingPeriod,
+    this.periodStart,
     this.periodEnd,
     this.daysLeft,
     this.cancelAtPeriodEnd = false,
@@ -138,6 +139,9 @@ class SubscriptionInfo {
       planCode: plan?['code'] as String?,
       planName: plan?['name'] as String?,
       billingPeriod: json['billing_period'] as String?,
+      periodStart: json['period_start'] is String
+          ? DateTime.tryParse(json['period_start'] as String)
+          : null,
       periodEnd: json['period_end'] is String
           ? DateTime.tryParse(json['period_end'] as String)
           : null,
@@ -153,6 +157,7 @@ class SubscriptionInfo {
   final String? planCode;
   final String? planName;
   final String? billingPeriod;
+  final DateTime? periodStart;
   final DateTime? periodEnd;
   final int? daysLeft;
   final bool cancelAtPeriodEnd;
@@ -173,6 +178,49 @@ class SubscriptionInfo {
     'pending_payment' => 'در انتظار پرداخت',
     _ => 'بدون اشتراک',
   };
+}
+
+/// How long the remaining allowance lasts at the pace used so far in the term.
+class UsageForecast {
+  const UsageForecast({
+    required this.dailyHours,
+    required this.daysToEmpty,
+    required this.daysLeft,
+  });
+
+  static UsageForecast? between(
+    UsageInfo usage,
+    SubscriptionInfo subscription, {
+    DateTime? now,
+  }) {
+    final start = subscription.periodStart;
+    final end = subscription.periodEnd;
+    if (start == null || end == null) return null;
+    if (usage.planHours <= 0 ||
+        usage.usedHours <= 0 ||
+        usage.remainingHours <= 0) {
+      return null;
+    }
+    final at = now ?? DateTime.now();
+    final elapsedDays = at.difference(start).inMinutes / (60 * 24);
+    final leftDays = end.difference(at).inMinutes / (60 * 24);
+    if (elapsedDays < 1 || leftDays <= 0) return null;
+    final dailyHours = usage.usedHours / elapsedDays;
+    if (dailyHours <= 0) return null;
+    return UsageForecast(
+      dailyHours: dailyHours,
+      daysToEmpty: (usage.remainingHours / dailyHours).floor(),
+      daysLeft: leftDays.ceil(),
+    );
+  }
+
+  final double dailyHours;
+  final int daysToEmpty;
+  final int daysLeft;
+
+  /// The allowance runs out before the term does, with a day of slack for the
+  /// estimate the server makes from provider tokens.
+  bool get runsOutEarly => daysToEmpty < daysLeft - 1;
 }
 
 class OrderSummary {

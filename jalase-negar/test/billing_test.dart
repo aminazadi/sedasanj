@@ -80,6 +80,45 @@ class _PersonalConnected extends ConnectionController {
 }
 
 void main() {
+  test('forecast warns when the allowance runs out before the term', () {
+    final forecast = UsageForecast.between(
+      const UsageInfo(
+        unlimited: false,
+        planHours: 10,
+        usedHours: 5,
+        planRemainingHours: 3,
+        remainingHours: 3,
+      ),
+      SubscriptionInfo(
+        status: 'active',
+        periodStart: DateTime.utc(2026, 11, 1),
+        periodEnd: DateTime.utc(2026, 12, 1),
+      ),
+      now: DateTime.utc(2026, 11, 11),
+    )!;
+    expect(forecast.dailyHours, closeTo(0.5, 0.001));
+    expect(forecast.daysToEmpty, 6);
+    expect(forecast.daysLeft, 20);
+    expect(forecast.runsOutEarly, isTrue);
+
+    final comfortably = UsageForecast.between(
+      const UsageInfo(
+        unlimited: false,
+        planHours: 10,
+        usedHours: 5,
+        planRemainingHours: 20,
+        remainingHours: 20,
+      ),
+      SubscriptionInfo(
+        status: 'active',
+        periodStart: DateTime.utc(2026, 11, 1),
+        periodEnd: DateTime.utc(2026, 12, 1),
+      ),
+      now: DateTime.utc(2026, 11, 11),
+    )!;
+    expect(comfortably.runsOutEarly, isFalse);
+  });
+
   test('usage and plans keep hours and prices', () {
     final usage = UsageInfo.fromJson(_usage);
     expect(usage.remainingHours, 16.5);

@@ -309,7 +309,8 @@ class _PlansScreenState extends ConsumerState<PlansScreen>
                     message: _errorText(e),
                     onRetry: () => ref.invalidate(usageProvider),
                   ),
-                  data: (u) => _UsageCard(usage: u),
+                  data: (u) =>
+                      _UsageCard(usage: u, subscription: subscription.value),
                 )
           else
             const _SignedOutCard(),
@@ -693,14 +694,18 @@ class _PurchaseSheetState extends State<_PurchaseSheet> {
 }
 
 class _UsageCard extends StatelessWidget {
-  const _UsageCard({required this.usage});
+  const _UsageCard({required this.usage, this.subscription});
 
   final UsageInfo usage;
+  final SubscriptionInfo? subscription;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = SsColors.of(context);
+    final forecast = subscription == null
+        ? null
+        : UsageForecast.between(usage, subscription!);
     if (usage.unlimited) {
       return SsCard(
         child: Row(
@@ -795,6 +800,35 @@ class _UsageCard extends StatelessWidget {
                 Text(
                   'پایان دورهٔ فعلی: ${formatJalaliDay(resets)}',
                   style: theme.textTheme.bodySmall,
+                ),
+              ],
+            ),
+          ],
+          if (forecast != null) ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Icon(
+                  forecast.runsOutEarly
+                      ? Icons.trending_down
+                      : Icons.trending_up,
+                  size: 16,
+                  color: forecast.runsOutEarly
+                      ? colors.warning
+                      : colors.neutral,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    forecast.runsOutEarly
+                        ? 'با مصرف فعلی (روزی ${formatHours(forecast.dailyHours)} ساعت)، '
+                              'اعتبار تا حدود ${formatCount(forecast.daysToEmpty)} روز دیگر '
+                              'تمام می‌شود؛ ${formatCount(forecast.daysLeft)} روز از دوره باقی است.'
+                        : 'با مصرف فعلی، اعتبار تا پایان دوره کافی است.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: forecast.runsOutEarly ? colors.warning : null,
+                    ),
+                  ),
                 ),
               ],
             ),
