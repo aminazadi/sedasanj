@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import asyncio
 import ipaddress
 import json
 import re
+import socket
 from urllib.parse import urlsplit
 
 from sqlalchemy import select
@@ -364,6 +366,19 @@ def mask_api_key(value: str) -> str:
     return f"••••{secret[-4:]}"
 
 
+def _reject_unsafe_provider_address(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> None:
+    """Metadata, link-local and reserved ranges are never provider endpoints.
+
+    Loopback and RFC1918 stay allowed: on-prem deployments run the ASR/LLM next to the API,
+    and the URL is set by a super admin, not by tenant input.
+    """
+    if ip.is_loopback:
+        # On-prem installs run the model server on the same host (127.0.0.1 / ::1).
+        return
+    if ip.is_link_local or ip.is_multicast or ip.is_unspecified or ip.is_reserved:
+        raise ValueError("آدرس IP سرویس معتبر نیست")
+
+
 def normalize_provider_base_url(raw: str) -> str:
     """Accept only a scheme and host/IP (optional port), never a path or credentials."""
     value = raw.strip()
@@ -396,8 +411,7 @@ def normalize_provider_base_url(raw: str) -> str:
         ):
             raise ValueError("دامنه سرویس معتبر نیست") from None
     else:
-        if ip.is_link_local or ip.is_multicast or ip.is_unspecified:
-            raise ValueError("آدرس IP سرویس معتبر نیست")
+        _reject_unsafe_provider_address(ip)
     authority = f"[{host}]" if ":" in host else host
     if port is not None:
         authority += f":{port}"
@@ -405,6 +419,31 @@ def normalize_provider_base_url(raw: str) -> str:
     if normalized == "http://aiservice.voicesanj.ir":
         return "https://aiservice.voicesanj.ir"
     return normalized
+
+
+async def assert_provider_host_public(raw: str) -> None:
+    """Resolve the provider host and refuse metadata/link-local answers.
+
+    `normalize_provider_base_url` only sees literal IPs; a name like `metadata.google.internal`
+    would otherwise pass the syntax check and reach the instance metadata service.
+    """
+    host = urlsplit(raw).hostname
+    if not host:
+        raise ValueError("آدرس سرویس معتبر نیست")
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        try:
+            infos = await asyncio.to_thread(socket.getaddrinfo, host, None, type=socket.SOCK_STREAM)
+        except OSError as exc:
+            raise ValueError("دامنهٔ سرویس قابل resolve نیست") from exc
+        addresses = {ipaddress.ip_address(info[4][0]) for info in infos}
+        if not addresses:
+            raise ValueError("دامنهٔ سرویس قابل resolve نیست")
+        for address in addresses:
+            _reject_unsafe_provider_address(address)
+    else:
+        _reject_unsafe_provider_address(ip)
 
 
 async def effective_models(session: AsyncSession) -> dict[str, str]:

@@ -114,6 +114,7 @@ from app.services.platform import (
     EXTRACT_PROMPT_KEY,
     MEETING_PROMPT_KEY,
     PUBLIC_ASSISTANT_INSTRUCTIONS_KEY,
+    assert_provider_host_public,
     effective_models,
     normalize_provider_base_url,
     resolve_provider_settings,
@@ -1671,6 +1672,7 @@ async def update_platform_settings(
             continue
         try:
             changes[url_key] = normalize_provider_base_url(changes[url_key])
+            await assert_provider_host_public(changes[url_key])
         except ValueError as exc:
             raise ApiError("invalid_request", str(exc)) from exc
     prompt_version = changes.get("prompt_version")
@@ -1829,6 +1831,7 @@ async def _validate_voicesanj_api_key(api_key: str, base_url: str | None = None)
     if base_url is not None:
         try:
             base_url = normalize_provider_base_url(base_url)
+            await assert_provider_host_public(base_url)
         except ValueError as exc:
             raise ApiError("invalid_request", str(exc)) from exc
     runtime = get_settings().model_copy(
@@ -1927,9 +1930,13 @@ async def _ninerouter_runtime(
                 value = decrypt_secret(row.value) if key == "ninerouter_api_key" else row.value
         if value is not None:
             values[key] = value
-    values["ninerouter_base_url"] = normalize_provider_base_url(
-        str(values.get("ninerouter_base_url") or "http://127.0.0.1:20128")
-    )
+    try:
+        values["ninerouter_base_url"] = normalize_provider_base_url(
+            str(values.get("ninerouter_base_url") or "http://127.0.0.1:20128")
+        )
+        await assert_provider_host_public(str(values["ninerouter_base_url"]))
+    except ValueError as exc:
+        raise ApiError("invalid_request", str(exc)) from exc
     for key in ("ninerouter_connect_timeout_seconds", "ninerouter_read_timeout_seconds"):
         if key in values:
             values[key] = float(values[key])

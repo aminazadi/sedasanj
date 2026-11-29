@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import asyncio
 import json
+import socket
 from unittest.mock import patch
 
 import httpx
 import pytest
 
 from app.config import Settings
-from app.services.platform import normalize_provider_base_url
+from app.services.platform import assert_provider_host_public, normalize_provider_base_url
 from app.services.provider_errors import ProviderError
 from app.services.voicesanj import VoiceSanjClient, correct_transcript
 from worker_asr.engine import VoiceSanjEngine, build_engine
@@ -66,6 +67,31 @@ def test_provider_base_url_accepts_domain_or_ip(url: str, normalized: str) -> No
 def test_provider_base_url_rejects_paths_and_invalid_hosts(url: str) -> None:
     with pytest.raises(ValueError):
         normalize_provider_base_url(url)
+
+
+@pytest.mark.asyncio
+async def test_provider_host_rejects_metadata_dns(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_getaddrinfo(host: str, port: object, **kwargs: object) -> list[tuple]:
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("169.254.169.254", 0))]
+
+    monkeypatch.setattr("app.services.platform.socket.getaddrinfo", fake_getaddrinfo)
+    with pytest.raises(ValueError):
+        await assert_provider_host_public("http://metadata.google.internal")
+
+
+@pytest.mark.asyncio
+async def test_provider_host_allows_private_compose_names(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_getaddrinfo(host: str, port: object, **kwargs: object) -> list[tuple]:
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.168.1.20", 0))]
+
+    monkeypatch.setattr("app.services.platform.socket.getaddrinfo", fake_getaddrinfo)
+    await assert_provider_host_public("http://aiservice")
+
+
+@pytest.mark.asyncio
+async def test_provider_host_rejects_literal_link_local() -> None:
+    with pytest.raises(ValueError):
+        await assert_provider_host_public("http://169.254.169.254")
 
 
 def test_build_client_points_at_voicesanj() -> None:
