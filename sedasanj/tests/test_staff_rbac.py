@@ -89,6 +89,36 @@ def test_support_allowlist_has_no_stale_entries() -> None:
     assert existing >= SUPPORT_ALLOWED
 
 
+def _admin_routes() -> list[tuple[str, str, Any]]:
+    app = create_app()
+    found: list[tuple[str, str, Any]] = []
+    for route in app.routes:
+        contexts: list[Any]
+        if isinstance(route, APIRoute):
+            contexts = [route]
+        else:
+            contexts = list(route.effective_route_contexts())
+        for ctx in contexts:
+            if "/admin/" not in ctx.path + "/":
+                continue
+            for method in sorted(ctx.methods):
+                found.append((method, ctx.path, ctx.dependant))
+    return found
+
+
+def test_release_artifacts_require_super_admin() -> None:
+    """The signing key and release binaries are not support-desk reads."""
+    targets = [
+        (method, path, dependant)
+        for method, path, dependant in _admin_routes()
+        if path.endswith("/signing-key") or (path.endswith("/download") and "release" in path)
+    ]
+    assert targets, "release artifact routes disappeared; update this test"
+    for method, path, dependant in targets:
+        names = _dependency_names(dependant)
+        assert any("require_staff_roles" in name for name in names), f"{method} {path}"
+
+
 def _staff(role: str) -> Principal:
     return Principal(kind="staff", id=uuid4(), tenant_id=None, role=role)
 

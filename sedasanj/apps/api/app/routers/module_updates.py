@@ -218,7 +218,7 @@ async def admin_list_module_releases(
 
 
 @router.get("/v1/admin/module-releases/signing-key")
-async def admin_module_signing_key(staff: StaffDep) -> dict[str, str]:
+async def admin_module_signing_key(staff: ReleaseAdminDep) -> dict[str, str]:
     """The public half that ships in the module as assets/release-signing.pub."""
     return {"algorithm": "ed25519", "public_key_b64": releases.public_key_b64()}
 
@@ -561,7 +561,7 @@ async def admin_delete_module_release(
 
 @router.get("/v1/admin/module-releases/{release_id}/download")
 async def admin_download_module_release(
-    release_id: UUID, staff: StaffDep, session: StaffSession
+    release_id: UUID, staff: ReleaseAdminDep, session: StaffSession
 ) -> StreamingResponse:
     release = await session.get(ModuleRelease, release_id)
     if release is None:

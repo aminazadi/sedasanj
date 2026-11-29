@@ -1,5 +1,7 @@
 ## 2026-11-29 — AMINAZADI
 
+- The release signing public key and the module/APK release download endpoints now require the `super_admin` staff role instead of any staff role (`ReleaseAdminDep`), matching publish and delete; support staff can still read the release list but no longer pull build artifacts. Test: `test_release_artifacts_require_super_admin` in `test_staff_rbac.py` (8 pass); ruff and mypy pass. Not deployed.
+
 - Module doctor reports are now rate-limited by the stored installation id instead of the sender-supplied `host_uuid`, and only after the host is resolved, so rotating the uuid no longer resets the 12-per-hour bucket. Test: `test_module_diagnostics_limits_by_installation_not_host_uuid` in `test_api_hardening_fixes.py` (16 pass); ruff and mypy pass. Not deployed.
 
 - Release uploads now bound a module zip before reading it: `inspect_zip` refuses a `module.xml` larger than 64 KiB (the tgz path already did) and rejects archives whose uncompressed size exceeds 100x the upload, alongside the existing 1 GiB total cap. Test: `test_inspect_zip_rejects_an_oversized_module_xml` and `test_inspect_zip_rejects_a_compression_bomb` in `test_module_releases.py` (23 pass); ruff passes. Not deployed.
