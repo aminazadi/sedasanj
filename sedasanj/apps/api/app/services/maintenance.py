@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import secrets
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import delete, func, select
@@ -19,6 +20,7 @@ from app.metrics import (
     queue_depth,
 )
 from app.models import (
+    AiUsageEvent,
     AnalysisRun,
     AnalysisStep,
     AsrTranscriptRevision,
@@ -35,6 +37,7 @@ from app.models import (
     PaymentAttempt,
     Plan,
     PlanVersion,
+    ProcessingEvent,
     Subscription,
     SubscriptionChange,
     TenantBalanceCache,
@@ -546,8 +549,57 @@ def reanalysis_recovery_context(
     return True, "complete" if call.billed_seconds is not None else "transcribed"
 
 
+PURGE_BATCH_SIZE = 5_000
+PURGE_BATCH_ROUNDS = 10
+
+
+async def _purge_old_rows(
+    session: AsyncSession,
+    model: Any,
+    tenant_id: UUID,
+    cutoff: datetime,
+    *,
+    statuses: tuple[str, ...] | None = None,
+) -> int:
+    """Delete one bounded batch so a large backlog cannot hold locks for long."""
+    conditions = [model.tenant_id == tenant_id, model.created_at < cutoff]
+    if statuses is not None:
+        conditions.append(model.status.in_(statuses))
+    ids = select(model.id).where(*conditions).order_by(model.created_at).limit(PURGE_BATCH_SIZE)
+    result = await session.execute(delete(model).where(model.id.in_(ids)))
+    return int(getattr(result, "rowcount", 0) or 0)
+
+
+async def purge_processing_history(tenant_id: UUID) -> int:
+    """Drop settled per-call history past its retention horizon, oldest rows first.
+
+    `jobs` and `analysis_steps` keep their in-flight and retryable rows: only terminal
+    statuses are removed, so reconciliation and dead-letter inspection still see them.
+    """
+    settings = get_settings()
+    now = datetime.now(UTC)
+    targets: tuple[tuple[Any, int, tuple[str, ...] | None], ...] = (
+        (Job, settings.pipeline_job_retention_days, ("succeeded", "failed_terminal")),
+        (ProcessingEvent, settings.processing_event_retention_days, None),
+        (AnalysisStep, settings.analysis_step_retention_days, ("succeeded", "failed")),
+        (AiUsageEvent, settings.ai_usage_event_retention_days, None),
+    )
+    purged = 0
+    for model, days, statuses in targets:
+        cutoff = now - timedelta(days=days)
+        for _ in range(PURGE_BATCH_ROUNDS):
+            async with session_scope(tenant_id) as session:
+                deleted = await _purge_old_rows(
+                    session, model, tenant_id, cutoff, statuses=statuses
+                )
+            purged += deleted
+            if deleted < PURGE_BATCH_SIZE:
+                break
+    return purged
+
+
 async def run_retention() -> int:
-    """Expire audio without removing transcripts or audio still in processing."""
+    """Expire audio and settled pipeline history without touching active work."""
     retired = 0
     for tenant_id in await operational_tenant_ids():
         try:
@@ -569,6 +621,12 @@ async def run_retention() -> int:
                     )
                 )
                 await speaker_profiles.purge_tombstones(session, tenant_id)
+            purged = await purge_processing_history(tenant_id)
+            if purged:
+                logger.info(
+                    "processing history purged",
+                    extra={"extra_fields": {"tenant_id": str(tenant_id), "rows": purged}},
+                )
         except Exception:
             logger.warning(
                 "Tenant retention failed; check the database and retry",

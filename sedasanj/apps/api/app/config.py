@@ -269,6 +269,12 @@ class Settings(BaseSettings):
     webhook_max_per_tenant: int = 10
     webhook_auto_disable_failures: int = 10
     webhook_delivery_retention_days: int = 30
+    # Per-call pipeline history. Only settled rows are removed, and the usage horizon stays
+    # above a year so the current annual plan window is always fully countable.
+    pipeline_job_retention_days: int = Field(default=90, ge=1, le=3650)
+    processing_event_retention_days: int = Field(default=90, ge=1, le=3650)
+    analysis_step_retention_days: int = Field(default=180, ge=1, le=3650)
+    ai_usage_event_retention_days: int = Field(default=730, ge=365, le=3650)
 
     max_upload_bytes: int = 512 * 1024 * 1024
     max_extracted_audio_bytes: int = 512 * 1024 * 1024
