@@ -15,6 +15,11 @@ upload_latency_seconds = Histogram(
 queue_blocked_total = Counter(
     "cbi_queue_blocked_total", "Outbox deliveries that could not reach the queue", ["queue"]
 )
+patch_drift_total = Counter(
+    "cbi_module_patch_drift_total",
+    "Doctor reports where a recording hook check is not ok",
+    ["check", "status"],
+)
 meeting_chunks_total = Counter(
     "cbi_meeting_chunks_total", "Meeting chunk uploads by outcome", ["result"]
 )

@@ -29,6 +29,7 @@ from app.deps import (
     require_staff_roles,
 )
 from app.errors import ApiError
+from app.metrics import patch_drift_total
 from app.models import (
     ModuleDiagnostic,
     ModuleInstallation,
@@ -839,6 +840,14 @@ async def ingest_module_update_report(
 
 _CODE_RE = re.compile(r"^(SS-[A-Z]{3,4}-\d{4}|[a-z0-9_]{2,40})$")
 MAX_DIAGNOSTICS_KEPT = 20
+_HOOK_CHECKS = frozenset({"core_patch", "mixmon_globals"})
+
+
+def _observe_patch_drift(checks: list[dict[str, str]]) -> None:
+    """Count doctor reports where the recording hook is not in the expected state."""
+    for check in checks:
+        if check["id"] in _HOOK_CHECKS and check["status"] != "ok":
+            patch_drift_total.labels(check=check["id"], status=check["status"]).inc()
 
 
 @router.post("/v1/ingest/module/diagnostics", status_code=status.HTTP_202_ACCEPTED)
@@ -876,6 +885,7 @@ async def ingest_module_diagnostics(
         await ratelimit.enforce(
             f"module-diag:{principal.tenant_id}:{installation.id}", 12, 3600
         )
+        _observe_patch_drift(checks)
         installation.last_seen_at = now
         installation.asterisk_version = payload.asterisk_version
         installation.os_name = payload.os_name

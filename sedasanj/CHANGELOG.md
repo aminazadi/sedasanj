@@ -1,5 +1,7 @@
 ## 2026-11-29 — AMINAZADI
 
+- Counted recording-hook drift: every module doctor report now increments `cbi_module_patch_drift_total{check,status}` when the `core_patch` or `mixmon_globals` check is `warn`/`fail`, so an installation that silently lost the stereo hook is visible without opening each report. `test_patch_drift_metric.py` covers the two hook checks and ignores unrelated failures (18 pass with the diagnostics suite); ruff and mypy pass. Not deployed.
+
 - Exposed two domain signals from plan item 32: `cbi_upload_latency_seconds` (histogram labelled `accepted`, `replay`, `storage_error`, `metadata_error`, measured from ingest start so the upload SLO is visible without per-route timers) and `cbi_queue_blocked_total` (outbox deliveries that could not reach Redis, labelled by queue, so a broker outage is distinct from slow workers). `test_metric_labels.py` and `test_queue_blocked_metric.py` cover the labels and both enqueue outcomes (4 pass); `test_durable_pipeline.py` and `test_pipeline_retry.py` still pass; ruff and mypy pass. Not deployed.
 
 - Allowed provider hosts that do not resolve yet: saving a VoiceSanj/ASR/embedding/9Router URL no longer fails when split-horizon DNS only answers from the deployment network; names that do resolve are still checked and metadata/link-local answers are still refused. Tests: `test_voicesanj_clients.py` adds the unresolvable-name case (all pass), and the tenant-pricing test now patches the async hasher. Not deployed.
