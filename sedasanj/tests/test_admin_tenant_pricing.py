@@ -46,7 +46,7 @@ async def test_create_tenant_uses_plan_price(
         execute=AsyncMock(return_value=result),
     )
     monkeypatch.setattr(admin.audit, "record", AsyncMock())
-    monkeypatch.setattr(admin, "hash_password", lambda _: "hashed")
+    monkeypatch.setattr(admin, "hash_password_async", AsyncMock(return_value="hashed"))
 
     payload = TenantCreate(
         name="Organization",
