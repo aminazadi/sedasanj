@@ -237,8 +237,8 @@ async def test_corrected_text_keeps_outbound_labels_and_timestamps() -> None:
 async def test_batch_stage_reuses_campaign_and_blocks_busy_call() -> None:
     found = SimpleNamespace(scalar_one_or_none=lambda: object())
     absent = SimpleNamespace(scalar_one_or_none=lambda: None)
-    session = SimpleNamespace(get=AsyncMock(return_value=object()))
     call = SimpleNamespace(id=uuid4(), tenant_id=uuid4(), audio_id=uuid4(), status="complete")
+    session = SimpleNamespace(get=AsyncMock(return_value=SimpleNamespace(tenant_id=call.tenant_id)))
     session.execute = AsyncMock(side_effect=[found, absent])
     session.scalar = AsyncMock(side_effect=[None, uuid4()])
     assert await call_retranscription.stage(session, call, campaign="pilot-1") is None
