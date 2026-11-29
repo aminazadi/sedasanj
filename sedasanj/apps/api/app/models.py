@@ -2655,6 +2655,43 @@ class TokenGrant(Base):
     created_at: Mapped[datetime] = mapped_column(TSTZ, server_default=func.now(), nullable=False)
 
 
+class JalaseCreditLedger(Base):
+    """Append-only movements of bought, gifted and spent Jalase-Negar tokens.
+
+    The monthly plan allowance is not a stored grant, so it is deliberately
+    outside this ledger; `balance_after` is the remaining *extra* credit, the
+    same number `usage.bonus_hours` derives from the grants.
+    """
+
+    __tablename__ = "jalase_credit_ledger"
+
+    id: Mapped[UUID] = mapped_column(
+        PgUUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    tenant_id: Mapped[UUID] = mapped_column(
+        PgUUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    delta_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    balance_after: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    source: Mapped[str] = mapped_column(String(32), nullable=False)
+    source_id: Mapped[UUID | None] = mapped_column(PgUUID(as_uuid=True))
+    description: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
+    idempotency_key: Mapped[str | None] = mapped_column(String(128))
+    created_at: Mapped[datetime] = mapped_column(TSTZ, server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "idempotency_key", name="jalase_credit_ledger_idem_key"),
+        CheckConstraint("balance_after >= 0", name="jalase_credit_ledger_balance_check"),
+        Index(
+            "idx_jalase_credit_ledger_tenant_time",
+            "tenant_id",
+            "created_at",
+        ),
+    )
+
+
 class AiUsageEvent(Base):
     """One provider-reported token count. Counts are never estimated (`usage_source`)."""
 

@@ -120,6 +120,15 @@ class _Body extends StatelessWidget {
             _GrantCard(grant: grant),
             const SizedBox(height: 8),
           ],
+        const SizedBox(height: 4),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton.icon(
+            onPressed: () => context.push('/account/credits/ledger'),
+            icon: const Icon(Icons.receipt_long_outlined),
+            label: const Text('گردش اعتبار'),
+          ),
+        ),
       ],
     );
   }

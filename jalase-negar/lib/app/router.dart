@@ -6,6 +6,7 @@ import '../features/account/presentation/account_screen.dart';
 import '../features/account/presentation/devices_screen.dart';
 import '../features/account/presentation/credit_grants_screen.dart';
 import '../features/account/presentation/order_receipt_screen.dart';
+import '../features/account/presentation/credit_ledger_screen.dart';
 import '../features/account/presentation/orders_screen.dart';
 import '../features/account/presentation/payment_result_screen.dart';
 import '../features/account/presentation/usage_history_screen.dart';
@@ -97,6 +98,12 @@ final routerProvider = Provider<GoRouter>((ref) {
               GoRoute(
                 path: 'credits',
                 builder: (context, state) => const CreditGrantsScreen(),
+                routes: [
+                  GoRoute(
+                    path: 'ledger',
+                    builder: (context, state) => const CreditLedgerScreen(),
+                  ),
+                ],
               ),
               GoRoute(
                 path: 'usage',

@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.errors import ApiError
 from app.models import AiUsageEvent, TokenGrant
-from app.services import entitlements
+from app.services import entitlements, jalase_ledger
 from app.services.quotas import quota_period_start
 
 
@@ -156,7 +156,16 @@ async def consume_overflow(
     if not value.consumption_allowed:
         # Usage already accepted before a cancellation still consumes paid top-ups, but the
         # plan contributes nothing (there is no plan allowance to overflow from).
-        return await _take_grants(session, tenant_id, tokens, now)
+        take = await _take_grants(session, tenant_id, tokens, now)
+        if take:
+            await jalase_ledger.record(
+                session,
+                tenant_id,
+                -take,
+                source="usage",
+                description="مصرف پردازش هوش مصنوعی از اعتبار اضافه",
+            )
+        return take
     if value.llm_monthly_tokens is None or value.period_start is None:
         return 0
     start = quota_period_start(value.period_start, now)
@@ -165,7 +174,16 @@ async def consume_overflow(
     overflow = max(0, used - limit) - max(0, used - tokens - limit)
     if overflow <= 0:
         return 0
-    return await _take_grants(session, tenant_id, overflow, now)
+    take = await _take_grants(session, tenant_id, overflow, now)
+    if take:
+        await jalase_ledger.record(
+            session,
+            tenant_id,
+            -take,
+            source="usage",
+            description="مصرف پردازش هوش مصنوعی از اعتبار اضافه",
+        )
+    return take
 
 
 async def require_ai_work(session: AsyncSession, tenant_id: UUID) -> None:

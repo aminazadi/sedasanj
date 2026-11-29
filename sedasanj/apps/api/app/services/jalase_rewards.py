@@ -44,7 +44,14 @@ from app.models import (
     TokenGrant,
     User,
 )
-from app.services import audit, entitlements, jalase_push, platform, token_quota
+from app.services import (
+    audit,
+    entitlements,
+    jalase_ledger,
+    jalase_push,
+    platform,
+    token_quota,
+)
 from app.services.quotas import quota_period_start
 
 logger = logging.getLogger(__name__)
@@ -280,6 +287,21 @@ async def _give(
                 )
             )
             await session.flush()
+            await jalase_ledger.record(
+                session,
+                tenant_id,
+                amount,
+                source=source if source in jalase_ledger.SOURCES else "admin",
+                source_id=source_id,
+                description={
+                    "reward": "هدیهٔ نشان",
+                    "invite": "هدیهٔ دعوت دوستان",
+                }.get(source, "اعتبار هدیه"),
+                idempotency_key=(
+                    f"{source}-grant:{source_id}" if source_id is not None else None
+                ),
+                occurred_at=now,
+            )
     except IntegrityError:
         return 0
     return amount

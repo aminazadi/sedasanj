@@ -39,6 +39,7 @@ from app.services import (
     audit,
     billing,
     gateway_settings,
+    jalase_ledger,
     plan_credit,
     sms_notify,
     subscription_state,
@@ -664,6 +665,15 @@ async def fulfill_order(session: AsyncSession, order: Order) -> None:
                     total_tokens=token_item.quantity,
                     remaining_tokens=token_item.quantity,
                 )
+            )
+            await jalase_ledger.record(
+                session,
+                order.tenant_id,
+                token_item.quantity,
+                source="purchase",
+                source_id=order.id,
+                description=f"خرید {token_item.quantity:,} توکن",
+                idempotency_key=f"token-purchase:{order.id}",
             )
     install_item = next((item for item in items if item.kind == "installation"), None)
     if install_item is not None:
@@ -1483,6 +1493,15 @@ async def refund_order(
         )
     if token_grant is not None and tokens_to_revoke:
         token_grant.remaining_tokens -= tokens_to_revoke
+        await jalase_ledger.record(
+            session,
+            order.tenant_id,
+            -tokens_to_revoke,
+            source="refund",
+            source_id=row.id,
+            description=f"بازپرداخت {amount_toman:,} تومان از سفارش {order.number}",
+            idempotency_key=f"refund-tokens:{row.id}",
+        )
     full_refund = refunded + amount_toman == order.amount_toman
     order.status = "refunded" if full_refund else "partially_refunded"
     if full_refund:

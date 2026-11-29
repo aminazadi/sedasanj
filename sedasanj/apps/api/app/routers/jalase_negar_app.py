@@ -49,6 +49,7 @@ from app.services import (
     invoice_pdf,
     jalase_accounts,
     jalase_billing,
+    jalase_ledger,
     jalase_links,
     jalase_output_types,
     jalase_rewards,
@@ -1433,6 +1434,24 @@ async def credit_grants(principal: MeetingsKeyDep) -> dict[str, object]:
             for row in rows
         ],
     }
+
+
+@router.get("/credit/ledger")
+async def credit_ledger(
+    principal: MeetingsKeyDep,
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0, le=5000),
+) -> dict[str, object]:
+    """Every movement of the extra credit, newest first.
+
+    Append-only: a retry returns the stored row thanks to the write-side
+    idempotency keys, never a second movement.
+    """
+    tenant_id, _ = await _personal(principal)
+    async with session_scope(tenant_id) as session:
+        return await jalase_ledger.entries(
+            session, tenant_id, limit=limit, offset=offset
+        )
 
 
 @router.get("/progress")

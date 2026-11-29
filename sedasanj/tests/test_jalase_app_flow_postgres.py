@@ -25,11 +25,12 @@ from app.models import (
 from app.routers import admin_jalase_customers, jalase_negar_app
 from app.routers.meetings import create_session
 from app.schemas import MeetingSessionIn
-from app.services import commerce, jalase_accounts, payments
+from app.services import commerce, jalase_accounts, jalase_ledger, payments
 
 pytestmark = requires_postgres
 
 TABLES = (
+    "jalase_credit_ledger",
     "meeting_documents",
     "meeting_segments",
     "meeting_minutes",
@@ -376,6 +377,69 @@ async def test_credit_grants_list_open_topups(created: list[UUID]) -> None:
     assert listing["total_remaining_tokens"] == 600
     assert len(listing["items"]) == 1  # type: ignore[arg-type]
     assert listing["items"][0]["source"] == "purchase"  # type: ignore[index]
+
+
+async def test_credit_ledger_appends_once_and_follows_the_grants(created: list[UUID]) -> None:
+    tenant_id, user_id = await personal(created)
+    buyer = principal(tenant_id, user_id)
+    async with db.session_scope(tenant_id) as session:
+        session.add(
+            TokenGrant(
+                tenant_id=tenant_id,
+                source="purchase",
+                total_tokens=1_000,
+                remaining_tokens=1_000,
+            )
+        )
+        await jalase_ledger.record(
+            session,
+            tenant_id,
+            1_000,
+            source="purchase",
+            description="خرید ۱٬۰۰۰ توکن",
+            idempotency_key="token-purchase:test",
+        )
+    # A retried write with the same key must not append a second movement.
+    async with db.session_scope(tenant_id) as session:
+        await jalase_ledger.record(
+            session,
+            tenant_id,
+            1_000,
+            source="purchase",
+            description="خرید ۱٬۰۰۰ توکن",
+            idempotency_key="token-purchase:test",
+        )
+
+    listing = await jalase_negar_app.credit_ledger(  # type: ignore[arg-type]
+        buyer, limit=50, offset=0
+    )
+    assert listing["total"] == 1
+    assert listing["balance_tokens"] == 1_000
+    assert listing["items"][0]["delta_tokens"] == 1_000  # type: ignore[index]
+    assert listing["items"][0]["balance_after"] == 1_000  # type: ignore[index]
+
+    # Spending the extra credit moves the balance and leaves a negative row.
+    async with db.session_scope(tenant_id) as session:
+        stored = await session.scalar(
+            select(TokenGrant).where(TokenGrant.tenant_id == tenant_id)
+        )
+        assert stored is not None
+        stored.remaining_tokens = 400
+        await jalase_ledger.record(
+            session,
+            tenant_id,
+            -600,
+            source="usage",
+            description="مصرف پردازش هوش مصنوعی از اعتبار اضافه",
+        )
+
+    listing = await jalase_negar_app.credit_ledger(  # type: ignore[arg-type]
+        buyer, limit=50, offset=0
+    )
+    assert listing["total"] == 2
+    assert listing["balance_tokens"] == 400
+    assert listing["items"][0]["delta_tokens"] == -600  # type: ignore[index]
+    assert listing["items"][0]["balance_after"] == 400  # type: ignore[index]
 
 
 async def test_payment_methods_can_be_listed_before_an_amount_is_known(    created: list[UUID],

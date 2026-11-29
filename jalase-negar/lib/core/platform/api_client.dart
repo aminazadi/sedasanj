@@ -808,6 +808,22 @@ class ApiClient implements MeetingUploadApi, SpeakerSyncApi {
     }
   }
 
+  /// Every movement of bought or gift hours, newest first.
+  Future<CreditLedgerPage> creditLedger({
+    int offset = 0,
+    int limit = 50,
+  }) async {
+    try {
+      final res = await _dio.get<Map<String, dynamic>>(
+        '/v1/jalase-negar/credit/ledger',
+        queryParameters: {'offset': offset, 'limit': limit},
+      );
+      return CreditLedgerPage.fromJson(res.data!);
+    } on DioException catch (e) {
+      throw mapMessageError(e);
+    }
+  }
+
   /// Phones signed in to this account; revoking the current one signs it out.
   Future<List<DeviceSession>> sessions() async {
     try {

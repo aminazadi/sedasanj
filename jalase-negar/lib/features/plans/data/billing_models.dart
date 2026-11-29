@@ -562,16 +562,21 @@ class CreditGrantInfo {
   double get leftFraction =>
       totalTokens <= 0 ? 0 : (remainingTokens / totalTokens).clamp(0.0, 1.0);
 
-  String get sourceLabel => switch (source) {
-    'purchase' => 'خرید ساعت اضافه',
-    'reward' => 'هدیهٔ نشان',
-    'invite' => 'هدیهٔ دعوت',
-    'admin' => 'اعتبار دستی',
-    'gift' => 'هدیه',
-    'refund' => 'بازپرداخت',
-    _ => source,
-  };
+  String get sourceLabel => creditSourceLabel(source);
 }
+
+String creditSourceLabel(String source) => switch (source) {
+  'purchase' => 'خرید ساعت اضافه',
+  'reward' => 'هدیهٔ نشان',
+  'invite' => 'هدیهٔ دعوت',
+  'admin' => 'اعتبار دستی',
+  'gift' => 'هدیه',
+  'refund' => 'بازپرداخت',
+  'usage' => 'مصرف',
+  'expiry' => 'انقضا',
+  'adjustment' => 'اصلاح',
+  _ => source,
+};
 
 class CreditGrants {
   const CreditGrants({required this.totalRemainingTokens, required this.items});
@@ -587,6 +592,61 @@ class CreditGrants {
 
   final int totalRemainingTokens;
   final List<CreditGrantInfo> items;
+}
+
+class CreditLedgerEntry {
+  const CreditLedgerEntry({
+    required this.id,
+    required this.deltaTokens,
+    required this.balanceAfter,
+    required this.source,
+    required this.description,
+    this.createdAt,
+  });
+
+  factory CreditLedgerEntry.fromJson(Map<String, dynamic> json) =>
+      CreditLedgerEntry(
+        id: json['id'] as String,
+        deltaTokens: (json['delta_tokens'] as num?)?.toInt() ?? 0,
+        balanceAfter: (json['balance_after'] as num?)?.toInt() ?? 0,
+        source: json['source'] as String? ?? '',
+        description: json['description'] as String? ?? '',
+        createdAt: json['created_at'] is String
+            ? DateTime.tryParse(json['created_at'] as String)
+            : null,
+      );
+
+  final String id;
+  final int deltaTokens;
+  final int balanceAfter;
+  final String source;
+  final String description;
+  final DateTime? createdAt;
+
+  bool get credit => deltaTokens >= 0;
+  String get sourceLabel => creditSourceLabel(source);
+}
+
+class CreditLedgerPage {
+  const CreditLedgerPage({
+    required this.total,
+    required this.balanceTokens,
+    required this.items,
+  });
+
+  factory CreditLedgerPage.fromJson(Map<String, dynamic> json) =>
+      CreditLedgerPage(
+        total: (json['total'] as num?)?.toInt() ?? 0,
+        balanceTokens: (json['balance_tokens'] as num?)?.toInt() ?? 0,
+        items: [
+          for (final raw in (json['items'] as List? ?? const []))
+            CreditLedgerEntry.fromJson(raw as Map<String, dynamic>),
+        ],
+      );
+
+  final int total;
+  final int balanceTokens;
+  final List<CreditLedgerEntry> items;
 }
 
 class DeviceSession {

@@ -50,6 +50,16 @@ final creditGrantsProvider = FutureProvider.autoDispose<CreditGrants>((
     onTimeout: () => throw StateError('credit_grants_timeout'),
   );
 });
+final creditLedgerProvider = FutureProvider.autoDispose<CreditLedgerPage>((
+  ref,
+) async {
+  final client = await ref.watch(personalClientProvider.future);
+  return client.creditLedger().timeout(
+    const Duration(seconds: 20),
+    onTimeout: () => throw StateError('credit_ledger_timeout'),
+  );
+});
+
 final usageHistoryProvider = FutureProvider.autoDispose
     .family<UsageHistory, int>((ref, days) async {
       final client = await ref.watch(personalClientProvider.future);
