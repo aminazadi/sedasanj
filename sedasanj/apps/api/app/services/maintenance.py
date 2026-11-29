@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import secrets
 from datetime import UTC, datetime, timedelta
@@ -551,6 +552,8 @@ def reanalysis_recovery_context(
 
 PURGE_BATCH_SIZE = 5_000
 PURGE_BATCH_ROUNDS = 10
+# Bounded fan-out for the per-tenant queue-depth refresh; each tenant is one database.
+QUEUE_DEPTH_CONCURRENCY = 8
 
 
 async def _purge_old_rows(
@@ -1312,29 +1315,40 @@ async def refresh_queue_depth() -> None:
     now = datetime.now(UTC)
     oldest: dict[str, datetime] = {}
     counts: dict[str, int] = {}
-    for tenant_id in await operational_tenant_ids():
-        async with session_scope(tenant_id) as session:
-            rows = (
-                await session.execute(
-                    select(Job.kind, func.min(Job.queued_at))
-                    .where(Job.status == "queued")
-                    .group_by(Job.kind)
-                )
-            ).all()
-            provider_rows = (
-                await session.execute(
-                    select(AnalysisStep.status, func.count(AnalysisStep.id)).group_by(
-                        AnalysisStep.status
+    semaphore = asyncio.Semaphore(QUEUE_DEPTH_CONCURRENCY)
+
+    async def collect(tenant_id: UUID) -> tuple[list[Any], list[Any]]:
+        # Every tenant has its own database when tenant databases are enabled, so the
+        # per-tenant reads run side by side under a bounded fan-out instead of one by one.
+        async with semaphore:
+            async with session_scope(tenant_id) as session:
+                rows = (
+                    await session.execute(
+                        select(Job.kind, func.min(Job.queued_at))
+                        .where(Job.status == "queued")
+                        .group_by(Job.kind)
                     )
-                )
-            ).all()
-            for kind, queued_at in rows:
-                key = str(kind)
-                if queued_at is not None and (key not in oldest or queued_at < oldest[key]):
-                    oldest[key] = queued_at
-            for task_status, total in provider_rows:
-                key = str(task_status)
-                counts[key] = counts.get(key, 0) + int(total)
+                ).all()
+                provider_rows = (
+                    await session.execute(
+                        select(AnalysisStep.status, func.count(AnalysisStep.id)).group_by(
+                            AnalysisStep.status
+                        )
+                    )
+                ).all()
+            return list(rows), list(provider_rows)
+
+    results = await asyncio.gather(
+        *(collect(tenant_id) for tenant_id in await operational_tenant_ids())
+    )
+    for rows, provider_rows in results:
+        for kind, queued_at in rows:
+            key = str(kind)
+            if queued_at is not None and (key not in oldest or queued_at < oldest[key]):
+                oldest[key] = queued_at
+        for task_status, total in provider_rows:
+            key = str(task_status)
+            counts[key] = counts.get(key, 0) + int(total)
     for kind in ("asr", "emotion", "llm", "notify"):
         queued_at = oldest.get(kind)
         oldest_job_seconds.labels(kind=kind).set(
