@@ -317,18 +317,18 @@ def _release(version: str, **kw):
     from types import SimpleNamespace
 
     major, minor, patch = (int(x) for x in version.split("."))
-    base = dict(
-        version=version,
-        version_major=major,
-        version_minor=minor,
-        version_patch=patch,
-        status="published",
-        channel="stable",
-        min_freepbx_major=None,
-        max_freepbx_major=None,
-        min_php_version=None,
-        min_from_version=None,
-    )
+    base = {
+        "version": version,
+        "version_major": major,
+        "version_minor": minor,
+        "version_patch": patch,
+        "status": "published",
+        "channel": "stable",
+        "min_freepbx_major": None,
+        "max_freepbx_major": None,
+        "min_php_version": None,
+        "min_from_version": None,
+    }
     return SimpleNamespace(**{**base, **kw})
 
 

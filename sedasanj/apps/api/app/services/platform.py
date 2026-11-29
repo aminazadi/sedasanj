@@ -439,7 +439,7 @@ async def assert_provider_host_public(raw: str) -> None:
             raise ValueError("دامنهٔ سرویس قابل resolve نیست") from exc
         addresses = {ipaddress.ip_address(info[4][0]) for info in infos}
         if not addresses:
-            raise ValueError("دامنهٔ سرویس قابل resolve نیست")
+            raise ValueError("دامنهٔ سرویس قابل resolve نیست") from None
         for address in addresses:
             _reject_unsafe_provider_address(address)
     else:

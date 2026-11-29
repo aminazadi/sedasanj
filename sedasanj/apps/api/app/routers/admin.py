@@ -867,10 +867,9 @@ async def update_tenant(
                         .with_for_update()
                     )
                 ).scalar_one_or_none()
-                if subscription is not None:
-                    if "max_operators" in changes:
-                        subscription.base_operators = int(changes["max_operators"])
-                        subscription.extra_operators = 0
+                if subscription is not None and "max_operators" in changes:
+                    subscription.base_operators = int(changes["max_operators"])
+                    subscription.extra_operators = 0
     elif "max_operators" in changes:
         subscription = (
             await session.execute(
@@ -884,10 +883,9 @@ async def update_tenant(
                 .with_for_update()
             )
         ).scalar_one_or_none()
-        if subscription is not None:
-            if "max_operators" in changes:
-                subscription.base_operators = int(changes["max_operators"])
-                subscription.extra_operators = 0
+        if subscription is not None and "max_operators" in changes:
+            subscription.base_operators = int(changes["max_operators"])
+            subscription.extra_operators = 0
     await audit.record(
         session,
         actor_type="staff",

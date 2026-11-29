@@ -289,7 +289,6 @@ async def _search_calls(ctx: ToolContext, raw: ToolArguments) -> dict[str, Any]:
                 "ended_at": call.ended_at.isoformat(),
                 "duration_seconds": round(call.duration_ms / 1000),
                 "status": call.status,
-                "call_type": call.call_type,
                 "direction": call.direction,
                 "caller_number": call.caller_number,
                 "dialed_number": call.dialed_number,

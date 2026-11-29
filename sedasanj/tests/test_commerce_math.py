@@ -60,7 +60,6 @@ def test_monthly_quota_period_keeps_month_end_anchor_after_short_month() -> None
 
 
 def test_monthly_credit_expires_on_the_next_tehran_anniversary() -> None:
-    start = datetime(2026, 1, 31, 8, 30, tzinfo=UTC)
     subscription_end = datetime(2027, 1, 31, 8, 30, tzinfo=UTC)
 
     assert monthly_period_end(

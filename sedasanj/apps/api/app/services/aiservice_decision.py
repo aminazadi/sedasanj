@@ -233,16 +233,19 @@ def _validate_direct_decision(
             )
         value = answer.get("answer")
         criteria = question.get("criteria")
-        if not abstained and question_type == "score":
-            if (
+        if (
+            not abstained
+            and question_type == "score"
+            and (
                 isinstance(value, bool)
                 or not isinstance(value, (int, float))
                 or not isinstance(criteria, list)
                 or not 0 <= float(value) < len(criteria)
-            ):
-                raise ProviderError(
-                    "decision_provider_response", "امتیاز تصمیم‌گیری خارج از محدوده است."
-                )
+            )
+        ):
+            raise ProviderError(
+                "decision_provider_response", "امتیاز تصمیم‌گیری خارج از محدوده است."
+            )
         if (
             not abstained
             and question_type == "choice"
