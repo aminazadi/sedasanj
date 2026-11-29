@@ -847,8 +847,6 @@ async def ingest_module_diagnostics(
 ) -> dict[str, bool]:
     """Doctor report from a FreePBX host: what is wrong there, with stable error codes."""
     assert principal.tenant_id is not None
-    # Own bucket (not the call-upload budget): a host reports at most a dozen times per hour.
-    await ratelimit.enforce(f"module-diag:{principal.tenant_id}:{payload.host_uuid}", 12, 3600)
     checks = [
         {
             "id": check.id,
@@ -873,6 +871,11 @@ async def ingest_module_diagnostics(
         ).scalar_one_or_none()
         if installation is None:
             raise ApiError("not_found", "unknown host; run an update check first")
+        # Bucket by the stored installation id, never by the sender-supplied host_uuid:
+        # rotating that value would otherwise reset the limit on every request.
+        await ratelimit.enforce(
+            f"module-diag:{principal.tenant_id}:{installation.id}", 12, 3600
+        )
         installation.last_seen_at = now
         installation.asterisk_version = payload.asterisk_version
         installation.os_name = payload.os_name

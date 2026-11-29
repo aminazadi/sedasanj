@@ -225,6 +225,71 @@ def test_module_sync_does_not_consume_the_ingest_budget(monkeypatch) -> None:
     assert module_bucket != ingest_bucket
 
 
+def test_module_diagnostics_limits_by_installation_not_host_uuid(monkeypatch) -> None:
+    """host_uuid is sender-supplied; keying the bucket by it lets a caller reset the limit."""
+    import asyncio
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    from app.routers import module_updates
+    from app.schemas import ModuleDiagnosticIn
+
+    tenant_id = uuid4()
+    installation_id = uuid4()
+
+    class _Result:
+        def __init__(self, value: object = None) -> None:
+            self._value = value
+
+        def scalar_one_or_none(self) -> object:
+            return self._value
+
+        def scalars(self) -> _Result:
+            return self
+
+        def all(self) -> list[object]:
+            return []
+
+    class _Session:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def execute(self, statement: object) -> _Result:
+            self.calls += 1
+            return _Result(SimpleNamespace(id=installation_id)) if self.calls == 1 else _Result()
+
+        def add(self, row: object) -> None:
+            self.row = row
+
+        async def flush(self) -> None:
+            return None
+
+    @asynccontextmanager
+    async def fake_scope():  # type: ignore[no-untyped-def]
+        yield _Session()
+
+    captured: list[str] = []
+
+    async def fake_enforce(bucket: str, limit: int, window_seconds: int = 60) -> None:
+        captured.append(bucket)
+
+    monkeypatch.setattr(module_updates, "control_session_scope", fake_scope)
+    monkeypatch.setattr(module_updates.ratelimit, "enforce", fake_enforce)
+
+    payload = ModuleDiagnosticIn(
+        host_uuid="host-" + uuid4().hex, module_version="1.0.0", ok=True
+    )
+    asyncio.run(
+        module_updates.ingest_module_diagnostics(
+            payload, SimpleNamespace(tenant_id=tenant_id)
+        )
+    )
+
+    assert captured == [f"module-diag:{tenant_id}:{installation_id}"]
+    assert payload.host_uuid not in captured[0]
+
+
 def test_ingest_ended_at_is_optional() -> None:
     """The engine may not know the duration at MIXMON_POST time; a 422 there lost the call."""
     import inspect
