@@ -99,6 +99,8 @@ def test_invalid_report_configuration(changes):
         ("DELETE", f"/runs/{uuid4()}", None),
         ("POST", f"/runs/{uuid4()}/reanalyze", {"idempotency_key": str(uuid4())}),
         ("GET", f"/runs/{uuid4()}/pdf", None),
+        ("GET", f"/runs/{uuid4()}/deliveries", None),
+        ("POST", f"/runs/{uuid4()}/deliveries/{uuid4()}/retry", None),
     ],
 )
 @pytest.mark.parametrize("role", ["operator", "viewer"])
@@ -119,6 +121,62 @@ async def test_every_endpoint_rejects_non_managers(method, path, body, role):
     ) as client:
         response = await client.request(method, "/v1/scheduled-reports" + path, json=body)
     assert response.status_code == 403
+
+
+def test_delivery_config_is_fused_into_the_save_and_the_reload():
+    """The panel's `delivery` document survives both directions of the form, unaltered.
+
+    A save that silently dropped it would leave a report that looks configured and sends nothing;
+    a reload that renamed `link_id` would make the form forget every checked chat on edit.
+    """
+    link_id = uuid4()
+    body = {
+        "name": "Report",
+        "instructions": "Criteria",
+        "delivery": {
+            "channels": [
+                {"kind": "link", "link_id": str(link_id)},
+                {"kind": "role", "platform": "bale", "role": "operator"},
+            ],
+            "formats": ["markdown", "pdf"],
+            "send_on": "error",
+            "send_hour": 8,
+            "digest_on_failure": False,
+        },
+    }
+    parsed = api.ReportInput.model_validate(body)
+    assert parsed.delivery.formats == ["markdown", "pdf"]  # order is the form's, deduped
+    assert parsed.delivery.wants_success() is False
+    assert parsed.delivery.wants_failure() is False  # the digest toggle is off
+    out = api.ReportOut.model_validate(
+        SimpleNamespace(
+            **parsed.model_dump(),
+            id=uuid4(),
+            next_run_at=None,
+            archived_at=None,
+            created_at=datetime.now(UTC),
+            updated_at=datetime.now(UTC),
+        )
+    )
+    dumped = out.model_dump(mode="json")["delivery"]
+    assert dumped["channels"][0]["link_id"] == str(link_id)
+    assert dumped["send_hour"] == 8
+
+
+async def test_a_stale_link_id_is_a_422_not_a_silent_delivery():
+    """A link id from another organization must be refused when the report is saved."""
+
+    class Session:
+        async def execute(self, query):
+            return Result([])  # this tenant has none of the named links
+
+    delivery = api.DeliveryConfig.model_validate(
+        {"channels": [{"kind": "link", "link_id": str(uuid4())}], "formats": ["pdf"]}
+    )
+    with pytest.raises(ApiError) as error:
+        await api._check_delivery_links(Session(), uuid4(), delivery)
+    assert error.value.code == "invalid_request"
+    assert "ربات‌های پیام‌رسان" in error.value.message
 
 
 async def test_other_organization_report_is_not_found():
@@ -440,6 +498,45 @@ async def test_permanent_quota_failure_is_not_retried(monkeypatch):
     assert run.status == "failed"
     assert run.error_code == "quota_exceeded"
     staged.assert_not_awaited()
+
+
+async def test_only_the_terminal_failure_stages_a_digest(monkeypatch):
+    """The hook's whole point: a report that fails twice then succeeds sends one notice, the last.
+
+    `stage_for_run` is stubbed rather than exercised — `test_report_delivery.py` covers what it
+    writes — so this pins *when* it is called and nothing else.
+    """
+    outcomes: list[tuple[object, str]] = []
+
+    async def stage(_session, run, outcome):
+        outcomes.append((run, outcome))
+        return 1
+
+    monkeypatch.setattr(reports.report_delivery, "stage_for_run", stage)
+    monkeypatch.setattr(reports.outbox, "stage", AsyncMock())
+
+    retryable = SimpleNamespace(
+        id=uuid4(),
+        tenant_id=uuid4(),
+        usage_id=None,
+        attempt_count=1,
+        max_retries=3,
+        retry_base_minutes=5,
+        status="running",
+        started_at=datetime.now(UTC),
+    )
+    assert await reports._record_failure(
+        SimpleNamespace(), retryable, RuntimeError("provider timeout"), datetime.now(UTC)
+    )
+    assert retryable.status == "queued"
+    assert outcomes == []
+
+    terminal = SimpleNamespace(**{**vars(retryable), "attempt_count": 5})
+    assert not await reports._record_failure(
+        SimpleNamespace(), terminal, RuntimeError("provider timeout"), datetime.now(UTC)
+    )
+    assert terminal.status == "failed"
+    assert outcomes and outcomes[0][1] == "error"
 
 
 async def test_failure_from_old_attempt_cannot_replace_new_attempt(monkeypatch):

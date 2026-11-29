@@ -11,7 +11,9 @@ const fixture = { id: "run-1", name: "Report", title: "Daily report", status: "s
 
 function render({ detail = fixture, tab = "report", draft = null, error = null } = {}) {
   const effects = [];
-  const stateValues = [draft, null, tab === "report", "", false, false];
+  // Positional: one value per `useState` call, in source order. The first two are the deliveries
+  // ledger and its per-row retry marker, both of which start empty.
+  const stateValues = [null, null, draft, null, tab === "report", "", false, false];
   const reloads = [];
   const params = new URLSearchParams(`report=definition-1&offset=20&detail_tab=${tab}`);
   let changedParams, fetcher, requestResult = null;
@@ -19,7 +21,9 @@ function render({ detail = fixture, tab = "report", draft = null, error = null }
   const stubs = new Map();
   const component = name => { if (!stubs.has(name)) stubs.set(name, () => null); return stubs.get(name); };
   const require = name => {
-    if (name === "react") return { ...React, useState: () => [stateValues.shift(), () => {}], useEffect: effect => effects.push(effect) };
+    // `useCallback` is passed through rather than stubbed by React: the real one needs a renderer
+    // dispatcher, and every callback here is a plain function the tests can call directly.
+    if (name === "react") return { ...React, useCallback: fn => fn, useState: () => [stateValues.shift(), () => {}], useEffect: effect => effects.push(effect) };
     if (name === "react-router-dom") return { Link: component("Link"), useParams: () => ({ runId: "run-1" }), useNavigate: () => to => navigations.push(to), useSearchParams: () => [params, next => { changedParams = next; }] };
     if (name.endsWith("/useResource")) return { useResource: fn => { fetcher = fn; return { data: detail, error, reload: options => reloads.push(options) }; } };
     if (name === "../api") return { fmt: { int: String, dateTime: String }, request: (path, options) => { calls.push({ path, options }); return requestResult ?? { path, options }; } };

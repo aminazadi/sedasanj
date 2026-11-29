@@ -32,7 +32,14 @@ from app.models import (
     Tenant,
     User,
 )
-from app.services import assistant_agent, assistant_tools, knowledge, outbox, queue
+from app.services import (
+    assistant_agent,
+    assistant_tools,
+    knowledge,
+    outbox,
+    queue,
+    report_delivery,
+)
 from app.services.ai_usage import set_ai_feature
 from app.services.ninerouter import BIFROST, is_direct
 from app.services.platform import capability_model, effective_models, resolve_provider_settings
@@ -236,6 +243,9 @@ async def _record_failure(
     run.completed_at = now
     run.next_attempt_at = None
     scheduled_report_final_failures_total.inc()
+    # Only the branch that gives up: staging on every retryable failure would send a "failed"
+    # notice three times for a report that then succeeds on its second attempt.
+    await report_delivery.stage_for_run(session, run, "error")
     return False
 
 
@@ -623,6 +633,10 @@ async def generate_scheduled_report(ctx: dict[str, Any], payload: dict[str, Any]
                 usage_row = await session.get(AssistantUsage, usage_id)
                 if usage_row is not None:
                     usage_row.status, usage_row.model = "succeeded", model
+                # Staged in this transaction, while the run row is still locked: a crash between
+                # "succeeded" and "deliveries staged" would otherwise leave a finished report
+                # nobody was ever sent. The unique index makes a re-stage a no-op.
+                await report_delivery.stage_for_run(session, row, "success")
                 if row.trigger == "scheduled":
                     report = (
                         await session.execute(

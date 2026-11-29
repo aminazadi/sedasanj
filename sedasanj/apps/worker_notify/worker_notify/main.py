@@ -510,6 +510,53 @@ async def retention_cron(ctx: dict[str, Any]) -> str:
     return f"retention:{deleted}:outbox:{purged}"
 
 
+async def deliver_report_message(ctx: dict[str, Any], payload: dict[str, Any]) -> str:
+    """Send one staged report delivery. The row's status is the record; nothing here raises.
+
+    ARQ would retry a raise, and a retried send is a second copy of the same report in the same
+    chat. Retrying is `report_delivery.stage_retry`'s job, because only it knows whether the
+    platform definitely did not accept the message.
+    """
+    from app.services import report_delivery
+
+    tenant_id = UUID(str(payload["tenant_id"]))
+    delivery_id = UUID(str(payload["delivery_id"]))
+    log_context(tenant_id=str(tenant_id))
+    try:
+        status = await report_delivery.deliver_one(tenant_id, delivery_id)
+    except Exception:  # noqa: BLE001 - a stuck row must not kill the queue
+        logger.exception(
+            "report delivery crashed",
+            extra={"extra_fields": {"tenant_id": str(tenant_id), "delivery_id": str(delivery_id)}},
+        )
+        return "failed"
+    if status != "sent":
+        logger.info(
+            "report delivery finished",
+            extra={"extra_fields": {"delivery_id": str(delivery_id), "status": status}},
+        )
+    return status
+
+
+async def report_delivery_cron(ctx: dict[str, Any]) -> str:
+    """Pick up rows whose backoff has elapsed: a lost enqueue must not strand a report forever."""
+    from app.services import report_delivery
+
+    due = await report_delivery.due_delivery_ids()
+    counts: dict[str, int] = {}
+    for tenant_id, delivery_id in due:
+        try:
+            status = await report_delivery.deliver_one(tenant_id, delivery_id)
+        except Exception:  # noqa: BLE001 - one bad row must not stall the sweep
+            logger.exception(
+                "report delivery sweep failed",
+                extra={"extra_fields": {"delivery_id": str(delivery_id)}},
+            )
+            status = "failed"
+        counts[status] = counts.get(status, 0) + 1
+    return f"report-deliveries:{counts}"
+
+
 async def reconciler_cron(ctx: dict[str, Any]) -> str:
     requeued = await reconcile_stuck_calls()
     try:
@@ -604,12 +651,15 @@ async def shutdown(ctx: dict[str, Any]) -> None:
 class WorkerSettings:
     job_serializer = queue.job_serializer
     job_deserializer = queue.job_deserializer
-    functions = [deliver_event]
+    functions = [deliver_event, deliver_report_message]
     cron_jobs = [
         cron(jalase_push_cron, second={10, 40}),
         cron(retention_cron, hour=2, minute=15),
         cron(audio_cleanup_cron, second=5),
         cron(assistant_exports_cron, minute={0, 10, 20, 30, 40, 50}),
+        # Every minute: a delivery row already carries its own `next_attempt_at`, so this only
+        # needs to be more frequent than the shortest backoff (five minutes).
+        cron(report_delivery_cron, second=20),
         cron(reconciler_cron, second=30),
     ]
     queue_name = queue.QUEUE_NOTIFY

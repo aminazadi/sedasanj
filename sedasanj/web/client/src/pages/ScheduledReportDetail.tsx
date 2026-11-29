@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useResource } from "@cbi/web-shared/lib/useResource";
 import { fmt, request } from "../api";
@@ -12,9 +12,17 @@ import MarkdownMessage from "../components/MarkdownMessage";
 import { ReportCoverage, ReportDocumentActions, RunStatusBadge, TriggerBadge, reportPeriod } from "../components/ScheduledReportDocument";
 import { Empty, ErrorBox, Loading } from "../components/Widgets";
 import { REPORT_TABS, reportArchiveUrl, reportDetailUrl, reportTabFromSearch, type ReportTab } from "../lib/scheduledReportNavigation.mjs";
-import type { Run } from "../lib/scheduledReports";
+import type { ReportDelivery, Run, RunDeliveries } from "../lib/scheduledReports";
 
 const TAB_LABELS: Record<ReportTab, string> = { report: "گزارش", sources: "منابع و پوشش", criteria: "معیارهای گزارش" };
+const PLATFORM_LABELS: Record<string, string> = { telegram: "تلگرام", bale: "بله", rubika: "روبیکا", soroush: "سروش", eitaa: "ایتا" };
+const DELIVERY_STATUS: Record<ReportDelivery["status"], [string, string]> = {
+  pending: ["در انتظار", "border-slate-300 bg-slate-50 text-slate-600"],
+  sending: ["در حال ارسال", "border-sky-300 bg-sky-50 text-sky-700"],
+  sent: ["ارسال شد", "border-emerald-300 bg-emerald-50 text-emerald-700"],
+  failed: ["ناموفق", "border-rose-300 bg-rose-50 text-rose-700"],
+  skipped: ["رد شد", "border-amber-300 bg-amber-50 text-amber-700"],
+};
 
 export default function ScheduledReportDetail() {
   const { runId } = useParams<{ runId: string }>();
@@ -23,6 +31,8 @@ export default function ScheduledReportDetail() {
   const tab = reportTabFromSearch(params);
   const report = useResource<Run>((signal) => request<Run>(`/v1/scheduled-reports/runs/${runId}`, { signal }), [runId]);
   const detail = report.data?.id === runId ? report.data : undefined;
+  const [deliveries, setDeliveries] = useState<RunDeliveries | null>(null);
+  const [retrying, setRetrying] = useState<string | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [editorReady, setEditorReady] = useState(tab === "report");
@@ -37,6 +47,24 @@ export default function ScheduledReportDetail() {
     const timer = window.setInterval(() => report.reload({ silent: true }), 10000);
     return () => window.clearInterval(timer);
   }, [active, report.reload]);
+  const loadDeliveries = useCallback(async () => {
+    try { setDeliveries(await request<RunDeliveries>(`/v1/scheduled-reports/runs/${runId}/deliveries`)); }
+    catch { setDeliveries(null); } // the ledger is supplementary; never block the report on it
+  }, [runId]);
+  useEffect(() => { void loadDeliveries(); }, [loadDeliveries]);
+  // A send that is still in flight finishes after the page loaded, so poll only while one is.
+  const deliveryPending = deliveries?.items.some(item => item.status === "pending" || item.status === "sending") ?? false;
+  useEffect(() => {
+    if (!deliveryPending) return;
+    const timer = window.setInterval(() => void loadDeliveries(), 10000);
+    return () => window.clearInterval(timer);
+  }, [deliveryPending, loadDeliveries]);
+  async function retryDelivery(id: string) {
+    setRetrying(id); setActionError("");
+    try { await request(`/v1/scheduled-reports/runs/${runId}/deliveries/${id}/retry`, { method: "POST" }); await loadDeliveries(); }
+    catch (err) { setActionError((err as Error).message); }
+    finally { setRetrying(null); }
+  }
 
   function selectTab(value: ReportTab) {
     const next = new URLSearchParams(params);
@@ -100,6 +128,24 @@ export default function ScheduledReportDetail() {
       </div> : null}
       {tab === "criteria" ? <div role="tabpanel" aria-label="معیارهای گزارش"><p className="whitespace-pre-wrap text-sm leading-8">{detail.instructions}</p><p className="mt-4 text-xs text-slate-500">منطقه زمانی: <bdi>{period.timezone}</bdi></p></div> : null}
     </section>
+    {deliveries && (deliveries.config || deliveries.items.length) ? <section className="card space-y-3" aria-label="ارسال به پیام‌رسان">
+      <h2 className="text-base font-bold text-[var(--color-primary)]">ارسال به پیام‌رسان</h2>
+      {!deliveries.items.length ? <p className="text-sm text-slate-500">گزارش برای ارسال به پیام‌رسان تنظیم شده است؛ پس از پایان ساخت، وضعیت هر مقصد اینجا نمایش داده می‌شود.</p> : <div className="overflow-x-auto"><table className="table" dir="rtl">
+        <thead><tr><th>مقصد</th><th>پیام‌رسان</th><th>قالب</th><th>وضعیت</th><th>تلاش</th><th /></tr></thead>
+        <tbody>{deliveries.items.map(item => {
+          const [label, tone] = DELIVERY_STATUS[item.status];
+          const canRetry = item.status === "failed" || item.status === "skipped";
+          return <tr key={item.id}>
+            <td>{item.recipient_label || "—"}<small className="block text-xs text-slate-500"><bdi>{item.chat_id_masked}</bdi></small></td>
+            <td>{PLATFORM_LABELS[item.platform] ?? item.platform}</td>
+            <td>{item.format}</td>
+            <td><span className={`badge border ${tone}`}>{label}</span>{item.error_detail ? <small className="mt-1 block max-w-xs whitespace-normal text-xs leading-5 text-slate-600">{item.error_detail}</small> : null}</td>
+            <td>{fmt.int(item.attempts)}{item.next_attempt_at ? <small className="block text-xs text-slate-500">بعدی: {fmt.dateTime(item.next_attempt_at)}</small> : null}</td>
+            <td>{canRetry ? <button type="button" className="btn-ghost h-9 px-3 py-0 text-xs" disabled={retrying === item.id} onClick={() => void retryDelivery(item.id)}>{retrying === item.id ? "…" : "ارسال مجدد"}</button> : null}</td>
+          </tr>;
+        })}</tbody>
+      </table></div>}
+    </section> : null}
     <ConfirmDialog open={confirmDelete} title="حذف گزارش" description={`گزارش «${detail.title || detail.name}» برای همیشه از آرشیو حذف می‌شود و قابل بازگشت نیست. تعریف زمان‌بندی و گزارش‌های دیگر حذف نمی‌شوند.`}
       confirmLabel="حذف گزارش" destructive busy={busy}
       onCancel={() => setConfirmDelete(false)} onConfirm={() => void remove()} />

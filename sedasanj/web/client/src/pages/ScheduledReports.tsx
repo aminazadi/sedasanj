@@ -12,11 +12,12 @@ import { FilterSelect, useFilterBar } from "@cbi/web-shared/components/FilterBar
 import { SkeletonTable, type SkeletonColumn } from "@cbi/web-shared/components/Skeleton";
 import ToggleSwitch from "@cbi/web-shared/components/ToggleSwitch";
 
-import type { ReportInput, Report, Run, RunSummary } from "../lib/scheduledReports";
+import ReportDeliveryFields from "../components/ReportDeliveryFields";
+import { EMPTY_DELIVERY, type ReportInput, type Report, type Run, type RunSummary } from "../lib/scheduledReports";
 import { RunStatusBadge, TriggerBadge, statuses } from "../components/ScheduledReportDocument";
 import { reportDetailUrl } from "../lib/scheduledReportNavigation.mjs";
 
-const empty: ReportInput = { name: "", instructions: "", enabled: true, schedule_mode: "interval", interval_hours: 24, fixed_hours: [], max_retries: 3, retry_base_minutes: 5 };
+const empty: ReportInput = { name: "", instructions: "", enabled: true, schedule_mode: "interval", interval_hours: 24, fixed_hours: [], max_retries: 3, retry_base_minutes: 5, delivery: EMPTY_DELIVERY };
 const RUN_COLUMNS: SkeletonColumn[] = [
   { label: "گزارش", width: "10rem" },
   { label: "زمان", width: "8.5rem" },
@@ -88,7 +89,7 @@ export default function ScheduledReports() {
   }
   function edit(report: Report) {
     setEditing(report.id);
-    setForm({name: report.name, instructions: report.instructions, enabled: report.enabled, schedule_mode: report.schedule_mode, interval_hours: report.interval_hours, fixed_hours: report.fixed_hours, max_retries: report.max_retries, retry_base_minutes: report.retry_base_minutes});
+    setForm({name: report.name, instructions: report.instructions, enabled: report.enabled, schedule_mode: report.schedule_mode, interval_hours: report.interval_hours, fixed_hours: report.fixed_hours, max_retries: report.max_retries, retry_base_minutes: report.retry_base_minutes, delivery: report.delivery ?? EMPTY_DELIVERY});
     change({tab: "settings"});
     setDialogOpen(true);
   }
@@ -113,6 +114,9 @@ export default function ScheduledReports() {
     </div>
   );
   const scheduleText = (report: Report) => report.schedule_mode === "interval" ? `هر ${fmt.int(report.interval_hours || 0)} ساعت` : `ساعت‌های ${report.fixed_hours.map(hour => `${fmt.int(hour)}:۰۰`).join("، ")}`;
+  const deliveryText = (report: Report) => report.delivery?.channels.length
+    ? `${fmt.int(report.delivery.channels.length)} مقصد · ${report.delivery.formats.join("، ")}`
+    : "خاموش";
   if (selected) return <Navigate to={reportDetailUrl(selected, params)} replace />;
   return <div className="space-y-5" dir="rtl">
     <PageHeader title="گزارش‌های زمان‌بندی‌شده" description="گزارش‌های مدیریتی با معیارهای دلخواه، بر پایهٔ اطلاعات و حافظهٔ سازمان" actions={toolbar} />
@@ -128,7 +132,7 @@ export default function ScheduledReports() {
         submitLabel="ذخیره گزارش"
         busy={busy}
         error={error || null}
-        submitDisabled={form.schedule_mode === "fixed" && !form.fixed_hours.length}
+        submitDisabled={(form.schedule_mode === "fixed" && !form.fixed_hours.length) || (form.delivery.channels.length > 0 && form.delivery.formats.length === 0)}
         onClose={closeDialog}
         onSubmit={() => void mutate(async () => { await request(`/v1/scheduled-reports${editing ? `/${editing}` : ""}`, {method: editing ? "PUT" : "POST", body: form}); closeDialog(); })}
       >
@@ -143,10 +147,11 @@ export default function ScheduledReports() {
           <label><span>تعداد تلاش مجدد خودکار</span><input type="number" min={0} max={3} value={form.max_retries} onChange={event => setForm({...form, max_retries: Number(event.target.value)})}/></label>
           <label><span>فاصلهٔ پایهٔ تلاش مجدد (دقیقه)</span><input type="number" min={1} max={60} value={form.retry_base_minutes} onChange={event => setForm({...form, retry_base_minutes: Number(event.target.value)})}/></label>
         </div>
+        <ReportDeliveryFields open={dialogOpen} value={form.delivery} onChange={delivery => setForm({...form, delivery})} />
         <ToggleSwitch checked={form.enabled} onChange={enabled => setForm({...form, enabled})} label="زمان‌بندی فعال باشد" />
         <p>فاصلهٔ تلاش‌ها با ضریب سه افزایش می‌یابد. خطای سهمیه یا دسترسی دوباره اجرا نمی‌شود. هر گزارش از اجرای زمان‌بندی‌شدهٔ قبلی تا زمان اجرا را بررسی می‌کند؛ اجرای دستی، زمان‌بندی را جابه‌جا نمی‌کند و تولید موفق گزارش از سهمیهٔ دستیار سازمان استفاده می‌کند.</p>
       </FormDialog>
-      <section className="grid items-center gap-6 border border-[var(--color-accent)] px-6 py-6 sm:grid-cols-[minmax(0,1fr)_auto]" style={{ background: "var(--color-canvas) radial-gradient(circle, rgb(var(--color-neutral-rgb) / 0.14) 0 1px, transparent 1.15px) 0 0 / 7px 7px" }}>
+      <section className="grid items-center gap-6 border border-[var(--color-accent)] px-6 py-6 sm:grid-cols-[minmax(0,1fr)_auto]" style={{ background: "var(--color-canvas) radial-gradient(circle, rgb(var(--color-neutral-rgb) / calc(0.14 * var(--pattern-opacity))) 0 1px, transparent 1.15px) 0 0 / 7px 7px" }}>
         <div className="min-w-0 max-w-xl">
           <h2 className="text-base font-bold text-[var(--color-primary)]">ساخت گزارش جدید</h2>
           <p className="mt-2 text-sm leading-7 text-slate-500">معیارهای گزارش را بنویسید و زمان اجرای خودکار را تعیین کنید؛ نتیجهٔ هر اجرا در آرشیو گزارش‌ها نگهداری می‌شود.</p>
@@ -167,6 +172,7 @@ export default function ScheduledReports() {
         <dl className="mt-3 grid gap-x-4 gap-y-1 text-sm sm:grid-cols-2">
           <div className="flex justify-between gap-2"><dt className="text-slate-500">زمان‌بندی</dt><dd>{scheduleText(report)}</dd></div>
           <div className="flex justify-between gap-2"><dt className="text-slate-500">اجرای بعدی</dt><dd>{report.next_run_at ? fmt.dateTime(report.next_run_at) : "—"}</dd></div>
+          <div className="flex justify-between gap-2"><dt className="text-slate-500">ارسال به پیام‌رسان</dt><dd>{deliveryText(report)}</dd></div>
           <div className="flex justify-between gap-2"><dt className="text-slate-500">تلاش مجدد</dt><dd>{fmt.int(report.max_retries)} بار</dd></div>
           <div className="flex justify-between gap-2"><dt className="text-slate-500">فاصلهٔ پایه</dt><dd>{fmt.int(report.retry_base_minutes)} دقیقه</dd></div>
         </dl>
@@ -175,7 +181,7 @@ export default function ScheduledReports() {
           <button className="btn-ghost h-9 px-3 py-0 text-xs" onClick={() => change({tab: "archive", report: report.id, offset: null, run: null})}>مشاهده آرشیو</button>
           {!report.archived_at ? <>
             <button className="btn-ghost h-9 px-3 py-0 text-xs" onClick={() => edit(report)}>ویرایش</button>
-            <button className="btn-ghost h-9 px-3 py-0 text-xs" disabled={busy} onClick={() => void mutate(() => request(`/v1/scheduled-reports/${report.id}`, {method: "PUT", body: {name: report.name, instructions: report.instructions, schedule_mode: report.schedule_mode, interval_hours: report.interval_hours, fixed_hours: report.fixed_hours, max_retries: report.max_retries, retry_base_minutes: report.retry_base_minutes, enabled: !report.enabled}}))}>{report.enabled ? "توقف" : "فعال‌سازی"}</button>
+            <button className="btn-ghost h-9 px-3 py-0 text-xs" disabled={busy} onClick={() => void mutate(() => request(`/v1/scheduled-reports/${report.id}`, {method: "PUT", body: {name: report.name, instructions: report.instructions, schedule_mode: report.schedule_mode, interval_hours: report.interval_hours, fixed_hours: report.fixed_hours, max_retries: report.max_retries, retry_base_minutes: report.retry_base_minutes, delivery: report.delivery, enabled: !report.enabled}}))}>{report.enabled ? "توقف" : "فعال‌سازی"}</button>
             <button className="btn-ghost h-9 px-3 py-0 text-xs" disabled={busy} onClick={() => void mutate(() => request(`/v1/scheduled-reports/${report.id}`, {method: "DELETE"}))}>آرشیو تعریف</button>
           </> : null}
         </div>

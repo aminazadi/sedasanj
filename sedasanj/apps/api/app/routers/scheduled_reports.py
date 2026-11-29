@@ -13,10 +13,18 @@ from sqlalchemy.orm import defer
 
 from app.deps import OrgAdminDep, Principal, TenantSession, client_ip
 from app.errors import ApiError
-from app.models import ScheduledReport, ScheduledReportRun, Tenant
+from app.models import (
+    MessengerChatLink,
+    ScheduledReport,
+    ScheduledReportDelivery,
+    ScheduledReportRun,
+    Tenant,
+)
 from app.schemas import DocumentEdit
-from app.services import audit, document_pdf
+from app.services import audit, document_pdf, outbox, queue, report_export
 from app.services.call_export import TEHRAN, to_jalali
+from app.services.messenger.links import masked_chat_id
+from app.services.report_delivery_config import DeliveryConfig
 from app.services.scheduled_reports import create_run, next_run_at
 
 router = APIRouter(prefix="/v1/scheduled-reports", tags=["scheduled reports"])
@@ -33,6 +41,7 @@ class ReportInput(BaseModel):
     fixed_hours: list[int] = Field(default_factory=list, max_length=24)
     max_retries: int = Field(default=3, ge=0, le=3)
     retry_base_minutes: int = Field(default=5, ge=1, le=60)
+    delivery: DeliveryConfig = Field(default_factory=DeliveryConfig)
 
     @model_validator(mode="after")
     def validate_schedule(self) -> ReportInput:
@@ -102,6 +111,30 @@ class RunRequest(BaseModel):
     idempotency_key: UUID
 
 
+class DeliveryOut(BaseModel):
+    """One row of the deliveries ledger. The raw `chat_id` never ships — only its masked tail."""
+
+    id: UUID
+    platform: str
+    format: str
+    recipient_label: str | None
+    chat_id_masked: str
+    chat_type: str
+    status: str
+    attempts: int
+    next_attempt_at: datetime | None
+    error_code: str | None
+    error_detail: str | None
+    sent_at: datetime | None
+
+
+class RunDeliveries(BaseModel):
+    # The report's *current* delivery options, so the detail page can say "not configured" rather
+    # than "nothing sent yet" — two states that look identical in an empty ledger.
+    config: DeliveryConfig | None
+    items: list[DeliveryOut]
+
+
 def _tenant_id(principal: Principal) -> UUID:
     tenant_id = principal.tenant_id
     if tenant_id is None:
@@ -114,6 +147,39 @@ async def _tenant_or_404(session: AsyncSession, tenant_id: UUID) -> Tenant:
     if tenant is None:
         raise ApiError("not_found", "سازمان پیدا نشد.")
     return tenant
+
+
+async def _check_delivery_links(
+    session: AsyncSession, tenant_id: UUID, delivery: DeliveryConfig
+) -> None:
+    """Every named link must be a live link of *this* tenant.
+
+    The id is client-supplied, and a link id can belong to another organization. Checking it
+    against this tenant's own linked rows is what turns that into a 422 at save time instead of a
+    delivery the worker would drop silently on every run.
+    """
+    named = [channel.link_id for channel in delivery.channels if channel.kind == "link"]
+    if not named:
+        return
+    linked = {
+        row[0]
+        for row in (
+            await session.execute(
+                select(MessengerChatLink.id).where(
+                    MessengerChatLink.tenant_id == tenant_id,
+                    MessengerChatLink.id.in_(named),
+                    MessengerChatLink.status == "linked",
+                )
+            )
+        ).all()
+    }
+    missing = [str(link_id) for link_id in named if link_id not in linked]
+    if missing:
+        raise ApiError(
+            "invalid_request",
+            "برخی از گفتگوهای انتخاب‌شده دیگر به این سازمان متصل نیستند؛ صفحهٔ ربات‌های پیام‌رسان "
+            "را باز کنید و گفتگوهای متصل را بررسی کنید: " + "، ".join(missing),
+        )
 
 
 async def get_report(
@@ -164,6 +230,7 @@ async def add_report(
 ) -> ScheduledReport:
     now = datetime.now(UTC)
     tenant = await _tenant_or_404(session, _tenant_id(principal))
+    await _check_delivery_links(session, _tenant_id(principal), payload.delivery)
     row = ScheduledReport(
         tenant_id=_tenant_id(principal),
         created_by=principal.id,
@@ -197,6 +264,7 @@ async def edit_report(
     if row.archived_at is not None:
         raise ApiError("invalid_request", "archived report cannot be edited")
     now = datetime.now(UTC)
+    await _check_delivery_links(session, _tenant_id(principal), payload.delivery)
     changed = (row.schedule_mode, row.interval_hours, row.fixed_hours) != (
         payload.schedule_mode,
         payload.interval_hours,
@@ -487,18 +555,139 @@ async def download_run_pdf(
     except (ValueError, ZoneInfoNotFoundError):
         zone = TEHRAN
     window = f"{to_jalali(run.from_date, zone)} تا {to_jalali(run.to_date, zone)}"
-    metadata = [("بازه گزارش", window.translate(document_pdf.DIGITS))]
-    if run.title and run.title != run.name:
-        metadata.append(("نام زمان‌بندی", run.name))
-    metadata.append(("منطقه زمانی", zone.key))
     return await document_pdf.download(
-        document_pdf.Document(
+        report_export.document_for(
             title=run.title or run.name,
-            kind="گزارش زمان‌بندی‌شده",
-            metadata=metadata,
-            markdown=run.content,
+            run_name=run.name,
+            window=window,
+            zone_key=zone.key,
+            content=run.content,
             charts=run.charts,
         ),
         "scheduled-report",
         run.id,
+    )
+
+
+@router.get("/runs/{run_id}/deliveries", response_model=RunDeliveries)
+async def list_run_deliveries(
+    run_id: UUID, principal: OrgAdminDep, session: TenantSession
+) -> RunDeliveries:
+    run = await load_run(session, _tenant_id(principal), run_id)
+    tenant_id = _tenant_id(principal)
+    rows = (
+        (
+            await session.execute(
+                select(ScheduledReportDelivery)
+                .where(
+                    ScheduledReportDelivery.run_id == run.id,
+                    ScheduledReportDelivery.tenant_id == tenant_id,
+                )
+                .order_by(
+                    ScheduledReportDelivery.platform,
+                    ScheduledReportDelivery.format,
+                    ScheduledReportDelivery.created_at,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    report = await session.get(ScheduledReport, run.report_id)
+    config = DeliveryConfig.parse(report.delivery) if report is not None else None
+    return RunDeliveries(
+        config=config if config is not None and config.active else None,
+        items=[
+            DeliveryOut(
+                id=row.id,
+                platform=row.platform,
+                format=row.format,
+                recipient_label=row.recipient_label,
+                chat_id_masked=masked_chat_id(row.chat_id),
+                chat_type=row.chat_type,
+                status=row.status,
+                attempts=row.attempts,
+                next_attempt_at=row.next_attempt_at,
+                error_code=row.error_code,
+                error_detail=row.error_detail,
+                sent_at=row.sent_at,
+            )
+            for row in rows
+        ],
+    )
+
+
+@router.post("/runs/{run_id}/deliveries/{delivery_id}/retry", response_model=DeliveryOut)
+async def retry_run_delivery(
+    run_id: UUID,
+    delivery_id: UUID,
+    request: Request,
+    principal: OrgAdminDep,
+    session: TenantSession,
+) -> DeliveryOut:
+    """Queue one failed or skipped delivery again, with a fresh attempt budget.
+
+    A `sending` row is refused rather than reset: a worker holds it, and resetting the status under
+    that worker is how one report gets sent twice. `sent` rows are idempotent no-ops so a double
+    click in the panel does not read as an error.
+    """
+    tenant_id = _tenant_id(principal)
+    run = await load_run(session, tenant_id, run_id)
+    row = (
+        await session.execute(
+            select(ScheduledReportDelivery)
+            .where(
+                ScheduledReportDelivery.id == delivery_id,
+                ScheduledReportDelivery.run_id == run.id,
+                ScheduledReportDelivery.tenant_id == tenant_id,
+            )
+            .with_for_update()
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        raise ApiError("not_found", "این ارسال پیدا نشد؛ فهرست ارسال‌ها را تازه کنید.")
+    if row.status == "sent":
+        raise ApiError("invalid_request", "این گزارش قبلاً با موفقیت ارسال شده است.")
+    if row.status == "sending":
+        raise ApiError(
+            "conflict",
+            "این ارسال در حال انجام است؛ چند لحظه صبر کنید و وضعیت را تازه کنید.",
+        )
+    now = datetime.now(UTC)
+    row.status = "pending"
+    row.attempts = 0
+    row.error_code = None
+    row.error_detail = None
+    row.next_attempt_at = now
+    row.updated_at = now
+    await outbox.stage(
+        session,
+        tenant_id=tenant_id,
+        queue_name=queue.QUEUE_NOTIFY,
+        function_name=queue.JOB_REPORT_DELIVERY,
+        payload={"tenant_id": str(tenant_id), "delivery_id": str(row.id)},
+        available_at=now,
+    )
+    await audit.record(
+        session,
+        actor_type="user",
+        actor_id=principal.id,
+        tenant_id=tenant_id,
+        action="scheduled_report.delivery.retry",
+        payload={"run_id": str(run.id), "delivery_id": str(row.id), "platform": row.platform},
+        ip=client_ip(request),
+    )
+    return DeliveryOut(
+        id=row.id,
+        platform=row.platform,
+        format=row.format,
+        recipient_label=row.recipient_label,
+        chat_id_masked=masked_chat_id(row.chat_id),
+        chat_type=row.chat_type,
+        status=row.status,
+        attempts=row.attempts,
+        next_attempt_at=row.next_attempt_at,
+        error_code=row.error_code,
+        error_detail=row.error_detail,
+        sent_at=row.sent_at,
     )

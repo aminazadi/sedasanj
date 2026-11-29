@@ -53,6 +53,7 @@ from app.services.messenger import bots as bot_service
 from app.services.messenger import links as link_service
 from app.services.messenger import registry
 from app.services.messenger.base import (
+    SEND_PLATFORM_UNSUPPORTED,
     Capabilities,
     InboundUpdate,
     MessengerSendError,
@@ -224,6 +225,22 @@ async def finish_update(control: AsyncSession, ledger_id: UUID, status: str) -> 
 
 def _failed(reason: str) -> SendResult:
     return SendResult(False, reason)
+
+
+async def deliver_file(target: ChatTarget, file: OutboundFile) -> SendResult:
+    """Send one document to a linked chat, recording the platform's own id when it gives one.
+
+    Reports go through this rather than `deliver`: a report is one document per row, and the
+    platform's `file_id` (Rubika) is worth keeping so a retry after a timeout does not re-upload a
+    two-megabyte PDF. `deliver` is for an assistant reply, where a failure just ends the turn.
+    """
+    adapter = registry.build_bot(target.bot.platform, target.token)
+    if adapter is None:
+        return SendResult(False, SEND_PLATFORM_UNSUPPORTED)
+    try:
+        return await adapter.send_document(target.link.chat_id, file)
+    except MessengerSendError as exc:
+        return SendResult(False, exc.reason)
 
 
 async def _send_once(adapter: Any, chat_id: str, text: str) -> tuple[bool, str]:
@@ -561,6 +578,34 @@ async def open_chat(*, platform: str, bot_id: UUID, chat_id: str) -> ChatTarget 
     if capabilities is None:
         return None
     return ChatTarget(link=link, bot=bot, token=token, capabilities=capabilities)
+
+
+async def open_chat_by_link(control_link_id: UUID) -> ChatTarget | None:
+    """Re-read a link *by its own id* at send time — the shape a staged delivery carries.
+
+    A scheduled report names a chat and a link id, not a bot: by the time the row is processed the
+    link may have been revoked or the bot rotated. Reading the current row is what makes a revoked
+    chat stop receiving reports without editing the report.
+    """
+    async with control_session_scope() as control:
+        link = await control.get(MessengerLink, control_link_id)
+        if link is None or link.status != "linked":
+            return None
+        bot = await control.get(MessengerBot, link.bot_id)
+        if bot is None or bot.status != "active":
+            return None
+        token = bot_service.unseal(bot.token_secret)
+    capabilities = registry.capabilities_for(link.platform)
+    if capabilities is None:
+        return None
+    return ChatTarget(link=link, bot=bot, token=token, capabilities=capabilities)
+
+
+def chunk_for(target: ChatTarget, text: str) -> list[str]:
+    """Split a text message to the platform's own cap, leaving headroom for pagination markers."""
+    from app.services.messenger.chunking import to_parts
+
+    return to_parts(text, target.capabilities.summary_text_chars, supports_markdown=False)
 
 
 async def deliver(
