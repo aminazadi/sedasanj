@@ -28,9 +28,10 @@ export function useBulkSelection(scope: string) {
   return { selected, setSelected, toggle: (id: string) => setSelected(selected.includes(id) ? selected.filter((value) => value !== id) : [...selected, id]) };
 }
 
-export default function BulkActions({ selected, setSelected, actions, onComplete, onBusy, disabled = false }: {
+export default function BulkActions({ selected, setSelected, actions, onComplete, onBusy, disabled = false, deleteConfirm }: {
   selected: string[]; setSelected: (ids: string[]) => void; actions: BulkAction[];
   onComplete: () => void; onBusy: (busy: boolean) => void; disabled?: boolean;
+  deleteConfirm?: { title: string; description: string; confirmLabel: string };
 }) {
   const [pending, setPending] = useState<BulkAction | null>(null);
   const [busy, setBusy] = useState(false);
@@ -68,7 +69,7 @@ export default function BulkActions({ selected, setSelected, actions, onComplete
       {busy || result ? <span role="status" className="w-full text-sm">{busy ? `در حال انجام… ${fmt.int(progress)} مورد` : result}</span> : null}
       {failures.length > 0 ? <details className="w-full max-h-40 overflow-auto text-sm text-rose-700"><summary>جزئیات موارد ناموفق</summary><ul>{failures.map((failure) => <li key={failure.id}><bdi>{failure.id}</bdi>: {failure.message}</li>)}</ul></details> : null}
     </div> : null}
-    <ConfirmDialog open={pending !== null} title="حذف گروهی" description={`${fmt.int(pending ? selected.filter(pending.eligible).length : 0)} مورد به همراه فایل صوتی، متن و تحلیل‌های مرتبط برای همیشه حذف می‌شوند. این عملیات قابل بازگشت نیست.`}
-      confirmLabel="حذف موارد انتخاب‌شده" destructive busy={busy} onCancel={() => setPending(null)} onConfirm={() => { if (pending) void run(pending); }} />
+    <ConfirmDialog open={pending !== null} title={deleteConfirm?.title ?? "حذف گروهی"} description={deleteConfirm?.description ?? `${fmt.int(pending ? selected.filter(pending.eligible).length : 0)} مورد به همراه فایل صوتی، متن و تحلیل‌های مرتبط برای همیشه حذف می‌شوند. این عملیات قابل بازگشت نیست.`}
+      confirmLabel={deleteConfirm?.confirmLabel ?? "حذف موارد انتخاب‌شده"} destructive busy={busy} onCancel={() => setPending(null)} onConfirm={() => { if (pending) void run(pending); }} />
   </>;
 }

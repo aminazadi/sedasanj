@@ -96,6 +96,8 @@ def test_invalid_report_configuration(changes):
         ("POST", f"/{uuid4()}/run", {"idempotency_key": str(uuid4())}),
         ("GET", "/runs", None),
         ("GET", f"/runs/{uuid4()}", None),
+        ("DELETE", f"/runs/{uuid4()}", None),
+        ("POST", f"/runs/{uuid4()}/reanalyze", {"idempotency_key": str(uuid4())}),
         ("GET", f"/runs/{uuid4()}/pdf", None),
     ],
 )
@@ -524,3 +526,115 @@ async def test_pause_resume_and_criteria_edits_preserve_existing_execution_snaps
     await api.edit_report(row.id, payload, None, principal, session)
     assert row.enabled and row.next_run_at > now
     assert row.window_start == window_cursor
+
+
+async def test_create_run_accepts_an_explicit_window_start(monkeypatch):
+    now = datetime.now(UTC)
+    row = ScheduledReport(
+        id=uuid4(),
+        tenant_id=uuid4(),
+        name="Report",
+        instructions="Criteria",
+        window_start=now - timedelta(hours=1),
+    )
+    monkeypatch.setattr(reports.outbox, "stage", AsyncMock())
+
+    class Session:
+        async def execute(self, query):
+            return Result([])
+
+        def add(self, run):
+            self.run = run
+            run.id = uuid4()
+
+        async def flush(self):
+            pass
+
+    start = now - timedelta(days=9)
+    run = await reports.create_run(
+        Session(), row, now, "Asia/Tehran", "manual", str(uuid4()), None, from_date=start
+    )
+    assert run.from_date == start
+    assert run.to_date == now
+
+
+async def test_reanalyze_reuses_source_window_with_current_criteria(monkeypatch):
+    tenant, user = uuid4(), uuid4()
+    now = datetime.now(UTC)
+    source = SimpleNamespace(
+        id=uuid4(),
+        report_id=uuid4(),
+        from_date=now - timedelta(days=2),
+        to_date=now - timedelta(days=1),
+        timezone="Asia/Tehran",
+        status="failed",
+    )
+    report = SimpleNamespace(id=source.report_id, name="Current", instructions="Current criteria")
+    created = SimpleNamespace(id=uuid4())
+    monkeypatch.setattr(api, "load_run", AsyncMock(return_value=source))
+    monkeypatch.setattr(api, "get_report", AsyncMock(return_value=report))
+    create = AsyncMock(return_value=created)
+    monkeypatch.setattr(api, "create_run", create)
+    record = AsyncMock()
+    monkeypatch.setattr(api.audit, "record", record)
+    monkeypatch.setattr(api, "client_ip", lambda request: None)
+    session = SimpleNamespace(execute=AsyncMock(return_value=Result(None)))
+    principal = deps.Principal("user", user, tenant, "org_admin")
+    key = uuid4()
+
+    assert (
+        await api.reanalyze_run(
+            source.id, api.RunRequest(idempotency_key=key), None, principal, session
+        )
+        is created
+    )
+    called = create.await_args
+    assert called.args[1] is report
+    assert called.args[2] == source.to_date
+    assert called.args[3] == "Asia/Tehran"
+    assert called.args[4] == "manual"
+    assert called.args[5] == str(key)
+    assert called.kwargs["from_date"] == source.from_date
+    assert record.await_args.kwargs["action"] == "scheduled_report.run.reanalyze"
+
+
+async def test_reanalyze_idempotency_returns_existing_run_without_queueing(monkeypatch):
+    tenant, user = uuid4(), uuid4()
+    existing = SimpleNamespace(id=uuid4())
+    monkeypatch.setattr(
+        api, "load_run", AsyncMock(return_value=SimpleNamespace(id=uuid4(), report_id=uuid4()))
+    )
+    create = AsyncMock()
+    monkeypatch.setattr(api, "create_run", create)
+    session = SimpleNamespace(execute=AsyncMock(return_value=Result(existing)))
+    principal = deps.Principal("user", user, tenant, "org_admin")
+
+    assert (
+        await api.reanalyze_run(
+            uuid4(), api.RunRequest(idempotency_key=uuid4()), None, principal, session
+        )
+        is existing
+    )
+    create.assert_not_awaited()
+
+
+@pytest.mark.parametrize("status,deleted", [("running", False), ("succeeded", True)])
+async def test_delete_run_removes_only_finished_reports(monkeypatch, status, deleted):
+    tenant, user, run_id = uuid4(), uuid4(), uuid4()
+    row = SimpleNamespace(id=run_id, report_id=uuid4(), status=status)
+    monkeypatch.setattr(api, "load_run", AsyncMock(return_value=row))
+    record = AsyncMock()
+    monkeypatch.setattr(api.audit, "record", record)
+    monkeypatch.setattr(api, "client_ip", lambda request: None)
+    session = SimpleNamespace(delete=AsyncMock())
+    principal = deps.Principal("user", user, tenant, "org_admin")
+
+    if deleted:
+        await api.delete_run(run_id, None, principal, session)
+        session.delete.assert_awaited_once_with(row)
+        assert record.await_args.kwargs["action"] == "scheduled_report.run.delete"
+    else:
+        with pytest.raises(ApiError) as error:
+            await api.delete_run(run_id, None, principal, session)
+        assert error.value.code == "conflict"
+        session.delete.assert_not_awaited()

@@ -2,6 +2,7 @@ import { useTablePageSize } from "../lib/useTablePagination";
 import { useEffect, useRef, useState } from "react";
 import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { fmt, request } from "../api";
+import BulkActions, { SelectionCheckbox, useBulkSelection } from "../components/BulkActions";
 import DocumentTabs from "../components/DocumentTabs";
 import FormDialog from "../components/FormDialog";
 import reportArt from "../assets/scheduled-report.webp";
@@ -45,6 +46,8 @@ export default function ScheduledReports() {
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [revision, setRevision] = useState(0);
+  const { selected: selectedRuns, setSelected: setSelectedRuns, toggle: toggleRun } = useBulkSelection(`${offset}:${reportId}:${status}:${trigger}:${PAGE_SIZE}`);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const requestSequence = useRef(0);
   const listKeyRef = useRef("");
   const refresh = () => setRevision(value => value + 1);
@@ -181,9 +184,16 @@ export default function ScheduledReports() {
     </> : <>
       {filterBar.fields}
       <div className="card">
+        <BulkActions disabled={loading} selected={selectedRuns} setSelected={setSelectedRuns} onBusy={setBulkBusy} onComplete={refresh}
+          deleteConfirm={{ title: "حذف گزارش‌ها", description: `${fmt.int(selectedRuns.length)} گزارش انتخاب‌شده برای همیشه از آرشیو حذف می‌شوند و قابل بازگشت نیستند. گزارش‌های در حال ساخت حذف نمی‌شوند.`, confirmLabel: "حذف گزارش‌های انتخاب‌شده" }}
+          actions={[
+            { label: "تحلیل مجدد", eligible: (id: string) => runs.some(run => run.id === id && !["queued", "running"].includes(run.status)), execute: (id: string) => request(`/v1/scheduled-reports/runs/${id}/reanalyze`, { method: "POST", body: { idempotency_key: crypto.randomUUID() } }) },
+            { label: "حذف", destructive: true, eligible: (id: string) => runs.some(run => run.id === id && !["queued", "running"].includes(run.status)), execute: (id: string) => request(`/v1/scheduled-reports/runs/${id}`, { method: "DELETE" }) },
+          ]} />
         {loading ? <SkeletonTable columns={RUN_COLUMNS} rows={runs.length ? Math.min(runs.length, PAGE_SIZE) : 6} /> : runs.length === 0 ? <Empty>گزارشی در این فیلتر وجود ندارد.</Empty> : <table className="table" dir="rtl">
-          <thead><tr>{RUN_COLUMNS.map((column, index) => <th key={index}>{column.label}</th>)}</tr></thead>
+          <thead><tr><th><SelectionCheckbox label="انتخاب همه گزارش‌های این صفحه" checked={runs.length > 0 && runs.every(run => selectedRuns.includes(run.id))} mixed={runs.some(run => selectedRuns.includes(run.id)) && !runs.every(run => selectedRuns.includes(run.id))} disabled={bulkBusy} onChange={() => setSelectedRuns(runs.every(run => selectedRuns.includes(run.id)) ? [] : runs.map(run => run.id))} /></th>{RUN_COLUMNS.map((column, index) => <th key={index}>{column.label}</th>)}</tr></thead>
           <tbody>{runs.map(run => <tr key={run.id} className="table-row-link" role="link" tabIndex={0} onClick={() => navigate(reportDetailUrl(run.id, params))} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); navigate(reportDetailUrl(run.id, params)); } }}>
+            <td onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}><SelectionCheckbox label={`انتخاب گزارش ${run.title || run.name}`} checked={selectedRuns.includes(run.id)} disabled={bulkBusy} onChange={() => toggleRun(run.id)} /></td>
             <td>{run.title || run.name}</td>
             <td>{fmt.dateTime(run.created_at)}</td>
             <td><TriggerBadge trigger={run.trigger} /></td>

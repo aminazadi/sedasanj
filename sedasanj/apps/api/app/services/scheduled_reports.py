@@ -123,7 +123,9 @@ def next_run_at(report: Any, after: datetime, timezone: str) -> datetime:
     return min(candidates)
 
 
-async def create_run(session, report, until, timezone, trigger, key, actor_id=None):
+async def create_run(
+    session, report, until, timezone, trigger, key, actor_id=None, *, from_date=None
+):
     memories = (
         (
             await session.execute(
@@ -138,7 +140,7 @@ async def create_run(session, report, until, timezone, trigger, key, actor_id=No
         .scalars()
         .all()
     )
-    if until <= report.window_start:
+    if until <= (from_date or report.window_start):
         raise ApiError("invalid_request", "reporting window is empty")
     run = ScheduledReportRun(
         tenant_id=report.tenant_id,
@@ -148,7 +150,7 @@ async def create_run(session, report, until, timezone, trigger, key, actor_id=No
         idempotency_key=key,
         name=report.name,
         instructions=report.instructions,
-        from_date=report.window_start,
+        from_date=from_date or report.window_start,
         to_date=until,
         timezone=timezone,
         status="queued",

@@ -11,18 +11,19 @@ const fixture = { id: "run-1", name: "Report", title: "Daily report", status: "s
 
 function render({ detail = fixture, tab = "report", draft = null, error = null } = {}) {
   const effects = [];
-  const stateValues = [draft, null, tab === "report"];
+  const stateValues = [draft, null, tab === "report", "", false, false];
   const reloads = [];
   const params = new URLSearchParams(`report=definition-1&offset=20&detail_tab=${tab}`);
-  let changedParams, fetcher;
+  let changedParams, fetcher, requestResult = null;
+  const calls = [], navigations = [];
   const stubs = new Map();
   const component = name => { if (!stubs.has(name)) stubs.set(name, () => null); return stubs.get(name); };
   const require = name => {
     if (name === "react") return { ...React, useState: () => [stateValues.shift(), () => {}], useEffect: effect => effects.push(effect) };
-    if (name === "react-router-dom") return { Link: component("Link"), useParams: () => ({ runId: "run-1" }), useSearchParams: () => [params, next => { changedParams = next; }] };
+    if (name === "react-router-dom") return { Link: component("Link"), useParams: () => ({ runId: "run-1" }), useNavigate: () => to => navigations.push(to), useSearchParams: () => [params, next => { changedParams = next; }] };
     if (name.endsWith("/useResource")) return { useResource: fn => { fetcher = fn; return { data: detail, error, reload: options => reloads.push(options) }; } };
-    if (name === "../api") return { fmt: { int: String, dateTime: String }, request: (path, options) => ({ path, options }) };
-    if (name.endsWith("scheduledReportNavigation.mjs")) return { REPORT_TABS: ["report", "sources", "criteria"], reportArchiveUrl, reportTabFromSearch };
+    if (name === "../api") return { fmt: { int: String, dateTime: String }, request: (path, options) => { calls.push({ path, options }); return requestResult ?? { path, options }; } };
+    if (name.endsWith("scheduledReportNavigation.mjs")) return { REPORT_TABS: ["report", "sources", "criteria"], reportArchiveUrl, reportDetailUrl, reportTabFromSearch };
     return new Proxy({}, { get: (_, key) => key === "reportPeriod" ? () => ({ window: "period", timezone: "Asia/Tehran" }) : key === "DOCUMENT_ACTION_CLASS" ? "action" : component(key === "default" ? name.split("/").at(-1) : key) });
   };
   const exports = {};
@@ -32,7 +33,7 @@ function render({ detail = fixture, tab = "report", draft = null, error = null }
   function visit(node) { if (!node || typeof node !== "object") return; if (Array.isArray(node)) return node.forEach(visit); nodes.push(node); visit(node.props?.children); visit(node.props?.actions); }
   visit(tree);
   const find = name => nodes.find(node => node.type === component(name));
-  return { tree, nodes, find, effects, reloads, fetcher, get changedParams() { return changedParams; } };
+  return { tree, nodes, find, effects, reloads, fetcher, calls, navigations, setRequestResult: value => { requestResult = value; }, get changedParams() { return changedParams; } };
 }
 
 test("detail URLs migrate old links and preserve archive filters without leaking detail tabs", () => {
@@ -99,6 +100,33 @@ test("failed loads retain navigation and stale data from another run is hidden",
   }
 });
 
+test("finished reports offer delete and re-analysis while active runs do not", async () => {
+  const view = render();
+  const rerun = view.nodes.find(node => node.props?.["aria-label"] === "تحلیل مجدد");
+  const remove = view.nodes.find(node => node.props?.["aria-label"] === "حذف گزارش");
+  assert.ok(rerun && remove);
+  const confirm = view.find("ConfirmDialog");
+  assert.equal(confirm.props.title, "حذف گزارش");
+  assert.equal(confirm.props.open, false);
+
+  view.setRequestResult({ id: "new-run" });
+  rerun.props.onClick();
+  await Promise.resolve();
+  assert.equal(view.calls[0].path, "/v1/scheduled-reports/runs/run-1/reanalyze");
+  assert.equal(view.calls[0].options.method, "POST");
+  assert.ok(view.navigations[0].startsWith("/scheduled-reports/runs/new-run"));
+
+  remove.props.onClick();
+  await confirm.props.onConfirm();
+  assert.equal(view.calls[1].path, "/v1/scheduled-reports/runs/run-1");
+  assert.equal(view.calls[1].options.method, "DELETE");
+  assert.ok(view.navigations[1].startsWith("/scheduled-reports?"));
+
+  const active = render({ detail: { ...fixture, status: "running", content: null } });
+  assert.equal(active.nodes.some(node => node.props?.["aria-label"] === "تحلیل مجدد"), false);
+  assert.equal(active.nodes.some(node => node.props?.["aria-label"] === "حذف گزارش"), false);
+});
+
 test("report export uses icon actions, current text and charts without coverage cards", () => {
   const moduleSource = fs.readFileSync(new URL("../src/components/ScheduledReportDocument.tsx", import.meta.url), "utf8");
   const js = ts.transpileModule(moduleSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.React } }).outputText;
@@ -111,4 +139,14 @@ test("report export uses icon actions, current text and charts without coverage 
   assert.deepEqual(tree.props.children.map(child => child.type), ["Markdown", "Charts"]);
   assert.equal(tree.props.children[0].props.content, "Edited text");
   assert.deepEqual(tree.props.children[1].props.charts, fixture.charts);
+});
+
+test("archive list selects runs for bulk re-analysis and permanent deletion", () => {
+  const archive = fs.readFileSync(new URL("../src/pages/ScheduledReports.tsx", import.meta.url), "utf8");
+  assert.match(archive, /useBulkSelection/);
+  assert.match(archive, /<SelectionCheckbox/);
+  assert.match(archive, /runs\/\$\{id\}\/reanalyze/);
+  assert.match(archive, /runs\/\$\{id\}`[^]*method: "DELETE"/);
+  assert.match(archive, /deleteConfirm=\{\{/);
+  assert.doesNotMatch(archive, /فایل صوتی/);
 });

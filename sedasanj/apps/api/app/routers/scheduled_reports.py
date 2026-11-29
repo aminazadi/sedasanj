@@ -19,6 +19,7 @@ from app.services.call_export import TEHRAN, to_jalali
 from app.services.scheduled_reports import create_run, next_run_at
 
 router = APIRouter(prefix="/v1/scheduled-reports", tags=["scheduled reports"])
+ACTIVE_STATUSES = ("queued", "running")
 
 
 class ReportInput(BaseModel):
@@ -109,6 +110,18 @@ async def get_report(session, tenant_id: UUID, report_id: UUID, *, lock=False):
     row = (await session.execute(query)).scalar_one_or_none()
     if row is None:
         raise ApiError("not_found", "report not found")
+    return row
+
+
+async def load_run(session, tenant_id: UUID, run_id: UUID, *, lock=False) -> ScheduledReportRun:
+    query = select(ScheduledReportRun).where(
+        ScheduledReportRun.id == run_id, ScheduledReportRun.tenant_id == tenant_id
+    )
+    if lock:
+        query = query.with_for_update()
+    row = (await session.execute(query)).scalar_one_or_none()
+    if row is None:
+        raise ApiError("not_found", "گزارش پیدا نشد؛ آرشیو گزارش‌ها را تازه کنید.")
     return row
 
 
@@ -313,16 +326,90 @@ async def list_runs(
 async def get_run(
     run_id: UUID, principal: OrgAdminDep, session: TenantSession
 ) -> ScheduledReportRun:
-    row = (
+    return await load_run(session, principal.tenant_id, run_id)
+
+
+@router.delete("/runs/{run_id}", status_code=204)
+async def delete_run(
+    run_id: UUID, request: Request, principal: OrgAdminDep, session: TenantSession
+) -> None:
+    row = await load_run(session, principal.tenant_id, run_id, lock=True)
+    if row.status in ACTIVE_STATUSES:
+        raise ApiError(
+            "conflict",
+            "این گزارش در حال ساخت است؛ تا پایان پردازش صبر کنید و بعد از آماده شدن حذف کنید.",
+        )
+    await session.delete(row)
+    await audit.record(
+        session,
+        actor_type="user",
+        actor_id=principal.id,
+        tenant_id=principal.tenant_id,
+        action="scheduled_report.run.delete",
+        payload={"run_id": str(row.id), "report_id": str(row.report_id)},
+        ip=client_ip(request),
+    )
+
+
+@router.post("/runs/{run_id}/reanalyze", response_model=RunOut, status_code=202)
+async def reanalyze_run(
+    run_id: UUID,
+    payload: RunRequest,
+    request: Request,
+    principal: OrgAdminDep,
+    session: TenantSession,
+) -> ScheduledReportRun:
+    """Analyse the same reporting window again with the report's current criteria."""
+    source = await load_run(session, principal.tenant_id, run_id)
+    existing = (
         await session.execute(
             select(ScheduledReportRun).where(
-                ScheduledReportRun.id == run_id, ScheduledReportRun.tenant_id == principal.tenant_id
+                ScheduledReportRun.report_id == source.report_id,
+                ScheduledReportRun.tenant_id == principal.tenant_id,
+                ScheduledReportRun.idempotency_key == str(payload.idempotency_key),
             )
         )
     ).scalar_one_or_none()
-    if row is None:
-        raise ApiError("not_found", "report run not found")
-    return row
+    if existing:
+        return existing
+    report = await get_report(session, principal.tenant_id, source.report_id, lock=True)
+    active = (
+        await session.execute(
+            select(ScheduledReportRun.id).where(
+                ScheduledReportRun.report_id == report.id,
+                ScheduledReportRun.status.in_(ACTIVE_STATUSES),
+            )
+        )
+    ).scalar_one_or_none()
+    if active:
+        raise ApiError(
+            "conflict_idempotency",
+            "گزارش دیگری از این تعریف در حال ساخت است؛ تا پایان آن صبر کنید.",
+        )
+    run = await create_run(
+        session,
+        report,
+        source.to_date,
+        source.timezone,
+        "manual",
+        str(payload.idempotency_key),
+        principal.id,
+        from_date=source.from_date,
+    )
+    await audit.record(
+        session,
+        actor_type="user",
+        actor_id=principal.id,
+        tenant_id=principal.tenant_id,
+        action="scheduled_report.run.reanalyze",
+        payload={
+            "report_id": str(report.id),
+            "source_run_id": str(source.id),
+            "run_id": str(run.id),
+        },
+        ip=client_ip(request),
+    )
+    return run
 
 
 @router.patch("/runs/{run_id}", response_model=RunOut)
