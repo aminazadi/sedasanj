@@ -113,6 +113,15 @@ openssl pkey -inform DER -in release-signing.der -pubout -outform DER | tail -c 
 
 The first base64 value (the 32-byte private seed) goes only into the API's `MODULE_RELEASE_SIGNING_KEY` environment variable; the second (the public key) is the single data line in `assets/release-signing.pub`, which must match that seed. Delete `release-signing.der` once both are stored safely. A file with no valid 32-byte key, or with the `REPLACE_WITH_BASE64_ED25519_PUBLIC_KEY` sentinel, disables automatic updates, and the release build refuses to package that artifact unless `SEDA_SANJ_ALLOW_UNSIGNED=1` is set for a local preview.
 
+The vendored engine binaries (`7zip`, `ffmpeg`, `gsm`) are pinned by SHA-256 in `assets/vendor-binaries.sha256`. `scripts/verify-vendor-binaries.sh` runs inside the release build and refuses to package a file that does not match, so replacing an upstream build requires a reviewed manifest change:
+
+```bash
+sha256sum 7zip/7zzs-x86_64 7zip/7zzs-aarch64 ffmpeg/ffmpeg-x86_64 \
+  ffmpeg/ffmpeg-aarch64 gsm/gsm-encode-x86_64
+```
+
+Line an optional entry with `?` (for example the `aarch64` `gsm` encoder, which older releases omit).
+
 ## Transport and local archive
 
 `upload.format` controls the payload accepted by the API key: `gzip`, unencrypted `zip`, or AES-256 `zip` when `general.archive_password` is configured. `archive.format` is separate and controls only the local mono copy; its default is `gsm`.

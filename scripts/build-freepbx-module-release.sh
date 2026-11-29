@@ -94,6 +94,9 @@ for required in 7zip/7zzs-x86_64 7zip/7zzs-aarch64 ffmpeg/ffmpeg-x86_64 ffmpeg/f
     exit 1
   fi
 done
+# Pin the exact binaries that go into the artifact. Replacing a binary is a manifest
+# change and must be reviewed like any other code change.
+sh "$ROOT/scripts/verify-vendor-binaries.sh" "$WORK/recuploader/engine/bin" || exit 1
 # Tests and VCS files are not needed on a PBX.
 rm -rf "$WORK/recuploader/tests" "$WORK/recuploader/.gitignore"
 chmod 755 "$WORK/recuploader/bin/sedasanj-recuploader-update.sh" "$WORK/recuploader"/*.sh
