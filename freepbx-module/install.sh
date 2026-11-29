@@ -172,6 +172,26 @@ for extension in curl json zlib; do
     exit 1
   fi
 done
+echo "==> Checking the recording hook mode"
+# patch (default): the signed callrecording file carries the verified patch.
+# dialplan: the BMO dialplan hook rewrites the generated MixMonitor lines; the
+#           signed file must stay byte-identical to upstream. Same file the
+#           engine and hook-mode.php read.
+HOOK_MODE="$(tr -d '[:space:]' < "$STATE_DIR/hook-mode" 2>/dev/null || true)"
+case "$HOOK_MODE" in
+  patch|dialplan|off) ;;
+  "")
+    HOOK_MODE=patch
+    ;;
+  *)
+    echo "ERROR: invalid hook mode '${HOOK_MODE}' in $STATE_DIR/hook-mode." >&2
+    echo "       Fix it with: php $MODULE_DIR/hook-mode.php set dialplan (or patch, or off)" >&2
+    echo "       No installation files were changed." >&2
+    exit 1
+    ;;
+esac
+echo "    hook_mode=$HOOK_MODE"
+
 "$PHP_BIN" "$SOURCE_DIR/patch-callrecording.php" verify \
   /var/www/html/admin/modules/callrecording/functions.inc.php "$FREEPBX_MAJOR" "$STATE_DIR"
 
@@ -351,6 +371,9 @@ echo "==> Refreshing MixMonitor globals (the module's one recording path -"
 echo "    MONITOR_REC_OPTION/MIXMON_POST via bin/mix-stereo.php) -"
 echo "    module install() skips this once the marker block already"
 echo "    exists, so it's done explicitly here to pick up any changes"
+if [ "$HOOK_MODE" = "off" ]; then
+  echo "==> Removing the managed MixMonitor globals block (hook_mode=off)"
+fi
 if [ -f "$GLOBALS_FILE" ]; then
   GLOBALS_BACKUP="${GLOBALS_FILE}.recuploader-backup.$(date +%Y%m%d%H%M%S)"
   if cp -a "$GLOBALS_FILE" "$GLOBALS_BACKUP"; then
@@ -360,7 +383,7 @@ if [ -f "$GLOBALS_FILE" ]; then
     exit 1
   fi
 fi
-if [ -f "$MODULE_DIR/dialplan/globals-custom-mixmon.conf" ]; then
+if [ "$HOOK_MODE" = "off" ] || [ -f "$MODULE_DIR/dialplan/globals-custom-mixmon.conf" ]; then
   # Rewrite in one atomic step: the previous remove-then-append sequence left
   # the PBX with no recording hook at all if it was interrupted (or on ENOSPC)
   # and duplicated the block when BEGIN was present without END.
@@ -377,7 +400,9 @@ if [ -f "$MODULE_DIR/dialplan/globals-custom-mixmon.conf" ]; then
     chmod --reference="$GLOBALS_FILE" "$GLOBALS_TMP" 2>/dev/null || true
     chown --reference="$GLOBALS_FILE" "$GLOBALS_TMP" 2>/dev/null || true
   fi
-  { echo; cat "$MODULE_DIR/dialplan/globals-custom-mixmon.conf"; } >> "$GLOBALS_TMP"
+  if [ "$HOOK_MODE" != "off" ]; then
+    { echo; cat "$MODULE_DIR/dialplan/globals-custom-mixmon.conf"; } >> "$GLOBALS_TMP"
+  fi
   if ! mv -f "$GLOBALS_TMP" "$GLOBALS_FILE"; then
     rm -f "$GLOBALS_TMP"
     echo "ERROR: could not replace $GLOBALS_FILE" >&2
@@ -385,15 +410,28 @@ if [ -f "$MODULE_DIR/dialplan/globals-custom-mixmon.conf" ]; then
   fi
 fi
 
-echo "==> Applying verified FreePBX callrecording fixture patch"
+echo "==> Recording hook ($HOOK_MODE)"
 PATCH_STATE_EXISTED=false
 if [ -f "$STATE_DIR/core-patch.json" ]; then
   PATCH_STATE_EXISTED=true
 fi
-"$PHP_BIN" "$MODULE_DIR/patch-callrecording.php" apply \
-  /var/www/html/admin/modules/callrecording/functions.inc.php "$FREEPBX_MAJOR" "$STATE_DIR"
-if [ "$PATCH_STATE_EXISTED" = false ]; then
-  PATCH_APPLIED_BY_US=true
+if [ "$HOOK_MODE" = "patch" ]; then
+  "$PHP_BIN" "$MODULE_DIR/patch-callrecording.php" apply \
+    /var/www/html/admin/modules/callrecording/functions.inc.php "$FREEPBX_MAJOR" "$STATE_DIR"
+  if [ "$PATCH_STATE_EXISTED" = false ]; then
+    PATCH_APPLIED_BY_US=true
+  fi
+else
+  # dialplan/off: undo any patch left by an older install so the signed
+  # callrecording module is byte-identical to upstream and no longer TAMPERED.
+  # The helper refuses when the core or its backup hash changed.
+  if [ "$PATCH_STATE_EXISTED" = true ]; then
+    echo "    Restoring the signed callrecording file (checksum-verified rollback)"
+    "$PHP_BIN" "$MODULE_DIR/patch-callrecording.php" restore \
+      /var/www/html/admin/modules/callrecording/functions.inc.php 0 "$STATE_DIR"
+  else
+    echo "    Signed callrecording file was already unpatched"
+  fi
 fi
 
 echo "==> Cleaning up any leftover pre-1.0.0 dialplan hook (retired - mixmon"
@@ -454,6 +492,22 @@ if ! fwconsole reload; then
     echo "       are not active and no recording would reach the hook." >&2
     false
   fi
+fi
+
+echo "==> Verifying the recording hook ($HOOK_MODE)"
+HOOK_STATUS="$("$PHP_BIN" "$MODULE_DIR/hook-mode.php" status 2>&1 || true)"
+printf '%s\n' "$HOOK_STATUS" | sed 's/^/    /'
+if [ "$HOOK_MODE" = "dialplan" ]; then
+  if ! printf '%s\n' "$HOOK_STATUS" | grep -qx 'dialplan=ok'; then
+    echo "ERROR: the patch-free dialplan hook is not in extensions_additional.conf (SS-HOOK-1005)." >&2
+    echo "       Run 'fwconsole reload' as root, then: php $MODULE_DIR/hook-mode.php status" >&2
+    false
+  fi
+fi
+if [ "$HOOK_MODE" != "off" ] && ! printf '%s\n' "$HOOK_STATUS" | grep -qx 'globals=ok'; then
+  echo "ERROR: the MixMonitor globals block is not current (SS-HOOK-1005)." >&2
+  echo "       Run the activation command again: bash $MODULE_DIR/activate.sh" >&2
+  false
 fi
 
 echo "==> Service"
