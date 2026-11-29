@@ -26,6 +26,15 @@ String _errorText(Object error) => error is ApiException
     ? error.message
     : 'ارتباط با سرور برقرار نشد؛ اینترنت را بررسی کنید و دوباره تلاش کنید.';
 
+/// Error codes that have a help article use the `JN-…` shape; internal
+/// snake_case codes do not, so we do not link them to a dead page.
+String? _helpCode(Object error) {
+  if (error is! ApiException) return null;
+  final code = error.code;
+  if (code == null) return null;
+  return RegExp(r'^[A-Z]{2,}-[A-Z0-9-]+$').hasMatch(code) ? code : null;
+}
+
 /// Opens the payment page; the bank returns to the result page, which confirms the order.
 typedef PaymentLauncher = Future<bool> Function(Uri url);
 
@@ -364,6 +373,7 @@ class _PlansScreenState extends ConsumerState<PlansScreen>
                   loading: () => const _LoadingCard(),
                   error: (e, _) => _ErrorCard(
                     message: _errorText(e),
+                    helpCode: _helpCode(e),
                     onRetry: () => ref.invalidate(usageProvider),
                   ),
                   data: (u) =>
@@ -428,6 +438,7 @@ class _PlansScreenState extends ConsumerState<PlansScreen>
             loading: () => const _LoadingCard(),
             error: (e, _) => _ErrorCard(
               message: _errorText(e),
+              helpCode: _helpCode(e),
               onRetry: () => ref.invalidate(plansProvider),
             ),
             data: (p) => Column(
@@ -481,6 +492,7 @@ class _PlansScreenState extends ConsumerState<PlansScreen>
             loading: () => const _LoadingCard(),
             error: (e, _) => _ErrorCard(
               message: _errorText(e),
+              helpCode: _helpCode(e),
               onRetry: () => ref.invalidate(tokenPackagesProvider),
             ),
             data: (items) => items.isEmpty
@@ -583,10 +595,15 @@ class _LoadingCard extends StatelessWidget {
 
 /// A failed load, with the reason and a retry (every error names an action).
 class _ErrorCard extends StatelessWidget {
-  const _ErrorCard({required this.message, required this.onRetry});
+  const _ErrorCard({
+    required this.message,
+    required this.onRetry,
+    this.helpCode,
+  });
 
   final String message;
   final VoidCallback onRetry;
+  final String? helpCode;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -607,6 +624,14 @@ class _ErrorCard extends StatelessWidget {
               Expanded(child: Text(message)),
             ],
           ),
+          if (helpCode != null) ...[
+            const SizedBox(height: 8),
+            TextButton.icon(
+              onPressed: () => context.push('/help/errors/$helpCode'),
+              icon: const Icon(Icons.menu_book_outlined, size: 18),
+              label: Text('توضیح کد $helpCode'),
+            ),
+          ],
           const SizedBox(height: 12),
           OutlinedButton.icon(
             onPressed: onRetry,
