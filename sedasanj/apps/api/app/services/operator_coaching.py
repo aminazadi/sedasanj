@@ -478,6 +478,16 @@ async def coach_call(
         run = await session.get(AnalysisRun, analysis_run_id)
         transcript = await session.get(Transcript, call_id)
         insight = await session.get(CallInsight, call_id)
+        # Defence in depth: RLS already scopes these tables, but a primary-key lookup must
+        # never cross tenants if RLS is off (staging, local SQLite tests, future tables).
+        if call is not None and call.tenant_id != tenant_id:
+            call = None
+        if run is not None and run.tenant_id != tenant_id:
+            run = None
+        if transcript is not None and transcript.tenant_id != tenant_id:
+            transcript = None
+        if insight is not None and insight.tenant_id != tenant_id:
+            insight = None
         if coaching is None:
             coaching = OperatorCallCoaching(
                 tenant_id=tenant_id,

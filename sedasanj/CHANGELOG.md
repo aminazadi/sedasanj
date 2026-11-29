@@ -1,5 +1,7 @@
 ## 2026-11-29 — AMINAZADI
 
+- Primary-key lookups in operator coaching, operator scoring and call retranscription now re-check `tenant_id` before using the row, so a wrong-tenant id can never be scored or retranscribed even if RLS is disabled (RLS already filtered these at runtime, which is why no new database test can exercise the branch; `test_operator_coaching.py` and `test_operator_scope.py` pass, 30). ruff and mypy pass. Not deployed.
+
 - The release signing public key and the module/APK release download endpoints now require the `super_admin` staff role instead of any staff role (`ReleaseAdminDep`), matching publish and delete; support staff can still read the release list but no longer pull build artifacts. Test: `test_release_artifacts_require_super_admin` in `test_staff_rbac.py` (8 pass); ruff and mypy pass. Not deployed.
 
 - Module doctor reports are now rate-limited by the stored installation id instead of the sender-supplied `host_uuid`, and only after the host is resolved, so rotating the uuid no longer resets the 12-per-hour bucket. Test: `test_module_diagnostics_limits_by_installation_not_host_uuid` in `test_api_hardening_fixes.py` (16 pass); ruff and mypy pass. Not deployed.

@@ -88,6 +88,13 @@ async def score_call(tenant_id: UUID, call_id: UUID, analysis_run_id: UUID) -> s
         call = await session.get(Call, call_id)
         run = await session.get(AnalysisRun, analysis_run_id)
         transcript = await session.get(Transcript, call_id)
+        # Primary-key lookups bypass the tenant predicate, so re-check the owner explicitly.
+        if call is not None and call.tenant_id != tenant_id:
+            call = None
+        if run is not None and run.tenant_id != tenant_id:
+            run = None
+        if transcript is not None and transcript.tenant_id != tenant_id:
+            transcript = None
         if call is None or run is None or transcript is None:
             return "ineligible"
         if call.direction == "internal":

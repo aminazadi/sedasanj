@@ -39,7 +39,8 @@ async def stage(
     """Stage an unbilled revision while the caller holds the call row lock."""
     call_id, tenant_id = call.id, call.tenant_id
     transcript = await session.get(Transcript, call_id)
-    if transcript is None:
+    # `get` matches only the primary key; never accept another tenant's transcript.
+    if transcript is None or transcript.tenant_id != tenant_id:
         raise ApiError("invalid_request", "برای این تماس هنوز نسخه متنی وجود ندارد.")
     audio = (
         await session.execute(
