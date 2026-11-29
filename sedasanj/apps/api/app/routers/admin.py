@@ -84,10 +84,10 @@ from app.security import (
     create_access_token,
     generate_refresh_token,
     generate_totp_secret,
-    hash_password,
+    hash_password_async,
     hash_refresh_token,
     totp_uri,
-    verify_password,
+    verify_password_async,
     verify_totp,
 )
 from app.services import (
@@ -145,7 +145,10 @@ async def _verify_sensitive_staff_action(
     session: AsyncSession, principal: Any, current_password: str, totp_code: str | None
 ) -> StaffUser:
     account = await session.get(StaffUser, principal.id)
-    if account is None or not verify_password(account.password_hash, current_password):
+    password_ok = account is not None and await verify_password_async(
+        account.password_hash, current_password
+    )
+    if account is None or not password_ok:
         raise ApiError("unauthorized", "current password is invalid")
     if account.totp_secret and not verify_totp(account.totp_secret, totp_code):
         raise ApiError("unauthorized", "two-factor code is invalid")
@@ -158,11 +161,10 @@ async def check_login(payload: LoginRequest, session: PublicSession) -> LoginSte
     staff = (
         await session.execute(select(StaffUser).where(StaffUser.email == payload.email))
     ).scalar_one_or_none()
-    if (
-        staff is None
-        or staff.disabled_at is not None
-        or not verify_password(staff.password_hash, payload.password)
-    ):
+    password_ok = staff is not None and await verify_password_async(
+        staff.password_hash, payload.password
+    )
+    if staff is None or staff.disabled_at is not None or not password_ok:
         raise ApiError("unauthorized", "email or password is incorrect")
 
     return LoginStep(requires_totp=bool(staff.totp_secret))
@@ -202,10 +204,13 @@ async def totp_disable(
     payload: TotpDisable, session: StaffSession, principal: StaffDep
 ) -> TotpStatus:
     account = await session.get(StaffUser, principal.id, with_for_update=True)
+    password_ok = account is not None and await verify_password_async(
+        account.password_hash, payload.password
+    )
     if (
         account is None
         or not account.totp_secret
-        or not verify_password(account.password_hash, payload.password)
+        or not password_ok
         or not verify_totp(account.totp_secret, payload.code)
     ):
         raise ApiError("unauthorized", "password or two-factor code is invalid")
@@ -222,11 +227,10 @@ async def staff_login(
     staff = (
         await session.execute(select(StaffUser).where(StaffUser.email == payload.email))
     ).scalar_one_or_none()
-    if (
-        staff is None
-        or staff.disabled_at is not None
-        or not verify_password(staff.password_hash, payload.password)
-    ):
+    password_ok = staff is not None and await verify_password_async(
+        staff.password_hash, payload.password
+    )
+    if staff is None or staff.disabled_at is not None or not password_ok:
         raise ApiError("unauthorized", "email or password is incorrect")
 
     if staff.totp_secret and not verify_totp(staff.totp_secret, payload.totp_code):
@@ -766,7 +770,7 @@ async def create_tenant(
         User(
             tenant_id=tenant.id,
             email=payload.admin_email,
-            password_hash=hash_password(payload.admin_password),
+            password_hash=await hash_password_async(payload.admin_password),
             role="org_admin",
             is_primary_admin=True,
         )
@@ -2348,7 +2352,11 @@ async def create_staff(
         await session.execute(select(StaffUser.id).where(StaffUser.email == email))
     ).scalar_one_or_none():
         raise ApiError("conflict_idempotency", "staff email already exists")
-    row = StaffUser(email=email, password_hash=hash_password(payload.password), role=payload.role)
+    row = StaffUser(
+        email=email,
+        password_hash=await hash_password_async(payload.password),
+        role=payload.role,
+    )
     session.add(row)
     await session.flush()
     await audit.record(
@@ -2476,7 +2484,7 @@ async def reset_staff_password(
     row = await session.get(StaffUser, staff_id, with_for_update=True)
     if row is None:
         raise ApiError("not_found", "staff user not found")
-    row.password_hash = hash_password(payload.password)
+    row.password_hash = await hash_password_async(payload.password)
     await session.execute(
         update(StaffRefreshToken)
         .where(StaffRefreshToken.staff_user_id == row.id, StaffRefreshToken.revoked_at.is_(None))

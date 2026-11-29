@@ -41,9 +41,10 @@ from app.security import (
     generate_refresh_token,
     generate_totp_secret,
     hash_password,
+    hash_password_async,
     hash_refresh_token,
     totp_uri,
-    verify_password,
+    verify_password_async,
     verify_totp,
 )
 from app.services import (
@@ -81,22 +82,18 @@ async def _password_user(
         candidates = (
             (await session.execute(select(User).where(User.email == identifier))).scalars().all()
         )
-        user = next(
-            (
-                candidate
-                for candidate in candidates
-                if verify_password(candidate.password_hash, payload.password)
-            ),
-            None,
-        )
+        user = None
+        for candidate in candidates:
+            if await verify_password_async(candidate.password_hash, payload.password):
+                user = candidate
+                break
     else:
         identifier = normalize_mobile(identifier)
         await ratelimit.enforce(f"{rate_bucket}:{identifier}", 10)
-        matches = [
-            candidate
-            for candidate, _ in await mobile_accounts(session, identifier)
-            if verify_password(candidate.password_hash, payload.password)
-        ]
+        matches = []
+        for candidate, _ in await mobile_accounts(session, identifier):
+            if await verify_password_async(candidate.password_hash, payload.password):
+                matches.append(candidate)
         if len(matches) > 1:
             raise ApiError(
                 "login_mobile_ambiguous",
@@ -155,10 +152,13 @@ async def totp_disable(
     payload: TotpDisable, session: ControlSession, principal: OrgAdminDep
 ) -> TotpStatus:
     account = await session.get(User, principal.id, with_for_update=True)
+    password_ok = account is not None and await verify_password_async(
+        account.password_hash, payload.password
+    )
     if (
         account is None
         or not account.totp_secret
-        or not verify_password(account.password_hash, payload.password)
+        or not password_ok
         or not verify_totp(account.totp_secret, payload.code)
     ):
         raise ApiError("unauthorized", "password or two-factor code is invalid")
@@ -586,7 +586,7 @@ async def _require_mobile_change_proof(
     if requested == current:
         return
     await ratelimit.enforce(f"profile-mobile-change:{user.id}", 5, 3600)
-    if not payload.current_password or not verify_password(
+    if not payload.current_password or not await verify_password_async(
         user.password_hash, payload.current_password
     ):
         raise ApiError(
@@ -702,7 +702,7 @@ async def create_user(
     user = User(
         tenant_id=principal.tenant_id,
         email=payload.email,
-        password_hash=hash_password(payload.password),
+        password_hash=await hash_password_async(payload.password),
         role=payload.role,
         panel_permissions=payload.panel_permissions,
         mobile_number=payload.mobile_number,

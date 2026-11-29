@@ -49,7 +49,7 @@ from app.models import (
     Tenant,
     User,
 )
-from app.security import hash_password
+from app.security import hash_password_async
 from app.services import (
     assistant_quota,
     audit,
@@ -446,7 +446,7 @@ async def request_signup_otp(
     row = SignupOtp(
         mobile=mobile,
         email=email,
-        code_hash=hash_password(code),
+        code_hash=await hash_password_async(code),
         expires_at=now + timedelta(minutes=2),
     )
     session.add(row)
@@ -473,7 +473,7 @@ SIGNUP_OTP_MAX_ATTEMPTS = 5
 
 @router.post("/signup/otp/verify")
 async def verify_signup_otp(payload: OtpVerify, request: Request) -> dict[str, bool]:
-    from app.security import verify_password
+    from app.security import verify_password_async
 
     ip = client_ip(request)
     await ratelimit.enforce(f"signup-verify-ip:{ip}", 30, 600)
@@ -492,7 +492,7 @@ async def verify_signup_otp(payload: OtpVerify, request: Request) -> dict[str, b
             failure = ApiError("unauthorized", "verification code is not usable")
         else:
             row.attempts += 1
-            if not verify_password(row.code_hash, payload.code):
+            if not await verify_password_async(row.code_hash, payload.code):
                 await audit.record(
                     session,
                     actor_type="public",

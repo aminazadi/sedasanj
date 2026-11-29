@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.errors import ApiError
 from app.models import Subscription, Tenant, TenantBalanceCache, TrialClaim, User
-from app.security import hash_password
+from app.security import hash_password_async
 from app.services import audit, commerce, plan_credit, sms_notify
 from app.services.commerce_settings import get_commerce_settings
 from app.services.phone_identity import mobile_lock
@@ -79,7 +79,7 @@ async def create_account(
     user = User(
         tenant_id=tenant.id,
         email=email,
-        password_hash=hash_password(password),
+        password_hash=await hash_password_async(password),
         role="org_admin",
         is_primary_admin=True,
         mobile_number=mobile,

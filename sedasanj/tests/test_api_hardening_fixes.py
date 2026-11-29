@@ -8,13 +8,37 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from app.deps import client_ip
 from app.errors import ERROR_STATUS, ApiError
 from app.services import ingest
 
 APP_DIR = Path(__file__).resolve().parents[1] / "apps" / "api" / "app"
+
+
+def test_public_login_passwords_are_length_capped() -> None:
+    from app.schemas import PASSWORD_MAX_LENGTH, CustomerLoginRequest, LoginRequest
+
+    too_long = "x" * (PASSWORD_MAX_LENGTH + 1)
+    with pytest.raises(ValidationError):
+        LoginRequest.model_validate({"email": "a@example.com", "password": too_long})
+    with pytest.raises(ValidationError):
+        CustomerLoginRequest.model_validate({"identifier": "a@example.com", "password": too_long})
+
+    # An allowed-length value still validates; the limit is not a silent truncation.
+    request = LoginRequest.model_validate(
+        {"email": "a@example.com", "password": "x" * PASSWORD_MAX_LENGTH}
+    )
+    assert len(request.password) == PASSWORD_MAX_LENGTH
+
+
+async def test_argon2_hashing_runs_through_the_thread_pool() -> None:
+    from app.security import hash_password_async, verify_password_async
+
+    digest = await hash_password_async("correct horse battery staple")
+    assert await verify_password_async(digest, "correct horse battery staple")
+    assert not await verify_password_async(digest, "wrong")
 
 
 def test_every_literal_api_error_code_is_registered() -> None:

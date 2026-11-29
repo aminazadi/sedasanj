@@ -18,9 +18,9 @@ from app.schemas import TokenPair
 from app.security import (
     create_access_token,
     generate_refresh_token,
-    hash_password,
+    hash_password_async,
     hash_refresh_token,
-    verify_password,
+    verify_password_async,
     verify_totp,
 )
 from app.services import audit, auth_cookies, demo_settings, ratelimit, smsir
@@ -130,7 +130,7 @@ async def request_otp(session: AsyncSession, mobile: str, request: Request) -> d
     )
     row = PhoneOtp(
         mobile=mobile,
-        code_hash=hash_password(code),
+        code_hash=await hash_password_async(code),
         attempts=0,
         expires_at=now + timedelta(seconds=settings.otp_ttl_seconds),
     )
@@ -175,7 +175,7 @@ async def verify_otp_grant(
             or row.attempts >= settings.otp_max_attempts
         ):
             failure = ApiError("unauthorized", "کد منقضی یا مصرف شده است؛ کد جدید بگیرید.")
-        elif not verify_password(row.code_hash, payload.code):
+        elif not await verify_password_async(row.code_hash, payload.code):
             row.attempts += 1
             failure = ApiError("unauthorized", "کد تأیید نادرست است.")
         else:
@@ -256,7 +256,7 @@ async def change_password(
     if user.totp_secret and not verify_totp(user.totp_secret, payload.totp_code):
         raise ApiError("password_change_totp_required", "کد ورود دومرحله‌ای را بررسی کنید.")
     now = datetime.now(UTC)
-    user.password_hash = hash_password(payload.new_password)
+    user.password_hash = await hash_password_async(payload.new_password)
     row.consumed_at = now
     await session.execute(
         update(RefreshToken)

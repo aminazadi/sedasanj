@@ -24,6 +24,9 @@ from app.services.panel_access import PanelSection, effective_sections
 
 Sentiment = Literal["angry", "sad", "neutral", "satisfied", "happy"]
 SentimentTrajectory = Literal["improved", "worsened", "stable"]
+# Argon2 cost grows with the input, so an unbounded password field is a CPU denial of
+# service on the public login endpoints. Hashes themselves are 97 bytes; 256 is plenty.
+PASSWORD_MAX_LENGTH = 256
 Intent = Literal[
     "technical_support",
     "sales_inquiry",
@@ -43,7 +46,7 @@ def _normalize_sentiment(value: object) -> object:
 
 class LoginRequest(BaseModel):
     email: EmailStr
-    password: str
+    password: str = Field(max_length=PASSWORD_MAX_LENGTH)
     totp_code: str | None = None
 
 
@@ -51,7 +54,7 @@ class CustomerLoginRequest(BaseModel):
     identifier: str = Field(
         min_length=1, max_length=320, validation_alias=AliasChoices("identifier", "email")
     )
-    password: str
+    password: str = Field(max_length=PASSWORD_MAX_LENGTH)
     totp_code: str | None = None
 
     @field_validator("identifier")
@@ -66,7 +69,7 @@ class TotpCheck(BaseModel):
 
 
 class TotpDisable(BaseModel):
-    password: str
+    password: str = Field(max_length=PASSWORD_MAX_LENGTH)
     code: str
 
 
@@ -1177,7 +1180,7 @@ def _blank_to_none(value: object) -> object:
 
 class UserCreate(BaseModel):
     email: EmailStr
-    password: str = Field(min_length=8)
+    password: str = Field(min_length=8, max_length=PASSWORD_MAX_LENGTH)
     role: Literal["org_admin", "operator", "viewer"]
     panel_permissions: list[PanelSection] | None = Field(default=None, max_length=20)
     mobile_number: str | None = None
@@ -1213,7 +1216,7 @@ class UserUpdate(BaseModel):
     panel_permissions: list[PanelSection] | None = Field(default=None, max_length=20)
     mobile_number: str | None = None
     extension: str | None = None
-    password: str | None = Field(default=None, min_length=8)
+    password: str | None = Field(default=None, min_length=8, max_length=PASSWORD_MAX_LENGTH)
     display_name: str | None = Field(default=None, max_length=120)
     profile_context: str | None = Field(default=None, max_length=2000)
 
@@ -1268,7 +1271,7 @@ class ProfileUpdate(BaseModel):
 class TenantCreate(BaseModel):
     name: str
     admin_email: EmailStr
-    admin_password: str = Field(min_length=8)
+    admin_password: str = Field(min_length=8, max_length=PASSWORD_MAX_LENGTH)
     timezone: str = "Asia/Tehran"
     audio_retention_days: int = 30
     max_concurrent_jobs: int = 10
