@@ -1330,9 +1330,19 @@ async def pay_order(
         ).scalar_one_or_none()
         if order is None:
             raise ApiError("not_found", "سفارش پیدا نشد؛ صفحه را تازه کنید.")
-        attempt, redirect = await payments.initiate(
-            session, order, payload.gateway if payload else None
-        )
+        gateway = payload.gateway if payload else None
+        if gateway is None:
+            # Older app builds send no gateway. Keep them working by picking
+            # the first enabled gateway instead of failing when more than one
+            # is configured.
+            methods = await payments.available_methods(order.amount_toman)
+            if not methods:
+                raise ApiError(
+                    "payment_gateway_unavailable",
+                    "درگاه پرداخت فعالی برای این مبلغ نیست؛ بعداً دوباره تلاش کنید.",
+                )
+            gateway = str(methods[0]["code"])
+        attempt, redirect = await payments.initiate(session, order, gateway)
         await audit.record(
             session,
             actor_type="user",
