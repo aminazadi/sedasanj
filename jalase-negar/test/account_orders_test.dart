@@ -138,6 +138,14 @@ void main() {
     expect(find.text('ادامهٔ پرداخت'), findsNothing);
   });
 
+  test('a refund request carries the order number to support', () {
+    final uri = refundRequestUri('1405-20');
+    expect(uri.host, 'sedasanj.ir');
+    expect(uri.path, '/contact');
+    expect(uri.queryParameters['topic'], 'refund');
+    expect(uri.queryParameters['order'], '1405-20');
+  });
+
   test('the bank return status maps to the right result page', () {
     expect(paymentOutcomeFor('paid'), PaymentOutcome.paid);
     expect(paymentOutcomeFor(null, hint: 'paid'), PaymentOutcome.paid);

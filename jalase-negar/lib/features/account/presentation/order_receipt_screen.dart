@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -76,6 +77,19 @@ class _OrderReceiptScreenState extends ConsumerState<OrderReceiptScreen>
     }
   }
 
+  Future<void> _requestRefund(OrderReceipt receipt) async {
+    await Clipboard.setData(ClipboardData(text: receipt.number));
+    final uri = refundRequestUri(receipt.number);
+    final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!mounted) return;
+    await SsToastHost.show(
+      context,
+      opened
+          ? 'شمارهٔ سفارش کپی شد؛ در صفحهٔ پشتیبانی، دستهٔ بازپرداخت را انتخاب کنید.'
+          : 'شمارهٔ سفارش کپی شد؛ صفحهٔ پشتیبانی باز نشد.',
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final receipt = ref.watch(orderReceiptProvider(widget.orderId));
@@ -130,6 +144,33 @@ class _OrderReceiptScreenState extends ConsumerState<OrderReceiptScreen>
                     'این پرداخت به بررسی نیاز دارد. اگر مبلغ از حساب شما کسر '
                     'شده، دوباره پرداخت نکنید و شمارهٔ سفارش '
                     '${toPersianDigits(order.number)} را به پشتیبانی بدهید.',
+                  ),
+                ),
+              ],
+              if (order.paid) ...[
+                const SizedBox(height: 12),
+                SsCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'بازپرداخت',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'بازپرداخت به سیاست بازگشت وجه و میزان مصرف بستگی دارد. '
+                        'برای ثبت درخواست، شمارهٔ سفارش را کپی می‌کنیم و صفحهٔ '
+                        'پشتیبانی را باز می‌کنیم.',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(
+                        onPressed: () => _requestRefund(order),
+                        icon: const Icon(Icons.support_agent_outlined),
+                        label: const Text('درخواست بازپرداخت'),
+                      ),
+                    ],
                   ),
                 ),
               ],

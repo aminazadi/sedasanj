@@ -5,6 +5,14 @@ import '../../../app/widgets/ss_widgets.dart';
 import '../../../core/utils/format.dart';
 import '../../plans/data/billing_models.dart';
 
+/// Where «درخواست بازپرداخت» sends the buyer: support with the order number
+/// already attached, so the person does not have to retype it.
+Uri refundRequestUri(String orderNumber) => Uri.https(
+  'sedasanj.ir',
+  '/contact',
+  {'topic': 'refund', 'order': orderNumber},
+);
+
 Color orderStatusColor(BuildContext context, String status) {
   final colors = SsColors.of(context);
   return switch (status) {
