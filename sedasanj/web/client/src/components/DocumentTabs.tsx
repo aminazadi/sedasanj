@@ -24,7 +24,7 @@ export default function DocumentTabs<T extends string>({ value, options, onChang
       }}
     >{option.label}</button>)}
   </div>;
-  return <div className={`${align === "start" ? "me-auto" : "mx-auto"} mb-6 flex w-fit max-w-full overflow-x-auto border border-[var(--color-accent)] bg-canvas p-1`} role="tablist" aria-label={label}>
+  return <div className={`${align === "start" ? "me-auto" : "mx-auto"} doc-tabs mb-6 flex w-fit max-w-full overflow-x-auto border border-[var(--color-accent)] bg-canvas p-1`} role="tablist" aria-label={label}>
     {options.map((option, index) => <button
       key={option.value} type="button" role="tab" aria-selected={value === option.value}
       tabIndex={value === option.value ? 0 : -1}

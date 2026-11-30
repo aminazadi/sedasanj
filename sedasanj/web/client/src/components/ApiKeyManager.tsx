@@ -1,10 +1,14 @@
 import { Icon } from "@iconify/react";
 import keyIcon from "@iconify-icons/lucide/key-round";
+import triangleAlertIcon from "@iconify-icons/lucide/triangle-alert";
+import xIcon from "@iconify-icons/lucide/x";
 import { useEffect, useMemo, useState } from "react";
 import ToggleSwitch from "@cbi/web-shared/components/ToggleSwitch";
 import JalaliDatePicker from "@cbi/web-shared/components/JalaliDatePicker";
 import { request } from "../api";
 import { freePbxModuleConfig, issabelModuleConfig, pythonAgentConfig } from "../agentConfig";
+import ConfirmDialog from "./ConfirmDialog";
+import { EMPTY_STATE_ART } from "./pageArt";
 import type { ApiKey, ApiKeyCreated } from "../types";
 
 type ArchiveFormat = "gzip" | "zip";
@@ -24,6 +28,15 @@ function parseCidrs(value: string): string[] {
 
 function toIsoOrNull(value: string): string | null {
   return value ? new Date(`${value}T23:59:59`).toISOString() : null;
+}
+
+function scopeLabels(scopes: string[]): string {
+  return scopes.map((scope) => SCOPE_OPTIONS.find((option) => option.value === scope)?.label ?? scope).join("، ");
+}
+
+function formatLabel(format: string): string {
+  if (format === "wav") return "WAV قدیمی";
+  return format.toUpperCase();
 }
 
 const PASSWORD_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!#$%&()*+,-.:;<=>?@[]^_{|}~";
@@ -61,6 +74,7 @@ export default function ApiKeyManager({ keys, reload }: { keys: ApiKey[]; reload
   const [generated, setGenerated] = useState(false);
   const [confirmedCopy, setConfirmedCopy] = useState(false);
   const [created, setCreated] = useState<{ id: string; prefix: string; secret: string; archiveFormat: ArchiveFormat; password: string; title: string } | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [exporting, setExporting] = useState<ApiKey | null>(null);
   const [exportSecret, setExportSecret] = useState("");
@@ -69,9 +83,24 @@ export default function ApiKeyManager({ keys, reload }: { keys: ApiKey[]; reload
   const [scopes, setScopes] = useState<string[]>(DEFAULT_SCOPES);
   const [expiresOn, setExpiresOn] = useState("");
   const [cidrText, setCidrText] = useState("");
+  const [revokeCandidate, setRevokeCandidate] = useState<ApiKey | null>(null);
+  const [revoking, setRevoking] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => () => setCreated(null), []);
+  useEffect(() => {
+    if (!created && !exporting && !revokeCandidate && !createOpen && !editing) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (revokeCandidate) setRevokeCandidate(null);
+      else if (exporting) { setExporting(null); setExportSecret(""); setExportPassword(""); }
+      else if (created) setCreated(null);
+      else if (editing) { setEditing(null); resetSecretFields(); }
+      else setCreateOpen(false);
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [created, exporting, revokeCandidate, createOpen, editing]);
+
   const editingKey = keys.find((item) => item.id === editing);
   const keepingExistingPassword = Boolean(
     editingKey?.archive_format === "zip"
@@ -115,6 +144,23 @@ export default function ApiKeyManager({ keys, reload }: { keys: ApiKey[]; reload
     setConfirmedCopy(true);
   }
 
+  function startEditing(key: ApiKey): void {
+    setEditing(key.id);
+    setEditLabel(key.label ?? "");
+    setScopes(key.scopes);
+    setExpiresOn(key.expires_at ? key.expires_at.slice(0, 10) : "");
+    setCidrText(key.allowed_cidrs.join("\n"));
+    setFormat(key.archive_format === "zip" ? "zip" : "gzip");
+    setProtectedZip(key.archive_password_configured);
+    resetSecretFields();
+  }
+
+  function closeExport(): void {
+    setExporting(null);
+    setExportSecret("");
+    setExportPassword("");
+  }
+
   async function submit(event: React.FormEvent): Promise<void> {
     event.preventDefault();
     setError(null);
@@ -132,6 +178,7 @@ export default function ApiKeyManager({ keys, reload }: { keys: ApiKey[]; reload
         },
       });
       setCreated({ id: key.id, prefix: key.key_prefix, secret: key.secret, archiveFormat: key.archive_format === "zip" ? "zip" : "gzip", password: archivePassword ?? "", title: "اطلاعات یک‌باره اتصال" });
+      setCreateOpen(false);
       setLabel("");
       setScopes(DEFAULT_SCOPES);
       setExpiresOn("");
@@ -178,6 +225,21 @@ export default function ApiKeyManager({ keys, reload }: { keys: ApiKey[]; reload
     }
   }
 
+  async function revokeKey(): Promise<void> {
+    if (!revokeCandidate) return;
+    setError(null);
+    setRevoking(true);
+    try {
+      await request<void>(`/v1/auth/api-keys/${revokeCandidate.id}`, { method: "DELETE" });
+      await reload();
+      setRevokeCandidate(null);
+    } catch (caught) {
+      setError((caught as Error).message);
+    } finally {
+      setRevoking(false);
+    }
+  }
+
   async function validateAndDownloadExisting(product: "freepbx" | "issabel" = "freepbx"): Promise<void> {
     if (!exporting || !exportSecret) return;
     setError(null);
@@ -196,108 +258,244 @@ export default function ApiKeyManager({ keys, reload }: { keys: ApiKey[]; reload
         product === "issabel" ? "sedasanj-issabel-config.json" : "sedasanj-freepbx-config.json",
         (product === "issabel" ? issabelModuleConfig : freePbxModuleConfig)(window.location.origin, exporting.id, exporting.key_prefix, exportSecret, exporting.archive_format, exportPassword),
       );
-      setExportSecret("");
-      setExportPassword("");
-      setExporting(null);
+      closeExport();
     } catch (caught) {
       setError((caught as Error).message);
     }
   }
 
   return (
-    <div className="card integ-card space-y-4">
-      <div>
-        <h2 className="font-bold">کلیدهای API و فرمت فایل</h2>
-        <p className="mt-1 text-sm text-slate-500">هر کلید فرمت ورودی مستقل دارد. رمز ZIP پس از ثبت قابل بازیابی نیست.</p>
+    <div className="card integ-card integ-shell" aria-labelledby="integrations-title">
+      <header className="integ-head">
+        <div className="integ-head-copy">
+          <h2 id="integrations-title" className="integ-title">کلیدهای اتصال مرکز تلفن</h2>
+          <ul className="integ-facts">
+            <li><Icon icon={keyIcon} className="h-3.5 w-3.5" aria-hidden="true" />هر کلید فرمت ارسال و دسترسی مستقل دارد.</li>
+            <li><Icon icon={triangleAlertIcon} className="h-3.5 w-3.5" aria-hidden="true" />مقدار کلید و رمز ZIP پس از ثبت قابل بازیابی نیست.</li>
+          </ul>
+        </div>
+        <div className="integ-head-actions">
+          <span className={`integ-status ${keys.length ? "is-online" : "is-idle"}`}>
+            {keys.length ? `${keys.length} کلید فعال` : "بدون کلید"}
+          </span>
+          <button type="button" className="btn" onClick={() => { setError(null); setCreateOpen(true); }}>کلید جدید</button>
+        </div>
+      </header>
+      <div className="integ-body">
+        {error && !createOpen && !editing ? <div className="integ-error" role="alert">{error}</div> : null}
+
+        <section className="integ-block">
+          <div className="integ-block-head">
+            <h3 className="integ-block-title">کلیدهای فعال <span className="integ-block-count">({keys.length})</span></h3>
+          </div>
+          <div className="integ-block-body">
+            {keys.length === 0 ? (
+              <div className="key-empty">
+                <img className="panel-empty__art" src={EMPTY_STATE_ART} alt="" aria-hidden="true" />
+                <strong>هنوز کلیدی نساخته‌اید</strong>
+                <p>برای اتصال مرکز تلفن یک کلید بسازید؛ مقدار کلید فقط یک‌بار نمایش داده می‌شود.</p>
+                <button type="button" className="btn" onClick={() => { setError(null); setCreateOpen(true); }}>ساخت کلید جدید</button>
+              </div>
+            ) : (
+              <ul className="key-list">
+                {keys.map((key) => (
+                  <li key={key.id} className="key-row">
+                    <span className="key-icon" aria-hidden="true"><Icon icon={keyIcon} className="h-4 w-4" /></span>
+                    <div className="key-body">
+                      <div className="key-head">
+                        <strong>{key.label ?? "بدون برچسب"}</strong>
+                        <span className="key-id" dir="ltr">{key.key_prefix}…</span>
+                      </div>
+                      <p className="key-meta">
+                        <span>{formatLabel(key.archive_format)}</span>
+                        <span>{key.archive_password_configured ? "رمز ZIP فعال" : "بدون رمز ZIP"}</span>
+                        <span>{key.scopes.length} دسترسی: {scopeLabels(key.scopes)}</span>
+                        {key.allowed_cidrs.length ? <span dir="ltr">IP: {key.allowed_cidrs.join(", ")}</span> : null}
+                        <span>{key.expires_at ? `انقضا: ${new Date(key.expires_at).toLocaleDateString("fa-IR")}` : "بدون انقضا"}</span>
+                        <span>{key.last_used_at ? `آخرین استفاده: ${new Date(key.last_used_at).toLocaleString("fa-IR")}` : "بدون استفاده"}</span>
+                      </p>
+                      <div className="key-actions">
+                        <button type="button" className="key-action" onClick={() => startEditing(key)}>ویرایش</button>
+                        <button type="button" className="key-action" onClick={() => { setExporting(key); setExportSecret(""); setExportPassword(""); }}>فایل تنظیمات</button>
+                        <button type="button" className="key-action" onClick={() => void rotateKey(key)}>چرخش کلید</button>
+                        <button type="button" className="key-action is-danger" onClick={() => setRevokeCandidate(key)}>لغو کلید</button>
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </section>
+
       </div>
-      {error ? <div className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</div> : null}
-      {created ? (
-        <div className="integ-secret p-4 text-sm">
-          <div className="font-bold text-amber-900">{created.title}</div>
-          <p className="my-2 text-amber-800">این اطلاعات را اکنون کپی یا فایل تنظیمات را دانلود کنید.</p>
-          <div className="space-y-2" dir="ltr">
-            <code className="block break-all bg-[var(--color-canvas)] p-2">{created.secret}</code>
-            {created.password ? <code className="block break-all bg-[var(--color-canvas)] p-2">{created.password}</code> : null}
-          </div>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button className="btn" onClick={() => configs && downloadText("sedasanj-freepbx-config.json", configs.freepbx)}>دانلود تنظیمات FreePBX</button>
-            <button className="btn" onClick={() => created && downloadText("sedasanj-issabel-config.json", issabelModuleConfig(window.location.origin, created.id, created.prefix, created.secret, created.archiveFormat, created.password))}>دانلود تنظیمات ایزابل</button>
-            <button className="btn-ghost" onClick={() => configs && downloadText("cbi-agent.toml", configs.python)}>دانلود تنظیمات Python Agent</button>
-            <button className="btn-ghost" onClick={() => configs && void navigator.clipboard.writeText(configs.freepbx)}>کپی تنظیمات FreePBX</button>
-            <button className="btn-ghost" onClick={() => setCreated(null)}>بستن و پاک‌کردن</button>
+
+      {createOpen ? (
+        <div
+          className="integ-modal"
+          role="presentation"
+          onMouseDown={(event) => { if (event.target === event.currentTarget) setCreateOpen(false); }}
+        >
+          <div className="integ-modal-card is-wide" role="dialog" aria-modal="true" aria-labelledby="integ-create-title" dir="rtl">
+            <div className="integ-modal-head">
+              <div className="integ-modal-copy">
+                <div className="integ-modal-title-row">
+                  <h2 id="integ-create-title" className="integ-modal-title">کلید جدید</h2>
+                </div>
+                <p className="integ-modal-sub">برای هر مرکز تلفن یک کلید بسازید؛ مقدار کلید فقط یک‌بار و در پایان همین فرم نمایش داده می‌شود.</p>
+              </div>
+              <button type="button" className="integ-modal-close" aria-label="بستن" autoFocus onClick={() => setCreateOpen(false)}>
+                <Icon icon={xIcon} className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="integ-modal-body">
+              {error ? <div className="integ-error" role="alert">{error}</div> : null}
+              <form className="key-form key-form-flat" onSubmit={submit}>
+                <div className="grid gap-3 md:grid-cols-2">
+                  <label><span className="label">برچسب کلید</span><input className="input" value={label} onChange={(event) => setLabel(event.target.value)} placeholder="مثلاً مرکز تماس تهران" /></label>
+                  <ArchiveFields format={format} setFormat={setFormat} protectedZip={protectedZip} setProtectedZip={setProtectedZip} password={password} setPassword={setPassword} confirmation={confirmation} setConfirmation={setConfirmation} showPassword={showPassword} setShowPassword={setShowPassword} generated={generated} confirmedCopy={confirmedCopy} generate={generate} copyPassword={copyPassword} />
+                </div>
+                <AccessFields scopes={scopes} setScopes={setScopes} expiresOn={expiresOn} setExpiresOn={setExpiresOn} cidrText={cidrText} setCidrText={setCidrText} />
+                <div className="key-form-foot">
+                  <p>{scopes.length === 0 ? "حداقل یک دسترسی انتخاب کنید." : `${scopes.length} دسترسی انتخاب شده است.`}</p>
+                  <div className="key-form-actions">
+                    <button className="btn" disabled={!maySubmit || scopes.length === 0}>ایجاد کلید جدید</button>
+                    <button type="button" className="btn-ghost" onClick={() => setCreateOpen(false)}>انصراف</button>
+                  </div>
+                </div>
+              </form>
+            </div>
           </div>
         </div>
       ) : null}
-      {keys.length === 0 ? (
-        <div className="integ-empty">
-          <span className="integ-empty-icon" aria-hidden="true"><Icon icon={keyIcon} className="h-5 w-5" /></span>
-          <div>
-            <strong>هنوز کلیدی نساخته‌اید</strong>
-            <p>برای اتصال مرکز تلفن، یک کلید بسازید؛ مقدار کلید فقط یک‌بار نمایش داده می‌شود.</p>
-          </div>
-        </div>
-      ) : <div className="overflow-x-auto">
-        <table className="table min-w-[900px]">
-          <thead><tr><th>پیشوند</th><th>برچسب</th><th>فرمت</th><th>رمز ZIP</th><th>دسترسی‌ها</th><th>انقضا</th><th>آخرین استفاده</th><th /></tr></thead>
-          <tbody>
-            {keys.map((key) => (
-              <tr key={key.id}>
-                <td dir="ltr">{key.key_prefix}…</td><td>{key.label ?? "—"}</td>
-                <td>{key.archive_format === "wav" ? "WAV قدیمی" : key.archive_format.toUpperCase()}</td>
-                <td>{key.archive_password_configured ? "فعال" : "بدون رمز"}</td>
-                <td dir="ltr">{key.scopes.join(", ")}{key.allowed_cidrs.length ? ` · IP: ${key.allowed_cidrs.join(", ")}` : ""}</td>
-                <td>{key.expires_at ? new Date(key.expires_at).toLocaleDateString("fa-IR") : "بدون انقضا"}</td>
-                <td>{key.last_used_at ? new Date(key.last_used_at).toLocaleString("fa-IR") : "—"}</td>
-                <td className="space-x-1 space-x-reverse whitespace-nowrap">
-                  <button className="btn-ghost text-xs" onClick={() => { setEditing(key.id); setEditLabel(key.label ?? ""); setScopes(key.scopes); setExpiresOn(key.expires_at ? key.expires_at.slice(0, 10) : ""); setCidrText(key.allowed_cidrs.join("\n")); setFormat(key.archive_format === "zip" ? "zip" : "gzip"); setProtectedZip(key.archive_password_configured); resetSecretFields(); }}>ویرایش</button>
-                  <button className="btn-ghost text-xs" onClick={() => { setExporting(key); setExportSecret(""); setExportPassword(""); }}>فایل FreePBX</button>
-                  <button className="btn-ghost text-xs" onClick={() => void rotateKey(key)}>چرخش کلید</button>
-                  <button className="btn-ghost text-xs text-rose-700" onClick={async () => { await request<void>(`/v1/auth/api-keys/${key.id}`, { method: "DELETE" }); await reload(); }}>لغو</button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>}
-      {exporting ? (
-        <div className="integ-panel p-4">
-          <div className="mb-1 font-medium">ساخت فایل تنظیمات مرکز تلفن برای {exporting.key_prefix}…</div>
-          <p className="mb-3 text-xs text-slate-600">secret فعلی فقط برای اعتبارسنجی مستقیم کلید استفاده می‌شود و در حساب شما ذخیره یا بازیابی نمی‌شود.</p>
-          <div className="grid gap-2 md:grid-cols-2">
-            <input className="input" dir="ltr" type="password" value={exportSecret} onChange={(event) => setExportSecret(event.target.value)} placeholder="sk_live_…" autoComplete="off" />
-            {exporting.archive_password_configured ? <input className="input" dir="ltr" type="password" value={exportPassword} onChange={(event) => setExportPassword(event.target.value)} placeholder="رمز فعلی ZIP" autoComplete="off" /> : <div />}
-          </div>
-          <div className="mt-3 flex gap-2"><button className="btn" disabled={!exportSecret || (exporting.archive_password_configured && !exportPassword)} onClick={() => void validateAndDownloadExisting()}>دانلود FreePBX</button><button className="btn" disabled={!exportSecret || (exporting.archive_password_configured && !exportPassword)} onClick={() => void validateAndDownloadExisting("issabel")}>دانلود ایزابل</button><button className="btn-ghost" onClick={() => { setExporting(null); setExportSecret(""); setExportPassword(""); }}>انصراف</button></div>
-        </div>
-      ) : null}
-      {editing ? (
-        <div className="integ-panel p-4">
-          <div className="mb-3 font-medium">ویرایش کلید</div>
-          <label className="mb-3 block"><span className="label">برچسب کلید</span><input className="input" value={editLabel} onChange={(event) => setEditLabel(event.target.value)} placeholder="مثلاً مرکز تماس تهران" /></label>
-          <AccessFields scopes={scopes} setScopes={setScopes} expiresOn={expiresOn} setExpiresOn={setExpiresOn} cidrText={cidrText} setCidrText={setCidrText} />
-          <ArchiveFields format={format} setFormat={setFormat} protectedZip={protectedZip} setProtectedZip={setProtectedZip} password={password} setPassword={setPassword} confirmation={confirmation} setConfirmation={setConfirmation} showPassword={showPassword} setShowPassword={setShowPassword} generated={generated} confirmedCopy={confirmedCopy} generate={generate} copyPassword={copyPassword} passwordOptional={keepingExistingPassword} />
-          <div className="mt-3 flex gap-2"><button className="btn" disabled={!maySubmit || scopes.length === 0} onClick={() => void updateKey(keys.find((item) => item.id === editing)!, format)}>ذخیره تغییرات</button><button className="btn-ghost" onClick={() => { setEditing(null); resetSecretFields(); }}>انصراف</button></div>
-        </div>
-      ) : (
-        <form className="key-form" onSubmit={submit}>
-          <h3 className="key-form-title">ایجاد کلید جدید</h3>
-          <section className="key-step">
-            <span className="key-step-n" aria-hidden="true">1</span>
-            <div className="key-step-body">
-              <h4>مشخصات و فرمت ارسال</h4>
-              <div className="grid gap-3 md:grid-cols-2">
-                <label><span className="label">برچسب کلید</span><input className="input" value={label} onChange={(event) => setLabel(event.target.value)} placeholder="مثلاً مرکز تماس تهران" /></label>
-                <ArchiveFields format={format} setFormat={setFormat} protectedZip={protectedZip} setProtectedZip={setProtectedZip} password={password} setPassword={setPassword} confirmation={confirmation} setConfirmation={setConfirmation} showPassword={showPassword} setShowPassword={setShowPassword} generated={generated} confirmedCopy={confirmedCopy} generate={generate} copyPassword={copyPassword} />
+
+      {editing && editingKey ? (
+        <div
+          className="integ-modal"
+          role="presentation"
+          onMouseDown={(event) => { if (event.target === event.currentTarget) { setEditing(null); resetSecretFields(); } }}
+        >
+          <div className="integ-modal-card is-wide" role="dialog" aria-modal="true" aria-labelledby="integ-edit-title" dir="rtl">
+            <div className="integ-modal-head">
+              <div className="integ-modal-copy">
+                <div className="integ-modal-title-row">
+                  <h2 id="integ-edit-title" className="integ-modal-title">ویرایش کلید</h2>
+                  <span className="key-id" dir="ltr">{editingKey.key_prefix}…</span>
+                </div>
+                <p className="integ-modal-sub">برچسب، فرمت ارسال و دسترسی‌ها تغییر می‌کنند؛ خود کلید ثابت می‌ماند و رمز ZIP فقط با مقدار جدید جایگزین می‌شود.</p>
+              </div>
+              <button type="button" className="integ-modal-close" aria-label="بستن" autoFocus onClick={() => { setEditing(null); resetSecretFields(); }}>
+                <Icon icon={xIcon} className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="integ-modal-body">
+              {error ? <div className="integ-error" role="alert">{error}</div> : null}
+              <div className="key-form key-form-flat">
+                <label><span className="label">برچسب کلید</span><input className="input" value={editLabel} onChange={(event) => setEditLabel(event.target.value)} placeholder="مثلاً مرکز تماس تهران" /></label>
+                <ArchiveFields format={format} setFormat={setFormat} protectedZip={protectedZip} setProtectedZip={setProtectedZip} password={password} setPassword={setPassword} confirmation={confirmation} setConfirmation={setConfirmation} showPassword={showPassword} setShowPassword={setShowPassword} generated={generated} confirmedCopy={confirmedCopy} generate={generate} copyPassword={copyPassword} passwordOptional={keepingExistingPassword} />
+                <AccessFields scopes={scopes} setScopes={setScopes} expiresOn={expiresOn} setExpiresOn={setExpiresOn} cidrText={cidrText} setCidrText={setCidrText} />
+                <div className="key-form-foot">
+                  <p>{scopes.length === 0 ? "حداقل یک دسترسی انتخاب کنید." : `${scopes.length} دسترسی انتخاب شده است.`}</p>
+                  <div className="key-form-actions">
+                    <button type="button" className="btn" disabled={!maySubmit || scopes.length === 0} onClick={() => void updateKey(editingKey, format)}>ذخیره تغییرات</button>
+                    <button type="button" className="btn-ghost" onClick={() => { setEditing(null); resetSecretFields(); }}>انصراف</button>
+                  </div>
+                </div>
               </div>
             </div>
-          </section>
-          <AccessFields scopes={scopes} setScopes={setScopes} expiresOn={expiresOn} setExpiresOn={setExpiresOn} cidrText={cidrText} setCidrText={setCidrText} numbered />
-          <div className="key-form-foot">
-            <p>{scopes.length === 0 ? "حداقل یک دسترسی انتخاب کنید." : `${scopes.length} دسترسی انتخاب شده است.`}</p>
-            <button className="btn" disabled={!maySubmit || scopes.length === 0}>ایجاد کلید جدید</button>
           </div>
-        </form>
-      )}
+        </div>
+      ) : null}
+
+      {created ? (
+        <div
+          className="integ-modal"
+          role="presentation"
+          onMouseDown={(event) => { if (event.target === event.currentTarget) setCreated(null); }}
+        >
+          <div className="integ-modal-card" role="dialog" aria-modal="true" aria-labelledby="integ-secret-title" dir="rtl">
+            <div className="integ-modal-head">
+              <div className="integ-modal-copy">
+                <div className="integ-modal-title-row">
+                  <h2 id="integ-secret-title" className="integ-modal-title">{created.title}</h2>
+                </div>
+                <p className="integ-modal-sub">این اطلاعات فقط همین یک‌بار نمایش داده می‌شود؛ پیش از بستن، فایل تنظیمات را دانلود یا مقدار کلید را کپی کنید.</p>
+              </div>
+              <button type="button" className="integ-modal-close" aria-label="بستن" autoFocus onClick={() => setCreated(null)}>
+                <Icon icon={xIcon} className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="integ-modal-body">
+              <div className="integ-secret-block">
+                <div>
+                  <p className="pair-label">کلید API</p>
+                  <code dir="ltr">{created.secret}</code>
+                </div>
+                {created.password ? (
+                  <div>
+                    <p className="pair-label">رمز ZIP</p>
+                    <code dir="ltr">{created.password}</code>
+                  </div>
+                ) : null}
+              </div>
+              <div className="integ-modal-foot">
+                <button type="button" className="btn" onClick={() => configs && downloadText("sedasanj-freepbx-config.json", configs.freepbx)}>دانلود FreePBX</button>
+                <button type="button" className="btn-ghost" onClick={() => created && downloadText("sedasanj-issabel-config.json", issabelModuleConfig(window.location.origin, created.id, created.prefix, created.secret, created.archiveFormat, created.password))}>ایزابل</button>
+                <button type="button" className="btn-ghost" onClick={() => configs && downloadText("cbi-agent.toml", configs.python)}>Python Agent</button>
+                <button type="button" className="btn-ghost" onClick={() => configs && void navigator.clipboard.writeText(configs.freepbx)}>کپی تنظیمات</button>
+                <button type="button" className="btn-ghost integ-modal-done" onClick={() => setCreated(null)}>بستن</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {exporting ? (
+        <div
+          className="integ-modal"
+          role="presentation"
+          onMouseDown={(event) => { if (event.target === event.currentTarget) closeExport(); }}
+        >
+          <div className="integ-modal-card" role="dialog" aria-modal="true" aria-labelledby="integ-export-title" dir="rtl">
+            <div className="integ-modal-head">
+              <div className="integ-modal-copy">
+                <div className="integ-modal-title-row">
+                  <h2 id="integ-export-title" className="integ-modal-title">فایل تنظیمات مرکز تلفن</h2>
+                  <span className="pair-timer" dir="ltr">{exporting.key_prefix}…</span>
+                </div>
+                <p className="integ-modal-sub">secret فعلی فقط برای اعتبارسنجی مستقیم کلید استفاده می‌شود و در حساب شما ذخیره یا بازیابی نمی‌شود.</p>
+              </div>
+              <button type="button" className="integ-modal-close" aria-label="بستن" autoFocus onClick={closeExport}>
+                <Icon icon={xIcon} className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="integ-modal-body">
+              <div className="grid gap-2 md:grid-cols-2">
+                <label><span className="label">کلید API</span><input className="input" dir="ltr" type="password" value={exportSecret} onChange={(event) => setExportSecret(event.target.value)} placeholder="sk_live_…" autoComplete="off" autoFocus /></label>
+                {exporting.archive_password_configured ? (
+                  <label><span className="label">رمز فعلی ZIP</span><input className="input" dir="ltr" type="password" value={exportPassword} onChange={(event) => setExportPassword(event.target.value)} autoComplete="off" /></label>
+                ) : null}
+              </div>
+              <div className="integ-modal-foot">
+                <button type="button" className="btn" disabled={!exportSecret || (exporting.archive_password_configured && !exportPassword)} onClick={() => void validateAndDownloadExisting()}>دانلود FreePBX</button>
+                <button type="button" className="btn-ghost" disabled={!exportSecret || (exporting.archive_password_configured && !exportPassword)} onClick={() => void validateAndDownloadExisting("issabel")}>دانلود ایزابل</button>
+                <button type="button" className="btn-ghost integ-modal-done" onClick={closeExport}>انصراف</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      <ConfirmDialog
+        open={Boolean(revokeCandidate)}
+        title="لغو کلید اتصال"
+        description={`با لغو کلید ${revokeCandidate?.key_prefix ?? ""}…، اتصال مراکز تلفنی که از آن استفاده می‌کنند قطع می‌شود. برای اتصال دوباره باید کلید جدید بسازید.`}
+        confirmLabel="لغو کلید"
+        destructive
+        busy={revoking}
+        onConfirm={() => void revokeKey()}
+        onCancel={() => setRevokeCandidate(null)}
+      />
     </div>
   );
 }
@@ -321,38 +519,32 @@ type AccessFieldsProps = {
   cidrText: string; setCidrText: (value: string) => void;
 };
 
-function AccessFields(props: AccessFieldsProps & { numbered?: boolean }) {
-  return <>
-    <section className="key-step">
-      {props.numbered ? <span className="key-step-n" aria-hidden="true">2</span> : null}
-      <div className="key-step-body">
-        <h4>دسترسی‌های کلید</h4>
-        <div className="scope-grid">
-          {SCOPE_OPTIONS.map((option) => {
-            const on = props.scopes.includes(option.value);
-            return (
-              <div key={option.value} className={`scope-tile${on ? " is-on" : ""}`}>
-                <ToggleSwitch
-                  checked={on}
-                  onChange={(next) => props.setScopes(next ? [...props.scopes, option.value] : props.scopes.filter((item) => item !== option.value))}
-                  label={option.label}
-                  labelClassName="text-sm"
-                />
-              </div>
-            );
-          })}
-        </div>
+function AccessFields(props: AccessFieldsProps) {
+  return <div className="key-fields">
+    <section className="key-field">
+      <h4>دسترسی‌های کلید</h4>
+      <div className="scope-grid">
+        {SCOPE_OPTIONS.map((option) => {
+          const on = props.scopes.includes(option.value);
+          return (
+            <div key={option.value} className={`scope-tile${on ? " is-on" : ""}`}>
+              <ToggleSwitch
+                checked={on}
+                onChange={(next) => props.setScopes(next ? [...props.scopes, option.value] : props.scopes.filter((item) => item !== option.value))}
+                label={option.label}
+                labelClassName="text-sm"
+              />
+            </div>
+          );
+        })}
       </div>
     </section>
-    <section className="key-step">
-      {props.numbered ? <span className="key-step-n" aria-hidden="true">3</span> : null}
-      <div className="key-step-body">
-        <h4>محدودیت‌ها <small>(اختیاری)</small></h4>
-        <div className="grid gap-3 md:grid-cols-2">
-          <div><span className="label">تاریخ انقضا (شمسی)</span><JalaliDatePicker square value={props.expiresOn} onChange={props.setExpiresOn} placeholder="بدون انقضا" />{props.expiresOn && props.expiresOn < new Date().toISOString().slice(0, 10) ? <p className="field-hint text-rose-700" role="alert">تاریخ انقضا نباید گذشته باشد.</p> : null}</div>
-          <label><span className="label">IPهای مجاز (هر خط یک آدرس یا CIDR)</span><textarea className="input" dir="ltr" rows={2} value={props.cidrText} onChange={(event) => props.setCidrText(event.target.value)} placeholder="203.0.113.10" /></label>
-        </div>
+    <section className="key-field">
+      <h4>محدودیت‌ها <small>(اختیاری)</small></h4>
+      <div className="grid gap-3 md:grid-cols-2">
+        <div><span className="label">تاریخ انقضا (شمسی)</span><JalaliDatePicker square value={props.expiresOn} onChange={props.setExpiresOn} placeholder="بدون انقضا" />{props.expiresOn && props.expiresOn < new Date().toISOString().slice(0, 10) ? <p className="field-hint text-rose-700" role="alert">تاریخ انقضا نباید گذشته باشد.</p> : null}</div>
+        <label><span className="label">IPهای مجاز (هر خط یک آدرس یا CIDR)</span><textarea className="input" dir="ltr" rows={2} value={props.cidrText} onChange={(event) => props.setCidrText(event.target.value)} placeholder="203.0.113.10" /></label>
       </div>
     </section>
-  </>;
+  </div>;
 }

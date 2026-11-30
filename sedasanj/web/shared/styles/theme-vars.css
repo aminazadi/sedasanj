@@ -62,6 +62,10 @@
   --color-chart-grid: #d8d4c2;
   --line: rgb(var(--color-accent-rgb) / 0.5);
   --line-strong: rgb(var(--color-neutral-rgb) / 0.5);
+  /* Multiplier for the dotted-texture backgrounds. Light mode keeps the
+     designed alphas; dark mode scales them down so the dots stay a quiet
+     texture instead of glowing on the near-black canvas. */
+  --pattern-opacity: 1;
   color-scheme: light;
 }
 
@@ -117,6 +121,7 @@
     --color-chart-grid: #3c3a34;
     --ink-soft: #b9b6ae;
     --ink-soft-rgb: 185 182 174;
+    --pattern-opacity: 0.45;
     color-scheme: dark;
   }
 }
@@ -202,5 +207,6 @@
   --color-chart-grid: #3c3a34;
   --ink-soft: #b9b6ae;
   --ink-soft-rgb: 185 182 174;
+  --pattern-opacity: 0.45;
   color-scheme: dark;
 }

@@ -81,7 +81,7 @@ export function PageSizeSelect({ value, onChange }: { value: number; onChange: (
         role="listbox"
         aria-label="تعداد نمایش"
         dir="rtl"
-        className="overflow-y-auto border border-[#B2AC88] bg-[#F2F0EF] p-1 text-sm text-slate-700 shadow-lg"
+        className="overflow-y-auto border border-[color:var(--line)] bg-canvas p-1 text-sm text-ink-soft shadow-lg"
         style={{ position: "fixed", zIndex: 10000, ...position, visibility: position ? "visible" : "hidden" }}
         onKeyDown={(event) => {
           if (event.key === "Escape") {
@@ -102,7 +102,7 @@ export function PageSizeSelect({ value, onChange }: { value: number; onChange: (
           type="button"
           role="option"
           aria-selected={size === value}
-          className={`block h-9 w-full px-3 text-right outline-none hover:bg-white focus:bg-white ${size === value ? "font-medium text-[#4B6E48]" : ""}`}
+          className={`block h-9 w-full px-3 text-right outline-none hover:bg-selected focus:bg-selected ${size === value ? "bg-selected font-medium text-primary-dark" : ""}`}
           onClick={() => { close(); if (size !== value) onChange(size); }}
         >{size.toLocaleString("fa-IR")}</button>)}
       </div>,

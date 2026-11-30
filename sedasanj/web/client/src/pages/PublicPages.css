@@ -60,7 +60,7 @@
 /* Help center */
 :is(.public-site, .panel-help) .help-page { padding: 56px 0 88px; max-width: 880px; }
 :is(.public-site, .panel-help) .help-hero .page-hero-art { max-width: 520px; margin: 0 auto 24px; }
-:is(.public-site, .panel-help) .help-hero { margin-bottom: 40px; padding: 32px 32px 48px; border: 1px solid var(--site-border, #d7d3c8); background-color: var(--site-canvas); background-image: radial-gradient(circle, rgb(var(--color-accent-rgb) / 24%) .8px, transparent .9px); background-size: 16px 16px; }
+:is(.public-site, .panel-help) .help-hero { margin-bottom: 40px; padding: 32px 32px 48px; border: 1px solid var(--site-border, #d7d3c8); background-color: var(--site-canvas); background-image: radial-gradient(circle, rgb(var(--color-accent-rgb) / calc(24% * var(--pattern-opacity))) .8px, transparent .9px); background-size: 16px 16px; }
 :is(.public-site, .panel-help) .help-hero h1 { font-size: clamp(26px, 3.2vw, 36px); }
 :is(.public-site, .panel-help) .help-hero p { margin-top: 10px; color: var(--site-muted); }
 :is(.public-site, .panel-help) .help-hero form { margin-top: 24px; gap: 0; }
@@ -87,7 +87,7 @@
 /* Sign in / sign up */
 .auth-site { min-height: 100vh; }
 .auth-layout { min-height: 100vh; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-.auth-panel { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; padding: 40px 24px; background-color: var(--site-canvas); background-image: radial-gradient(circle, rgb(var(--color-accent-rgb) / 24%) .8px, transparent .9px); background-size: 16px 16px; }
+.auth-panel { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; padding: 40px 24px; background-color: var(--site-canvas); background-image: radial-gradient(circle, rgb(var(--color-accent-rgb) / calc(24% * var(--pattern-opacity))) .8px, transparent .9px); background-size: 16px 16px; }
 .auth-logo .site-logo { width: 150px; }
 .auth-card { width: min(100%, 440px); padding: 28px; border: 1px solid var(--site-border, #d7d3c8); background: var(--site-canvas); }
 .auth-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; width: min(100%, 440px); margin-top: -12px; }
@@ -161,7 +161,7 @@
 .quick-demo-voip-actions > .btn, .quick-demo-voip-actions > .btn-ghost { gap: 10px; }
 
 /* Help center: category chips, card grid, pagination */
-:is(.public-site, .panel-help) .help-page { max-width: 1120px; padding: 40px 0 72px; }
+:is(.public-site, .panel-help) .help-page { max-width: none; padding: 40px 0 72px; }
 :is(.public-site, .panel-help) .help-hero { margin-bottom: 32px; }
 :is(.public-site, .panel-help) .help-categories { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin: 0 0 40px; }
 :is(.public-site, .panel-help) .help-categories .help-category { display: inline-flex; align-items: center; gap: 10px; padding: 9px 18px; border: 1px solid var(--site-border, #d7d3c8); border-radius: 999px; background: var(--site-canvas); font: inherit; font-size: 14px; font-weight: 600; color: inherit; cursor: pointer; transition: border-color .15s, background-color .15s, color .15s; }
@@ -209,7 +209,7 @@
   --site-canvas: var(--color-canvas);
   min-width: 0;
 }
-.panel-help .help-page { width: 100%; padding: 0 0 32px; }
+.panel-help .help-page { width: 100%; max-width: none; padding: 0 0 32px; }
 .panel-help .help-hero { padding: 24px; }
 .panel-help .help-hero input { min-width: 0; }
 .panel-help .help-list-tools { flex-wrap: wrap; }

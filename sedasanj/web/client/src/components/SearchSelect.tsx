@@ -123,7 +123,7 @@ export default function SearchSelect({ options, value, onChange, emptyLabel = "�
         disabled={disabled}
         onClick={toggle}
       >
-        <span className={(selected || selectedLabel) ? "truncate" : "truncate text-slate-500"}>{selected?.label ?? selectedLabel ?? (emptyLabel || "—")}</span>
+        <span className={(selected || selectedLabel) ? "truncate" : "truncate text-neutral-400"}>{selected?.label ?? selectedLabel ?? (emptyLabel || "—")}</span>
         <img src={chevronDownUrl} alt="" aria-hidden="true" width={20} height={20} className="h-5 w-5 shrink-0" />
       </button>
       {open ? createPortal(
@@ -153,14 +153,14 @@ export default function SearchSelect({ options, value, onChange, emptyLabel = "�
           {loading ? <p role="status" className="px-3 py-2 text-sm">در حال دریافت…</p> : error ? <div role="alert" className="px-3 py-2 text-sm text-rose-700">{error}{onRetry ? <button type="button" className="btn-ghost mt-2" onClick={onRetry}>تلاش دوباره</button> : null}</div> : null}
           <ul id={listId} aria-busy={loading} role="listbox" aria-label={ariaLabel} className="min-h-0 overflow-y-auto text-sm">
             {loading || error ? null : visible.length === 0 ? (
-              <li className="px-3 py-2 text-slate-500">موردی پیدا نشد؛ عبارت دیگری را جستجو کنید.</li>
+              <li className="px-3 py-2 text-neutral-400">موردی پیدا نشد؛ عبارت دیگری را جستجو کنید.</li>
             ) : (
               visible.map((option, index) => (
                 <li
                   key={option.value || "__empty"}
                   role="option"
                   aria-selected={option.value === value}
-                  className={`cursor-pointer px-3 py-2 ${index === active ? "bg-slate-100" : ""} ${option.value === value ? "font-bold" : ""}`}
+                  className={`cursor-pointer px-3 py-2 ${index === active ? "bg-selected" : ""} ${option.value === value ? "font-bold" : ""}`}
                   onMouseEnter={() => setActive(index)}
                   onClick={() => choose(option.value)}
                 >

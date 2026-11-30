@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { hasPanelAccess, SETTINGS_ACCESS } from "../lib/panelAccess";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { isOrgAdmin, useAuth } from "../auth";
@@ -24,9 +25,16 @@ export default function AccountSettings() {
   const { session } = useAuth();
   const orgAdmin = isOrgAdmin(session?.role);
   const [searchParams, setSearchParams] = useSearchParams();
+  const navRef = useRef<HTMLElement>(null);
   const requested = searchParams.get("tab");
   const tabs = (orgAdmin ? TABS : TABS.filter((item) => item.id === "jalase")).filter(item => hasPanelAccess(session, SETTINGS_ACCESS[item.id]));
   const tab = tabs.find((item) => item.id === requested)?.id ?? tabs[0]?.id;
+
+  // The tab row scrolls at narrow widths; keep the active tab in view when the
+  // page opens on a deep link (for example /account-settings?tab=data).
+  useEffect(() => {
+    navRef.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "center" });
+  }, [tab]);
 
   if (!tab) return <p role="alert">دسترسی تنظیمات فعال نیست؛ از مدیر سازمان بخواهید بررسی کند.</p>;
 
@@ -44,9 +52,10 @@ export default function AccountSettings() {
 
   return <div className="space-y-4">
     <PageHeader title="تنظیمات حساب" description={orgAdmin ? "مدیریت معیارهای ارزیابی، KPI و تنظیمات سازمان" : "مدیریت اتصال‌های حساب کاربری"} actions={orgAdmin && hasPanelAccess(session, "reports") ? <Link className="btn-ghost" to="/scheduled-reports?tab=settings">تنظیم گزارش‌های زمان‌بندی‌شده</Link> : undefined} />
-    <nav className="panel-tabs panel-tabs-scroll xl:grid-cols-6" aria-label="بخش‌های تنظیمات حساب">
-      {tabs.map((item) => <button key={item.id} type="button" aria-current={tab === item.id ? "page" : undefined} onClick={() => selectTab(item.id)} className="panel-tab">
-        <span className="block font-bold">{item.label}</span><span className="mt-1 block text-xs opacity-75">{orgAdmin ? item.description : "اپ جلسه‌نگار و دستگاه‌ها"}</span>
+    <nav ref={navRef} className="panel-tabs" aria-label="بخش‌های تنظیمات حساب">
+      {tabs.map((item) => <button key={item.id} type="button" title={orgAdmin ? item.description : "اپ جلسه‌نگار و دستگاه‌ها"} aria-current={tab === item.id ? "page" : undefined} onClick={() => selectTab(item.id)} className="panel-tab">
+        <span className="panel-tab-label">{item.label}</span>
+        <span className="panel-tab-desc">{orgAdmin ? item.description : "اپ جلسه‌نگار و دستگاه‌ها"}</span>
       </button>)}
     </nav>
     {tab === "scoring" ? <ScoreRubricSettings /> : null}

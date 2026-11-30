@@ -45,14 +45,14 @@ export default function OverflowMenu({ label, actions, details }: { label: strin
       {open ? createPortal(
         <div ref={menuRef} role="menu" dir="rtl" className="fixed z-50 w-64 max-w-[calc(100vw-1rem)] border border-[color:var(--line)] bg-[var(--color-canvas)] py-1 shadow-lg" style={{ top: position?.top ?? 0, left: position?.left ?? 0, visibility: position ? "visible" : "hidden" }}>
           {actions.map((action) => (
-            <button key={action.label} type="button" role="menuitem" className="block w-full px-3 py-2 text-start text-sm text-slate-700 hover:bg-canvas hover:text-[var(--color-primary)] focus-visible:bg-canvas focus-visible:outline-none disabled:cursor-not-allowed disabled:text-[var(--color-neutral)] disabled:hover:bg-transparent" disabled={action.disabled} onClick={() => { setOpen(false); action.onClick(); }}>
+            <button key={action.label} type="button" role="menuitem" className="block w-full px-3 py-2 text-start text-sm text-ink-soft hover:bg-selected hover:text-primary-dark focus-visible:bg-selected focus-visible:outline-none disabled:cursor-not-allowed disabled:text-[var(--color-neutral)] disabled:hover:bg-transparent" disabled={action.disabled} onClick={() => { setOpen(false); action.onClick(); }}>
               {action.label}
             </button>
           ))}
           {details?.length ? (
-            <dl className="mt-1 space-y-1 border-t border-[color:var(--line)] px-3 py-2 text-[11px] text-slate-500">
+            <dl className="mt-1 space-y-1 border-t border-[color:var(--line)] px-3 py-2 text-[11px] text-neutral-400">
               {details.map((item) => (
-                <div key={item.term} className="flex justify-between gap-3"><dt>{item.term}</dt><dd className="min-w-0 truncate text-slate-700" dir={item.ltr ? "ltr" : undefined}>{item.value}</dd></div>
+                <div key={item.term} className="flex justify-between gap-3"><dt>{item.term}</dt><dd className="min-w-0 truncate text-ink-soft" dir={item.ltr ? "ltr" : undefined}>{item.value}</dd></div>
               ))}
             </dl>
           ) : null}

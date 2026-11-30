@@ -65,15 +65,15 @@ select {
    rail: its hover/contrast pairing (below) is tuned for this exact green,
    not for the page's current light/dark canvas. */
 .panel-sidebar {
-  background: #4b6e48 radial-gradient(circle, rgb(242 240 239 / 0.1) 0 1px, transparent 1.15px) 0 0 / 7px 7px;
+  background: #4b6e48;
 }
 
 :root[data-theme="dark"] .panel-sidebar {
-  background: #1c2a1b radial-gradient(circle, rgb(242 240 239 / 0.1) 0 1px, transparent 1.15px) 0 0 / 7px 7px;
+  background: #1c2a1b;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .panel-sidebar {
-    background: #1c2a1b radial-gradient(circle, rgb(242 240 239 / 0.1) 0 1px, transparent 1.15px) 0 0 / 7px 7px;
+    background: #1c2a1b;
   }
 }
 
@@ -128,7 +128,7 @@ select {
   border: 1px solid var(--line);
   background:
     radial-gradient(circle at 2.75rem 2.75rem, var(--color-canvas) 0 2.5rem, rgb(var(--color-canvas-rgb) / 0.94) 3rem, rgb(var(--color-canvas-rgb) / 0.78) 4rem, rgb(var(--color-canvas-rgb) / 0.52) 5rem, rgb(var(--color-canvas-rgb) / 0.24) 6rem, transparent 7rem),
-    radial-gradient(circle, rgb(var(--color-neutral-rgb) / 0.14) 0 1px, transparent 1.15px) 0 0 / 7px 7px,
+    radial-gradient(circle, rgb(var(--color-neutral-rgb) / calc(0.14 * var(--pattern-opacity))) 0 1px, transparent 1.15px) 0 0 / 7px 7px,
     var(--color-canvas);
   box-shadow: none;
 }
@@ -291,7 +291,7 @@ select {
   z-index: -1;
   content: "";
   pointer-events: none;
-  background: radial-gradient(circle, rgb(var(--color-neutral-rgb) / 0.28) 0 1px, transparent 1.15px) 0 0 / 7px 7px;
+  background: radial-gradient(circle, rgb(var(--color-neutral-rgb) / calc(0.28 * var(--pattern-opacity))) 0 1px, transparent 1.15px) 0 0 / 7px 7px;
   -webkit-mask-image: linear-gradient(to right, #000 0%, rgb(0 0 0 / 0.55) 45%, transparent 100%);
   mask-image: linear-gradient(to right, #000 0%, rgb(0 0 0 / 0.55) 45%, transparent 100%);
 }
@@ -336,7 +336,7 @@ select {
   z-index: -1;
   content: "";
   pointer-events: none;
-  background: radial-gradient(circle, rgb(var(--color-neutral-rgb) / 0.28) 0 1px, transparent 1.15px) 0 0 / 7px 7px;
+  background: radial-gradient(circle, rgb(var(--color-neutral-rgb) / calc(0.28 * var(--pattern-opacity))) 0 1px, transparent 1.15px) 0 0 / 7px 7px;
   -webkit-mask-image: linear-gradient(to right, #000 0%, rgb(0 0 0 / 0.55) 45%, transparent 100%);
   mask-image: linear-gradient(to right, #000 0%, rgb(0 0 0 / 0.55) 45%, transparent 100%);
 }
@@ -385,6 +385,9 @@ select {
 .panel-shell .card > table.table,
 .panel-shell .card > .overflow-x-auto:has(> table.table) {
   margin-inline: -1rem;
+  /* max-width:100% above would cancel the bleed (the wrapper would shift instead of widen); be explicit. */
+  width: calc(100% + 2rem);
+  max-width: none;
 }
 
 .panel-shell .card > table.table {
@@ -398,7 +401,7 @@ select {
 }
 
 .panel-shell .card > table.table:last-child,
-.panel-shell .card > .overflow-x-auto:last-child:has(> table.table) {
+.panel-shell .card > .overflow-x-auto:last-child:has(> table.table):not(:has(> .table-pager)) {
   margin-bottom: -1rem;
 }
 
@@ -406,6 +409,12 @@ select {
 .panel-shell .card > table.table:has(tbody > tr > td:last-child button, tbody > tr > td:last-child select) th:last-child,
 .panel-shell .card > table.table tbody > tr > td:last-child:has(button, select) {
   inset-inline-end: -1rem;
+}
+
+/* The table body bleeds to the card frame, so the pager below it carries its
+   own inline inset; otherwise the page-size select and pager arrows sit on the border. */
+.panel-shell :is(.overflow-x-auto, .overflow-auto) > .table-pager {
+  padding: 0.25rem 1rem 0.5rem;
 }
 
 /* Text: near-black (near-white in dark mode) for body and headings, a

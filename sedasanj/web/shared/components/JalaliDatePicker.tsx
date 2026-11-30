@@ -184,15 +184,15 @@ export default function JalaliDatePicker({
       <button
         ref={trigger}
         type="button"
-        className="input flex min-h-[42px] w-full items-center justify-between gap-2 bg-[#f2f0ef] text-right"
+        className="input flex min-h-[42px] w-full items-center justify-between gap-2 bg-canvas text-right"
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((current) => !current)}
       >
-        <span className={value ? "text-[#4B6E48]" : "text-[#898989]"}>
+        <span className={value ? "text-primary-dark" : "text-neutral-400"}>
           {value ? displayValue(value, includeTime) : placeholder}
         </span>
-        <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 shrink-0 text-[#898989]" fill="none" stroke="currentColor" strokeWidth="1.8">
+        <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 shrink-0 text-neutral-400" fill="none" stroke="currentColor" strokeWidth="1.8">
           <path d="M7 3v3m10-3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v14H4V6a1 1 0 0 1 1-1Z" />
         </svg>
       </button>
@@ -205,21 +205,21 @@ export default function JalaliDatePicker({
           role="dialog"
           aria-label="انتخاب تاریخ شمسی"
           dir="rtl"
-          className="fixed z-[10000] max-h-[calc(100vh-1rem)] overflow-y-auto rounded-2xl border border-[color:var(--line)] bg-[#F2F0EF] shadow-2xl"
+          className="fixed z-[10000] max-h-[calc(100vh-1rem)] overflow-y-auto rounded-2xl border border-[color:var(--line)] bg-canvas text-primary-dark shadow-2xl"
           style={{ top: panelPosition.top, left: panelPosition.left, width: panelPosition.width }}
         >
-          <div className="flex items-center justify-between border-b border-[color:var(--line)] bg-[#F2F0EF] px-4 py-3">
-            <button type="button" className="flex h-9 w-9 items-center justify-center rounded-xl border border-[color:var(--line)] bg-[#F2F0EF] text-[#4B6E48] outline-none transition hover:bg-[#4B6E48] hover:text-[#F2F0EF] focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4B6E48]" aria-label="ماه بعد" onClick={() => moveMonth(1)}>
+          <div className="flex items-center justify-between border-b border-[color:var(--line)] bg-canvas px-4 py-3">
+            <button type="button" className="flex h-9 w-9 items-center justify-center rounded-xl border border-[color:var(--line)] bg-canvas text-primary-dark outline-none transition hover:bg-brand-500 hover:text-canvas focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500" aria-label="ماه بعد" onClick={() => moveMonth(1)}>
               <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2"><path d="m9 18 6-6-6-6" /></svg>
             </button>
-            <div className="text-base font-extrabold text-[#4B6E48]">{MONTHS[viewMonth - 1]} {persianNumber.format(viewYear)}</div>
-            <button type="button" className="flex h-9 w-9 items-center justify-center rounded-xl border border-[color:var(--line)] bg-[#F2F0EF] text-[#4B6E48] outline-none transition hover:bg-[#4B6E48] hover:text-[#F2F0EF] focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4B6E48]" aria-label="ماه قبل" onClick={() => moveMonth(-1)}>
+            <div className="text-base font-extrabold text-primary-dark">{MONTHS[viewMonth - 1]} {persianNumber.format(viewYear)}</div>
+            <button type="button" className="flex h-9 w-9 items-center justify-center rounded-xl border border-[color:var(--line)] bg-canvas text-primary-dark outline-none transition hover:bg-brand-500 hover:text-canvas focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500" aria-label="ماه قبل" onClick={() => moveMonth(-1)}>
               <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2"><path d="m15 18-6-6 6-6" /></svg>
             </button>
           </div>
 
           <div className="grid grid-cols-7 gap-1 p-4 pt-3 text-center text-xs">
-            {WEEKDAYS.map((weekday) => <span key={weekday} className="py-1.5 font-bold text-[#898989]">{weekday}</span>)}
+            {WEEKDAYS.map((weekday) => <span key={weekday} className="py-1.5 font-bold text-neutral-400">{weekday}</span>)}
             {Array.from({ length: offset }, (_, index) => <span key={`empty-${index}`} />)}
             {Array.from({ length: monthLength }, (_, index) => {
               const day = index + 1;
@@ -232,7 +232,7 @@ export default function JalaliDatePicker({
                   aria-label={`${persianNumber.format(day)} ${MONTHS[viewMonth - 1]} ${persianNumber.format(viewYear)}`}
                   aria-current={isToday ? "date" : undefined}
                   aria-pressed={selected}
-                  className={`flex h-10 items-center justify-center rounded-xl text-sm font-semibold outline-none transition hover:bg-[#4B6E48] hover:text-[#F2F0EF] focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#4B6E48] ${selected ? "bg-[#4B6E48] text-[#F2F0EF]" : isToday ? "border border-[#4B6E48] text-[#4B6E48]" : "text-[#4B6E48]"}`}
+                  className={`flex h-10 items-center justify-center rounded-xl text-sm font-semibold outline-none transition hover:bg-brand-500 hover:text-canvas focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500 ${selected ? "bg-brand-500 text-canvas" : isToday ? "border border-brand-500 text-primary-dark" : "text-primary-dark hover:text-canvas"}`}
                   onClick={() => chooseDay(day)}
                 >
                   {persianNumber.format(day)}
@@ -242,9 +242,9 @@ export default function JalaliDatePicker({
           </div>
 
           {includeTime ? (
-            <div className="border-t border-[color:var(--line)] bg-[#F2F0EF] px-4 py-3">
+            <div className="border-t border-[color:var(--line)] bg-canvas px-4 py-3">
               <div className="mb-3 flex items-center gap-2">
-                <span className="text-sm font-semibold text-[#4B6E48]">ساعت</span>
+                <span className="text-sm font-semibold text-primary-dark">ساعت</span>
                 <input
                   className="input min-w-0 py-1.5 text-center"
                   type="text"
@@ -253,7 +253,7 @@ export default function JalaliDatePicker({
                   value={persianDigits(draft.hour)}
                   onChange={(event) => setDraft({ ...draft, hour: latinDigits(event.target.value) })}
                 />
-                <span className="font-bold text-[#4B6E48]">:</span>
+                <span className="font-bold text-primary-dark">:</span>
                 <input
                   className="input min-w-0 py-1.5 text-center"
                   type="text"
@@ -265,7 +265,7 @@ export default function JalaliDatePicker({
               </div>
               <button
                 type="button"
-                className="w-full bg-[#4B6E48] px-4 py-2 text-[#F2F0EF] outline-none transition hover:bg-[#3F5D3D] focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4B6E48] disabled:opacity-50"
+                className="w-full bg-brand-500 px-4 py-2 text-canvas outline-none transition hover:bg-primary-light focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 disabled:opacity-50"
                 onClick={() => {
                   const hour = Math.min(23, Math.max(0, Number(draft.hour) || 0));
                   const minute = Math.min(59, Math.max(0, Number(draft.minute) || 0));
@@ -281,7 +281,7 @@ export default function JalaliDatePicker({
           {value ? (
             <button
               type="button"
-              className="w-full border-t border-[color:var(--line)] bg-[#F2F0EF] py-2.5 text-sm font-semibold text-[#898989] outline-none transition hover:bg-[#4B6E48] hover:text-[#F2F0EF] focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#4B6E48]"
+              className="w-full border-t border-[color:var(--line)] bg-canvas py-2.5 text-sm font-semibold text-neutral-400 outline-none transition hover:bg-brand-500 hover:text-canvas focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-brand-500"
               onClick={() => {
                 onChange("");
                 setOpen(false);

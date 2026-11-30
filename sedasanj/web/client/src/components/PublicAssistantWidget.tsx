@@ -3,6 +3,7 @@ import ConversationBubble from "./ConversationBubble";
 import MarkdownMessage from "./MarkdownMessage";
 import { TypingIndicator } from "../pages/Assistant";
 import AssistantMark from "./AssistantMark";
+import AssistantCornerTrigger from "./AssistantCornerTrigger";
 
 type PublicMessage = {
   id: string;
@@ -169,8 +170,6 @@ export default function PublicAssistantWidget() {
         </div>
       </form>
     </section>
-    <button id="public-assistant-trigger" type="button" className={`quick-assistant-trigger fixed bottom-5 left-5 z-[65] inline-flex h-16 w-16 items-center justify-center transition hover:scale-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)] ${open ? "pointer-events-none scale-90 opacity-0" : ""}`} onClick={() => setOpen(true)} aria-label="باز کردن هوشیار">
-      <AssistantMark className="h-16 w-16 drop-shadow-[0_10px_20px_rgba(34,55,32,0.35)]" />
-    </button>
+    <AssistantCornerTrigger id="public-assistant-trigger" open={open} onOpen={() => setOpen(true)} label="باز کردن هوشیار" hint="هوشیار" />
   </div>;
 }

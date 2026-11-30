@@ -15,7 +15,7 @@ export function PaginatedTable({ children, size, offset, onOffset, onSize, ...pr
   const start = Math.min(offset, Math.max(0, Math.ceil(total / size) - 1) * size);
   return <>
     <table {...props}>{content}</table>
-    <nav className="mt-3 flex flex-wrap items-center justify-between gap-3" aria-label="صفحه‌بندی">
+    <nav className="table-pager mt-3 flex flex-wrap items-center justify-between gap-3" aria-label="صفحه‌بندی">
       <PageSizeSelect value={size} onChange={onSize} />
       <span className="text-xs text-slate-500">صفحه {(Math.floor(start / size) + 1).toLocaleString("fa-IR")} · {total.toLocaleString("fa-IR")} مورد</span>
       <div className="flex gap-2">

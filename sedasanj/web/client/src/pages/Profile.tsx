@@ -7,7 +7,6 @@ import PasswordChange from "../components/PasswordChange";
 import TwoFactorSettings from "../components/TwoFactorSettings";
 import { ErrorBox, Loading } from "../components/Widgets";
 import { PageHeader } from "../components/PageHeader";
-import ThemeSwitch from "@cbi/web-shared/components/ThemeSwitch";
 import type { AccountInfo, User } from "../types";
 
 type ProfileForm = {
@@ -141,13 +140,6 @@ export default function Profile() {
     <div className="space-y-4">
       <PageHeader title="پروفایل من" description="مشخصات فردی، راه‌های تماس و امنیت ورود شما" />
       <ErrorBox message={error} />
-      <section className="card flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h2 className="font-bold">ظاهر برنامه</h2>
-          <p className="section-hint">روشن، تاریک یا پیروی از تنظیمات مرورگر؛ فقط برای همین دستگاه.</p>
-        </div>
-        <ThemeSwitch />
-      </section>
       {account ? (
         <>
         <section className="card flex flex-wrap items-center justify-between gap-x-8 gap-y-5">

@@ -8,6 +8,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import PublicPageFrame from "../components/PublicPageFrame";
 import { HeroArt } from "../components/SitePageParts";
 import { EMPTY_STATE_ART } from "../components/pageArt";
+import { Skeleton, SkeletonRegion } from "@cbi/web-shared/components/Skeleton";
 import { request } from "../api";
 import { useArticleSeo } from "../seo/useArticleSeo";
 
@@ -54,6 +55,56 @@ function NotFound() {
 }
 
 const PAGE_SIZE = 12;
+
+function HelpCategoriesSkeleton() {
+  return <SkeletonRegion label="در حال بارگذاری دسته‌بندی‌ها">
+    <div className="help-categories" aria-hidden="true">
+      {Array.from({ length: 7 }, (_, index) => <Skeleton key={index} style={{ width: `${6 + index * 0.6}rem`, height: "2.5rem", borderRadius: "999px", flex: "0 0 auto" }} />)}
+    </div>
+  </SkeletonRegion>;
+}
+
+function ArticleCardSkeleton() {
+  return <div className="help-card" aria-hidden="true">
+    <Skeleton style={{ width: "100%", aspectRatio: "16 / 9" }} />
+    <div className="help-card-body">
+      <Skeleton style={{ width: "5rem", height: "1.1rem" }} />
+      <Skeleton style={{ width: "92%", height: "1.25rem" }} />
+      <Skeleton style={{ width: "60%", height: "1.25rem" }} />
+      <Skeleton style={{ width: "100%", height: "0.95rem" }} />
+      <Skeleton style={{ width: "86%", height: "0.95rem" }} />
+      <Skeleton style={{ width: "68%", height: "0.95rem" }} />
+      <div className="help-card-foot">
+        <Skeleton style={{ width: "6rem", height: "0.95rem" }} />
+        <Skeleton style={{ width: "5rem", height: "0.95rem" }} />
+      </div>
+    </div>
+  </div>;
+}
+
+function HelpListSkeleton({ count = PAGE_SIZE }: { count?: number }) {
+  return <SkeletonRegion label="در حال بارگذاری مقاله‌ها">
+    <div className="help-grid" aria-hidden="true">
+      {Array.from({ length: count }, (_, index) => <ArticleCardSkeleton key={index} />)}
+    </div>
+  </SkeletonRegion>;
+}
+
+function HelpArticleSkeleton() {
+  return <SkeletonRegion label="در حال بارگذاری مقاله">
+    <article className="help-article" aria-hidden="true">
+      <Skeleton style={{ width: "min(80%, 42rem)", height: "2.5rem", marginBlockEnd: "0.9rem" }} />
+      <Skeleton style={{ width: "9rem", height: "1rem", marginBlockEnd: "0.9rem" }} />
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", marginBlockEnd: "1.4rem" }}>
+        {[7, 9, 8].map((width, index) => <Skeleton key={index} style={{ width: `${width}rem`, height: "1.7rem", borderRadius: "0.35rem" }} />)}
+      </div>
+      <div style={{ display: "grid", gap: "0.75rem" }}>
+        {[100, 96, 90, 100, 82, 58].map((width, index) => <Skeleton key={index} style={{ width: `${width}%`, height: "1rem" }} />)}
+      </div>
+    </article>
+  </SkeletonRegion>;
+}
+
 const MONTHS = ["فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور", "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند"];
 interface ArchiveMonth { month: string; count: number }
 const monthLabel = (key: string) => `${MONTHS[Number(key.slice(5)) - 1] ?? ""} ${Number(key.slice(0, 4)).toLocaleString("fa-IR", { useGrouping: false })}`;
@@ -100,7 +151,7 @@ export function HelpHome({ framed }: { framed: boolean }) {
           <button type="submit" aria-label="جستجو"><Icon name="search" size={20}/></button>
         </form>
       </header>
-      {visibleCategories.length > 0 ? (
+      {categories.data === null && !categories.error ? <HelpCategoriesSkeleton/> : visibleCategories.length > 0 ? (
         <nav className="help-categories" aria-label="دسته‌بندی مقاله‌ها">
           <button type="button" className={`help-category${!category ? " is-active" : ""}`} aria-pressed={!category} onClick={() => update({ category: "" })}>همهٔ مقاله‌ها</button>
           {visibleCategories.map((c) => (
@@ -125,15 +176,16 @@ export function HelpHome({ framed }: { framed: boolean }) {
             </div>
           </div>
           {list.error ? <p className="help-error">بارگذاری ناموفق بود. کمی بعد دوباره تلاش کنید.</p> : null}
+          {list.data === null && !list.error ? <HelpListSkeleton/> : null}
           {list.data && list.data.items.length === 0 ? <div className="help-empty" role="status">
             <img src={EMPTY_STATE_ART} alt="" width={240} height={150} />
             <b>{filtered ? "مقاله‌ای با این فیلتر پیدا نشد" : "هنوز مقاله‌ای منتشر نشده است"}</b>
             <span>{filtered ? "فیلتر را بردارید یا عبارت دیگری را امتحان کنید." : "کمی بعد دوباره سر بزنید."}</span>
             {filtered ? <button type="button" onClick={() => setParams({})}><Icon name="refresh" size={18}/>نمایش همهٔ مقاله‌ها</button> : null}
           </div> : null}
-          <div className="help-grid">
-            {(list.data?.items ?? []).map((a) => <ArticleCard key={a.id} article={a} />)}
-          </div>
+          {list.data ? <div className="help-grid">
+            {list.data.items.map((a) => <ArticleCard key={a.id} article={a} />)}
+          </div> : null}
           <Pagination page={Math.min(page, pages)} pages={pages} onChange={(n) => { update({ page: n > 1 ? String(n) : "" }); window.scrollTo({ top: 0 }); }} />
         </section>
       </div>
@@ -152,6 +204,7 @@ export function HelpArticlePage({ framed }: { framed: boolean }) {
     <Shell framed={framed}>
       <p><Link className="help-back-link" to="/help"><Icon name="back" size={18}/>مرکز راهنما</Link></p>
       {error === "notfound" ? <NotFound /> : error ? <p className="help-error">بارگذاری ناموفق بود.</p> : null}
+      {!data && !error ? <HelpArticleSkeleton/> : null}
       {data ? (
         <article className="help-article">
           <h1>{data.title}</h1>
@@ -176,7 +229,9 @@ export function HelpErrorPage({ framed }: { framed: boolean }) {
     <Shell framed={framed}>
       <p><Link className="help-back-link" to="/help"><Icon name="back" size={18}/>مرکز راهنما</Link></p>
       {info.error === "notfound" ? <NotFound /> : null}
-      {info.data ? (
+      {!info.data && !info.error ? <HelpArticleSkeleton/> : null}
+      {info.data && info.data.article_slug && !article.data && !article.error ? <HelpArticleSkeleton/> : null}
+      {info.data && !(info.data.article_slug && !article.data && !article.error) ? (
         <article className="help-article">
           <h1><Code>{info.data.code}</Code> {info.data.title}</h1>
           {article.data?.thumbnail_url ? <img className="article-cover" src={article.data.thumbnail_url} alt={article.data.title} width={1200} height={675} /> : null}

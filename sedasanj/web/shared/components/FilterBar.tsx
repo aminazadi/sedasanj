@@ -183,7 +183,7 @@ export function useFilterBar({ fields, hasActive, onClear, onApply, actions }: F
           >
             <FunnelPlusIcon />
             <span>فیلترها</span>
-            {selectedCount > 0 ? <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center bg-[#4B6E48] px-1 text-xs text-[#F2F0EF]">{selectedCount.toLocaleString("fa-IR")}</span> : null}
+            {selectedCount > 0 ? <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center bg-brand-500 px-1 text-xs text-canvas">{selectedCount.toLocaleString("fa-IR")}</span> : null}
             <ChevronIcon open={menuOpen} />
           </button>
           {menuOpen ? createPortal(
@@ -191,7 +191,7 @@ export function useFilterBar({ fields, hasActive, onClear, onApply, actions }: F
               ref={menuRef}
               role="group"
               aria-label="انتخاب فیلترها"
-              className="fixed z-50 min-w-[13rem] overflow-y-auto border border-[color:var(--line)] bg-[#F2F0EF] py-1 shadow-lg"
+              className="fixed z-50 min-w-[13rem] overflow-y-auto border border-[color:var(--line)] bg-canvas py-1 shadow-lg"
               dir={menuBox?.dir ?? "rtl"}
               style={{ top: menuBox?.top ?? 0, left: menuBox?.left ?? 0, maxHeight: menuBox?.maxHeight, width: "max-content", visibility: menuBox ? "visible" : "hidden" }}
             >
@@ -203,11 +203,11 @@ export function useFilterBar({ fields, hasActive, onClear, onApply, actions }: F
                       type="button"
                       role="switch"
                       aria-checked={checked}
-                      className="flex w-full items-center justify-between gap-4 px-3 py-2 text-start text-sm text-slate-700 hover:bg-white focus-visible:bg-white focus-visible:outline-none"
+                      className="flex w-full items-center justify-between gap-4 px-3 py-2 text-start text-sm text-ink-soft hover:bg-selected focus-visible:bg-selected focus-visible:outline-none"
                       onClick={() => (checked ? removeField(field) : addField(field.id))}
                     >
                       <span>{field.label}</span>
-                      <span dir="ltr" aria-hidden="true" className={`relative inline-block h-5 w-9 shrink-0 transition-colors ${checked ? "bg-[#4B6E48]" : "bg-[#B2AC88]"}`}>
+                      <span dir="ltr" aria-hidden="true" className={`relative inline-block h-5 w-9 shrink-0 transition-colors ${checked ? "bg-brand-500" : "bg-[var(--color-accent)]"}`}>
                         <span className="absolute top-0.5 h-4 w-4 bg-white shadow-sm transition-all" style={{ left: checked ? "1.125rem" : "0.125rem" }} />
                       </span>
                     </button>
@@ -230,7 +230,7 @@ export function useFilterBar({ fields, hasActive, onClear, onApply, actions }: F
           <div className="mb-1 flex items-center justify-between gap-2">
             <label className="label !mb-0 text-xs">{field.label}</label>
             {field.pinned ? null : (
-              <button type="button" className="inline-flex h-6 w-6 items-center justify-center text-[#898989] transition hover:text-red-600" onClick={() => removeField(field)} aria-label={`حذف فیلتر ${field.label}`} title="حذف فیلتر">
+              <button type="button" className="inline-flex h-6 w-6 items-center justify-center text-neutral-400 transition hover:text-red-600" onClick={() => removeField(field)} aria-label={`حذف فیلتر ${field.label}`} title="حذف فیلتر">
                 <TrashIcon />
               </button>
             )}

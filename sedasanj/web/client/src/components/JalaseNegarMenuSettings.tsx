@@ -1,4 +1,5 @@
 import { useState } from "react";
+import ToggleSwitch from "@cbi/web-shared/components/ToggleSwitch";
 import { request } from "../api";
 import { Empty, ErrorBox } from "./Widgets";
 import { useResource } from "@cbi/web-shared/lib/useResource";
@@ -31,15 +32,21 @@ export default function JalaseNegarMenuSettings() {
     <section className="card space-y-4" aria-labelledby="jalase-negar-menu-title">
       <div>
         <h2 id="jalase-negar-menu-title" className="font-bold">منوی جلسه‌نگار</h2>
-        <p className="section-hint">همهٔ دسته‌های جلسه‌نگار؛ هر دسته‌ای که مخفی کنید از گروه «جلسه‌نگار» در منوی کناری حذف می‌شود و اسناد آن پاک نمی‌شوند.</p>
+        <p className="section-hint">هر دسته‌ای که خاموش کنید از گروه «جلسه‌نگار» در منوی کناری حذف می‌شود و اسناد آن پاک نمی‌شوند.</p>
       </div>
       <ErrorBox message={error ?? menu.error ?? null} />
       {!menu.loading && categories.length === 0 ? <Empty>هنوز دسته‌ای برای جلسه‌نگار منتشر نشده است.</Empty> : null}
-      <ul className="space-y-2">
+      <ul className="menu-toggle-grid">
         {categories.map((entry) => (
-          <li key={entry.code} className="card flex items-center justify-between gap-3">
-            <span className={entry.hidden ? "text-slate-500" : undefined}>{entry.label}{entry.hidden ? " (مخفی)" : ""}</span>
-            <button type="button" className="btn-ghost h-9 px-3 py-0 text-xs" disabled={busy === entry.code} onClick={() => toggle(entry.code, !entry.hidden)}>{entry.hidden ? "نمایش دوباره" : "مخفی کردن"}</button>
+          <li key={entry.code} className="menu-toggle-item">
+            <span className={`menu-toggle-label ${entry.hidden ? "is-off" : ""}`}>{entry.label}</span>
+            <ToggleSwitch
+              checked={!entry.hidden}
+              disabled={busy === entry.code}
+              onChange={(checked) => void toggle(entry.code, !checked)}
+              label={`نمایش «${entry.label}» در منو`}
+              labelClassName="sr-only"
+            />
           </li>
         ))}
       </ul>

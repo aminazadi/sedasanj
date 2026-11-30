@@ -2,6 +2,8 @@ import { useTablePageSize, useTableOffset } from "../lib/useTablePagination";
 import { Icon } from "@iconify/react";
 import walletIcon from "@iconify-icons/lucide/wallet";
 import webhookIcon from "@iconify-icons/lucide/webhook";
+import xIcon from "@iconify-icons/lucide/x";
+import lockIcon from "@iconify-icons/lucide/lock";
 import ToggleSwitch from "@cbi/web-shared/components/ToggleSwitch";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -21,6 +23,7 @@ import EditOrganizationUser from "../components/EditOrganizationUser";
 import OperatorExtensionInput from "../components/OperatorExtensionInput";
 import PanelAccessEditor from "../components/PanelAccessEditor";
 import FormDialog from "../components/FormDialog";
+import { EMPTY_STATE_ART } from "../components/pageArt";
 import addUserArt from "../assets/add-user.webp";
 import type {
   AccountInfo,
@@ -390,115 +393,138 @@ export default function Account({ section = "billing" }: { section?: AccountSect
           </> : null}
 
           {section === "integrations" ? <>
-          <div className="card integ-card space-y-4">
-            <div>
-              <h2 className="font-bold">وب‌هوک‌ها</h2>
-              <p className="section-hint">رویدادهای انتخاب‌شده با درخواست امضادار به آدرس‌های زیر ارسال می‌شود.</p>
+          <div className="card integ-card integ-shell">
+            <header className="integ-head">
+              <div className="integ-head-copy">
+                <h2 className="integ-title">وب‌هوک‌ها</h2>
+                <ul className="integ-facts">
+                  <li><Icon icon={webhookIcon} className="h-3.5 w-3.5" aria-hidden="true" />رویدادهای انتخاب‌شده با درخواست امضادار به آدرس‌های زیر ارسال می‌شود.</li>
+                  <li><Icon icon={lockIcon} className="h-3.5 w-3.5" aria-hidden="true" />کلید امضا فقط یک‌بار نمایش داده می‌شود.</li>
+                </ul>
+              </div>
+              <div className="integ-head-actions">
+                <span className={`integ-status ${hooks.length ? "is-online" : "is-idle"}`}>
+                  {hooks.length ? `${hookTotal} وب‌هوک` : "بدون وب‌هوک"}
+                </span>
+              </div>
+            </header>
+            <div className="integ-body">
+              <section className="integ-block">
+                <div className="integ-block-head">
+                  <h3 className="integ-block-title">آدرس‌های ثبت‌شده <span className="integ-block-count">({hookTotal})</span></h3>
+                </div>
+                <div className="integ-block-body">
+                  {hooks.length === 0 ? (
+                    <div className="key-empty">
+                      <img className="panel-empty__art" src={EMPTY_STATE_ART} alt="" aria-hidden="true" />
+                      <strong>هنوز وب‌هوکی ثبت نشده است</strong>
+                      <p>از فرم «وب‌هوک جدید» پایین همین بخش یک آدرس اضافه کنید.</p>
+                    </div>
+                  ) : (
+                    <ul className="key-list">
+                      {hooks.map((hook) => (
+                        <li key={hook.id} className="key-row">
+                          <span className="key-icon" aria-hidden="true"><Icon icon={webhookIcon} className="h-4 w-4" /></span>
+                          <div className="key-body">
+                            <div className="key-head">
+                              <strong className="key-url" dir="ltr">{hook.url}</strong>
+                              <span className={`key-state ${hook.active ? "is-on" : "is-off"}`}>
+                                {hook.active ? "فعال" : hook.disabled_reason === "consecutive_failures" ? "غیرفعال (شکست پیاپی)" : "غیرفعال"}
+                              </span>
+                            </div>
+                            <p className="key-meta">
+                              <span>{hook.events.map((event) => EVENT_LABELS[event] ?? event).join("، ")}</span>
+                            </p>
+                            <div className="key-actions">
+                              <button type="button" className="key-action" onClick={() => void testHook(hook)}>تست</button>
+                              <button type="button" className="key-action" onClick={() => setLogHookId(logHookId === hook.id ? null : hook.id)}>لاگ</button>
+                              <button type="button" className="key-action" onClick={() => void rotateHook(hook)}>چرخش کلید</button>
+                              <button type="button" className="key-action" onClick={() => void toggleHook(hook)}>{hook.active ? "غیرفعال‌سازی" : "فعال‌سازی"}</button>
+                              <button type="button" className="key-action is-danger" onClick={async () => {
+                                await request<void>(`/v1/webhooks/${hook.id}`, { method: "DELETE" });
+                                await reload();
+                              }}>حذف</button>
+                            </div>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {hookNote ? <p className="key-note">{hookNote}</p> : null}
+                  {logHookId ? <WebhookDeliveries webhookId={logHookId} onClose={() => setLogHookId(null)} /> : null}
+                  {hookTotal > limit || hookOffset > 0 ? <Pagination page={Math.floor(hookOffset/limit)+1} hasPrevious={hookOffset>0} hasNext={hookOffset+limit<hookTotal} total={hookTotal} onPrevious={()=>setHookOffset(Math.max(0,hookOffset-limit))} onNext={()=>setHookOffset(hookOffset+limit)}/> : null}
+                </div>
+              </section>
+              <section className="integ-block">
+                <div className="integ-block-head">
+                  <h3 className="integ-block-title">وب‌هوک جدید</h3>
+                </div>
+                <div className="integ-block-body">
+                  <form className="key-form key-form-flat" onSubmit={createHook}>
+                    <label><span className="label">آدرس دریافت‌کننده</span><input className="input" dir="ltr" aria-label="آدرس وب‌هوک" placeholder="https://example.com/hook" value={hookForm.url} onChange={(event) => setHookForm({ ...hookForm, url: event.target.value })} required /></label>
+                    <div className="key-field">
+                      <h4>رویدادها</h4>
+                      <div className="scope-grid">
+                        {EVENTS.map((event) => {
+                          const on = hookForm.events.includes(event);
+                          return (
+                            <div key={event} className={`scope-tile${on ? " is-on" : ""}`}>
+                              <ToggleSwitch
+                                dir="ltr"
+                                checked={on}
+                                onChange={(checked) =>
+                                  setHookForm({
+                                    ...hookForm,
+                                    events: checked ? [...hookForm.events, event] : hookForm.events.filter((item) => item !== event),
+                                  })
+                                }
+                                label={EVENT_LABELS[event] ?? event}
+                              />
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                    <div className="key-form-foot">
+                      <p>{hookForm.events.length === 0 ? "حداقل یک رویداد انتخاب کنید." : `${hookForm.events.length} رویداد انتخاب شده است.`}</p>
+                      <button className="btn" disabled={hookForm.events.length === 0}>افزودن وب‌هوک</button>
+                    </div>
+                  </form>
+                </div>
+              </section>
             </div>
+
             {hookSecret ? (
-              <div className="integ-secret p-3 text-sm">
-                <div className="mb-1 font-medium">کلید امضا (فقط یک بار):</div>
-                <code dir="ltr" className="break-all">
-                  {hookSecret}
-                </code>
-                <div className="mt-1 text-xs text-slate-500">
-                  امضا: sha256=HMAC(secret, «timestamp.body») در هدر X-CBI-Signature
+              <div className="integ-modal" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setHookSecret(null); }}>
+                <div className="integ-modal-card" role="dialog" aria-modal="true" aria-labelledby="hook-secret-title" dir="rtl">
+                  <div className="integ-modal-head">
+                    <div className="integ-modal-copy">
+                      <div className="integ-modal-title-row">
+                        <h2 id="hook-secret-title" className="integ-modal-title">کلید امضای وب‌هوک</h2>
+                      </div>
+                      <p className="integ-modal-sub">این کلید فقط یک‌بار نمایش داده می‌شود؛ اکنون آن را در سامانه مقصد ذخیره کنید.</p>
+                    </div>
+                    <button type="button" className="integ-modal-close" aria-label="بستن" autoFocus onClick={() => setHookSecret(null)}>
+                      <Icon icon={xIcon} className="h-4 w-4" />
+                    </button>
+                  </div>
+                  <div className="integ-modal-body">
+                    <div className="integ-secret-block">
+                      <div>
+                        <p className="pair-label">کلید امضا</p>
+                        <code dir="ltr">{hookSecret}</code>
+                      </div>
+                    </div>
+                    <p className="integ-modal-sub" dir="ltr">X-CBI-Signature: sha256=HMAC(secret, "timestamp.body")</p>
+                    <div className="integ-modal-foot">
+                      <button type="button" className="btn" onClick={() => void navigator.clipboard.writeText(hookSecret)}>کپی کلید</button>
+                      <button type="button" className="btn-ghost integ-modal-done" onClick={() => setHookSecret(null)}>بستن</button>
+                    </div>
+                  </div>
                 </div>
               </div>
             ) : null}
-            {hooks.length === 0 ? (
-              <div className="integ-empty">
-                <span className="integ-empty-icon" aria-hidden="true"><Icon icon={webhookIcon} className="h-5 w-5" /></span>
-                <div><strong>هنوز وب‌هوکی ثبت نشده است</strong><p>از فرم «افزودن وب‌هوک» پایین همین صفحه یک آدرس اضافه کنید.</p></div>
-              </div>
-            ) : <div className="overflow-x-auto"><table className="table">
-              <thead>
-                <tr>
-                  <th>آدرس</th>
-                  <th>رویدادها</th>
-                  <th>وضعیت</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {hooks.map((hook) => (
-                  <tr key={hook.id}>
-                    <td dir="ltr" className="max-w-sm truncate">
-                      {hook.url}
-                    </td>
-                    <td dir="ltr">{hook.events.join(", ")}</td>
-                    <td>{hook.active ? "فعال" : hook.disabled_reason === "consecutive_failures" ? "غیرفعال (شکست پیاپی)" : "غیرفعال"}</td>
-                    <td className="space-x-1 space-x-reverse whitespace-nowrap">
-                      <button className="btn-ghost text-xs" onClick={() => void testHook(hook)}>تست</button>
-                      <button className="btn-ghost text-xs" onClick={() => setLogHookId(logHookId === hook.id ? null : hook.id)}>لاگ</button>
-                      <button className="btn-ghost text-xs" onClick={() => void rotateHook(hook)}>چرخش کلید</button>
-                      <button className="btn-ghost text-xs" onClick={() => void toggleHook(hook)}>{hook.active ? "غیرفعال‌سازی" : "فعال‌سازی"}</button>
-                      <button
-                        className="btn-danger"
-                        onClick={async () => {
-                          await request<void>(`/v1/webhooks/${hook.id}`, { method: "DELETE" });
-                          await reload();
-                        }}
-                      >
-                        حذف
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table></div>}
-            {hookNote ? <div className="mb-2 text-sm text-slate-600">{hookNote}</div> : null}
-            {logHookId ? <WebhookDeliveries webhookId={logHookId} onClose={() => setLogHookId(null)} /> : null}
-            {hookTotal > limit || hookOffset > 0 ? <Pagination page={Math.floor(hookOffset/limit)+1} hasPrevious={hookOffset>0} hasNext={hookOffset+limit<hookTotal} total={hookTotal} onPrevious={()=>setHookOffset(Math.max(0,hookOffset-limit))} onNext={()=>setHookOffset(hookOffset+limit)}/> : null}
           </div>
-          <form className="key-form" onSubmit={createHook}>
-            <h3 className="key-form-title">افزودن وب‌هوک</h3>
-            <section className="key-step">
-              <span className="key-step-n" aria-hidden="true">1</span>
-              <div className="key-step-body">
-                <h4>آدرس دریافت‌کننده</h4>
-                <input
-                  className="input"
-                  dir="ltr"
-                  aria-label="آدرس وب‌هوک"
-                  placeholder="https://example.com/hook"
-                  value={hookForm.url}
-                  onChange={(event) => setHookForm({ ...hookForm, url: event.target.value })}
-                  required
-                />
-              </div>
-            </section>
-            <section className="key-step">
-              <span className="key-step-n" aria-hidden="true">2</span>
-              <div className="key-step-body">
-                <h4>رویدادها</h4>
-                <div className="scope-grid">
-                  {EVENTS.map((event) => {
-                    const on = hookForm.events.includes(event);
-                    return (
-                      <div key={event} className={`scope-tile${on ? " is-on" : ""}`}>
-                        <ToggleSwitch
-                          dir="ltr"
-                          checked={on}
-                          onChange={(checked) =>
-                            setHookForm({
-                              ...hookForm,
-                              events: checked ? [...hookForm.events, event] : hookForm.events.filter((item) => item !== event),
-                            })
-                          }
-                          label={EVENT_LABELS[event] ?? event}
-                        />
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </section>
-            <div className="key-form-foot">
-              <p>{hookForm.events.length === 0 ? "حداقل یک رویداد انتخاب کنید." : `${hookForm.events.length} رویداد انتخاب شده است.`}</p>
-              <button className="btn" disabled={hookForm.events.length === 0}>افزودن وب‌هوک</button>
-            </div>
-          </form>
           </> : null}
 
         </>

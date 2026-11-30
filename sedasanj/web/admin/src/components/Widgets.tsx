@@ -105,7 +105,7 @@ export function Pagination({
   const page = Math.floor(offset / limit) + 1;
   const pages = Math.max(1, Math.ceil(total / limit));
   return (
-    <nav className="mt-3 flex flex-wrap items-center justify-between gap-3" aria-label="صفحه‌بندی">
+    <nav className="table-pager mt-3 flex flex-wrap items-center justify-between gap-3" aria-label="صفحه‌بندی">
       <PageSizeSelect value={pageSize} onChange={setPageSize} />
       <span className="text-xs text-slate-500">
         صفحه {fmt.int(page)} از {fmt.int(pages)} · {fmt.int(total)} مورد

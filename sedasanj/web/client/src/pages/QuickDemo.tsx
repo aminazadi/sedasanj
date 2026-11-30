@@ -110,7 +110,7 @@ export default function QuickDemo() {
     await navigator.clipboard.writeText(value);
   }
   const pageClass = "quick-demo-auth-page relative flex min-h-screen items-center justify-center overflow-hidden bg-slate-50 px-4 py-8";
-  const pageStyle = { backgroundImage: "radial-gradient(circle, rgb(75 110 72 / 0.18) 0 1px, transparent 1.15px)", backgroundPosition: "0 0", backgroundSize: "8px 8px" } as const;
+  const pageStyle = { backgroundImage: "radial-gradient(circle, rgb(var(--color-primary-rgb) / calc(0.18 * var(--pattern-opacity))) 0 1px, transparent 1.15px)", backgroundPosition: "0 0", backgroundSize: "8px 8px" } as const;
   if (!session) return <main className={pageClass} dir="rtl" style={pageStyle}>
     <div className="relative w-full max-w-md">
       <div className="mb-5 flex w-full justify-center"><Link to="/" aria-label="صفحه اصلی"><BrandLogo animated className="block w-48 sm:w-56" title="صدا سنج" /></Link></div>

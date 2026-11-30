@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { appendSiteScripts } from "../src/lib/siteScripts.mjs";
+import { readFileSync } from "node:fs";
+import { appendSiteScripts, dropForeignSiteScripts } from "../src/lib/siteScripts.mjs";
 
 function fakeDocument(events, fail = false) {
   const append = placement => script => {
@@ -37,4 +38,19 @@ test("stops loading when scope is no longer active", async () => {
     document: fakeDocument(events), isActive: () => events.length === 0, reportFailure() {},
   });
   assert.equal(events.length, 1);
+});
+
+test("drops only the tags of another scope when the scope switches", () => {
+  const nodes = ["public", "customer", "public"].map(scope => {
+    const node = { scope, removed: false, getAttribute: () => scope, remove() { this.removed = true; } };
+    return node;
+  });
+  dropForeignSiteScripts({ querySelectorAll: () => nodes }, "customer");
+  assert.deepEqual(nodes.map(node => [node.scope, node.removed]), [["public", true], ["customer", false], ["public", true]]);
+});
+
+test("the scope switch never reloads the document", () => {
+  const source = readFileSync(new URL("../src/components/SiteScripts.tsx", import.meta.url), "utf8");
+  assert.equal(source.includes("location.reload"), false);
+  assert.ok(source.includes("dropForeignSiteScripts"));
 });

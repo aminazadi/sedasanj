@@ -51,7 +51,7 @@ test("integrations page keeps its guided structure", () => {
   assert.match(keys, /key-form-foot/);
   assert.match(keys, /scope-grid/);
   assert.match(keys, /keys\.length === 0/);
-  assert.match(pairing, /pair-steps/);
+  assert.match(pairing, /pair-modal/);
   assert.match(pairing, /device-list/);
 });
 

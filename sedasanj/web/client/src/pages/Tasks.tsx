@@ -110,7 +110,7 @@ export default function Tasks() {
   return <div className="space-y-4">
     <PageHeader title="کارهای قابل پیگیری" description="مدیریت کارهای تماس، مسئول‌ها و روند پیگیری" actions={<div className="flex flex-wrap items-center justify-end gap-3">{canEdit ? <button type="button" className="btn" onClick={() => setCreating(true)}>ثبت کار جدید</button> : null}</div>} />
     {creating ? <TaskCreateDialog onCancel={() => setCreating(false)} onCreated={(task) => { setCreating(false); change({ task: task.id, history_offset: "" }, false); setRevision((v) => v + 1); }} /> : null}
-    <nav className="panel-tabs grid-cols-2 sm:grid-cols-5" aria-label="صف کارها">{VIEWS.map((item) => <button key={item.id} type="button" aria-current={view === item.id ? "page" : undefined} onClick={() => change({ view: item.id })} className="panel-tab"><span className="block text-lg font-light">{page ? fmt.int(page.counts[item.id] ?? 0) : "—"}</span><span className="text-sm">{item.label}</span></button>)}</nav>
+    <nav className="panel-tabs" aria-label="صف کارها">{VIEWS.map((item) => <button key={item.id} type="button" aria-current={view === item.id ? "page" : undefined} onClick={() => change({ view: item.id })} className="panel-tab"><span className="panel-tab-count">{page ? fmt.int(page.counts[item.id] ?? 0) : "—"}</span><span className="panel-tab-label">{item.label}</span></button>)}</nav>
     <div className="tasks-toolbar">
       <label className="tasks-search"><span className="sr-only">جست‌وجو در کارها</span><input className="input" type="search" placeholder="جست‌وجوی عنوان، توضیحات یا شماره تماس" maxLength={200} value={search} onChange={(e) => setSearch(e.target.value)} /></label>
       {filterBar.toolbar}

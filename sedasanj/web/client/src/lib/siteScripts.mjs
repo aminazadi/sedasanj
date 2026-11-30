@@ -1,3 +1,10 @@
+/** Remove the tags of every other scope so a scope switch (login/logout) never doubles a script. */
+export function dropForeignSiteScripts(document, scope) {
+  document.querySelectorAll("script[data-site-script-scope]").forEach(node => {
+    if (node.getAttribute("data-site-script-scope") !== scope) node.remove();
+  });
+}
+
 /** Execute trusted script descriptors without eval or inline-CSP exemptions. */
 export async function appendSiteScripts(manifest, scope, { document, isActive, reportFailure, timeout = 10000 }) {
   for (const placement of ["head", "body"]) {

@@ -85,7 +85,7 @@ export function Pagination({
 }) {
   const [pageSize, setPageSize] = useTablePageSize();
   return (
-    <nav className="mt-3 flex flex-wrap items-center justify-between gap-3" aria-label="صفحه‌بندی">
+    <nav className="table-pager mt-3 flex flex-wrap items-center justify-between gap-3" aria-label="صفحه‌بندی">
       <PageSizeSelect value={pageSize} onChange={setPageSize} />
       <span className="text-xs text-slate-500">صفحه {fmt.int(page)}{typeof total === "number" ? ` · ${fmt.int(total)} مورد` : ""}</span>
       <div className="flex gap-2">
