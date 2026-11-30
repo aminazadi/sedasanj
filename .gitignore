@@ -1,6 +1,9 @@
 .DS_Store
 asterisk-module-*.zip
 
+# Local agent tool state (opencode session logs), never part of the project.
+.opencode/
+
 # Generated Issabel releases and shared runtime binaries.
 deliverables/recuploader-*.tgz
 module-engine/bin/7zip/7zzs-*
