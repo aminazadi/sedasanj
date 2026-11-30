@@ -19,6 +19,13 @@ test("every item paints itself from that one decision and marks it for assistive
   assert.match(layout, /aria-current=\{isActive \? "page" : undefined\}/);
 });
 
+test("the highlight pill re-measures when the winning item changes", () => {
+  // The category list arrives after the first render and the categories share /meetings, so a
+  // pathname-only dependency leaves the pill on whichever item was active when the page loaded.
+  assert.match(layout, /\}, \[activeTarget, collapsed, openGroups\]\);/);
+  assert.doesNotMatch(layout, /\}, \[location\.pathname, collapsed, openGroups\]\);/);
+});
+
 test("the sidebar and the meetings page read the one shared category list", () => {
   assert.match(layout, /useJalaseMenu\(meetingsAccess \? session\?\.tenantId : null\)/);
   assert.match(meetings, /useJalaseMenu\(session\?\.tenantId\)/);
