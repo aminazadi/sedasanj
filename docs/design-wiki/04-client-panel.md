@@ -31,7 +31,7 @@
 | گزارش و ارزیابی | `pages/ScheduledReports.tsx`، `pages/ScheduledReportDetail.tsx`، `pages/OperatorScores.tsx`، `components/ScheduledReportDocument.tsx` |
 | حساب | `pages/Profile.tsx`، `pages/Account.tsx`، `pages/Checkout.tsx`، `pages/ChangePlan.tsx`، `pages/PaymentResult.tsx`، `components/SubscriptionPanel.tsx`، `components/CreditTopUp.tsx` |
 | تنظیمات | `pages/AccountSettings.tsx`، `components/ScoreRubricSettings.tsx`، `components/AiInstructionsPanel.tsx`، `pages/KpiSettings.tsx`، `components/EditOrganizationUser.tsx`، `components/PanelAccessEditor.tsx`، `components/ApiKeyManager.tsx`، `components/WebhookDeliveries.tsx`، `pages/OrganizationData.tsx`، `pages/OrganizationDataHistory.tsx` |
-| راه‌اندازی و ماژول | `pages/Install.tsx`، `pages/FreepbxServers.tsx`، `pages/ModuleChangelog.tsx`، `pages/ApiDocs.tsx` |
+| راه‌اندازی و ماژول | `pages/Setup.tsx` (تب‌ها)، `pages/Install.tsx`، `pages/FreepbxServers.tsx`، `pages/ModuleChangelog.tsx`، `pages/ApiDocs.tsx` |
 | اجزای مشترک | `sedasanj/web/shared/components/` (`FilterBar`, `Skeleton`, `ToggleSwitch`, `JalaliDatePicker`, `PageSizeSelect`, `PaginatedTable`, `ReleaseTimeline`)، `components/PageHeader.tsx`، `FormDialog.tsx`، `ConfirmDialog.tsx`، `SearchSelect.tsx`، `OverflowMenu.tsx`، `PanelEmpty.tsx` |
 | مستندات | `sedasanj/docs/`: `table-pagination.md`، `panel-permissions-migration.md`، `minimal-menu.md`، `task-call-selection.md`، `scheduled-report-details.md`، `meeting-document-actions.md`، `call-processing-visibility.md`، `calls-table-refresh.md`، `contacts-phonebook.md`، `extensions.md`، `edit-organization-users.md`، `password-change.md`، `plans-and-subscriptions.md`، `assistant-data-export.md`، `assistant-tool-discovery.md` |
 
@@ -67,10 +67,7 @@
 | حساب و تنظیمات | پروفایل من | `/profile` | `user-round` | — |
 | | اعتبار و اشتراک | `/account` | `wallet` | `operator` |
 | | تنظیمات حساب | `/account-settings` | `settings` | — |
-| | راه‌اندازی | `/install` | `rocket` | `operator` |
-| | سرورهای تلفنی | `/freepbx-servers` | `server` | غیر `org_admin` |
-| | تغییرات نسخه‌ها | `/module-changelog` | `history` | `operator` |
-| | مستندات API | `/api-docs` | `file-text` | — |
+| | راه‌اندازی | `/setup` | `rocket` | تب‌ها بر اساس بخش‌ها |
 
 افزون بر آن، یک آیتم هم با `panel_permissions` فیلتر می‌شود: آیتمی که `canVisitPanel` برایش `false` برگرداند در منو نمی‌آید و گروهی که هیچ آیتمی ندارد کلاً حذف می‌شود. «راهنما»، «درباره ما»، «تماس با ما»، «قوانین»، «حریم خصوصی» و «سیاست لغو» در منو نیستند ولی مسیرشان در پنل کار می‌کند (پیوند از تنظیمات/فوتر).
 
@@ -89,7 +86,7 @@
 
 | مورد | رفتار |
 |---|---|
-| `ModuleUpdateBanner` | ظاهر می‌شود اگر `fleet.outdated > 0`. متن: «نسخهٔ جدید ماژول FreePBX: vX» یا (برای `severity` برابر `security`/`critical`) «به‌روزرسانی مهم ماژول FreePBX: vX» با کادر ۲px کهربایی. زیرمتن: «N سرور از M سرور شما هنوز به‌روز نشده است.» پیوندها: «تغییرات» (`/module-changelog#vX`) و «سرورها» (`/freepbx-servers`). دکمهٔ بستن «✕» فقط برای غیر امنیتی؛ در `localStorage` با کلید `sedasanj.module-update-dismissed` نسخه را به خاطر می‌سپارد. |
+| `ModuleUpdateBanner` | ظاهر می‌شود اگر `fleet.outdated > 0`. متن: «نسخهٔ جدید ماژول FreePBX: vX» یا (برای `severity` برابر `security`/`critical`) «به‌روزرسانی مهم ماژول FreePBX: vX» با کادر ۲px کهربایی. زیرمتن: «N سرور از M سرور شما هنوز به‌روز نشده است.» پیوندها: «تغییرات» (`/setup?tab=releases#vX`) و «سرورها» (`/setup?tab=servers`). دکمهٔ بستن «✕» فقط برای غیر امنیتی؛ در `localStorage` با کلید `sedasanj.module-update-dismissed` نسخه را به خاطر می‌سپارد. |
 | بنر «ارسال تحلیل با تأخیر» | در جزئیات تماس وقتی `recovery_pending`: «ارسال تحلیل با تأخیر روبه‌رو شده است؛ بازیابی خودکار فعال است و نیازی به ثبت تحلیل مجدد نیست.» |
 | `ErrorBox` | نوار قرمز کم‌رنگ `role="alert"` بالای محتوا برای خطای بارگذاری/عملیات. |
 | `Toast` | فقط در خروجی فایل دستیار (`AssistantExportFiles`)؛ دکمهٔ «بستن پیام». |
@@ -142,10 +139,10 @@
 | `users` | مدیریت کاربران و دسترسی‌ها | فقط مدیر | تب `users` |
 | `integrations` | اتصال‌ها، کلید API و وب‌هوک | — | تب `integrations` |
 | `data` | بک‌آپ، بازیابی و خروجی داده‌ها | فقط مدیر | تب `data`، `/account-settings/data/history` |
-| `setup` | راه‌اندازی | غیر اپراتور | `/install` |
-| `pbx_servers` | سرورهای تلفنی | فقط مدیر | `/freepbx-servers`، بنر ماژول |
-| `releases` | تغییرات نسخه‌ها | غیر اپراتور | `/module-changelog` |
-| `api_docs` | مستندات API | — | `/api-docs` |
+| `setup` | راه‌اندازی | غیر اپراتور | تب `setup` در `/setup` (`/install` ریدایرکت می‌شود) |
+| `pbx_servers` | سرورهای تلفنی | فقط مدیر | تب `servers` در `/setup`، بنر ماژول |
+| `releases` | تغییرات نسخه‌ها | غیر اپراتور | تب `releases` در `/setup` |
+| `api_docs` | مستندات API | — | تب `docs` در `/setup` |
 
 همیشه آزاد (بدون بخش): `/profile`، `/help…`، `/about`، `/contact`، `/terms`، `/privacy`، `/cancellation`. `PanelAccessEditor` متن دارد: «بخش‌های مجاز را انتخاب کنید. پروفایل و راهنما همیشه در دسترس‌اند…»، دکمه‌های «انتخاب همه» و «لغو انتخاب‌ها»، حالت «پیش‌فرض نقش»، و شمارنده «دسترسی سفارشی: N بخش انتخاب شده است.». بخش‌های بالاتر از نقش با «(نیازمند نقش بالاتر)» نشان داده می‌شوند (`assignable=false`).
 
@@ -172,10 +169,7 @@
 | پرداخت/تغییر پلن/نتیجهٔ پرداخت | ✔ | ✖ | ✖ |
 | تنظیمات حساب | ✔ ۶ تب | 👁 فقط تب «اتصال‌ها» (جلسه‌نگار) | 👁 فقط تب «اتصال‌ها» (جلسه‌نگار) |
 | تاریخچهٔ بک‌آپ | ✔ | ✖ | ✖ |
-| راه‌اندازی | ✔ | ✖ | ✔ |
-| سرورهای تلفنی | ✔ | ✖ | ✖ |
-| تغییرات نسخه‌ها | ✔ | ✖ | ✔ |
-| مستندات API | ✔ | ✔ | ✔ |
+| راه‌اندازی `/setup` (تب‌ها بر اساس بخش) | ✔ چهار تب | 👁 فقط تب مستندات | ✔ سه تب بدون سرورها |
 
 ### ۲.۴ ناسازگاری‌های موجود بین منو و API (باید در بازطراحی حل شوند)
 
@@ -641,21 +635,24 @@
 
 ---
 
-### ۴.۱۷ راه‌اندازی — `/install` (`Install.tsx`) — غیراپراتور
+### ۴.۱۷ راه‌اندازی — `/setup` (`Setup.tsx`) — صفحهٔ یکپارچه با چهار تب
 
-**هدف:** درخواست نصب و راهنمای اتصال سرور تلفنی. **دسترسی:** بخش `setup`؛ هدر «راه‌اندازی» / «درخواست نصب، راهنمای اتصال سرور تلفنی و آزمون اتصال عامل». بخش‌ها:
-1. **«درخواست نصب و استقرار»** — «نصب اولیه عادی یک‌بار رایگان است؛ نصب مجدد ۳ میلیون و نصب اختصاصی ۲۰ میلیون تومان است.» فیلدها: «نوع درخواست» (`initial` نصب اولیه رایگان · `reinstall` نصب مجدد عادی · `dedicated` نصب اختصاصی)، «نوع PBX»، «نسخه PBX»، «تعداد داخلی» (≥۱)، «روش اتصال»، «نام و تماس مسئول فنی»، «زمان ترجیحی نصب» (شمسی با ساعت)، «توضیحات غیرمحرمانه»؛ «ثبت درخواست» (`Idempotency-Key`). جدول «نوع · PBX · وضعیت» (`requested` ثبت‌شده، `paid` پرداخت‌شده، `reviewing` در حال بررسی، `scheduled` زمان‌بندی‌شده، `in_progress` در حال انجام، `completed` انجام‌شده، `canceled` لغوشده) با صفحه‌بندی. پرداخت هزینه: `OrderPaymentPanel` («پرداخت هزینه نصب»).
-2. **«راه‌اندازی امن روی سرور Asterisk»**: مراحل شماره‌دار (ffmpeg و پایتون ۳٫۱۲، ساخت API key با فرمت GZIP یا ZIP، نصب ماژول Seda Sanj و Import Configuration، تب Missed Calls و `cdr.conf`، TOML عامل پایتون، تست)، دکمهٔ «مشاهده مستندات کامل API»، بلاک‌های کد با «کپی» (نمونه فایل Import، dialplan، تنظیمات Python Agent)، جدول «رفتار خطا و بازیابی».
-3. **«آزمون اتصال عامل»**: ورودی «کلید API» + دکمهٔ «آزمون /v1/ingest/health» ← کارت نتیجه (سازمان، اعتبار…) و «بارگذاری مجدد وضعیت حساب». (کلید API به‌صورت راز؛ هرگز ذخیره/لاگ نمی‌شود.)
+**هدف:** نصب، اتصال مرکز تلفن، به‌روزرسانی ماژول و مستندات در یک صفحه. **دسترسی:** صفحه با «هر یک از» بخش‌های `setup`، `pbx_servers`، `releases` و `api_docs` باز می‌شود و هر تب فقط با بخش خودش نمایش داده می‌شود (`SETUP_TABS` در `panelAccess.ts`؛ لینک مستقیم به تب غیرمجاز به اولین تب مجاز برمی‌گردد). مسیرهای قدیمی `/install`، `/freepbx-servers`، `/module-changelog` و `/api-docs` به تب متناظر ریدایرکت می‌شوند (`product` هم منتقل می‌شود). هدر «راه‌اندازی و اتصال» / «درخواست نصب، سرورهای تلفنی، تغییرات نسخه‌ها و مستندات API در یک صفحه»؛ ردیف تب‌ها `panel-tabs` با آیکون و توضیح کوتاه، و انتخاب تب در `?tab=setup|servers|releases|docs`.
 
-### ۴.۱۸ سرورهای تلفنی — `/freepbx-servers` (`FreepbxServers.tsx`) — فقط مدیر
-هدر «سرورهای تلفنی» / «وضعیت سرورهای متصل و نسخهٔ ماژول نصب‌شده روی هر کدام». انتخاب «نوع مرکز تلفن» (`?product=all|freepbx-recuploader|issabel-recuploader`: «همه مرکزهای تلفن»، «FreePBX»، «ایزابل»). کارت «آخرین نسخهٔ منتشرشده» (`vX`، `SeverityBadge`: عادی/توصیه‌شده/مهم/امنیتی، عنوان، «مشاهدهٔ تغییرات»). جدول «سرورهای تلفنی سازمان»: «سرور» (hostname) · «نسخهٔ ماژول» (+ «نسخهٔ vY آماده است» / «به‌روز») · «نوع و نسخه مرکز تلفن» · «سرویس آپلود» (فعال/متوقف/—) · «آخرین ارتباط» · «آخرین به‌روزرسانی» (نشان: «در حال به‌روزرسانی»، «به‌روزرسانی موفق»، «به‌روزرسانی ناموفق»، «بازگردانی به نسخهٔ قبل» + خطا). توضیح: «هر سرور با باز شدن صفحهٔ «Seda Sanj» در پنل مرکز تلفن این‌جا ثبت می‌شود.» خالی «هنوز سروری گزارش نشده است.» به‌روزرسانی از داخل پنل FreePBX است نه این صفحه.
+**تب `setup`** (`Install embedded`): فقط برای دارندگان بخش `setup` و بدون اپراتور.
+1. **«درخواست نصب و استقرار»** (فقط `org_admin`؛ درخواست نصب سمت API نقش `org_admin` می‌خواهد) — «نصب اولیه یک‌بار رایگان است؛ نصب مجدد و نصب اختصاصی پس از ثبت درخواست به‌صورت سفارش قابل پرداخت نمایش داده می‌شود.» فیلدها: «نوع درخواست» (`initial` نصب اولیه — رایگان · `reinstall` نصب مجدد — ۳ میلیون تومان · `dedicated` نصب اختصاصی — ۲۰ میلیون تومان)، «نوع مرکز تلفن» (`FreePBX` · `Issabel` · `Asterisk` خام · `other`)، «نسخهٔ مرکز تلفن»، «تعداد داخلی» (≥۱)، «روش اتصال» (`API Agent` · ماژول FreePBX · ماژول ایزابل · `other`)، «نام و تماس مسئول فنی»، «زمان ترجیحی نصب» (شمسی با ساعت)، «توضیحات غیرمحرمانه»؛ «ثبت درخواست» (`Idempotency-Key`). جدول «نوع · مرکز تلفن · داخلی · وضعیت · تاریخ ثبت» (`requested` ثبت‌شده، `paid` پرداخت‌شده، `reviewing` در حال بررسی، `scheduled` زمان‌بندی‌شده، `in_progress` در حال انجام، `completed` انجام‌شده، `canceled` لغوشده) با صفحه‌بندی. پرداخت هزینه: `OrderPaymentPanel` («پرداخت هزینه نصب»).
+2. **«شروع سریع»** — سه گام شماره‌دار: ساخت کلید ارسال (GZIP/ZIP و دانلود فایل پیکربندی؛ پیوند به تب `integrations`)، نصب ماژول Seda Sanj یا Python Agent با TOML در `/etc/cbi-agent`، آزمون اتصال و تماس آزمایشی.
+3. **«آزمون اتصال عامل»** — ورودی «کلید API» + «آزمون اتصال» (`/v1/ingest/health`) ← کارت نتیجه (سازمان، اعتبار، فرمت، رمز ZIP). (کلید API راز است؛ ذخیره یا لاگ نمی‌شود.)
+4. **«راهنمای تکمیلی»** — دو `<details>` بسته: «مراحل کامل راه‌اندازی روی مرکز تلفن» (همان هفت مرحلهٔ قبلی، شامل `cdr.conf` و تب Missed Calls) و «رفتار عامل در خطا و بازیابی» (جدول 402 / 429 و 5xx / 401، 403، 413، 415، 422 / 200 و 201). نمونه‌های کد FreePBX JSON، dialplan و TOML از این صفحه حذف شده‌اند؛ فایل واقعی در «اتصال‌ها» برای هر کلید ساخته و دانلود می‌شود.
 
-### ۴.۱۹ تغییرات نسخه‌ها — `/module-changelog` (`ModuleChangelog.tsx`) — غیراپراتور
-هدر «تغییرات نسخه‌های ماژول مرکز تلفن». انتخاب نوع (`?product=`: FreePBX / ایزابل). `ReleaseTimeline` از `/v1/module/releases` با HTML پاک‌سازی‌شده (`DOMPurify`). لنگر `#vX.Y.Z`. نشان شدت: عادی، توصیه‌شده، مهم، امنیتی. «منتشرنشده» برای تاریخ خالی.
+### ۴.۱۸ سرورهای تلفنی (VoIP) — تب `servers` (`FreepbxServers embedded`) — فقط مدیر
+انتخاب «نوع مرکز تلفن» (`?product=all|freepbx-recuploader|issabel-recuploader`: «همه مرکزهای تلفن»، «FreePBX»، «ایزابل»). کارت «آخرین نسخهٔ منتشرشده» (`vX`، `SeverityBadge`: عادی/توصیه‌شده/مهم/امنیتی، عنوان، «مشاهدهٔ تغییرات» ← تب `releases` با لنگر نسخه). جدول «سرورهای تلفنی سازمان»: «سرور» (hostname) · «نسخهٔ ماژول» (+ «نسخهٔ vY آماده است» / «به‌روز») · «نوع و نسخه مرکز تلفن» · «سرویس آپلود» (فعال/متوقف/—) · «آخرین ارتباط» · «آخرین به‌روزرسانی» (نشان: «در حال به‌روزرسانی»، «به‌روزرسانی موفق»، «به‌روزرسانی ناموفق»، «بازگردانی به نسخهٔ قبل» + خطا). توضیح: «هر سرور با باز شدن صفحهٔ «Seda Sanj» در پنل مرکز تلفن این‌جا ثبت می‌شود.» خالی «هنوز سروری گزارش نشده است.» به‌روزرسانی از داخل پنل FreePBX است نه این صفحه.
 
-### ۴.۲۰ مستندات API — `/api-docs` (`ApiDocs.tsx`)
-هدر «مستندات API مشتری». یک `iframe` با `src="/v1/docs/customer"` (ارتفاع `calc(100vh − 14rem)`، حداقل ۷۲۰px). (جدید: سربرگ چسبان با لینک «کلید API بسازید» ← تب اتصال‌ها.)
+### ۴.۱۹ تغییرات نسخه‌ها — تب `releases` (`ModuleChangelog embedded`) — غیراپراتور
+انتخاب نوع (`?product=`: FreePBX / ایزابل) با حفظ تب در آدرس. `ReleaseTimeline` از `/v1/module/releases` با HTML پاک‌سازی‌شده (`DOMPurify`). لنگر `#vX.Y.Z` (لینک تب سرورها پس از بارگذاری به همان نسخه اسکرول می‌کند). نشان شدت: عادی، توصیه‌شده، مهم، امنیتی. «منتشرنشده» برای تاریخ خالی.
+
+### ۴.۲۰ مستندات API — تب `docs` (`ApiDocs embedded`)
+یک `iframe` با `src="/v1/docs/customer"` (ارتفاع `calc(100vh − 19rem)`، حداقل ۵۲۰px). (جدید: سربرگ چسبان با لینک «کلید API بسازید» ← تب اتصال‌ها.)
 
 ### ۴.۲۱ صفحه‌های درون‌پنلی عمومی و «تست سریع»
 - `/help`، `/help/:slug`، `/help/errors/:code` (`framed={false}` داخل `Layout`)، `/about`، `/contact`، `/terms`، `/privacy`، `/cancellation`: همان صفحه‌های عمومی (`03`) در قاب پنل؛ برای همهٔ نقش‌ها آزادند. لینک‌های «راهنما» از خطاها (مثل `asr_no_speech`) به `/help/errors/:code` می‌روند.

@@ -554,7 +554,7 @@
 - هر صفحه **یک** `h1` دارد؛ کلیدواژهٔ اصلی در `title`، `description` و `h1` همان صفحه و بین صفحات تکراری نباشد. `title` ۲۰–۷۵ نویسه؛ `description` ۱۰۰–۲۰۰.
 - دامنهٔ کانونی از `SITE_URL` (پیش‌فرض `https://sedasanj.ir`). OG: تصویر `/og-image.webp` (۱۲۰۰×۶۳۰)، `locale=fa_IR`، `lang=fa-IR`. لوگوی JSON-LD `/logo.webp`.
 - JSON-LD: `Organization` + `WebSite` (+ `SoftwareApplication` در خانه) + `BreadcrumbList` برای غیرخانه؛ نوع صفحه: خانه `WebPage`، درباره `AboutPage`، تماس `ContactPage`، راهنما `CollectionPage`، مقاله `Article`.
-- ایندکس: `/`، `/about`، `/contact`، `/help`، `/quick-demo`، `/signup`، `/terms`، `/privacy`، `/cancellation` و مقالات؛ **`/login` noindex**؛ مسیرهای پنل (`/calls`, `/contacts`, `/checkout`, `/payment-result`, `/account`, `/install`, `/api-docs`, `/demo`, …) `noindex` و `Disallow` در `robots.txt`.
+- ایندکس: `/`، `/about`، `/contact`، `/help`، `/quick-demo`، `/signup`، `/terms`، `/privacy`، `/cancellation` و مقالات؛ **`/login` noindex**؛ مسیرهای پنل (`/calls`, `/contacts`, `/checkout`, `/payment-result`, `/account`, `/setup`, `/demo`, …) `noindex` و `Disallow` در `robots.txt`.
 - مسیر جدید خصوصی → `PRIVATE_PATHS`؛ مسیر عمومی جدید → `SEO_ROUTES` + `lastmod` (`docs/seo.md`). `/sitemap.xml` زنده شامل مقالات منتشرشده است؛ ریدایرکت ۳۰۱ اسلش آخر.
 - بدون ادعای آماری بی‌منبع در `description`.
 
