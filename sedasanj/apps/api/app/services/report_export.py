@@ -163,3 +163,36 @@ def text(*, title: str, window: str, content: str, panel_url: str) -> str:
     body = _flatten(SyntaxTreeNode(MARKDOWN.parse(document_pdf.without_title(content, title))))
     tail = f"\n\nمتن کامل در پنل: {panel_url}"
     return f"{title}\n{window}\n\n{body.strip()}{tail}"
+
+
+def failure_digest(
+    *,
+    title: str,
+    window: str,
+    error_code: str | None,
+    error_detail: str | None,
+    panel_url: str,
+    missing: list[str],
+) -> str:
+    """One report's fate, in the chat-sized form. A failure is one message, not one per recipient.
+
+    Two things it must never do: repeat itself per chat (five recipients, five identical lines),
+    and leave a recipient guessing what to do. So it names the window, the code an operator will
+    search for, the sentence already written for that code, one action, and the panel link — and
+    when the report itself succeeded but some channels were gone, it says that instead of claiming
+    a failure that did not happen.
+    """
+    lines = [title, window, ""]
+    if error_code is not None:
+        lines.append(f"گزارش ساخته نشد: {error_detail or 'ساخت گزارش ناموفق بود.'}")
+        lines.append(f"کد خطا: {error_code}")
+        action = "در پنل، گزارش را دوباره اجرا کنید یا تنظیمات هوش مصنوعی را بررسی کنید."
+    else:
+        lines.append("گزارش ساخته شد، اما به بخشی از مقصدها نرسید.")
+        action = "در پنل، فهرست گفتگوهای متصل را بررسی کنید و مقصدهای ازکارافتاده را حذف کنید."
+    if missing:
+        names = "، ".join(missing[:5])
+        more = f" و {len(missing) - 5} مقصد دیگر" if len(missing) > 5 else ""
+        lines.append(f"مقصد ناموجود: {names}{more}")
+    lines += ["", action, "", f"گزارش در پنل: {panel_url}"]
+    return "\n".join(lines)

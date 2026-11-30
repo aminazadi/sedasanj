@@ -26,6 +26,7 @@ it. A recipient with no linked chat becomes `skipped`, never a failed run.
 from __future__ import annotations
 
 import logging
+import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
@@ -37,6 +38,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.db import session_scope
+from app.metrics import messenger_delivery_seconds, messenger_delivery_total
 from app.models import (
     MessengerChatLink,
     ScheduledReport,
@@ -46,9 +48,11 @@ from app.models import (
 )
 from app.services import document_pdf, outbox, queue, report_export
 from app.services.call_export import TEHRAN, to_jalali
+from app.services.messenger import health as messenger_health
 from app.services.messenger import ingress as messenger_ingress
 from app.services.messenger.base import SEND_OK, code_for
 from app.services.report_delivery_config import DeliveryConfig
+from app.services.storage import get_storage
 
 logger = logging.getLogger(__name__)
 
@@ -157,6 +161,8 @@ async def _stage(session: AsyncSession, run: ScheduledReportRun, outcome: str) -
     # on one group, or a chat and a role covering it) produce one row: the unique index would
     # reject the second insert anyway, so dedupe here and keep the first label.
     destinations: dict[tuple[str, str], dict[str, Any]] = {}
+    # The channels whose chat no longer resolves to a live link. Reported once, in the digest.
+    missing: list[str] = []
 
     def add(link: MessengerChatLink, label: str | None) -> None:
         destinations.setdefault(
@@ -188,8 +194,11 @@ async def _stage(session: AsyncSession, run: ScheduledReportRun, outcome: str) -
                 },
             )
     labels = {c.link_id: c.label for c in config.channels if c.kind == "link"}
-    for link in await _link_rows(session, run.tenant_id, named):
+    live = await _link_rows(session, run.tenant_id, named)
+    for link in live:
         add(link, labels.get(link.id) or link.title)
+    live_ids = {link.id for link in live}
+    missing = [labels.get(link_id) or str(link_id) for link_id in named if link_id not in live_ids]
 
     staged = 0
     added: list[ScheduledReportDelivery] = []
@@ -215,6 +224,86 @@ async def _stage(session: AsyncSession, run: ScheduledReportRun, outcome: str) -
             payload={"tenant_id": str(run.tenant_id), "delivery_id": str(row.id)},
             available_at=row.next_attempt_at,
         )
+
+    # The digest is for the outcome the admin is not otherwise told about: a successful report that
+    # arrived does not need a second message announcing itself, and a channel that lost its link
+    # cannot be told anything at all. A *failed* run is the case that needs it — the report exists
+    # nowhere — so it goes to every channel that still resolves, whoever is left.
+    if outcome != "success" and config.digest_on_failure:
+        await _stage_digest(session, run=run, destinations=destinations, missing=missing)
+    return staged
+
+
+async def _stage_digest(
+    session: AsyncSession,
+    *,
+    run: ScheduledReportRun,
+    destinations: dict[tuple[str, str], dict[str, Any]],
+    missing: list[str],
+) -> int:
+    """One report row per (platform, chat), through the same rows and the same retry loop.
+
+    Where to put it had to be one of two things: a new table, or this ledger with a format a run
+    never stages otherwise. The ledger already owns the send, the retry and the attempt budget, so
+    the digest borrows them with `format='text'` — a value no saved config can contain, which is
+    what keeps it from colliding with a real delivery in the unique index.
+    """
+    if not destinations:
+        return 0
+    zone = _zone(run.timezone)
+    body = report_export.failure_digest(
+        title=run.title or run.name,
+        window=_window(zone, run),
+        error_code=run.error_code,
+        error_detail=run.error_detail,
+        panel_url=_panel_url(run),
+        missing=missing,
+    )
+    by_platform: dict[str, list[tuple[str, dict[str, Any]]]] = {}
+    for (platform_name, chat_id), destination in destinations.items():
+        by_platform.setdefault(platform_name, []).append((chat_id, destination))
+    staged = 0
+    for platform_name, chats in by_platform.items():
+        key = _cache_key(run.tenant_id, run.id, f"digest-{platform_name}")
+        try:
+            await get_storage().put(key, body.encode("utf-8"), "text/plain; charset=utf-8")
+        except Exception:  # noqa: BLE001 - the digest is a courtesy; it must not fail staging
+            logger.warning(
+                "failure digest could not be stored",
+                extra={"extra_fields": {"run_id": str(run.id), "platform": platform_name}},
+            )
+            continue
+        for chat_id, destination in chats:
+            digest = dict(destination, kind="digest")
+            row = await _insert_delivery(
+                session,
+                run=run,
+                destination=digest,
+                platform_name=platform_name,
+                chat_id=chat_id,
+                fmt="markdown",
+            )
+            if row is None:
+                continue
+            staged += 1
+            await outbox.stage(
+                session,
+                tenant_id=run.tenant_id,
+                queue_name=queue.QUEUE_NOTIFY,
+                function_name=queue.JOB_REPORT_DELIVERY,
+                payload={"tenant_id": str(run.tenant_id), "delivery_id": str(row.id)},
+                available_at=row.next_attempt_at,
+            )
+    logger.info(
+        "failure digest staged",
+        extra={
+            "extra_fields": {
+                "run_id": str(run.id),
+                "digests": staged,
+                "missing_channels": len(missing),
+            }
+        },
+    )
     return staged
 
 
@@ -277,6 +366,32 @@ async def stage_retry(
         available_at=row.next_attempt_at,
     )
     return True
+
+
+async def refresh_pending_gauge() -> dict[str, int]:
+    """Set `cbi_messenger_pending` per platform from one grouped count. Called by the sweep.
+
+    A gauge rather than a counter because what an operator needs to know is how many rows are
+    waiting *now*; a counter would drift the moment a worker died mid-send.
+    """
+    from app.metrics import messenger_pending
+
+    async with session_scope(None, staff=True) as session:
+        rows = await session.execute(
+            text(
+                "SELECT platform, count(*) FROM scheduled_report_deliveries "
+                "WHERE status IN ('pending','sending') GROUP BY platform"
+            )
+        )
+        counts = {str(platform): int(total) for platform, total in rows.all()}
+    for platform, total in counts.items():
+        messenger_pending.labels(platform=platform).set(total)
+    # A platform with nothing waiting must go back to zero; a set() only on the rows that exist
+    # would leave the last non-zero value frozen forever.
+    for platform in ("telegram", "bale", "rubika", "soroush"):
+        if platform not in counts:
+            messenger_pending.labels(platform=platform).set(0)
+    return counts
 
 
 async def due_delivery_ids(limit: int = 50) -> list[tuple[UUID, UUID]]:
@@ -349,11 +464,23 @@ def _panel_url(run: ScheduledReportRun) -> str:
 
 async def _deliver_one(row: ScheduledReportDelivery, run: ScheduledReportRun) -> None:
     """Send one row and write the outcome back. Never raises: the row's status is the record."""
+    started = time.monotonic()
     payload = (row.destination or {}).get("control_link_id")
     control_link_id = UUID(str(payload)) if payload else None
     target = await messenger_ingress.open_chat_by_link(control_link_id) if control_link_id else None
+    bot_id = target.bot.id if target is not None else None
     if target is None:
         outcome = (False, "messenger_not_linked")
+    elif (row.destination or {}).get("kind") == "digest":
+        try:
+            digest_key = _cache_key(run.tenant_id, run.id, f"digest-{row.platform}")
+            body = (await get_storage().get(digest_key)).decode("utf-8")
+        except Exception:  # noqa: BLE001 - a digest whose text is gone is a failed send
+            outcome = (False, "messenger_send_failed")
+        else:
+            parts = messenger_ingress.chunk_for(target, body)
+            sent, reason = await messenger_ingress.deliver(target, parts)
+            outcome = (sent, SEND_OK if sent else reason)
     elif row.format == "markdown":
         zone = _zone(run.timezone)
         text_body = report_export.text(
@@ -394,8 +521,19 @@ async def _deliver_one(row: ScheduledReportDelivery, run: ScheduledReportRun) ->
             row.provider_message_id = result.message_id
             row.file_id = result.file_id
     sent, reason = outcome
+    kind = (
+        "text"
+        if row.format == "markdown" or (row.destination or {}).get("kind") == "digest"
+        else "document"
+    )
+    messenger_delivery_seconds.labels(platform=row.platform, kind=kind).observe(
+        time.monotonic() - started
+    )
     now = datetime.now(UTC)
     if sent:
+        messenger_delivery_total.labels(
+            platform=row.platform, format=row.format, result="sent"
+        ).inc()
         row.status, row.sent_at, row.error_code, row.error_detail = (
             "sent",
             now,
@@ -403,12 +541,22 @@ async def _deliver_one(row: ScheduledReportDelivery, run: ScheduledReportRun) ->
             None,
         )
         row.next_attempt_at = None
-        return
-    row.error_code = _code(reason)
-    row.error_detail = _detail(row.error_code)
-    if row.error_code in TERMINAL_CODES:
-        row.status = "failed"
-        row.next_attempt_at = None
+    else:
+        row.error_code = _code(reason)
+        row.error_detail = _detail(row.error_code)
+        messenger_delivery_total.labels(
+            platform=row.platform, format=row.format, result=row.error_code
+        ).inc()
+        if row.error_code in TERMINAL_CODES:
+            row.status = "failed"
+            row.next_attempt_at = None
+    # Only a real send has a bot to judge; `messenger_not_linked` says nothing about the token. The
+    # call opens its own control session, so it happens after this row's outcome is decided and can
+    # only ever cost a log line if it fails.
+    if bot_id is not None:
+        await messenger_health.record_send(
+            platform=row.platform, bot_id=bot_id, ok=sent, reason=reason
+        )
 
 
 def _code(reason: str) -> str:

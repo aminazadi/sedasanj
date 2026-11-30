@@ -20,7 +20,12 @@ from app.config import Settings, get_settings
 from app.db import control_session_scope, dispose_engine, resolve_tenant_for_call, session_scope
 from app.deps import Principal
 from app.logging import configure_logging, log_context
-from app.metrics import assistant_socket_run_seconds, llm_json_failures_total, start_metrics_server
+from app.metrics import (
+    assistant_socket_run_seconds,
+    llm_json_failures_total,
+    messenger_assistant_turns_total,
+    start_metrics_server,
+)
 from app.models import (
     AnalysisRun,
     AssistantRun,
@@ -988,12 +993,14 @@ async def run_messenger_assistant(ctx: dict[str, Any], payload: dict[str, Any]) 
         # Unlinked or the bot was disabled between the webhook and now. Settling the row marks it so
         # the pruner keeps it for the retention window and no one retries the turn.
         await messenger_ingress.settle(ledger_id, "ignored")
+        messenger_assistant_turns_total.labels(platform=platform_name, result="unlinked").inc()
         return "unlinked"
 
     async with session_scope(tenant_id) as session:
         user = await session.get(User, user_id)
         if user is None or user.tenant_id != tenant_id:
             await messenger_ingress.settle(ledger_id, "ignored")
+            messenger_assistant_turns_total.labels(platform=platform_name, result="unlinked").inc()
             return "unlinked"
         principal = Principal(
             kind="user",
@@ -1022,6 +1029,9 @@ async def run_messenger_assistant(ctx: dict[str, Any], payload: dict[str, Any]) 
             max_chars=target.capabilities.summary_text_chars,
         )
     sent, reason = await messenger_ingress.deliver(target, turn.parts, turn.files)
+    messenger_assistant_turns_total.labels(
+        platform=platform_name, result=turn.status if sent else "failed"
+    ).inc()
     await messenger_ingress.settle(ledger_id, turn.status if sent else "failed")
     if not sent:
         logger.warning(

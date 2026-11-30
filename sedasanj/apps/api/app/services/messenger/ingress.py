@@ -46,6 +46,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import control_session_scope, session_scope
 from app.errors import ApiError
+from app.metrics import messenger_updates_total
 from app.models import MessengerBot, MessengerLink, MessengerUpdate, Tenant
 from app.security import constant_time_equals
 from app.services import audit, outbox, queue
@@ -253,12 +254,16 @@ async def _send_once(adapter: Any, chat_id: str, text: str) -> tuple[bool, str]:
     return result.ok, result.reason
 
 
-async def send_reply(platform: str, token: str, chat_id: str, text: str) -> bool:
+async def send_reply(platform: str, token: str, chat_id: str, text: str) -> tuple[bool, str]:
     """Send one plain-text reply. A failure is logged and swallowed: the platform already got its
-    200, and a reply that did not arrive must not become a redelivered update."""
+    200, and a reply that did not arrive must not become a redelivered update.
+
+    The reason is returned alongside the outcome because the caller books it against the bot's
+    token: a reply the platform rejected as unauthorized is the same signal as a failed delivery.
+    """
     adapter = registry.build_bot(platform, token)
     if adapter is None:
-        return False
+        return False, "messenger_platform_unsupported"
     sent, reason = await _send_once(adapter, chat_id, text)
     if not sent:
         logger.warning(
@@ -272,7 +277,7 @@ async def send_reply(platform: str, token: str, chat_id: str, text: str) -> bool
                 }
             },
         )
-    return sent
+    return sent, reason
 
 
 async def _tenant_name(tenant_id: UUID) -> str | None:
@@ -455,6 +460,7 @@ async def receive(
 ) -> IngressOutcome:
     """The whole ingress, callable without FastAPI so a test can drive it directly."""
     if registry.get_platform(platform) is None:
+        messenger_updates_total.labels(platform=platform, result="unsupported").inc()
         return IngressOutcome.accepted("ignored")
 
     handled: _Handled | None = None
@@ -474,6 +480,7 @@ async def receive(
                     }
                 },
             )
+            messenger_updates_total.labels(platform=platform, result="unknown_bot").inc()
             return IngressOutcome.accepted("ignored")
 
         if not verify_secret(bot, presented_secret):
@@ -487,6 +494,7 @@ async def receive(
                     }
                 },
             )
+            messenger_updates_total.labels(platform=platform, result="secret_invalid").inc()
             return IngressOutcome(
                 401,
                 {"ok": False, "code": "messenger_webhook_secret_invalid"},
@@ -515,6 +523,7 @@ async def receive(
             tenant_id=bot.tenant_id,
         )
         if ledger_id is None:
+            messenger_updates_total.labels(platform=platform, result="duplicate").inc()
             return IngressOutcome.accepted("duplicate")
 
         handled = await handle_update(control, bot=bot, update=parsed, ledger_id=ledger_id)
@@ -526,7 +535,17 @@ async def receive(
     if handled.pair is not None and bot_ref is not None and parsed is not None:
         await _mirror_after_commit(bot_ref, parsed, handled.pair)
     if handled.reply is not None:
-        await send_reply(platform, token, handled.reply.chat_id, handled.reply.text)
+        sent, reason = await send_reply(platform, token, handled.reply.chat_id, handled.reply.text)
+        if bot_ref is not None:
+            # A reply the platform rejected counts against the token exactly like a failed delivery
+            # row: it is the same `send_text` and the same rejection. A reply that was accepted
+            # clears the streak, which is what makes the three failures "consecutive".
+            from app.services.messenger import health as messenger_health
+
+            await messenger_health.record_send(
+                platform=platform, bot_id=bot_ref.id, ok=sent, reason=reason
+            )
+    messenger_updates_total.labels(platform=platform, result=handled.outcome.status).inc()
     return handled.outcome
 
 

@@ -139,6 +139,40 @@ def start_metrics_server(settings: Settings) -> None:
         logger.warning("could not start worker metrics server: %r", exc)
 
 
+# Messenger. Low cardinality only: a tenant id or a chat id in a label would multiply this series
+# by the customer base, so the platform and the outcome are the whole label set.
+messenger_delivery_total = Counter(
+    "cbi_messenger_delivery_total",
+    "Scheduled report deliveries by platform, format and outcome",
+    ["platform", "format", "result"],
+)
+messenger_delivery_seconds = Histogram(
+    "cbi_messenger_delivery_seconds",
+    "Time from claiming a delivery row to recording its outcome",
+    ["platform", "kind"],
+    buckets=(0.5, 1, 2.5, 5, 10, 20, 30, 60, 120, 300),
+)
+messenger_assistant_turns_total = Counter(
+    "cbi_messenger_assistant_turns_total",
+    "Assistant turns answered over a messenger bot",
+    ["platform", "result"],
+)
+messenger_updates_total = Counter(
+    "cbi_messenger_updates_total",
+    "Inbound webhook updates by platform and outcome",
+    ["platform", "result"],
+)
+# Backed by a cheap index scan over `scheduled_report_deliveries`, so it stays a gauge refreshed by
+# the worker rather than a counter someone has to remember to decrement.
+messenger_pending = Gauge(
+    "cbi_messenger_pending", "Report deliveries still waiting for an attempt", ["platform"]
+)
+messenger_bot_disabled_total = Counter(
+    "cbi_messenger_bot_disabled_total",
+    "Bot tokens disabled automatically after repeated authentication failures",
+    ["platform"],
+)
+
 ai_usage_events_total = Counter(
     "cbi_ai_usage_events_total",
     "AI token-usage events written to the ledger by provider and source",

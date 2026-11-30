@@ -542,6 +542,10 @@ async def report_delivery_cron(ctx: dict[str, Any]) -> str:
     """Pick up rows whose backoff has elapsed: a lost enqueue must not strand a report forever."""
     from app.services import report_delivery
 
+    try:
+        await report_delivery.refresh_pending_gauge()
+    except Exception:  # noqa: BLE001 - a metric must never stall the sweep that sends reports
+        logger.exception("messenger pending gauge refresh failed")
     due = await report_delivery.due_delivery_ids()
     counts: dict[str, int] = {}
     for tenant_id, delivery_id in due:

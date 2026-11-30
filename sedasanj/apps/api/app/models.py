@@ -3588,6 +3588,9 @@ class MessengerBot(Base):
     token_hint: Mapped[str | None] = mapped_column(String(8))
     webhook_secret: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(16), nullable=False, server_default=text("'active'"))
+    # Consecutive token rejections. Shared by the API and both workers, because a per-process count
+    # would mean three failures per process before anything is disabled.
+    auth_failures: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
     created_by: Mapped[UUID | None] = mapped_column(PgUUID(as_uuid=True))
     created_at: Mapped[datetime] = mapped_column(TSTZ, nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(TSTZ, nullable=False, server_default=func.now())

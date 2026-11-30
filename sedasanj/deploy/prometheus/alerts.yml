@@ -283,3 +283,47 @@ groups:
         labels: { severity: warning }
         annotations:
           summary: "Jalase-Negar APK downloads are failing; check MinIO and the published release file"
+
+  - name: messenger
+    rules:
+      - alert: MessengerBotAuthFailures
+        # The software disables a bot itself after three consecutive rejections, so this fires on the
+        # disable, not on every failed send. One alert per bot, and the metric is the counter of
+        # disables, not of failures — a disabled bot stops failing because it stops sending.
+        expr: sum(increase(cbi_messenger_bot_disabled_total[1h])) > 0
+        for: 0m
+        labels: { severity: critical }
+        annotations:
+          summary: "a messenger bot was disabled after repeated token rejections"
+          runbook: "docs/runbook.md#messenger"
+
+      - alert: MessengerDeliveryBacklog
+        # Deliveries are retried 5 x 3^(n-1) minutes and give up after three attempts, so a healthy
+        # bot drains in minutes. Ten minutes of a non-zero gauge means a platform is refusing or a
+        # chat is unreachable in a way the retry loop cannot fix.
+        expr: sum(cbi_messenger_pending) > 10
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value }} report deliveries have been pending for more than 10 minutes"
+          runbook: "docs/runbook.md#messenger"
+
+      - alert: MessengerWebhookSecretFailures
+        # A forged or misdirected webhook. Telegram disables a webhook that keeps returning 401, so
+        # this is a real outage signal rather than background noise.
+        expr: sum(increase(cbi_messenger_updates_total{result="secret_invalid"}[15m])) > 3
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "messenger webhook secret is being rejected; check the registered webhook URL"
+          runbook: "docs/runbook.md#messenger"
+
+      - alert: MessengerAssistantFailures
+        # A turn that failed is a chat someone asked a question in and got nothing back. One is
+        # worth seeing; five in a quarter hour means the assistant path is broken, not a bad question.
+        expr: sum(increase(cbi_messenger_assistant_turns_total{result="failed"}[15m])) > 4
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "messenger assistant turns are failing; provider, quota or a disabled bot"
+          runbook: "docs/runbook.md#messenger"

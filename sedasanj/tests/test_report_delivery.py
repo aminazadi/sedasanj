@@ -106,6 +106,8 @@ def _row(**overrides):
         # hand-off the Rubika retry depends on.
         "file_id": None,
         "provider_message_id": None,
+        # The send path labels its metrics by platform, and health books against `target.bot.id`.
+        "platform": "telegram",
     }
     values.update(overrides)
     return SimpleNamespace(**values)
@@ -224,7 +226,7 @@ def _run():
 def _target():
     return SimpleNamespace(
         link=SimpleNamespace(chat_id="1001", platform="telegram"),
-        bot=SimpleNamespace(platform="telegram", external_id="42"),
+        bot=SimpleNamespace(id=uuid4(), platform="telegram", external_id="42"),
         token="123:token",
         capabilities=SimpleNamespace(summary_text_chars=3800),
     )
@@ -571,3 +573,181 @@ async def test_a_chat_no_longer_linked_stages_nothing(monkeypatch) -> None:
     )
     run = SimpleNamespace(id=uuid4(), tenant_id=uuid4(), report_id=uuid4())
     assert await report_delivery.stage_for_run(session, run, "success") == 0
+
+
+# ------------------------------------------------------------------------------------ the digest
+
+
+class _DigestStorage:
+    """Object storage with no backend: remembers what was written."""
+
+    def __init__(self) -> None:
+        self.objects: dict[str, bytes] = {}
+        self.fail = False
+
+    async def put(self, key, body, content_type="text/plain"):
+        if self.fail:
+            raise RuntimeError("storage went away")
+        self.objects[key] = body
+
+    async def get(self, key):
+        return self.objects[key]
+
+
+@pytest.mark.asyncio
+async def test_a_failed_run_stages_one_digest_row_per_chat(monkeypatch) -> None:
+    """A failure is one message per recipient, not per format — and never one per channel."""
+    staged: list[dict] = []
+    storage = _DigestStorage()
+
+    async def stage(_session, **kwargs):
+        staged.append(kwargs)
+
+    monkeypatch.setattr(report_delivery.outbox, "stage", stage)
+    monkeypatch.setattr(report_delivery, "get_storage", lambda: storage)
+    link = _link()
+    session = _StagingSession(
+        _report(
+            {
+                "channels": [{"kind": "link", "link_id": str(link.id)}],
+                "formats": ["pdf", "markdown"],
+                "send_on": "both",
+                "digest_on_failure": True,
+            }
+        ),
+        chat_links=[link],
+    )
+    run = SimpleNamespace(
+        id=uuid4(),
+        tenant_id=uuid4(),
+        report_id=uuid4(),
+        name="فروش هفتگی",
+        title=None,
+        from_date=datetime(2026, 11, 20, tzinfo=UTC),
+        to_date=datetime(2026, 11, 27, tzinfo=UTC),
+        timezone="Asia/Tehran",
+        error_code="generation_failed",
+        error_detail="ساخت گزارش ناموفق بود؛ اتصال سرویس هوش مصنوعی را بررسی کنید.",
+    )
+    assert await report_delivery.stage_for_run(session, run, "error") == 2
+    digests = [k for k in session.inserted if k[3] == "markdown"]
+    assert len(digests) == 1
+    # Staged through the same queue and the same job as a real delivery.
+    assert {item["function_name"] for item in staged} == {"deliver_report_message"}
+    body = next(iter(storage.objects.values())).decode()
+    assert "generation_failed" in body and "گزارش در پنل" in body
+
+
+@pytest.mark.asyncio
+async def test_a_digest_names_the_channels_that_no_longer_exist(monkeypatch) -> None:
+    """The one thing a recipient must not be left guessing: which destination silently vanished."""
+    staged: list[dict] = []
+    storage = _DigestStorage()
+
+    async def stage(_session, **kwargs):
+        staged.append(kwargs)
+
+    monkeypatch.setattr(report_delivery.outbox, "stage", stage)
+    monkeypatch.setattr(report_delivery, "get_storage", lambda: storage)
+    link = _link()
+    gone = uuid4()
+    session = _StagingSession(
+        _report(
+            {
+                "channels": [
+                    {"kind": "link", "link_id": str(link.id), "label": "مدیران"},
+                    {"kind": "link", "link_id": str(gone), "label": "پشتیبانی"},
+                ],
+                "formats": ["markdown"],
+                "send_on": "both",
+                "digest_on_failure": True,
+            }
+        ),
+        chat_links=[link],
+    )
+    run = SimpleNamespace(
+        id=uuid4(),
+        tenant_id=uuid4(),
+        report_id=uuid4(),
+        name="فروش هفتگی",
+        title=None,
+        from_date=datetime(2026, 11, 20, tzinfo=UTC),
+        to_date=datetime(2026, 11, 27, tzinfo=UTC),
+        timezone="Asia/Tehran",
+        error_code=None,
+        error_detail=None,
+    )
+    await report_delivery.stage_for_run(session, run, "error")
+    body = next(iter(storage.objects.values())).decode()
+    # Labels, never ids: the admin can act on "پشتیبانی", not on a UUID.
+    assert "پشتیبانی" in body and "مدیران" not in body
+
+
+@pytest.mark.asyncio
+async def test_a_digest_that_cannot_be_stored_does_not_fail_staging(monkeypatch) -> None:
+    storage = _DigestStorage()
+    storage.fail = True
+
+    async def stage(_session, **kwargs):
+        pass
+
+    monkeypatch.setattr(report_delivery.outbox, "stage", stage)
+    monkeypatch.setattr(report_delivery, "get_storage", lambda: storage)
+    link = _link()
+    session = _StagingSession(
+        _report(
+            {
+                "channels": [{"kind": "link", "link_id": str(link.id)}],
+                "formats": ["pdf"],
+                "send_on": "both",
+            }
+        ),
+        chat_links=[link],
+    )
+    run = SimpleNamespace(
+        id=uuid4(),
+        tenant_id=uuid4(),
+        report_id=uuid4(),
+        name="فروش هفتگی",
+        title=None,
+        from_date=datetime(2026, 11, 20, tzinfo=UTC),
+        to_date=datetime(2026, 11, 27, tzinfo=UTC),
+        timezone="Asia/Tehran",
+        error_code="generation_failed",
+        error_detail="x",
+    )
+    assert await report_delivery.stage_for_run(session, run, "error") == 1
+
+
+@pytest.mark.asyncio
+async def test_a_digest_row_is_sent_as_plain_text_not_a_document(monkeypatch) -> None:
+    """The digest's bytes are stored as UTF-8; they must leave the worker as a message."""
+
+    async def open_link(_control_link_id):
+        return _target()
+
+    storage = _DigestStorage()
+
+    sent: list[list[str]] = []
+
+    async def deliver(_target, parts, files=None):
+        sent.append(parts)
+        return True, "ok"
+
+    monkeypatch.setattr(report_delivery.messenger_ingress, "open_chat_by_link", open_link)
+    monkeypatch.setattr(report_delivery.messenger_ingress, "deliver", deliver)
+    monkeypatch.setattr(report_delivery, "get_storage", lambda: storage)
+
+    run = _run()
+    storage.objects[report_delivery._cache_key(run.tenant_id, run.id, "digest-telegram")] = (
+        "گزارش ساخته شد، اما به بخشی از مقصدها نرسید.".encode()
+    )
+    row = _row(
+        format="markdown",
+        destination={"kind": "digest", "control_link_id": str(uuid4())},
+        status="sending",
+    )
+    row.run_id = run.id
+    await report_delivery._deliver_one(row, run)
+    assert row.status == "sent"
+    assert sent and "مقصد" in "".join(sent[0])
