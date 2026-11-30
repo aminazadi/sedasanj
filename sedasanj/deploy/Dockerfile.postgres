@@ -3,6 +3,12 @@ FROM pgvector/pgvector:0.8.0-pg16-bookworm@sha256:a132765ec351c65111b5b675928a3a
 ARG AGE_COMMIT=2db2f060c4c9265a14d40f007eb8c56febf31e4c
 ARG APT_DEBIAN_MIRRORS=
 ARG APT_DEBIAN_SECURITY_MIRRORS=
+# PGDG (the postgresql-server-dev package the AGE build needs) is hard-coded to
+# apt.postgresql.org in the base image; this list replaces that host, tried in the same
+# order as APT_DEBIAN_MIRRORS.
+ARG APT_EXTRA_MIRRORS="https://mirrors.aliyun.com/postgresql/repos/apt https://apt.postgresql.org/pub/repos/apt"
+ARG APT_EXTRA_SOURCES=/etc/apt/sources.list.d/pgdg.list
+ARG APT_EXTRA_ORIGIN=PGDG
 
 COPY deploy/postgres/healthcheck.sh /usr/local/bin/age-healthcheck
 COPY deploy/apt-debian-mirrors.sh /usr/local/bin/apt-debian-mirrors

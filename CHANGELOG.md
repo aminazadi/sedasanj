@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-11-30 — AMINAZADI
+
+- Changed the Jalase-Negar release version to 1.1.10 (build 19) for the next release builds.
+- Built the Jalase-Negar 1.1.10+19 release into `jalase-negar/dist/1.1.10+19/`: the three arm64 Android APKs (direct, Bazaar, Myket) and the macOS app zip plus styled DMG. The APKs carry the same release certificate as 1.1.9+18, are 16 KB aligned, and only the direct flavor keeps `REQUEST_INSTALL_PACKAGES`; the macOS app is ad-hoc signed and not notarized. iOS and Windows are still missing: Xcode reports the iOS 26.5 platform as not installed, and the Windows installer needs the GitHub Actions runner.
+
 ## 2026-11-29 — AMINAZADI
 
 - Made mypy findings block CI: the `api` job now runs `uv run mypy apps` next to ruff, and the tree is clean (0 errors in 399 files), so an untyped or wrongly typed change fails the build instead of drifting.
