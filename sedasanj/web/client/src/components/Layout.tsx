@@ -288,7 +288,9 @@ function Sidebar({ closeMenu, collapsed = false, onToggleCollapse, onReplayGuide
     observer?.observe(nav);
     nav.querySelectorAll(".sidebar-group-panel").forEach((panel) => observer?.observe(panel));
     return () => observer?.disconnect();
-  }, [location.pathname, collapsed, openGroups]);
+    // Category pages share /meetings and differ only by the query string, and the category list arrives
+    // asynchronously, so re-measure whenever the winning item itself changes.
+  }, [activeTarget, collapsed, openGroups]);
   const hidePill = () => {
     lastTickItem.current = null;
     setPill((current) => (current ? { ...current, visible: false } : current));
