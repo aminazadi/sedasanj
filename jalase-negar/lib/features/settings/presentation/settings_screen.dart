@@ -1,8 +1,5 @@
-import 'dart:io';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -27,8 +24,6 @@ import '../application/connection_controller.dart';
 import 'cpu_limit_card.dart';
 import 'meeting_upload_card.dart';
 import '../../../core/platform/api_client.dart';
-import '../../../core/platform/distribution.dart';
-import 'qr_scan_screen.dart';
 import 'theme_mode_card.dart';
 
 /// SedaSanj connection screen: pair with a QR code, a config file or pasted
@@ -46,7 +41,7 @@ class SettingsScreen extends ConsumerStatefulWidget {
 /// instead of a hidden tab.
 class _SettingsScreenState extends ConsumerState<SettingsScreen>
     with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(length: 4, vsync: this);
+  late final TabController _tabs = TabController(length: 3, vsync: this);
 
   @override
   void dispose() {
@@ -57,184 +52,26 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final tab = switch (TourStep.fromUri(GoRouterState.of(context).uri)) {
-      TourStep.upload => 1,
-      TourStep.models => 2,
-      TourStep.connection => 0,
-      _ => null,
-    };
+    Uri? uri;
+    try {
+      uri = GoRouterState.of(context).uri;
+    } on Object {
+      uri = null;
+    }
+    final tab = uri == null
+        ? null
+        : switch (TourStep.fromUri(uri)) {
+            TourStep.upload => 0,
+            TourStep.models => 1,
+            _ => null,
+          };
     if (tab != null && _tabs.index != tab) _tabs.index = tab;
   }
 
   @override
   Widget build(BuildContext context) {
-    final async = ref.watch(connectionControllerProvider);
-    final controller = ref.read(connectionControllerProvider.notifier);
-    final state = async.value;
-    final connection = state?.connection;
-    final busy = state?.busy ?? async.isLoading;
 
-    final account = <Widget>[
-      SsCard(
-        title: 'وضعیت اتصال',
-        trailing: TourTarget(
-          step: TourStep.connection,
-          child: SsBadge(connection == null ? 'متصل نیست' : 'متصل'),
-        ),
-        child: connection == null
-            ? Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'در پنل صداسنج از «تنظیمات حساب ← اتصال‌ها»، '
-                    'بخش «اتصال اپ جلسه‌نگار» را باز کنید '
-                    'و QR یا فایل کانفیگ را اینجا وارد کنید.',
-                  ),
-                  const SizedBox(height: 8),
-                  OutlinedButton(
-                    onPressed: () => context.push('/plans'),
-                    child: const Text('پلن‌ها و بسته‌های ساعت'),
-                  ),
-                ],
-              )
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _Row('کاربر', connection.userName),
-                  if (connection.personal)
-                    const _PersonalUsageRows()
-                  else
-                    _Row('سازمان', connection.tenantName),
-                  _Row('سرور', connection.serverUrl, ltr: true),
-                  if (connection.tokenPrefix.isNotEmpty)
-                    _Row('توکن', '${connection.tokenPrefix}…', ltr: true),
-                  if (connection.personal)
-                    TextButton(
-                      onPressed: busy
-                          ? null
-                          : () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => const DeleteAccountScreen(),
-                              ),
-                            ),
-                      child: Text(
-                        'حذف حساب',
-                        style: TextStyle(color: SsColors.of(context).danger),
-                      ),
-                    ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: busy ? null : controller.recheck,
-                          child: const Text('بررسی اتصال'),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: busy
-                              ? null
-                              : () => _confirmDisconnect(context, controller),
-                          child: const Text('قطع اتصال'),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-      ),
-      const SizedBox(height: 12),
-      if (connection != null && connection.personal) ...[
-        const _OrgLinkCard(),
-        const SizedBox(height: 12),
-      ],
-      if (state?.error != null) ...[
-        const SizedBox(height: 12),
-        SsCard(
-          child: Text(
-            state!.error!,
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
-          ),
-        ),
-      ],
-      const SizedBox(height: 12),
-      if (busy)
-        const Center(child: SsProcessingMark(size: 30))
-      else if (connection == null)
-        SsCard(
-          title: 'اتصال',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              FilledButton.icon(
-                icon: const Icon(Icons.phone_android),
-                label: const Text('ورود با شماره موبایل'),
-                onPressed: () => context.push('/login'),
-              ),
-              const SizedBox(height: 8),
-              if (qrScanSupported) ...[
-                OutlinedButton.icon(
-                  icon: const Icon(Icons.qr_code_scanner),
-                  label: const Text('اسکن QR'),
-                  onPressed: () async {
-                    final text =
-                        await Navigator.of(
-                          context,
-                          rootNavigator: true,
-                        ).push<String>(
-                          MaterialPageRoute(
-                            builder: (_) => const QrScanScreen(),
-                          ),
-                        );
-                    if (text != null) controller.connectFromText(text);
-                  },
-                ),
-                const SizedBox(height: 8),
-              ],
-              OutlinedButton.icon(
-                icon: const Icon(Icons.file_open_outlined),
-                label: const Text('انتخاب فایل کانفیگ'),
-                onPressed: () async {
-                  // An empty list means the user cancelled.
-                  final files = await FilePicker.pickFiles(
-                    type: FileType.custom,
-                    allowedExtensions: const ['json'],
-                  );
-                  final path = files.isEmpty ? null : files.first.path;
-                  if (path != null) {
-                    controller.connectFromText(await File(path).readAsString());
-                  }
-                },
-              ),
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                icon: const Icon(Icons.content_paste),
-                label: const Text('چسباندن کانفیگ'),
-                onPressed: () async {
-                  final data = await Clipboard.getData(Clipboard.kTextPlain);
-                  final text = data?.text;
-                  if (text == null || text.trim().isEmpty) {
-                    if (context.mounted) {
-                      SsToastHost.show(
-                        context,
-                        'کلیپ‌بورد خالی است؛ متن کانفیگ را کپی کنید و دوباره بزنید.',
-                      );
-                    }
-                    return;
-                  }
-                  controller.connectFromText(text);
-                },
-              ),
-            ],
-          ),
-        ),
-      const SizedBox(height: 12),
-      const AppLockSettingsCard(),
-      const SizedBox(height: 12),
-      const ThemeModeCard(),
-    ];
+
     final recording = <Widget>[
       const _SendTranscriptCard(),
       const SizedBox(height: 12),
@@ -271,7 +108,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
           isScrollable: true,
           tabAlignment: TabAlignment.start,
           tabs: const [
-            Tab(text: 'حساب'),
             Tab(text: 'ضبط و ارسال'),
             Tab(text: 'مدل‌ها'),
             Tab(text: 'نسخه اپ'),
@@ -280,38 +116,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         Expanded(
           child: TabBarView(
             controller: _tabs,
-            children: [tab(account), tab(recording), tab(models), tab(app)],
+            children: [tab(recording), tab(models), tab(app)],
           ),
         ),
       ],
     );
   }
 
-  Future<void> _confirmDisconnect(
-    BuildContext context,
-    ConnectionController controller,
-  ) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('قطع اتصال'),
-        content: const Text(
-          'توکن از این گوشی پاک می‌شود. برای ابطال کامل، دستگاه را در پنل هم حذف کنید.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('انصراف'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('قطع اتصال'),
-          ),
-        ],
-      ),
-    );
-    if (ok == true) await controller.disconnect();
-  }
 }
 
 class _Row extends StatelessWidget {
@@ -347,14 +158,14 @@ class _Row extends StatelessWidget {
 
 /// Links the personal account to a SedaSanj organization and chooses where new
 /// meetings go ("حساب شخصی" or the organization).
-class _OrgLinkCard extends ConsumerStatefulWidget {
-  const _OrgLinkCard();
+class OrgLinkCard extends ConsumerStatefulWidget {
+  const OrgLinkCard({super.key});
 
   @override
-  ConsumerState<_OrgLinkCard> createState() => _OrgLinkCardState();
+  ConsumerState<OrgLinkCard> createState() => OrgLinkCardState();
 }
 
-class _OrgLinkCardState extends ConsumerState<_OrgLinkCard> {
+class OrgLinkCardState extends ConsumerState<OrgLinkCard> {
   final _code = TextEditingController();
   bool _busy = false;
 
@@ -624,8 +435,8 @@ String _profileErrorText(Object error) {
 }
 
 /// Plan name and remaining minutes of a personal account.
-class _PersonalUsageRows extends ConsumerWidget {
-  const _PersonalUsageRows();
+class PersonalUsageRows extends ConsumerWidget {
+  const PersonalUsageRows({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -670,4 +481,141 @@ class _PersonalUsageRows extends ConsumerWidget {
       },
     );
   }
+}
+
+
+/// The connection/account-management block that used to be the settings screen's
+/// «حساب» tab. It now lives on the account hub as well, so the same content
+/// appears where signed-in users expect it.
+class AccountConnectionSection extends ConsumerWidget {
+  const AccountConnectionSection({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final async = ref.watch(connectionControllerProvider);
+    final controller = ref.read(connectionControllerProvider.notifier);
+    final state = async.value;
+    final connection = state?.connection;
+    final busy = state?.busy ?? async.isLoading;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SsCard(
+          title: 'وضعیت اتصال',
+          trailing: TourTarget(
+            step: TourStep.connection,
+            child: SsBadge(connection == null ? 'متصل نیست' : 'متصل'),
+          ),
+          child: connection == null
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'در پنل صداسنج از «تنظیمات حساب ← اتصال‌ها»، '
+                      'بخش «اتصال اپ جلسه‌نگار» را باز کنید '
+                      'و QR یا فایل کانفیگ را اینجا وارد کنید.',
+                    ),
+                    const SizedBox(height: 8),
+                    OutlinedButton(
+                      onPressed: () => context.push('/plans'),
+                      child: const Text('پلن‌ها و بسته‌های ساعت'),
+                    ),
+                  ],
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _Row('کاربر', connection.userName),
+                    if (connection.personal)
+                      const PersonalUsageRows()
+                    else
+                      _Row('سازمان', connection.tenantName),
+                    _Row('سرور', connection.serverUrl, ltr: true),
+                    if (connection.tokenPrefix.isNotEmpty)
+                      _Row('توکن', '${connection.tokenPrefix}…', ltr: true),
+                    if (connection.personal)
+                      TextButton(
+                        onPressed: busy
+                            ? null
+                            : () => Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => const DeleteAccountScreen(),
+                                  ),
+                                ),
+                        child: Text(
+                          'حذف حساب',
+                          style: TextStyle(color: SsColors.of(context).danger),
+                        ),
+                      ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: busy ? null : controller.recheck,
+                            child: const Text('بررسی اتصال'),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: busy
+                                ? null
+                                : () => _confirmDisconnect(context, controller),
+                            child: const Text('قطع اتصال'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+        ),
+        const SizedBox(height: 12),
+        if (connection != null && connection.personal) ...[
+          const OrgLinkCard(),
+          const SizedBox(height: 12),
+        ],
+        if (state?.error != null) ...[
+          const SizedBox(height: 12),
+          SsCard(
+            child: Text(
+              state!.error!,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ),
+        ],
+        const SizedBox(height: 12),
+        const AppLockSettingsCard(),
+        const SizedBox(height: 12),
+        const ThemeModeCard(),
+      ],
+    );
+  }
+}
+
+Future<void> _confirmDisconnect(
+  BuildContext context,
+  ConnectionController controller,
+) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('قطع اتصال'),
+      content: const Text(
+        'توکن از این گوشی پاک می‌شود. برای ابطال کامل، دستگاه را در پنل هم حذف کنید.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: const Text('انصراف'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          child: const Text('قطع اتصال'),
+        ),
+      ],
+    ),
+  );
+  if (ok == true) await controller.disconnect();
 }

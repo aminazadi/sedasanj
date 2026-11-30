@@ -65,7 +65,7 @@ enum TourStep {
     panelAtTop: true,
   ),
   connection(
-    '/settings',
+    '/account',
     Icons.qr_code_scanner,
     'به پنل صداسنج وصل شوید',
     'راهنمای اتصال به صداسنج:\n'
@@ -115,6 +115,13 @@ enum TourStep {
     }
     return null;
   }
+
+  /// Whether a URI is a step of the guided tour.
+  ///
+  /// The router consults this before applying redirects that assume an
+  /// ordinary visit — the tour deliberately lands a signed-out first-run user
+  /// on screens such as `/account` just to explain them.
+  static bool isTourLocation(Uri uri) => uri.queryParameters.containsKey('tour');
 
   String location({bool fromSettings = false}) => Uri(
     path: path,

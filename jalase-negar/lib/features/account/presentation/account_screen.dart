@@ -10,6 +10,8 @@ import '../../../core/utils/format.dart';
 import '../../plans/data/billing_models.dart';
 import '../../settings/application/connection_controller.dart';
 import '../application/account_providers.dart';
+import '../../settings/presentation/settings_screen.dart';
+import '../../app_lock/presentation/app_lock_settings_card.dart';
 
 String _errorText(Object error) => switch (error) {
   ApiException(:final message) => message,
@@ -74,31 +76,19 @@ class AccountScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final connection = ref.watch(connectionControllerProvider);
-    return Scaffold(
-      appBar: SsAppBar(
-        title: const Text('حساب من'),
-        actions: [
-          SsAppBarAction(
-            icon: Icons.settings_outlined,
-            label: 'تنظیمات',
-            onPressed: () => context.go('/settings'),
-          ),
-        ],
+    return connection.when(
+      loading: () => const Center(child: SsDots()),
+      error: (error, _) => _RetryCard(
+        message: _errorText(error),
+        onRetry: () => ref.invalidate(connectionControllerProvider),
       ),
-      body: connection.when(
-        loading: () => const Center(child: SsDots()),
-        error: (error, _) => _RetryCard(
-          message: _errorText(error),
-          onRetry: () => ref.invalidate(connectionControllerProvider),
-        ),
-        data: (state) {
-          final signedIn = state.connection?.personal == true;
-          if (!signedIn) return const _SignedOutAccount();
-          return _SignedInAccount(
-            onEditName: (name) => _editName(context, ref, name),
-          );
-        },
-      ),
+      data: (state) {
+        final signedIn = state.connection?.personal == true;
+        if (!signedIn) return const _SignedOutAccount();
+        return _SignedInAccount(
+          onEditName: (name) => _editName(context, ref, name),
+        );
+      },
     );
   }
 }
@@ -110,7 +100,12 @@ class _SignedOutAccount extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.fromLTRB(
+        16,
+        16,
+        16,
+        24 + MediaQuery.paddingOf(context).bottom,
+      ),
       children: [
         SsCard(
           child: Column(
@@ -126,7 +121,7 @@ class _SignedOutAccount extends StatelessWidget {
               const SizedBox(height: 14),
               FilledButton(
                 onPressed: () => context.push('/login?back=1'),
-                child: const Text('ورود با شمارهٔ موبایل'),
+                child: const Text('ورود یا ثبت‌نام'),
               ),
             ],
           ),
@@ -144,6 +139,8 @@ class _SignedOutAccount extends StatelessWidget {
           subtitle: 'آموزش ضبط، ارسال و خرید.',
           onTap: () => context.push('/guide'),
         ),
+        const SizedBox(height: 12),
+        const AppLockSettingsCard(),
       ],
     );
   }
@@ -171,7 +168,12 @@ class _SignedInAccount extends ConsumerWidget {
       },
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          16,
+          16,
+          24 + MediaQuery.paddingOf(context).bottom,
+        ),
         children: [
           profile.when(
             loading: () => const SsCard(child: Text('…')),
@@ -191,6 +193,10 @@ class _SignedInAccount extends ConsumerWidget {
             onRetryUsage: () => ref.invalidate(usageProvider),
             onRetrySubscription: () => ref.invalidate(subscriptionProvider),
           ),
+          const SizedBox(height: 12),
+          const AccountConnectionSection(),
+          const SizedBox(height: 12),
+          const AppLockSettingsCard(),
           const SizedBox(height: 12),
           _Tile(
             icon: Icons.receipt_long_outlined,
@@ -506,7 +512,7 @@ class _Tile extends StatelessWidget {
                 ],
               ),
             ),
-            Icon(Icons.chevron_left, color: colors.neutral, size: 20),
+            Icon(Icons.chevron_right, color: colors.neutral, size: 20),
           ],
         ),
       ),

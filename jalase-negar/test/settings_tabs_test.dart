@@ -43,14 +43,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    for (final label in ['حساب', 'ضبط و ارسال', 'مدل‌ها', 'نسخه اپ']) {
+    for (final label in ['ضبط و ارسال', 'مدل‌ها', 'نسخه اپ']) {
       expect(find.widgetWithText(Tab, label), findsOneWidget);
     }
-    // The account tab opens first and holds the connection status and sign-in.
-    expect(find.text('وضعیت اتصال'), findsOneWidget);
-    expect(find.text('ورود با شماره موبایل'), findsOneWidget);
-    // Recording options are not crowding the account tab.
-    expect(find.text('نوشتن نام گوینده در متن'), findsNothing);
+    // The account tab moved to the account hub; settings no longer carries it.
+    expect(find.text('وضعیت اتصال'), findsNothing);
 
     await tester.tap(find.widgetWithText(Tab, 'مدل‌ها'));
     await tester.pumpAndSettle();

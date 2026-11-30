@@ -23,6 +23,7 @@ class LoginScreen extends ConsumerStatefulWidget {
     super.key,
     this.serverUrl = kDefaultServerUrl,
     this.popOnSuccess = false,
+    this.returnTo,
   });
 
   final String serverUrl;
@@ -30,6 +31,10 @@ class LoginScreen extends ConsumerStatefulWidget {
   /// Set when another screen pushed this one (for example the plans screen asking the user to
   /// sign in before buying): a successful sign-in returns there instead of opening settings.
   final bool popOnSuccess;
+
+  /// Where to go after a successful sign-in when it is not a simple pop. Must
+  /// be an in-app path; ignored otherwise.
+  final String? returnTo;
 
   @override
   ConsumerState<LoginScreen> createState() => _LoginScreenState();
@@ -168,7 +173,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       );
     }
     if (!mounted) return;
-    if (widget.popOnSuccess && context.canPop()) {
+    final returnTo = widget.returnTo;
+    if (returnTo != null &&
+        returnTo.startsWith('/') &&
+        returnTo != '/login') {
+      context.go(returnTo);
+    } else if (widget.popOnSuccess && context.canPop()) {
       context.pop();
     } else {
       context.go('/settings');

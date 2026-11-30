@@ -10,12 +10,15 @@ import '../features/people/application/people_providers.dart';
 import '../features/meetings/application/meeting_providers.dart';
 import '../features/meetings/application/meetings_search_controller.dart';
 import '../features/meetings/presentation/meetings_header.dart';
+
 import '../features/settings/application/connection_controller.dart';
 import '../features/upload/upload_controller.dart';
 import 'theme.dart';
+import 'theme_mode_controller.dart';
 import 'widgets/app_menu_drawer.dart';
 import 'widgets/brand_logo.dart';
 import 'widgets/ss_widgets.dart';
+import 'widgets/theme_reveal.dart';
 
 class ShellScreen extends ConsumerStatefulWidget {
   const ShellScreen({super.key, required this.child});
@@ -118,6 +121,7 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
     // Keeps people sync alive for the whole session.
     ref.watch(speakerSyncProvider.select((s) => s.running));
     final index = _currentIndex(context);
+    final themeMode = ref.watch(themeModeProvider).value ?? ThemeMode.system;
     // The meetings tab's search box lives in this header, not its body, so
     // it can take over the whole bar while active.
     final searching =
@@ -162,7 +166,6 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
             if (index == 0 && !searching) ...[
               const MeetingsSearchButton(),
               const MeetingsFilterButton(),
-              const _HeaderAuth(),
             ],
             if (index == 1)
               SsAppBarAction(
@@ -170,6 +173,36 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
                 label: 'افزودن فرد',
                 onPressed: () => context.push('/people/new'),
               ),
+            if (index == 3) ...[
+              Builder(
+                builder: (buttonContext) => IconButton(
+                  icon: Icon(
+                    switch (themeMode) {
+                      ThemeMode.light => Icons.light_mode_outlined,
+                      ThemeMode.dark => Icons.dark_mode_outlined,
+                      _ => Icons.brightness_auto_outlined,
+                    },
+                  ),
+                  tooltip: 'ظاهر برنامه',
+                  onPressed: () {
+                    final next = switch (themeMode) {
+                      ThemeMode.light => ThemeMode.dark,
+                      ThemeMode.dark => ThemeMode.system,
+                      ThemeMode.system => ThemeMode.light,
+                    };
+                    ThemeReveal.revealFrom(
+                      buttonContext,
+                      () => ref.read(themeModeProvider.notifier).setMode(next),
+                    );
+                  },
+                ),
+              ),
+              IconButton(
+                icon: const Icon(Icons.settings_outlined),
+                tooltip: 'تنظیمات',
+                onPressed: () => context.go('/settings'),
+              ),
+            ],
           ],
         ),
       ),
@@ -177,20 +210,46 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
         onNotification: _onScroll,
         // The same `widget.child` instance every time, so this listener
         // (rebuilt each time the bars move) never forces the tab's own page
-        // to rebuild along with it.
-        child: widget.child,
+        // to rebuild along with it. A fixed bottom gap keeps every tab's
+        // content from sitting under the special bottom bar.
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 16),
+          child: widget.child,
+        ),
       ),
       bottomNavigationBar: _HidingBottomBar(
         progress: progress,
         height: _SsBottomBar._bar + _SsBottomBar._lift + bottomInset,
         child: _SsBottomBar(
           selectedIndex: index,
-          onSelected: (i) => context.go(switch (i) {
-            0 => '/',
-            1 => '/people',
-            2 => '/settings',
-            _ => '/account',
-          }),
+          // Async, because the first read of the connection state may find it
+          // still loading (the home tab usually builds it first, but not on a
+          // cold start straight to another tab). `read` there yields a null
+          // value, which used to send a signed-in user to sign-in on the very
+          // first tap. The router is resolved before the await so no
+          // BuildContext is used across the async gap.
+          onSelected: (i) async {
+            final router = GoRouter.of(context);
+            if (i == 3) {
+              final state = ref.read(connectionControllerProvider);
+              final hasConnection =
+                  (state.hasValue
+                          ? state.value
+                          : await ref.read(connectionControllerProvider.future))
+                      ?.connection !=
+                  null;
+              if (!hasConnection) {
+                router.go('/login?return=/account');
+                return;
+              }
+            }
+            router.go(switch (i) {
+              0 => '/',
+              1 => '/people',
+              2 => '/settings',
+              _ => '/account',
+            });
+          },
         ),
       ),
     );
@@ -366,79 +425,6 @@ class _FloatingRecordButton extends StatelessWidget {
                 ),
               ),
             ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// A "ورود" shortcut while signed out, or the account avatar once a
-/// connection (personal or org) is paired.
-class _HeaderAuth extends ConsumerWidget {
-  const _HeaderAuth();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final connection = ref.watch(
-      connectionControllerProvider.select((a) => a.value?.connection),
-    );
-    if (connection == null) {
-      // A plain icon button, like the search/filter actions beside it.
-      return IconButton(
-        icon: const Icon(Icons.person_outline),
-        tooltip: 'ورود',
-        onPressed: () => context.push('/login'),
-      );
-    }
-    return _HeaderAvatar(
-      name: connection.userName,
-      onTap: () => context.go('/settings'),
-    );
-  }
-}
-
-class _HeaderAvatar extends StatelessWidget {
-  const _HeaderAvatar({required this.name, required this.onTap});
-
-  final String name;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final trimmed = name.trim();
-    final initial = trimmed.isEmpty ? null : trimmed.substring(0, 1);
-    final radius = BorderRadius.circular(8);
-    return Center(
-      child: Semantics(
-        button: true,
-        label: trimmed.isEmpty ? 'حساب کاربری' : 'حساب کاربری: $trimmed',
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: radius,
-          child: Container(
-            // Square with a slight radius, 34×34 like the old circle's diameter.
-            width: 34,
-            height: 34,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: SsColors.of(context).primary,
-              borderRadius: radius,
-            ),
-            child: initial == null
-                ? Icon(
-                    Icons.person,
-                    size: 18,
-                    color: SsColors.of(context).canvas,
-                  )
-                : Text(
-                    initial,
-                    style: TextStyle(
-                      fontFamily: 'YekanBakh',
-                      fontWeight: FontWeight.w700,
-                      color: SsColors.of(context).canvas,
-                    ),
-                  ),
           ),
         ),
       ),

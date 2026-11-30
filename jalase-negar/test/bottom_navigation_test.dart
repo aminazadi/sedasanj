@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide ConnectionState;
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,9 +8,11 @@ import 'package:jalase_negar/app/theme.dart';
 import 'package:jalase_negar/app/widgets/app_menu_drawer.dart';
 import 'package:jalase_negar/app/widgets/brand_logo.dart';
 import 'package:jalase_negar/app/widgets/ss_widgets.dart';
+import 'package:jalase_negar/core/platform/platform_config.dart';
 import 'package:jalase_negar/features/meetings/application/meeting_providers.dart';
 import 'package:jalase_negar/features/meetings/presentation/meetings_header.dart';
 import 'package:jalase_negar/features/people/application/people_providers.dart';
+import 'package:jalase_negar/features/settings/application/connection_controller.dart';
 import 'package:jalase_negar/features/upload/upload_controller.dart';
 
 void main() {
@@ -51,6 +53,7 @@ void main() {
             uploadQueueProvider.overrideWith(_IdleUpload.new),
             speakerSyncProvider.overrideWith(_IdleSpeakerSync.new),
             speakerAnalysisProvider.overrideWith(_IdleAnalysis.new),
+            connectionControllerProvider.overrideWith(_SignedIn.new),
           ],
           child: MaterialApp.router(
             routerConfig: router,
@@ -189,6 +192,7 @@ void main() {
           uploadQueueProvider.overrideWith(_IdleUpload.new),
           speakerSyncProvider.overrideWith(_IdleSpeakerSync.new),
           speakerAnalysisProvider.overrideWith(_IdleAnalysis.new),
+          connectionControllerProvider.overrideWith(_SignedIn.new),
         ],
         child: MaterialApp.router(
           routerConfig: router,
@@ -221,6 +225,22 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.byType(AppMenuDrawer), findsOneWidget);
   });
+}
+
+/// The حساب tab only opens the account hub for a signed-in personal account;
+/// a visitor is sent to sign-in instead. These tests are about the tab bar, so
+/// they start from the signed-in case and cover the visitor path separately.
+class _SignedIn extends ConnectionController {
+  @override
+  Future<ConnectionState> build() async => const ConnectionState(
+    connection: PlatformConnection(
+      serverUrl: 'https://sedasanj.test',
+      userName: 'کاربر',
+      tenantName: '',
+      tokenPrefix: 'jn_test',
+      personal: true,
+    ),
+  );
 }
 
 class _IdleAnalysis extends SpeakerAnalysisController {

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme_mode_controller.dart';
 import '../../../app/widgets/ss_widgets.dart';
+import '../../../app/widgets/theme_reveal.dart';
 
 /// Settings entry for choosing the app's appearance: light, dark or follow
 /// the phone's own setting.
@@ -39,8 +40,10 @@ class ThemeModeCard extends ConsumerWidget {
               ),
             ],
             selected: {mode},
-            onSelectionChanged: (selection) =>
-                notifier.setMode(selection.first),
+            onSelectionChanged: (selection) => ThemeReveal.revealFrom(
+              context,
+              () => notifier.setMode(selection.first),
+            ),
           ),
         ],
       ),

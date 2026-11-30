@@ -17,6 +17,7 @@ import 'splash_screen.dart';
 import 'theme.dart';
 import 'theme_mode_controller.dart';
 import 'widgets/ss_toast.dart';
+import 'widgets/theme_reveal.dart';
 
 class JalaseNegarApp extends ConsumerStatefulWidget {
   const JalaseNegarApp({super.key});
@@ -153,9 +154,11 @@ class _RouterAppState extends ConsumerState<_RouterApp>
       theme: buildAppTheme(),
       darkTheme: buildAppTheme(Brightness.dark),
       themeMode: themeMode,
-      builder: (context, child) => SsToastHost(
-        child: PushHost(
-          child: UpdatePromptHost(child: SedasanjIntroHost(child: child!)),
+      builder: (context, child) => ThemeRevealHost(
+        child: SsToastHost(
+          child: PushHost(
+            child: UpdatePromptHost(child: SedasanjIntroHost(child: child!)),
+          ),
         ),
       ),
       routerConfig: ref.watch(routerProvider),

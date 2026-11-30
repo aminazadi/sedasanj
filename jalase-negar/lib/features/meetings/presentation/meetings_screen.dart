@@ -138,6 +138,11 @@ class _MeetingsScreenState extends ConsumerState<MeetingsScreen> {
     if (total == 0) {
       // Keep the plan strip and the sign-in/credit notices visible on a fresh
       // account: the empty state used to replace the whole scroll view.
+      // Until the transcription models are installed, recording would only
+      // produce audio without any transcript, so the primary action points at
+      // the models page instead of the record screen.
+      final modelsState = ref.watch(modelsControllerProvider);
+      final canRecord = modelsState.ready;
       return RefreshIndicator(
         onRefresh: () => ref.refresh(meetingsProvider.future),
         child: ListView(
@@ -147,12 +152,20 @@ class _MeetingsScreenState extends ConsumerState<MeetingsScreen> {
             const SizedBox(height: 24),
             SsEmptyState(
               title: 'هنوز جلسه‌ای ضبط نشده است',
-              hint: 'اولین جلسهٔ خود را ضبط کنید تا متن آن اینجا ظاهر شود',
-              action: FilledButton.icon(
-                onPressed: () => context.push('/record'),
-                icon: const Icon(Icons.mic_none, size: 18),
-                label: const Text('ضبط اولین جلسه'),
-              ),
+              hint: canRecord
+                  ? 'اولین جلسهٔ خود را ضبط کنید تا متن آن اینجا ظاهر شود'
+                  : 'برای رونویسی فارسی روی گوشی، ابتدا مدل‌های رونویسی را نصب کنید.',
+              action: canRecord
+                  ? FilledButton.icon(
+                      onPressed: () => context.push('/record'),
+                      icon: const Icon(Icons.mic_none, size: 18),
+                      label: const Text('ضبط اولین جلسه'),
+                    )
+                  : FilledButton.icon(
+                      onPressed: () => context.push('/models'),
+                      icon: const Icon(Icons.download_outlined, size: 18),
+                      label: const Text('نصب مدل‌های رونویسی'),
+                    ),
             ),
           ],
         ),

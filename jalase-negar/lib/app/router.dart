@@ -35,6 +35,7 @@ import '../features/plans/presentation/progress_screen.dart';
 import '../features/people/presentation/person_screen.dart';
 import '../features/recording/presentation/recording_screen.dart';
 import '../features/settings/presentation/settings_screen.dart';
+import '../features/settings/application/connection_controller.dart';
 import 'shell_screen.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
@@ -45,7 +46,7 @@ final routerProvider = Provider<GoRouter>((ref) {
     refreshListenable: ref.watch(appLockRuntimeProvider),
     // The bank page reopens the app with jalasenegar://payment/result; show the
     // plans screen, which re-checks the pending order by itself.
-    redirect: (context, state) {
+    redirect: (context, state) async {
       if (ref.read(appLockRuntimeProvider).locked) {
         return state.uri.path == '/lock' ? null : '/lock';
       }
@@ -59,6 +60,23 @@ final routerProvider = Provider<GoRouter>((ref) {
           path: '/payment/result',
           queryParameters: state.uri.queryParameters,
         ).toString();
+      }
+      // The account area is only for signed-in personal accounts: a visitor is
+      // sent straight to sign-in (with a return target) instead of landing on
+      // the account hub's signed-out placeholder. The guided tour is exempt:
+      // its connection step points here to explain how to connect, and a
+      // first-run user has not signed in yet, so the redirect would end the
+      // tour on the sign-in screen instead of showing that step.
+      if (state.uri.path.startsWith('/account') &&
+          !TourStep.isTourLocation(state.uri)) {
+        final signedIn =
+            (await ref.read(connectionControllerProvider.future))
+                .connection
+                ?.personal ==
+            true;
+        if (!signedIn) {
+          return '/login?return=${Uri.encodeComponent(state.uri.toString())}';
+        }
       }
       return null;
     },
@@ -140,8 +158,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/login',
-        builder: (context, state) =>
-            LoginScreen(popOnSuccess: state.uri.queryParameters['back'] == '1'),
+        builder: (context, state) => LoginScreen(
+          popOnSuccess: state.uri.queryParameters['back'] == '1',
+          returnTo: state.uri.queryParameters['return'],
+        ),
       ),
       GoRoute(path: '/plans', builder: (context, state) => PlansScreen()),
       GoRoute(

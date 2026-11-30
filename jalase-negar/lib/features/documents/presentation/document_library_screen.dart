@@ -53,9 +53,12 @@ class _DocumentLibraryScreenState extends ConsumerState<DocumentLibraryScreen> {
       body: SafeArea(
         top: false,
         child: RefreshIndicator(
-          onRefresh: () async =>
-              ref.invalidate(documentsLibraryProvider(_query)),
+          onRefresh: () async {
+            ref.invalidate(documentsLibraryProvider(_query));
+            await ref.read(documentsLibraryProvider(_query).future);
+          },
           child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
             padding: EdgeInsets.fromLTRB(
               16,
               12,
@@ -85,9 +88,10 @@ class _DocumentLibraryScreenState extends ConsumerState<DocumentLibraryScreen> {
               ),
               const SizedBox(height: 12),
               page.when(
+                skipLoadingOnReload: true,
                 loading: () => const Padding(
                   padding: EdgeInsets.symmetric(vertical: 48),
-                  child: Center(child: CircularProgressIndicator()),
+                  child: Center(child: SsProcessingMark(size: 30)),
                 ),
                 error: (error, _) => _ErrorCard(
                   onRetry: () =>
