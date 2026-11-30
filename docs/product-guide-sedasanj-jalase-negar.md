@@ -393,7 +393,7 @@ received → reserved → stored → transcribing → emotion_queued
 | موضوع | مقدار | منبع |
 |---|---|---|
 | نسخهٔ ماژول | `1.5.6` | `freepbx-module/module.xml` |
-| نسخهٔ اپ | `1.1.9+18` | `jalase-negar/pubspec.yaml` |
+| نسخهٔ اپ | `1.1.10+19` | `jalase-negar/pubspec.yaml` |
 | آخرین migration | `0166_jalase_store_claim` | `sedasanj/apps/api/alembic/versions` |
 | کدهای خطای ماژول | ۹۰ کد، ۱۵ خانواده | `module_error_codes.json` |
 | حداقل ثانیهٔ صورتحساب | ۳۰ | `sedasanj/README.md` |
