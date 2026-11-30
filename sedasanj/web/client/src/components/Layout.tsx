@@ -1,5 +1,7 @@
-import { canVisitPanel, hasPanelAccess } from "../lib/panelAccess";
-import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type PointerEvent, type ReactNode } from "react";
+import { canVisitPanel, hasPanelAccess, isPublicMarketingPath } from "../lib/panelAccess";
+import { activeNavTarget, pageTitleFor } from "../lib/panelNav.mjs";
+import { outputTypeFromSearch, useJalaseMenu } from "../lib/jalaseMenu";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type PointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Icon, type IconifyIcon } from "@iconify/react";
 import bookOpenIcon from "@iconify-icons/lucide/book-open";
@@ -11,7 +13,7 @@ import dashboardIcon from "@iconify-icons/lucide/layout-dashboard";
 import downloadIcon from "@iconify-icons/lucide/download";
 import extensionIcon from "@iconify-icons/lucide/phone-forwarded";
 import fileTextIcon from "@iconify-icons/lucide/file-text";
-import historyIcon from "@iconify-icons/lucide/history";
+import rocketIcon from "@iconify-icons/lucide/rocket";
 import volumeOffIcon from "@iconify-icons/lucide/volume-x";
 import volumeOnIcon from "@iconify-icons/lucide/volume-2";
 import logOutIcon from "@iconify-icons/lucide/log-out";
@@ -33,8 +35,6 @@ import heartHandshakeIcon from "@iconify-icons/lucide/heart-handshake";
 import panelCloseIcon from "@iconify-icons/lucide/panel-right-close";
 import panelOpenIcon from "@iconify-icons/lucide/panel-right-open";
 import phoneIcon from "@iconify-icons/lucide/phone";
-import rocketIcon from "@iconify-icons/lucide/rocket";
-import serverIcon from "@iconify-icons/lucide/server";
 import settingsIcon from "@iconify-icons/lucide/settings";
 import tasksIcon from "@iconify-icons/lucide/list-checks";
 import trophyIcon from "@iconify-icons/lucide/trophy";
@@ -47,10 +47,9 @@ import circleHelpIcon from "@iconify-icons/lucide/circle-help";
 import monitorIcon from "@iconify-icons/lucide/monitor";
 import moonIcon from "@iconify-icons/lucide/moon";
 import sunIcon from "@iconify-icons/lucide/sun";
-import { NavLink, useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { getMenuSound, menuSoundLabel, nextMenuSound, playMenuTick, setMenuSound } from "../lib/menuSound";
 import { isOperator, isOrgAdmin, ROLE_LABELS, useAuth } from "../auth";
-import { request } from "../api";
 import { hasCompletedTour } from "../lib/guideTourState.mjs";
 import { useTheme, type ThemeMode } from "@cbi/web-shared/lib/theme";
 import { BrandLogo } from "./BrandLogo";
@@ -104,11 +103,8 @@ const NAVIGATION: Array<{ label: string; items: NavigationItem[] }> = [
       { to: "/profile", label: "پروفایل من", icon: userIcon },
       { to: "/account", label: "اعتبار و اشتراک", icon: walletIcon, hideForOperator: true },
       { to: "/account-settings", label: "تنظیمات حساب", icon: settingsIcon },
-      { to: "/install", label: "راه‌اندازی", icon: rocketIcon, hideForOperator: true },
-      { to: "/freepbx-servers", label: "سرورهای تلفنی", icon: serverIcon, orgAdminOnly: true },
-      { to: "/module-changelog", label: "تغییرات نسخه‌ها", icon: historyIcon, hideForOperator: true },
+      { to: "/setup", label: "راه‌اندازی", icon: rocketIcon },
       { to: "/help", label: "مقالات و آموزش‌ها", icon: bookOpenIcon },
-      { to: "/api-docs", label: "مستندات API", icon: fileTextIcon },
     ],
   },
 ];
@@ -120,15 +116,6 @@ const CATEGORY_ICONS: Record<string, typeof sparklesIcon> = {
   "book-open": bookOpenIcon, lightbulb: lightbulbIcon, layers: layersIcon, "clipboard-list": clipboardListIcon,
   "scroll-text": scrollTextIcon, brain: brainIcon, presentation: presentationIcon, "heart-handshake": heartHandshakeIcon,
 };
-
-// Category items share the /meetings path with the plain list, so they are told apart by the query string.
-function navItemActive(to: string, pathActive: boolean, search: string) {
-  const [path, query] = to.split("?");
-  const typeNow = new URLSearchParams(search).get("output_type");
-  if (query) return pathActive && typeNow === new URLSearchParams(query).get("output_type");
-  if (path === "/meetings") return pathActive && !typeNow;
-  return pathActive;
-}
 
 const PAGE_TITLES: Record<string, string> = {
   "/account-settings/data/history": "تاریخچهٔ بک‌آپ و بازیابی",
@@ -180,12 +167,18 @@ function localizePanelDigits(root: HTMLElement) {
   }
 }
 
-function getPageTitle(pathname: string) {
+// A detail page such as /calls/123 belongs to its list, so it names the page itself; a plain page
+// takes the name of the menu item a bare path lands on.
+const MENU_LABELS: Record<string, string> = Object.fromEntries(
+  NAVIGATION.flatMap((group) => group.items).map((item) => [item.to, item.label]),
+);
+
+/** `menuTitles` are the organization's Jalase-Negar categories, so a category page is named after it. */
+function getPageTitle(pathname: string, search: string, menuTitles: Record<string, string> = {}) {
   if (pathname.startsWith("/help/")) return "مقالات و آموزش‌ها";
   if (pathname.startsWith("/calls/")) return "جزئیات تماس";
   if (pathname.startsWith("/meetings/")) return "جزئیات جلسه";
-  const navigationItem = NAVIGATION.flatMap((group) => group.items).find((item) => item.to === pathname);
-  return navigationItem?.label ?? PAGE_TITLES[pathname] ?? "پنل کاربری";
+  return pageTitleFor(pathname, search, MENU_LABELS, { ...PAGE_TITLES, ...menuTitles });
 }
 
 function MenuIcon({ close = false }: { close?: boolean }) {
@@ -201,24 +194,25 @@ function Sidebar({ closeMenu, collapsed = false, onToggleCollapse, onReplayGuide
   const location = useLocation();
   const operator = isOperator(session?.role);
   const orgAdmin = isOrgAdmin(session?.role);
-  // Jalase-Negar categories the organization has documents in; each gets a menu item next to general minutes in the "جلسه‌نگار" group.
-  const [jalaseItems, setJalaseItems] = useState<NavigationItem[]>([]);
-  useEffect(() => {
-    if (!hasPanelAccess(session, "meetings")) return;
-    let cancelled = false;
-    request<{ items: Array<{ code: string; label: string; icon?: string }> }>("/v1/jalase/org-menu")
-      .then((menu) => {
-        if (cancelled) return;
-        setJalaseItems(menu.items.filter((entry) => entry.code !== "minutes").map((entry) => ({ to: `/meetings?output_type=${encodeURIComponent(entry.code)}`, label: entry.label, icon: CATEGORY_ICONS[entry.icon ?? ""] ?? sparklesIcon })));
-      })
-      .catch(() => { if (!cancelled) setJalaseItems([]); });
-    return () => { cancelled = true; };
-  }, [session]);
+  // Jalase-Negar categories the organization offers; each gets a menu item next to general minutes in
+  // the "جلسه‌نگار" group. The meetings page reads the same list to name the category it is showing.
+  const meetingsAccess = hasPanelAccess(session, "meetings");
+  const jalaseMenu = useJalaseMenu(meetingsAccess ? session?.tenantId : null);
+  const jalaseItems: NavigationItem[] = useMemo(
+    () => (jalaseMenu.data?.items ?? [])
+      .filter((entry) => entry.code !== "minutes")
+      .map((entry) => ({ to: `/meetings?output_type=${encodeURIComponent(entry.code)}`, label: entry.label, icon: CATEGORY_ICONS[entry.icon ?? ""] ?? sparklesIcon })),
+    [jalaseMenu.data],
+  );
   const groups = NAVIGATION.map((group) => ({
     ...group,
     items: group.items.flatMap((item) => (item.to === "/meetings" ? [item, ...jalaseItems] : [item]))
-      .filter((item) => !(operator && item.hideForOperator) && (!item.orgAdminOnly || orgAdmin) && canVisitPanel(session, item.to.split("?")[0])),
+      .filter((item) => !(operator && item.hideForOperator) && (!item.orgAdminOnly || orgAdmin) && canVisitPanel(session, item.to.split("?")[0]))
+      // Without setup access the merged page only exposes its API-docs tab.
+      .map((item) => (item.to === "/setup" && !hasPanelAccess(session, "setup") ? { ...item, label: "مستندات API" } : item)),
   })).filter((group) => group.items.length > 0);
+  // Decided once for the whole menu: the "جلسه‌نگار" items share /meetings and differ only by query.
+  const activeTarget = activeNavTarget(groups.flatMap((group) => group.items.map((item) => item.to)), location.pathname, location.search);
   // A group with a single item (the dashboard) is shown as a plain link, outside the accordion.
   const accordionGroups = groups.filter((group) => group.items.length > 1);
   const activeGroup = accordionGroups.find((group) => group.items.some((item) => { const path = item.to.split("?")[0]; return path === "/" ? location.pathname === "/" : location.pathname === path || location.pathname.startsWith(`${path}/`); }))?.label ?? null;
@@ -434,28 +428,27 @@ function Sidebar({ closeMenu, collapsed = false, onToggleCollapse, onReplayGuide
               <div id={panelId} className="sidebar-group-panel" data-open={isOpen}>
               <div className="sidebar-group-inner">
               <div className="space-y-0.5 pb-1">
-                {items.map((item) => (
-                  <NavLink
+                {items.map((item) => {
+                  const isActive = item.to === activeTarget;
+                  return (
+                  <Link
                     key={item.to}
                     to={item.to}
-                    end={item.to === "/"}
                     data-tour-target={item.to}
+                    aria-current={isActive ? "page" : undefined}
                     onPointerEnter={showPointerTooltip(item.label)}
                     onFocus={showFocusTooltip(item.label)}
                     onPointerLeave={hideTooltip}
                     onBlur={hideTooltip}
                     onClick={() => { hideTooltip(); closeMenu?.(); }}
                     aria-label={collapsed ? item.label : undefined}
-                    className={({ isActive: pathActive }) => { const isActive = navItemActive(item.to, pathActive, location.search); return `sidebar-nav-item sb-round group relative flex items-center ${collapsed ? "justify-center px-0" : "gap-3 px-3"} py-2.5 text-sm transition-colors duration-200 ${isActive ? "is-active font-bold text-white" : "text-[#F2F0EF]/85"}`; }}
+                    className={`sidebar-nav-item sb-round group relative flex items-center ${collapsed ? "justify-center px-0" : "gap-3 px-3"} py-2.5 text-sm transition-colors duration-200 ${isActive ? "is-active font-bold text-white" : "text-[#F2F0EF]/85"}`}
                   >
-                    {({ isActive: pathActive }) => { const isActive = navItemActive(item.to, pathActive, location.search); return (
-                      <>
-                        <Icon icon={item.icon} className={`h-5 w-5 shrink-0 ${isActive ? "text-[#E3E8B9]" : "text-[#F2F0EF]/65 transition group-hover:text-white"}`} aria-hidden="true" />
-                        {!collapsed && <span className="truncate">{item.label}</span>}
-                      </>
-                    ); }}
-                  </NavLink>
-                ))}
+                    <Icon icon={item.icon} className={`h-5 w-5 shrink-0 ${isActive ? "text-[#E3E8B9]" : "text-[#F2F0EF]/65 transition group-hover:text-white"}`} aria-hidden="true" />
+                    {!collapsed && <span className="truncate">{item.label}</span>}
+                  </Link>
+                  );
+                })}
               </div>
               </div>
               </div>
@@ -582,7 +575,20 @@ export default function Layout({ children }: { children: ReactNode }) {
       return !collapsed;
     });
   };
-  const pageTitle = getPageTitle(location.pathname);
+  // On the mobile header a category page is named after its category, like the sidebar item that
+  // leads there; the page's own header only names the general list, so the two never disagree.
+  const outputType = outputTypeFromSearch(location.search);
+  const categoryMenu = useJalaseMenu(outputType && hasPanelAccess(session, "meetings") ? session?.tenantId : null);
+  const menuTitles = useMemo<Record<string, string>>(
+    () => Object.fromEntries(
+      (categoryMenu.data?.categories ?? [])
+        .filter((entry) => !entry.hidden)
+        .map((entry) => [`/meetings?output_type=${encodeURIComponent(entry.code)}`, entry.title]),
+    ),
+    [categoryMenu.data],
+  );
+  const pageTitle = getPageTitle(location.pathname, location.search, menuTitles);
+  const publicMarketingPage = isPublicMarketingPath(location.pathname);
 
   useEffect(() => setMenuOpen(false), [location.pathname]);
 
@@ -633,7 +639,7 @@ export default function Layout({ children }: { children: ReactNode }) {
         </div>
       </header>
 
-        <main className="mx-auto w-full max-w-[1600px] px-4 py-5 sm:px-6 sm:py-7 lg:px-8 lg:py-8">{orgAdmin && !isAssistantPage && location.pathname !== "/account" ? <BillingBanner /> : null}{orgAdmin && hasPanelAccess(session, "pbx_servers") && !isAssistantPage ? <ModuleUpdateBanner /> : null}{children}</main>
+        <main className={publicMarketingPage ? "w-full" : "mx-auto w-full max-w-[1600px] px-4 py-5 sm:px-6 sm:py-7 lg:px-8 lg:py-8"}>{publicMarketingPage ? null : <>{orgAdmin && !isAssistantPage && location.pathname !== "/account" ? <BillingBanner /> : null}{orgAdmin && hasPanelAccess(session, "pbx_servers") && !isAssistantPage ? <ModuleUpdateBanner /> : null}</>}{children}</main>
         {!isAssistantPage && hasPanelAccess(session, "assistant") ? <QuickAssistantWidget /> : null}
       </div>
     </>

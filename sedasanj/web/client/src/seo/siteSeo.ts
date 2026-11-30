@@ -154,8 +154,8 @@ export const SEO_ROUTES: SeoRoute[] = [
  */
 export const PRIVATE_PATHS = [
   "/calls", "/contacts", "/extensions", "/tasks", "/assistant", "/scheduled-reports", "/operator-scores", "/profile",
-  "/account", "/account-settings", "/kpi-settings", "/checkout", "/payment-result", "/install",
-  "/module-changelog", "/freepbx-servers", "/api-docs", "/demo",
+  "/account", "/account-settings", "/kpi-settings", "/checkout", "/payment-result", "/setup",
+  "/install", "/module-changelog", "/freepbx-servers", "/api-docs", "/demo",
 ];
 
 const PRIVATE_TITLE = "پنل صداسنج";

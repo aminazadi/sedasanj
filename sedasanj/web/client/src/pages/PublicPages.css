@@ -1,6 +1,11 @@
 /* About, contact, legal, help, sign-in and sign-up. Builds on the .marketing-site tokens in Landing.css. */
 .public-site { min-height: 100vh; display: flex; flex-direction: column; }
 .public-site .site-footer { margin-top: auto; }
+/* Pages that bring their own <main class="page-main"> end with their content.
+   Stretching them to the viewport height pushed the footer to the bottom and
+   left a blank band between the last section and the footer on tall screens
+   (most visible on legal pages that have few sections). */
+.public-site:has(.page-main) { min-height: 0; }
 .public-site .site-links a[aria-current="page"] { color: var(--site-primary); font-weight: 700; }
 .page-main { flex: 1; }
 .page-status { min-height: 50vh; display: grid; place-content: center; justify-items: center; gap: 16px; padding: 72px 20px; text-align: center; color: var(--site-muted); }

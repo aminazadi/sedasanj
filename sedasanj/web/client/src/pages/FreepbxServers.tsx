@@ -14,7 +14,7 @@ const UPDATE_STATUS: Record<NonNullable<ModuleInstallation["last_update_status"]
   rolled_back: { label: "بازگردانی به نسخهٔ قبل", className: "badge-warning" },
 };
 
-export default function FreepbxServers() {
+export default function FreepbxServers({ embedded = false }: { embedded?: boolean }) {
   const [params, setParams] = useSearchParams();
   const product = params.get("product") || "all";
   const [fleet, setFleet] = useState<ModuleFleet | null>(null);
@@ -28,11 +28,13 @@ export default function FreepbxServers() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="سرورهای تلفنی" description="وضعیت سرورهای متصل و نسخهٔ ماژول نصب‌شده روی هر کدام" />
+      {embedded ? null : <PageHeader title="سرورهای تلفنی" description="وضعیت سرورهای متصل و نسخهٔ ماژول نصب‌شده روی هر کدام" />}
       <ErrorBox message={error} />
-      <select className="input" aria-label="نوع مرکز تلفن" value={product} onChange={(event) => setParams((current) => { const next = new URLSearchParams(current); next.set("product", event.target.value); next.delete("freepbxservers_0_offset"); return next; })}>
-        <option value="all">همه مرکزهای تلفن</option><option value="freepbx-recuploader">FreePBX</option><option value="issabel-recuploader">ایزابل</option>
-      </select>
+      <div className="flex flex-wrap items-center gap-2">
+        <select className="input max-w-xs" aria-label="نوع مرکز تلفن" value={product} onChange={(event) => setParams((current) => { const next = new URLSearchParams(current); next.set("product", event.target.value); next.delete("freepbxservers_0_offset"); return next; })}>
+          <option value="all">همه مرکزهای تلفن</option><option value="freepbx-recuploader">FreePBX</option><option value="issabel-recuploader">ایزابل</option>
+        </select>
+      </div>
       {fleet?.latest ? (
         <section className="card flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -43,7 +45,7 @@ export default function FreepbxServers() {
             </div>
             <div className="mt-1 text-sm text-slate-700">{fleet.latest.title}</div>
           </div>
-          <Link className="btn-ghost" to={`/module-changelog#v${fleet.latest.version}`}>مشاهدهٔ تغییرات</Link>
+          <Link className="btn-ghost" to={`/setup?tab=releases&product=${product === "issabel-recuploader" ? "issabel-recuploader" : "freepbx-recuploader"}#v${fleet.latest.version}`}>مشاهدهٔ تغییرات</Link>
         </section>
       ) : null}
 

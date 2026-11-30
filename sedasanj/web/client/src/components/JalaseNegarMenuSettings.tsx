@@ -1,6 +1,7 @@
 import { useState } from "react";
 import ToggleSwitch from "@cbi/web-shared/components/ToggleSwitch";
 import { request } from "../api";
+import { invalidateJalaseMenu } from "../lib/jalaseMenu";
 import { Empty, ErrorBox } from "./Widgets";
 import { useResource } from "@cbi/web-shared/lib/useResource";
 
@@ -19,6 +20,8 @@ export default function JalaseNegarMenuSettings() {
     setError(null);
     try {
       await request(`/v1/jalase/org-menu/${encodeURIComponent(code)}/hidden`, { method: "PUT", body: { hidden } });
+      // The sidebar keeps this list between visits; drop it so the next page load shows the change.
+      invalidateJalaseMenu();
       setVersion((current) => current + 1);
     } catch (err) {
       setError((err as Error).message);

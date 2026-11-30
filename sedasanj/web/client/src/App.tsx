@@ -11,7 +11,6 @@ import OrganizationDataHistory from "./pages/OrganizationDataHistory";
 import { ORGANIZATION_DATA_HISTORY_PATH } from "./pages/organizationDataShared";
 import About from "./pages/About";
 import { HelpArticlePage, HelpErrorPage, HelpHome } from "./pages/Help";
-import ApiDocs from "./pages/ApiDocs";
 import CallDetailPage from "./pages/CallDetail";
 import Calls from "./pages/Calls";
 import Contacts from "./pages/Contacts";
@@ -22,13 +21,10 @@ import Contact from "./pages/Contact";
 import ChoosePlan from "./pages/ChoosePlan";
 import Checkout from "./pages/Checkout";
 import ChangePlan from "./pages/ChangePlan";
-import Install from "./pages/Install";
 import Landing from "./pages/Landing";
 import Login from "./pages/Login";
 import Legal from "./pages/Legal";
-import FreepbxServers from "./pages/FreepbxServers";
 import JalaseNegarInstall from "./pages/JalaseNegarInstall";
-import ModuleChangelog from "./pages/ModuleChangelog";
 import Overview from "./pages/Overview";
 import Tasks from "./pages/Tasks";
 import Assistant from "./pages/Assistant";
@@ -45,6 +41,16 @@ import MemberAccountAction from "./pages/MemberAccountAction";
 import DemoRecorder from "./pages/DemoRecorder";
 import { RouteLoadingOverlay } from "./components/BrandLoader";
 import PublicAssistantWidget from "./components/PublicAssistantWidget";
+import Setup from "./pages/Setup";
+
+/** Old one-page-per-section links keep working: they open the matching tab. */
+function SetupRedirect({ tab }: { tab: string }) {
+  const { search } = useLocation();
+  const product = new URLSearchParams(search).get("product");
+  const next = new URLSearchParams({ tab });
+  if (product) next.set("product", product);
+  return <Navigate to={`/setup?${next}`} replace />;
+}
 
 export default function App() {
   const { session, loading } = useAuth();
@@ -118,9 +124,10 @@ export default function App() {
         {orgAdmin ? <Route path={ORGANIZATION_DATA_HISTORY_PATH} element={<OrganizationDataHistory />} /> : null}
         {orgAdmin ? <Route path="/kpi-settings" element={<Navigate to="/account-settings?tab=kpi" replace />} /> : null}
         {orgAdmin ? <Route path="/payment-result" element={<PaymentResult />} /> : null}
-        {operator ? null : <Route path="/install" element={<Install />} />}
-        {operator ? null : <Route path="/module-changelog" element={<ModuleChangelog />} />}
-        {orgAdmin ? <Route path="/freepbx-servers" element={<FreepbxServers />} /> : null}
+        {operator ? null : <Route path="/install" element={<SetupRedirect tab="setup" />} />}
+        {operator ? null : <Route path="/module-changelog" element={<SetupRedirect tab="releases" />} />}
+        {orgAdmin ? <Route path="/freepbx-servers" element={<SetupRedirect tab="servers" />} /> : null}
+        <Route path="/setup" element={<Setup />} />
         <Route path="/jalase-menu" element={<Navigate to="/account-settings?tab=jalase" replace />} />
         <Route path="/help" element={<HelpHome framed={false} />} />
         <Route path="/help/errors/:code" element={<HelpErrorPage framed={false} />} />
@@ -131,7 +138,7 @@ export default function App() {
         <Route path="/terms" element={<Legal slug="terms" />} />
         <Route path="/privacy" element={<Legal slug="privacy" />} />
         <Route path="/cancellation" element={<Legal slug="cancellation" />} />
-        <Route path="/api-docs" element={<ApiDocs />} />
+        <Route path="/api-docs" element={<SetupRedirect tab="docs" />} />
         <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Layout>

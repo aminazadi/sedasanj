@@ -894,6 +894,13 @@ select {
   scroll-snap-align: start;
 }
 
+/* Rows with fewer tabs (three or two) stop growing at the 15rem cap and leave
+   an empty strip; fill the track so they read like the four-tab rows. */
+.panel-tabs-fill > .panel-tab {
+  flex: 1 0 10rem;
+  max-width: none;
+}
+
 .panel-tab {
   display: grid;
   align-content: center;
@@ -1833,6 +1840,130 @@ html {
 
 .funnel-steps li:last-child { border-bottom: 0; }
 .funnel-steps i { flex: none; width: 0.65rem; height: 0.65rem; margin-top: 0.45rem; }
+
+/* Setup page: numbered quick-start steps and collapsed supplementary notes */
+.setup-steps {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.setup-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding-block: 0.7rem;
+  border-top: 1px solid var(--line);
+}
+
+.setup-step:first-child {
+  border-top: 0;
+  padding-top: 0.2rem;
+}
+
+.setup-step:last-child {
+  padding-bottom: 0;
+}
+
+.setup-step-index {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 1.7rem;
+  height: 1.7rem;
+  border: 1px solid var(--color-accent);
+  background: var(--color-selected);
+  color: var(--color-primary);
+  font-size: 0.75rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.setup-step-title {
+  color: var(--ink);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 1.7;
+}
+
+.setup-step-body {
+  margin-top: 0.1rem;
+  color: var(--ink-soft);
+  font-size: 0.75rem;
+  line-height: 1.9;
+}
+
+.setup-step-body code {
+  padding-inline: 0.25rem;
+  background: rgb(var(--color-accent-rgb) / 0.2);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.7rem;
+}
+
+.setup-step-body a {
+  color: var(--color-primary);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.setup-details {
+  border-top: 1px solid var(--line);
+  padding-block: 0.65rem;
+}
+
+.setup-details:last-child {
+  padding-bottom: 0;
+}
+
+.setup-details > summary {
+  cursor: pointer;
+  color: var(--color-primary);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  list-style: none;
+}
+
+.setup-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.setup-details > summary::before {
+  display: inline-block;
+  margin-inline-end: 0.5rem;
+  color: var(--color-neutral);
+  content: "＋";
+  font-weight: 400;
+  transition: transform 200ms ease;
+}
+
+.setup-details[open] > summary::before {
+  content: "−";
+}
+
+.setup-details > summary:hover {
+  color: var(--color-primary-dark);
+}
+
+.setup-details > summary:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.setup-result-label {
+  display: block;
+  margin-bottom: 0.1rem;
+  color: var(--color-neutral);
+  font-size: 0.7rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .setup-details > summary::before {
+    transition: none;
+  }
+}
 
 /* Every data table without rows shows the shared empty state instead of a bare header */
 .panel-shell table.table:not(:has(tbody > tr)) {

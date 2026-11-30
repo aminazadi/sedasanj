@@ -101,7 +101,7 @@ export default function ReleaseTimeline({
             return (
               <li key={entry.id} id={`v${entry.version}`} className="relative mb-8 last:mb-0">
                 <span
-                  className={`absolute -right-[33px] top-1.5 h-4 w-4 rounded-full ring-4 ring-white ${meta.dot}`}
+                  className={`absolute -right-[33px] top-1.5 h-4 w-4 rounded-full ring-4 ring-canvas ${meta.dot}`}
                   aria-hidden="true"
                 />
                 <div className="mb-2 flex flex-wrap items-center gap-2">
@@ -115,7 +115,7 @@ export default function ReleaseTimeline({
                   <span className="text-xs text-slate-500">{digits(formatDate(entry.published_at))}</span>
                 </div>
                 <h3 className="mb-2 font-bold text-slate-800">{entry.title}</h3>
-                <div className="rounded-xl border border-slate-200 bg-white p-4">
+                <div className="rounded-xl border border-slate-200 bg-canvas p-4">
                   <ReleaseNotes html={entry.html} sanitize={sanitize} />
                 </div>
               </li>

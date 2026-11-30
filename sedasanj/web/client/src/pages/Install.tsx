@@ -52,7 +52,8 @@ export default function Install({ embedded = false }: { embedded?: boolean }) {
   const [installationTotal, setInstallationTotal] = useState(0);
   const [key, setKey] = useState("");
   const [result, setResult] = useState<{ tenant: string | null; balance_minutes: number; archive_format: string; archive_password_configured: boolean } | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [testError, setTestError] = useState<string | null>(null);
   const [payingOrder, setPayingOrder] = useState<{ id: string; amount: number } | null>(null);
   const [installations, setInstallations] = useState<InstallationRow[]>([]);
   const [installForm, setInstallForm] = useState({ kind: "initial", pbx_type: "FreePBX", pbx_version: "", extension_count: 1, connection_method: "API Agent", technical_contact: "", preferred_time: "", notes: "" });
@@ -65,44 +66,44 @@ export default function Install({ embedded = false }: { embedded?: boolean }) {
 
   useEffect(() => {
     if (!orgAdmin) return;
-    reloadInstallations().catch((reason) => setError((reason as Error).message));
+    reloadInstallations().catch((reason) => setFormError((reason as Error).message));
   }, [orgAdmin, limit, installationOffset]);
 
   async function createInstallation(event: React.FormEvent) {
     event.preventDefault();
-    setError(null);
+    setFormError(null);
     try {
       const created = await request<{ order_id: string | null; amount_toman?: number }>("/v1/installation-requests", { method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() }, body: installForm });
       if (created.order_id) {
         setPayingOrder({ id: created.order_id, amount: created.amount_toman ?? 0 });
       }
       await reloadInstallations();
-    } catch (reason) { setError((reason as Error).message); }
+    } catch (reason) { setFormError((reason as Error).message); }
   }
 
   async function test(event: React.FormEvent) {
     event.preventDefault();
     setResult(null);
-    setError(null);
+    setTestError(null);
     try {
       const response = await fetch("/v1/ingest/health", {
         headers: { Authorization: `Bearer ${key}` },
       });
       if (!response.ok) {
         const body = await response.json().catch(() => null);
-        setError(body?.error?.message ?? `خطای ${response.status}`);
+        setTestError(body?.error?.message ?? `خطای ${response.status}`);
         return;
       }
       setResult(await response.json());
     } catch (err) {
-      setError((err as Error).message);
+      setTestError((err as Error).message);
     }
   }
 
   return (
     <div className="space-y-4">
       {embedded ? null : <PageHeader title="راه‌اندازی" description="درخواست نصب، راهنمای اتصال سرور تلفنی و آزمون اتصال عامل" />}
-      {payingOrder ? <OrderPaymentPanel orderId={payingOrder.id} amountToman={payingOrder.amount} title="پرداخت هزینه نصب" onClose={() => setPayingOrder(null)} onError={setError} /> : null}
+      {payingOrder ? <OrderPaymentPanel orderId={payingOrder.id} amountToman={payingOrder.amount} title="پرداخت هزینه نصب" onClose={() => setPayingOrder(null)} onError={setFormError} /> : null}
 
       <div className={`grid gap-4 ${orgAdmin ? "lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]" : ""}`}>
         {orgAdmin ? (
@@ -150,7 +151,7 @@ export default function Install({ embedded = false }: { embedded?: boolean }) {
               </label>
               <div className="form-actions sm:col-span-2"><button className="btn" type="submit">ثبت درخواست</button></div>
             </form>
-            <ErrorBox message={error} />
+            <ErrorBox message={formError} />
             {installations.length ? (
               <div className="mt-5 overflow-x-auto">
                 <table className="table min-w-[560px]">
@@ -219,7 +220,7 @@ export default function Install({ embedded = false }: { embedded?: boolean }) {
               />
               <button className="btn" type="submit">آزمون اتصال</button>
             </form>
-            {error && !orgAdmin ? <ErrorBox message={error} /> : null}
+            <ErrorBox message={testError} />
             {result ? (
               <div className="mt-3 grid gap-2 border border-[var(--color-success)] bg-[var(--color-selected)] p-3 text-sm">
                 <div><span className="setup-result-label">سازمان</span>{result.tenant ?? "—"}</div>

@@ -14,6 +14,7 @@ import MeetingStatusBadge from "../components/MeetingStatusBadge";
 import { PageHeader } from "../components/PageHeader";
 import { useTablePageSize } from "../lib/useTablePagination";
 import { isMeetingActive, meetingFiltersFromSearch, meetingPageFromSearch, meetingProgress, searchFromMeetingFilters } from "../lib/meetingsHelpers.mjs";
+import { outputTypeFromSearch, useJalaseMenu } from "../lib/jalaseMenu";
 import type { MeetingFilters } from "../lib/meetingsHelpers.mjs";
 import type { MeetingListItem, MeetingPage, Page, User } from "../types";
 
@@ -241,6 +242,10 @@ export default function Meetings() {
   const [findingApp, setFindingApp] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const hasAppliedFilters = Object.values(applied).some(Boolean);
+  // A category page (a "جلسه‌نگار" menu item) is named after its category, not called "جلسات".
+  const jalaseMenu = useJalaseMenu(session?.tenantId);
+  const outputType = outputTypeFromSearch(searchKey);
+  const category = jalaseMenu.data?.categories.find((entry) => entry.code === outputType);
 
   async function downloadApp() {
     setFindingApp(true);
@@ -319,6 +324,14 @@ export default function Meetings() {
       control: <FilterSelect value={filters.status} onChange={(status) => setFilters({ ...filters, status })} options={Object.entries(MEETING_STATUS_LABELS).map(([value, label]) => ({ value, label }))} />,
     },
     {
+      id: "output_type",
+      label: "دسته",
+      active: Boolean(filters.output_type),
+      onRemove: () => resetField("output_type"),
+      // Choosing a category here moves to that category's page, the same URL its menu item links to.
+      control: <FilterSelect value={filters.output_type} onChange={(output_type) => updateSearch({ ...applied, output_type })} options={(jalaseMenu.data?.items ?? []).filter((entry) => entry.code !== "minutes").map((entry) => ({ value: entry.code, label: entry.label }))} />,
+    },
+    {
       id: "owner_id",
       label: "برگزارکننده",
       active: Boolean(filters.owner_id),
@@ -341,8 +354,10 @@ export default function Meetings() {
   return (
     <div className="space-y-4">
       <PageHeader
-        title="جلسات"
-        description={orgAdmin ? "جلسه‌های ضبط‌شده با اپ جلسه‌نگار برای همه‌ی اعضای سازمان" : "جلسه‌هایی که شما با اپ جلسه‌نگار ضبط کرده‌اید"}
+        title={category?.title ?? "جلسات"}
+        description={category
+          ? `جلسه‌هایی که ${category.title} برایشان آماده شده است`
+          : orgAdmin ? "جلسه‌های ضبط‌شده با اپ جلسه‌نگار برای همه‌ی اعضای سازمان" : "جلسه‌هایی که شما با اپ جلسه‌نگار ضبط کرده‌اید"}
         actions={
           <div className="flex flex-wrap items-end justify-end gap-3">
             {filterBar.toolbar}

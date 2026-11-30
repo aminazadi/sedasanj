@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import ToggleSwitch from "@cbi/web-shared/components/ToggleSwitch";
 import { fmt } from "../api";
 import { listLinks, type MessengerLink } from "../lib/messenger";
 import type {
@@ -47,6 +48,43 @@ interface ReportDeliveryFieldsProps {
 }
 
 /**
+ * One switch and its explanation: the label block on the start edge, the switch on the end edge.
+ *
+ * Every toggle in this block is this row — the same `ToggleSwitch` the Jalase-Negar menu settings
+ * use — instead of a bare checkbox, so a switch means "this is on" everywhere in the panel and the
+ * browser's own checkbox styling never leaks into a Persian dialog.
+ */
+function SwitchRow({
+  checked,
+  onChange,
+  label,
+  hint,
+  disabled,
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  label: string;
+  hint?: string;
+  disabled?: boolean;
+}) {
+  return (
+    <div className="menu-toggle-item">
+      <span className={`menu-toggle-label ${checked ? "" : "is-off"}`}>
+        {label}
+        {hint ? <small className="block text-slate-500">{hint}</small> : null}
+      </span>
+      <ToggleSwitch
+        checked={checked}
+        disabled={disabled}
+        onChange={onChange}
+        label={label}
+        labelClassName="sr-only"
+      />
+    </div>
+  );
+}
+
+/**
  * The «ارسال به پیام‌رسان» block of the report form.
  *
  * The channel picker is built from `GET /v1/messenger/links`, never from free text: the panel has
@@ -92,68 +130,93 @@ export default function ReportDeliveryFields({ value, onChange, open }: ReportDe
   }
 
   const incomplete = value.channels.length > 0 && value.formats.length === 0;
-  return <details className="demo-field border border-[var(--line)] px-4 py-3" open={expanded} onToggle={event => setExpanded(event.currentTarget.open)}>
-    <summary className="flex cursor-pointer list-none items-center justify-between gap-3 [&::-webkit-details-marker]:hidden">
-      <span>ارسال به پیام‌رسان</span>
-      <small className="font-normal text-slate-500">{value.channels.length ? `${fmt.int(value.channels.length)} مقصد` : "خاموش"}</small>
-    </summary>
-    <div className="mt-3 grid gap-4 text-sm font-normal">
+  const status = value.channels.length
+    ? `${fmt.int(value.channels.length)} مقصد`
+    : expanded
+      ? "هیچ مقصدی انتخاب نشده"
+      : "خاموش";
+  return <div className="border border-[var(--line)] px-4 py-3">
+    <div className="flex items-center justify-between gap-3">
+      <span className={`menu-toggle-label ${expanded ? "" : "is-off"}`}>
+        ارسال به پیام‌رسان
+        <small className="block font-normal text-slate-500">{status}</small>
+      </span>
+      {/* The switch is the whole block: off clears the destinations, on opens the picker. */}
+      <ToggleSwitch
+        checked={expanded}
+        onChange={next => {
+          setExpanded(next);
+          if (!next) onChange({ ...value, channels: [] });
+        }}
+        label="ارسال به پیام‌رسان"
+        labelClassName="sr-only"
+      />
+    </div>
+    {expanded ? <div className="mt-4 grid gap-4 text-sm font-normal">
       <p className="text-xs leading-6 text-slate-500">گزارش پس از هر اجرا به گفتگوهای انتخاب‌شده فرستاده می‌شود. برای اتصال گفتگو، صفحهٔ ربات‌های پیام‌رسان را باز کنید.</p>
       <ErrorLine message={error} />
       {links === null ? <p className="text-xs text-slate-500" role="status">در حال خواندن گفتگوهای متصل…</p> : null}
       {links !== null && !linked.length && !error ? <p className="text-xs leading-6 text-slate-500">هنوز گفتگویی متصل نیست؛ ابتدا در صفحهٔ ربات‌های پیام‌رسان یک گفتگو را وصل کنید. می‌توانید گیرندگان را بر اساس نقش هم انتخاب کنید.</p> : null}
-      {linked.length ? <div className="grid gap-2">
+      {linked.length ? <div className="grid gap-1">
         <span className="text-xs font-semibold text-slate-600">گفتگوهای متصل</span>
         {linked.map(link => {
           const channel: DeliveryChannel = { kind: "link", link_id: link.id, label: null };
-          return <label key={link.id} className="flex items-center gap-2 font-normal">
-            <input type="checkbox" className="h-4 w-4" checked={selected.has(key(channel))} onChange={() => toggleChannel(channel)} />
-            <span>{platformLabel(link.platform)} · <bdi>{link.chat_id_masked}</bdi>{link.bot_label ? ` · ${link.bot_label}` : ""}</span>
-          </label>;
+          return <SwitchRow
+            key={link.id}
+            checked={selected.has(key(channel))}
+            onChange={() => toggleChannel(channel)}
+            label={`${platformLabel(link.platform)} · ${link.chat_id_masked}${link.bot_label ? ` · ${link.bot_label}` : ""}`}
+          />;
         })}
       </div> : null}
-      {platforms.length ? <div className="grid gap-2">
+      {platforms.length ? <div className="grid gap-1">
         <span className="text-xs font-semibold text-slate-600">گیرندگان بر اساس نقش</span>
-        <p className="text-xs leading-6 text-slate-500">هر عضو نقش که گفتگوی متصل روی همان پیام‌رسان داشته باشد، در زمان اجرا گزارش را می‌گیرد.</p>
-        {platforms.map(([code, label]) => <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-normal" key={code}>
-          <span className="w-16 text-slate-600">{label}</span>
+        <p className="-mt-1 text-xs leading-6 text-slate-500">هر عضو نقش که گفتگوی متصل روی همان پیام‌رسان داشته باشد، در زمان اجرا گزارش را می‌گیرد.</p>
+        {platforms.map(([code, label]) => <div key={code}>
+          <p className="mt-2 text-xs font-semibold text-slate-600">{label}</p>
           {ROLES.map(({ role, label: roleLabel }) => {
             const channel: DeliveryChannel = { kind: "role", platform: code, role: role as "org_admin" | "operator" | "viewer" };
-            return <label className="flex items-center gap-2" key={role}>
-              <input type="checkbox" className="h-4 w-4" checked={selected.has(key(channel))} onChange={() => toggleChannel(channel)} />
-              <span>{roleLabel}</span>
-            </label>;
+            return <SwitchRow
+              key={role}
+              checked={selected.has(key(channel))}
+              onChange={() => toggleChannel(channel)}
+              label={roleLabel}
+            />;
           })}
         </div>)}
       </div> : null}
-      <div className="grid gap-2">
+      <div className="grid gap-1">
         <span className="text-xs font-semibold text-slate-600">قالب خروجی</span>
-        {FORMATS.map(([format, label, hint]) => <label className="flex items-start gap-2 font-normal" key={format}>
-          <input type="checkbox" className="mt-1 h-4 w-4" checked={value.formats.includes(format)} onChange={() => toggleFormat(format)} />
-          <span>{label}<small className="block text-slate-500">{hint}</small></span>
-        </label>)}
+        {FORMATS.map(([format, label, hint]) => <SwitchRow
+          key={format}
+          checked={value.formats.includes(format)}
+          onChange={() => toggleFormat(format)}
+          label={label}
+          hint={hint}
+        />)}
       </div>
       <div className="grid gap-[18px] sm:grid-cols-2">
         <label><span className="font-normal">شرط ارسال</span>
-          <select value={value.send_on} onChange={event => onChange({ ...value, send_on: event.target.value as SendOn })}>
+          <select className="input" value={value.send_on} onChange={event => onChange({ ...value, send_on: event.target.value as SendOn })}>
             {SEND_ON.map(([code, label]) => <option key={code} value={code}>{label}</option>)}
           </select>
         </label>
         <label><span className="font-normal">ساعت ارسال خلاصهٔ خطا</span>
-          <select value={value.send_hour ?? ""} onChange={event => onChange({ ...value, send_hour: event.target.value === "" ? null : Number(event.target.value) })}>
+          <select className="input" value={value.send_hour ?? ""} onChange={event => onChange({ ...value, send_hour: event.target.value === "" ? null : Number(event.target.value) })}>
             <option value="">بلافاصله</option>
             {Array.from({ length: 24 }, (_, hour) => <option key={hour} value={hour}>{fmt.int(hour)}:۰۰</option>)}
           </select>
         </label>
       </div>
       <p className="text-xs leading-6 text-slate-500">گزارش موفق همان لحظهٔ ساخت ارسال می‌شود؛ ساعت انتخابی فقط برای خلاصهٔ خطاست.</p>
-      <label className="flex items-center gap-2 font-normal">
-        <input type="checkbox" className="h-4 w-4" checked={value.digest_on_failure} onChange={event => onChange({ ...value, digest_on_failure: event.target.checked })} />
-        <span>در صورت شکست ساخت، یک خلاصهٔ خطا بفرست</span>
-      </label>
+      <SwitchRow
+        checked={value.digest_on_failure}
+        onChange={next => onChange({ ...value, digest_on_failure: next })}
+        label="در صورت شکست ساخت، یک خلاصهٔ خطا بفرست"
+      />
       {incomplete ? <p className="text-xs text-rose-700" role="alert">حداقل یک قالب خروجی انتخاب کنید؛ بدون قالب چیزی ارسال نمی‌شود.</p> : null}
-    </div>
-  </details>;
+    </div> : null}
+  </div>;
 }
 
 function ErrorLine({ message }: { message: string }) {

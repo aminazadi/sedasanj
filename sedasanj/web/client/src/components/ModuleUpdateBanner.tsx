@@ -42,8 +42,8 @@ export default function ModuleUpdateBanner() {
         {fmt.int(fleet.outdated)} سرور از {fmt.int(fleet.items.length)} سرور شما هنوز به‌روز نشده است.
       </span>
       <span className="mr-auto flex gap-2">
-        <Link className="underline" to={`/module-changelog#v${latest.version}`}>تغییرات</Link>
-        <Link className="underline" to="/freepbx-servers">سرورها</Link>
+        <Link className="underline" to={`/setup?tab=releases#v${latest.version}`}>تغییرات</Link>
+        <Link className="underline" to="/setup?tab=servers">سرورها</Link>
         {security ? null : (
           <button
             type="button"

@@ -5,8 +5,17 @@ import ts from "typescript";
 
 const source = await readFile(new URL("../src/lib/panelAccess.ts", import.meta.url), "utf8");
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ES2022 } }).outputText;
-const { canVisitPanel, hasPanelAccess, SETTINGS_ACCESS, panelHome } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`);
+const { canVisitPanel, hasPanelAccess, isPublicMarketingPath, SETTINGS_ACCESS, panelHome } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`);
 const limited = { role: "org_admin", panelPermissions: ["calls", "users"] };
+
+test("public marketing pages are detected so the panel drops its content padding", () => {
+  for (const path of ["/about", "/contact", "/solutions", "/terms", "/privacy", "/cancellation", "/terms/"]) {
+    assert.equal(isPublicMarketingPath(path), true, path);
+  }
+  for (const path of ["/", "/help", "/help/getting-started", "/contact-us", "/term", "/setup"]) {
+    assert.equal(isPublicMarketingPath(path), false, path);
+  }
+});
 
 test("restricted admins cannot reach unselected sections through direct or nested URLs", () => {
   for (const path of ["/", "/meetings", "/meetings/123", "/contacts", "/assistant", "/scheduled-reports/runs/1", "/account", "/account-settings/data/history"]) {
@@ -45,4 +54,16 @@ test("articles and tutorials remain available to every panel role, including emp
       assert.equal(canVisitPanel(session, path), true, `${role}: ${path}`);
     }
   }
+});
+
+test("setup tabs share one page and honor their own sections", () => {
+  const admin = { role: "org_admin", panelPermissions: ["setup", "api_docs"] };
+  assert.equal(canVisitPanel(admin, "/setup"), true);
+  for (const [tab, allowed] of [["setup", true], ["docs", true], ["servers", false], ["releases", false]]) {
+    assert.equal(canVisitPanel(admin, "/setup", `?tab=${tab}`), allowed, tab);
+  }
+  const operator = { role: "operator", panelPermissions: ["api_docs"] };
+  assert.equal(canVisitPanel(operator, "/setup", "?tab=docs"), true);
+  assert.equal(canVisitPanel(operator, "/setup", "?tab=setup"), false);
+  assert.equal(panelHome({ role: "org_admin", panelPermissions: ["api_docs"] }), "/setup");
 });

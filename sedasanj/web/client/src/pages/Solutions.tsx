@@ -251,7 +251,7 @@ export default function Solutions() {
   return <PublicPageFrame>
     <main className="page-main solutions-page">
       <section className="site-hero solutions-hero">
-        <img className="site-hero-backdrop" src={heroBackdrop} srcSet={srcSetFor(heroBackdrop)} sizes="max(100vw, 160svh)" alt="" aria-hidden="true" width={1774} height={887} fetchPriority="high" decoding="async"/>
+        <img className="site-hero-backdrop" src={heroBackdrop} srcSet={srcSetFor(heroBackdrop)} sizes="max(100vw, 160svh)" alt="" aria-hidden="true" width={1774} height={887} {...{ fetchpriority: "high" }} decoding="async"/>
         <div className="site-container solutions-hero-inner">
           <h1 className="site-hero-title site-hero-title-flow solutions-title">راهکارهای <span className="site-hero-title-accent">سازمانی</span></h1>
           <p className="solutions-lead">تماس‌ها، جلسات و مکالمات کوتاه کاری، بخش بزرگی از تصمیمات سازمان را می‌سازند و معمولاً پراکنده باقی می‌مانند. صداسنج این ارتباطات را به اطلاعات قابل جست‌وجو، گزارش مدیریتی و دانش سازمانی تبدیل می‌کند.</p>
