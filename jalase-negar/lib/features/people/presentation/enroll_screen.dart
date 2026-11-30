@@ -131,7 +131,7 @@ class _EnrollBodyState extends ConsumerState<_EnrollBody> {
   }
 
   void _finish() {
-    if (widget.popOnFinish) {
+    if (widget.popOnFinish && context.canPop()) {
       context.pop();
     } else {
       context.pushReplacement('/people/${widget.person.clientId}');

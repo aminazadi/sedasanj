@@ -17,11 +17,14 @@ import 'package:jalase_negar/core/utils/format.dart';
 import 'package:jalase_negar/features/people/application/people_providers.dart';
 import 'package:jalase_negar/features/people/data/person.dart';
 import 'package:jalase_negar/features/recording/application/live_audio_waveform.dart';
+import 'package:jalase_negar/features/recording/application/live_transcript_session.dart';
 import 'package:jalase_negar/features/recording/application/recorder_controller.dart';
-import 'package:jalase_negar/features/recording/presentation/live_waveform.dart';
+import 'package:jalase_negar/features/recording/presentation/live_transcript_panel.dart';
+import 'package:jalase_negar/features/recording/presentation/live_voice_stage.dart';
 import 'package:jalase_negar/features/recording/presentation/meeting_illustration.dart';
 import 'package:jalase_negar/features/recording/presentation/recording_screen.dart';
 import 'package:jalase_negar/features/recording/presentation/recording_start_sound.dart';
+import 'package:jalase_negar/features/recording/presentation/voice_orb.dart';
 
 const _transcript = Key('transcript');
 const _elapsed = Duration(seconds: 13);
@@ -134,7 +137,9 @@ void main() {
     expect(
       tester.getRect(find.byType(SsCard)).top,
       greaterThan(
-        tester.getRect(find.text('قبل از شروع جلسه لطفا موارد زیر را مشخص کنید')).bottom,
+        tester
+            .getRect(find.text('قبل از شروع جلسه لطفا موارد زیر را مشخص کنید'))
+            .bottom,
       ),
     );
 
@@ -150,7 +155,7 @@ void main() {
     expect(find.textContaining('۱ نفر: علی رضایی'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
-    await tester.tap(find.byIcon(Icons.mic));
+    await tester.tap(find.byType(SsDiamondButton));
     for (var i = 0; i < 40 && recorder.startCount == 0; i++) {
       await tester.pump(const Duration(milliseconds: 250));
     }
@@ -176,7 +181,7 @@ void main() {
     expect(find.byType(SvgPicture), findsOneWidget);
     expect(find.byKey(_transcript), findsNothing);
 
-    await tester.tap(find.byIcon(Icons.mic));
+    await tester.tap(find.byType(SsDiamondButton));
     await tester.pump();
     expect(find.byType(SvgPicture), findsNothing);
     expect(particles, findsOneWidget);
@@ -191,7 +196,7 @@ void main() {
     expect(tester.widget<Text>(countdown).data, '۳');
     expect(tester.widget<Text>(countdown).style?.fontWeight, FontWeight.w700);
     expect(sound.playCount, 1);
-    expect(find.byIcon(Icons.mic), findsNothing);
+    expect(find.byType(SsMicGlyph), findsNothing);
 
     for (final (digit, playCount) in [('۲', 2), ('۱', 3)]) {
       await tester.pump(const Duration(seconds: 1));
@@ -233,37 +238,80 @@ void main() {
     expect(sound.closed, isTrue);
 
     final timer = find.text(formatDuration(_elapsed));
-    final wave = find.byType(LiveWaveform);
+    final orb = find.byType(VoiceOrb);
     final transcriptBounds = tester.getRect(find.byKey(_transcript));
-    final timerBounds = tester.getRect(timer);
-    final waveBounds = tester.getRect(wave);
+    final orbBounds = tester.getRect(orb);
+    final person = find.text('صاحب سخن');
+    // The live stage is full-bleed so the aurora reaches both screen edges.
+    expect(tester.getTopLeft(find.byType(LiveVoiceStage)).dx, 0);
+    expect(tester.getSize(find.byType(LiveVoiceStage)).width, 360);
     expect(
-      transcriptBounds.top,
+      orbBounds.top,
       greaterThan(tester.getBottomLeft(find.byType(SsAppBar)).dy),
     );
-    expect(transcriptBounds.bottom, lessThanOrEqualTo(waveBounds.top));
-    expect(waveBounds.right, lessThan(timerBounds.left));
+    // The elapsed time lives in the header, opposite the title.
     expect(
-      waveBounds.bottom,
-      lessThan(tester.getTopLeft(find.byIcon(Icons.stop)).dy),
+      find.descendant(of: find.byType(SsAppBar), matching: timer),
+      findsOneWidget,
     );
-    expect(tester.widget<Text>(timer).style?.fontSize, 14);
+    expect(
+      find.descendant(
+        of: find.byType(SsAppBar),
+        matching: find.text('ضبط جلسه'),
+      ),
+      findsOneWidget,
+    );
+    expect(tester.widget<Text>(timer).style?.fontSize, 12.5);
+    // The caption tucks under the lower edge of the orb box.
+    expect(transcriptBounds.top, greaterThan(orbBounds.center.dy));
+    expect(transcriptBounds.top, lessThan(orbBounds.bottom));
+    expect(person, findsOneWidget);
+    expect(find.text('سکوت'), findsOneWidget);
+    expect(find.text('توقف موقت'), findsOneWidget);
+    expect(find.text('پایان و ذخیره'), findsOneWidget);
+    expect(tester.getRect(person).top, greaterThan(transcriptBounds.bottom));
+    expect(find.byType(LiveTranscriptPanel), findsNothing);
+    expect(tester.widget<VoiceOrb>(orb).active, isTrue);
+
+    // The single mute button owns every input, not one microphone chip.
+    expect(find.byIcon(Icons.mic_none_rounded), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.mic_none_rounded));
+    await tester.pump();
+    expect(recorder.mutedChannels.value, contains(0));
+    expect(find.byIcon(Icons.mic_off_rounded), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.mic_off_rounded));
+    await tester.pump();
+    expect(recorder.mutedChannels.value, isEmpty);
+    expect(find.byIcon(Icons.mic_none_rounded), findsOneWidget);
 
     recorder.update(interrupted: true);
     await tester.pump();
-    expect(tester.widget<LiveWaveform>(wave).active, isFalse);
+    expect(tester.widget<VoiceOrb>(orb).active, isFalse);
     expect(find.byKey(_transcript), findsOneWidget);
     recorder.update();
     await tester.pump();
-    expect(tester.widget<LiveWaveform>(wave).active, isTrue);
+    expect(tester.widget<VoiceOrb>(orb).active, isTrue);
 
     await tester.tap(find.byIcon(Icons.pause));
     await tester.pump();
-    expect(tester.widget<LiveWaveform>(wave).active, isFalse);
+    expect(tester.widget<VoiceOrb>(orb).active, isFalse);
     await tester.tap(find.byIcon(Icons.play_arrow));
     await tester.pump();
-    expect(tester.widget<LiveWaveform>(wave).active, isTrue);
+    expect(tester.widget<VoiceOrb>(orb).active, isTrue);
     expect(find.byType(SvgPicture), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    // A long live note plus a short screen must not overflow the stage; the
+    // orb and caption scale down together.
+    tester.view.physicalSize = const Size(360, 480);
+    recorder.live.value = const LiveTranscriptState(
+      phase: LivePhase.lagging,
+      lines: ['جلسه شروع شد'],
+      note:
+          'متن زنده کمی عقب است؛ ضبط بدون مشکل ادامه دارد و این توضیح '
+          'برای بررسی ارتفاع صفحه در حالت کوتاه عمداً طولانی نوشته شده است.',
+    );
+    await tester.pump();
     expect(tester.takeException(), isNull);
   });
 
@@ -271,7 +319,7 @@ void main() {
     tester,
   ) async {
     final (recorder, sound) = await _openScreen(tester, reducedMotion: true);
-    await tester.tap(find.byIcon(Icons.mic));
+    await tester.tap(find.byType(SsDiamondButton));
     await tester.pump();
     await tester.pump();
 
@@ -302,7 +350,7 @@ void main() {
     tester,
   ) async {
     final (recorder, sound) = await _openScreen(tester, reducedMotion: true);
-    await tester.tap(find.byIcon(Icons.mic));
+    await tester.tap(find.byType(SsDiamondButton));
     await tester.pump();
     await tester.pump();
     expect(find.text('۳'), findsOneWidget);
@@ -313,7 +361,7 @@ void main() {
     expect(sound.closed, isTrue);
     expect(sound.playCount, 1);
     expect(recorder.startCount, 0);
-    expect(find.byIcon(Icons.mic), findsOneWidget);
+    expect(find.byType(SsMicGlyph), findsOneWidget);
   });
 
   testWidgets('losing app focus during the final cue prevents capture', (
@@ -321,7 +369,7 @@ void main() {
   ) async {
     final (recorder, sound) = await _openScreen(tester, reducedMotion: true);
     final finalGate = sound.finalGate = Completer<void>();
-    await tester.tap(find.byIcon(Icons.mic));
+    await tester.tap(find.byType(SsDiamondButton));
     await tester.pump();
     await tester.pump();
     await tester.pump(const Duration(seconds: 3));
@@ -337,7 +385,7 @@ void main() {
     await tester.pump();
     expect(recorder.startCount, 0);
     expect(find.text('آمادهٔ ضبط…'), findsNothing);
-    expect(find.byIcon(Icons.mic), findsOneWidget);
+    expect(find.byType(SsMicGlyph), findsOneWidget);
   });
 
   test(
@@ -429,6 +477,7 @@ class _Recorder extends RecorderController {
   String lastOutputTypeCode = kBuiltinOutputType;
 
   void update({bool interrupted = false}) {
+    channelWaveforms.value = [waveform];
     state = RecorderState(
       status: RecorderStatus.recording,
       elapsed: _elapsed,

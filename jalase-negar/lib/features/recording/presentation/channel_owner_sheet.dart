@@ -14,24 +14,37 @@ class OwnerChoice {
 
 /// Lets the user hand a microphone to a registered person (searchable), or
 /// take the assignment away. Returns null when dismissed.
+///
+/// [preferredPersonIds] are the people chosen as attendees before recording.
+/// They get their own «حاضران جلسه» group at the top, so the owner is usually
+/// one tap away instead of buried in the full list.
 Future<OwnerChoice?> showChannelOwnerPicker(
   BuildContext context, {
   required String channelLabel,
   String? currentPersonId,
+  Set<String> preferredPersonIds = const {},
 }) => showModalBottomSheet<OwnerChoice>(
   context: context,
   showDragHandle: true,
   isScrollControlled: true,
   useSafeArea: true,
-  builder: (_) =>
-      _OwnerSheet(channelLabel: channelLabel, currentPersonId: currentPersonId),
+  builder: (_) => _OwnerSheet(
+    channelLabel: channelLabel,
+    currentPersonId: currentPersonId,
+    preferredPersonIds: preferredPersonIds,
+  ),
 );
 
 class _OwnerSheet extends ConsumerStatefulWidget {
-  const _OwnerSheet({required this.channelLabel, this.currentPersonId});
+  const _OwnerSheet({
+    required this.channelLabel,
+    this.currentPersonId,
+    this.preferredPersonIds = const {},
+  });
 
   final String channelLabel;
   final String? currentPersonId;
+  final Set<String> preferredPersonIds;
 
   @override
   ConsumerState<_OwnerSheet> createState() => _OwnerSheetState();
@@ -77,10 +90,24 @@ class _OwnerSheetState extends ConsumerState<_OwnerSheet> {
                 child: Text('فهرست افراد خوانده نشد؛ دوباره باز کنید.'),
               ),
               data: (all) {
-                final shown = [
+                final matched = [
                   for (final p in all)
-                    if (p.voiceprintCount > 0 && p.name.contains(_query)) p,
+                    if (p.name.contains(_query)) p,
                 ];
+                // Attendees are listed even without a voiceprint: they were
+                // explicitly chosen for this meeting, and the owner label is
+                // still useful. The rest of the list keeps the old rule.
+                final preferred = [
+                  for (final p in matched)
+                    if (widget.preferredPersonIds.contains(p.clientId)) p,
+                ];
+                final others = [
+                  for (final p in matched)
+                    if (!widget.preferredPersonIds.contains(p.clientId) &&
+                        p.voiceprintCount > 0)
+                      p,
+                ];
+                final grouped = preferred.isNotEmpty;
                 return ListView(
                   controller: scroll,
                   children: [
@@ -91,18 +118,14 @@ class _OwnerSheetState extends ConsumerState<_OwnerSheet> {
                         onTap: () =>
                             Navigator.of(context).pop(const OwnerChoice(null)),
                       ),
-                    for (final p in shown)
-                      ListTile(
-                        leading: Icon(
-                          p.clientId == widget.currentPersonId
-                              ? Icons.check
-                              : Icons.person_outline,
-                          color: SsColors.of(context).primary,
-                        ),
-                        title: Text(p.name),
-                        onTap: () => Navigator.of(context).pop(OwnerChoice(p)),
-                      ),
-                    if (shown.isEmpty)
+                    if (grouped) _groupHeader(theme, 'حاضران جلسه'),
+                    for (final p in preferred) _personTile(context, p),
+                    if (grouped && others.isNotEmpty)
+                      const Divider(height: 12, indent: 16, endIndent: 16),
+                    if (grouped && others.isNotEmpty)
+                      _groupHeader(theme, 'سایر افراد'),
+                    for (final p in others) _personTile(context, p),
+                    if (preferred.isEmpty && others.isEmpty)
                       const Padding(
                         padding: EdgeInsets.all(24),
                         child: Center(child: Text('فردی پیدا نشد.')),
@@ -114,6 +137,32 @@ class _OwnerSheetState extends ConsumerState<_OwnerSheet> {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _groupHeader(ThemeData theme, String label) {
+    return Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(16, 14, 16, 4),
+      child: Text(
+        label,
+        style: theme.textTheme.labelLarge?.copyWith(
+          color: SsColors.of(context).primary,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+
+  Widget _personTile(BuildContext context, Person person) {
+    return ListTile(
+      leading: Icon(
+        person.clientId == widget.currentPersonId
+            ? Icons.check
+            : Icons.person_outline,
+        color: SsColors.of(context).primary,
+      ),
+      title: Text(person.name),
+      onTap: () => Navigator.of(context).pop(OwnerChoice(person)),
     );
   }
 }

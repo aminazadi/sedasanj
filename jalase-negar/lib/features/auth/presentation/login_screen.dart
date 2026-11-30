@@ -174,9 +174,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     }
     if (!mounted) return;
     final returnTo = widget.returnTo;
-    if (returnTo != null &&
-        returnTo.startsWith('/') &&
-        returnTo != '/login') {
+    if (returnTo != null && returnTo.startsWith('/') && returnTo != '/login') {
       context.go(returnTo);
     } else if (widget.popOnSuccess && context.canPop()) {
       context.pop();
@@ -186,6 +184,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }
 
   Future<void> _saveName() => _run(() => _complete(displayName: _name.text));
+
+  /// The sign-in page is sometimes opened with `go` (from the account tab or
+  /// a redirect), which leaves no page underneath. Pop only when there is
+  /// something to return to; otherwise fall back to the meetings list.
+  void _back() {
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/');
+    }
+  }
 
   /// Keeps the primary button exactly as tall as the current step's field
   /// (or OTP row), measured after layout instead of guessed from theme
@@ -241,9 +250,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 padding: const EdgeInsetsDirectional.only(start: 8, top: 4),
                 child: Align(
                   alignment: AlignmentDirectional.centerStart,
-                  child: BackButton(
-                    onPressed: _busy ? null : () => context.pop(),
-                  ),
+                  child: BackButton(onPressed: _busy ? null : _back),
                 ),
               ),
               Expanded(

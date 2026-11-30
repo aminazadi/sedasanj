@@ -694,12 +694,13 @@ class SpeakerAnalysisController extends Notifier<SpeakerAnalysisState> {
     ref.read(uploadQueueProvider.notifier).kick();
   }
 
-  /// Stops the running analysis before a recording starts. It is picked up
-  /// again when the recording ends (the recorder calls [kick]).
+  /// Stops scheduling new speaker analysis before a recording starts. The job
+  /// already inside sherpa-onnx is allowed to finish: killing its isolate from
+  /// the native progress callback crashes the Dart VM. It is picked up again
+  /// when the recording ends (the recorder calls [kick]).
   void pauseForRecording() {
     _paused = true;
     _again = true;
-    cancelPreciseAnalysis();
   }
 }
 

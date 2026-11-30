@@ -1,3 +1,5 @@
+import 'dart:ui' show PointerDeviceKind;
+
 import 'package:flutter/material.dart' hide ConnectionState;
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,6 +10,7 @@ import 'package:jalase_negar/app/theme.dart';
 import 'package:jalase_negar/app/widgets/app_menu_drawer.dart';
 import 'package:jalase_negar/app/widgets/brand_logo.dart';
 import 'package:jalase_negar/app/widgets/ss_widgets.dart';
+import 'package:jalase_negar/app/widgets/theme_reveal.dart';
 import 'package:jalase_negar/core/platform/platform_config.dart';
 import 'package:jalase_negar/features/meetings/application/meeting_providers.dart';
 import 'package:jalase_negar/features/meetings/presentation/meetings_header.dart';
@@ -181,6 +184,11 @@ void main() {
               path: '/',
               builder: (context, state) => const Center(child: Text('Page /')),
             ),
+            GoRoute(
+              path: '/account',
+              builder: (context, state) =>
+                  const Center(child: Text('Page /account')),
+            ),
           ],
         ),
       ],
@@ -197,6 +205,7 @@ void main() {
         child: MaterialApp.router(
           routerConfig: router,
           theme: buildAppTheme(),
+          builder: (context, child) => ThemeRevealHost(child: child!),
           locale: const Locale('fa'),
           supportedLocales: const [Locale('fa')],
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
@@ -204,6 +213,10 @@ void main() {
       ),
     );
     await tester.pump();
+
+    router.go('/account');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
 
     // Not pumpAndSettle: the record button's pulse animation repeats
     // forever, so it never settles while ShellScreen is mounted.
@@ -213,6 +226,19 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.byType(AppMenuDrawer), findsOneWidget);
     expect(find.text('اشتراک‌گذاری اپ'), findsOneWidget);
+    expect(find.byKey(const ValueKey('active-pill')), findsOneWidget);
+
+    // Hovering inserts the sliding highlight above the (keyed) menu column;
+    // this must not rebuild the column's inherited widgets in place.
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(location: Offset.zero);
+    await mouse.moveTo(tester.getCenter(find.text('کتابخانهٔ اسناد')));
+    await tester.pump();
+    await mouse.moveTo(tester.getCenter(find.text('راهنما')));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(tester.takeException(), isNull);
+
     await tester.tapAt(const Offset(20, 400));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));

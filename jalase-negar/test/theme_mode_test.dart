@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jalase_negar/app/theme.dart';
 import 'package:jalase_negar/app/theme_mode_controller.dart';
+import 'package:jalase_negar/app/widgets/theme_reveal.dart';
 import 'package:jalase_negar/features/settings/presentation/theme_mode_card.dart';
 
 class _Fixed extends ThemeModeNotifier {
@@ -41,6 +42,16 @@ void main() {
     expect(palette, isNotNull);
     expect(palette, SsColors.dark);
     expect(theme.scaffoldBackgroundColor, SsColors.dark.canvas);
+  });
+
+  testWidgets('the reveal host can be disposed before its first reveal', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(home: ThemeRevealHost(child: const SizedBox.shrink())),
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('the three segments pick light, dark and system', (tester) async {

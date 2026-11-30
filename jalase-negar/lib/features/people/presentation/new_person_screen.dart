@@ -66,7 +66,7 @@ class _NewPersonScreenState extends ConsumerState<NewPersonScreen> {
         return;
       }
       if (!mounted) return;
-      if (widget.returnPerson) {
+      if (widget.returnPerson && context.canPop()) {
         context.pop(person.clientId);
       } else {
         context.go('/people/${person.clientId}');
@@ -88,38 +88,30 @@ class _NewPersonScreenState extends ConsumerState<NewPersonScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          SsCard(
-            title: 'فرد جدید',
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                TextField(
-                  controller: _name,
-                  autofocus: true,
-                  maxLength: 80,
-                  buildCounter:
-                      (
-                        context, {
-                        required currentLength,
-                        required isFocused,
-                        required maxLength,
-                      }) => null,
-                  textInputAction: TextInputAction.done,
-                  onChanged: (_) => setState(() {}),
-                  onSubmitted: (_) => _continue(),
-                  decoration: const InputDecoration(
-                    labelText: 'نام فرد',
-                    hintText: 'مثلاً علی رضایی',
-                  ),
-                ),
-                const SizedBox(height: 8),
-                SsSwitchTile(
-                  value: _shared,
-                  onChanged: (v) => setState(() => _shared = v),
-                  title: const Text('اشتراک با سازمان'),
-                ),
-              ],
+          TextField(
+            controller: _name,
+            autofocus: true,
+            maxLength: 80,
+            buildCounter:
+                (
+                  context, {
+                  required currentLength,
+                  required isFocused,
+                  required maxLength,
+                }) => null,
+            textInputAction: TextInputAction.done,
+            onChanged: (_) => setState(() {}),
+            onSubmitted: (_) => _continue(),
+            decoration: const InputDecoration(
+              labelText: 'نام فرد',
+              hintText: 'مثلاً علی رضایی',
             ),
+          ),
+          const SizedBox(height: 8),
+          SsSwitchTile(
+            value: _shared,
+            onChanged: (v) => setState(() => _shared = v),
+            title: const Text('اشتراک با سازمان'),
           ),
           if (_message != null) ...[
             const SizedBox(height: 8),

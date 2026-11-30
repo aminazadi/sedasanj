@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/theme.dart';
+import '../../../core/providers.dart';
 import '../../../app/widgets/ss_toast.dart';
 import '../../../app/widgets/ss_widgets.dart';
 import '../../../core/utils/format.dart';
@@ -17,20 +18,23 @@ import '../../people/application/people_providers.dart';
 import '../../people/presentation/attendee_picker_sheet.dart';
 import '../../onboarding/tour_step.dart';
 import '../../catalog/application/catalog_providers.dart';
-import '../application/live_audio_waveform.dart';
+import '../application/live_transcript_session.dart';
 import '../application/pending_attendees.dart';
 import '../application/pending_meeting_type.dart';
 import '../application/recorder_controller.dart';
-import 'live_transcript_panel.dart';
-import 'live_waveform.dart';
+import 'live_voice_stage.dart';
 import 'meeting_illustration.dart';
 import 'recording_start_sound.dart';
+import 'recording_tour.dart';
 
 class RecordingScreen extends ConsumerStatefulWidget {
-  const RecordingScreen({super.key, this.liveTranscript});
+  const RecordingScreen({super.key, this.liveTranscript, this.showTour = true});
 
-  /// Replaces the built-in live transcript panel (previews and tests).
+  /// Replaces the live typing caption (previews and tests).
   final Widget? liveTranscript;
+
+  /// Shows the first-run tour of this page (tests turn it off).
+  final bool showTour;
 
   @override
   ConsumerState<RecordingScreen> createState() => _RecordingScreenState();
@@ -43,6 +47,20 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
   Timer? _countdownTimer;
   int? _secondsRemaining;
   bool _openingMicrophone = false;
+  // Attendees chosen before recording, kept after the pending provider is
+  // cleared so the speaker picker can group them at the top.
+  Set<String> _attendeeIds = const {};
+  final _tourSetupKey = GlobalKey();
+  final _tourStartKey = GlobalKey();
+  final _tourOrbKey = GlobalKey();
+  final _tourCaptionKey = GlobalKey();
+  final _tourSpeakerKey = GlobalKey();
+  final _tourMuteKey = GlobalKey();
+  final _tourPauseKey = GlobalKey();
+  final _tourStopKey = GlobalKey();
+  final _tourHostKey = GlobalKey();
+  bool _tourVisible = false;
+  bool _tourPrompted = false;
 
   bool get _preparing => _startSound != null || _openingMicrophone;
 
@@ -65,6 +83,152 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
     if (_preparing) return;
     setState(() => _startSound = ref.read(recordingStartSoundProvider)());
   }
+
+  /// One microphone, one person: assign (or clear) the owner of the input.
+  Future<void> _pickPerson() async {
+    final controller = ref.read(recorderControllerProvider.notifier);
+    final choice = await showChannelOwnerPicker(
+      context,
+      channelLabel: 'میکروفون',
+      currentPersonId: controller.channelOwners.value[0]?.personId,
+      preferredPersonIds: _attendeeIds,
+    );
+    if (choice == null || !mounted) return;
+    final person = choice.person;
+    controller.assignChannel(
+      0,
+      person == null
+          ? null
+          : SpeakerIdentity(
+              name: person.name,
+              personId: person.clientId,
+              confidence: 100,
+            ),
+    );
+  }
+
+  /// Mute or unmute every input the current recording has. With the usual
+  /// single microphone this is channel 0; if the phone exposes more than one
+  /// they are kept in sync so the button never silences only half a mix.
+  void _toggleMute() {
+    final controller = ref.read(recorderControllerProvider.notifier);
+    final count = controller.channelWaveforms.value.length;
+    final channels = [for (var i = 0; i < (count == 0 ? 1 : count); i++) i];
+    final muted = controller.mutedChannels.value;
+    final mute = !channels.every(muted.contains);
+    for (final channel in channels) {
+      if (muted.contains(channel) != mute) {
+        controller.toggleChannelMute(channel);
+      }
+    }
+  }
+
+  void _startTour() {
+    setState(() {
+      _tourPrompted = true;
+      _tourVisible = true;
+    });
+  }
+
+  void _onRecordingStarted() {
+    if (!widget.showTour || _tourPrompted) return;
+    _tourPrompted = true;
+    unawaited(_maybeShowTour());
+  }
+
+  Future<void> _maybeShowTour() async {
+    var seen = true;
+    try {
+      final db = await ref.read(appDatabaseProvider.future);
+      seen = await db.getSetting('recording_tour_v2_seen') == '1';
+    } catch (_) {
+      return;
+    }
+    if (!mounted || seen) return;
+    await Future<void>.delayed(const Duration(milliseconds: 900));
+    if (!mounted) return;
+    setState(() => _tourVisible = true);
+  }
+
+  void _finishRecordingTour() {
+    if (!_tourVisible) return;
+    setState(() => _tourVisible = false);
+    unawaited(_rememberRecordingTour());
+  }
+
+  Future<void> _rememberRecordingTour() async {
+    try {
+      final db = await ref.read(appDatabaseProvider.future);
+      await db.setSetting('recording_tour_v2_seen', '1');
+    } catch (_) {
+      // The tour is a nicety; a storage failure must never disturb a recording.
+    }
+  }
+
+  List<RecordingTourStep> _tourSteps(bool active) => active
+      ? [
+          RecordingTourStep(
+            target: _tourOrbKey,
+            icon: Icons.graphic_eq_rounded,
+            title: 'موج صدا',
+            spotInset: 30,
+            body:
+                'این میله‌ها با صدای شما بالا و پایین می‌روند؛ هرچه بلندتر '
+                'صحبت کنید، بلندتر و پرشتاب‌تر می‌شوند.',
+          ),
+          RecordingTourStep(
+            target: _tourCaptionKey,
+            icon: Icons.subtitles_rounded,
+            title: 'متن زنده',
+            body: 'آخرین جمله همین‌جا نوشته می‌شود و متن کامل در جلسه می‌ماند.',
+          ),
+          RecordingTourStep(
+            target: _tourSpeakerKey,
+            icon: Icons.person_outline_rounded,
+            title: 'صاحب سخن',
+            body:
+                'میکروفون را به کسی که صحبت می‌کند نسبت دهید؛ خطوط او با '
+                'همان نام ثبت می‌شود.',
+          ),
+          RecordingTourStep(
+            target: _tourMuteKey,
+            icon: Icons.mic_off_rounded,
+            title: 'سکوت',
+            body:
+                'برای بی‌صدا کردن میکروفون بزنید؛ دوباره بزنید تا صدا '
+                'برگردد.',
+          ),
+          RecordingTourStep(
+            target: _tourPauseKey,
+            icon: Icons.pause_rounded,
+            title: 'توقف موقت',
+            body: 'ضبط را نگه می‌دارد؛ دوباره بزنید تا ادامه پیدا کند.',
+          ),
+          RecordingTourStep(
+            target: _tourStopKey,
+            icon: Icons.stop_rounded,
+            title: 'پایان و ذخیره',
+            body: 'ضبط را تمام و جلسه را ذخیره می‌کند.',
+          ),
+        ]
+      : [
+          RecordingTourStep(
+            target: _tourSetupKey,
+            icon: Icons.checklist_rounded,
+            title: 'آمادهٔ جلسه',
+            body:
+                'حاضران و نوع خروجی را از این کارت انتخاب کنید؛ هنگام ضبط '
+                'این بخش پنهان می‌شود.',
+          ),
+          RecordingTourStep(
+            target: _tourStartKey,
+            icon: Icons.mic_rounded,
+            title: 'شروع ضبط',
+            body:
+                'برای شروع، این دکمه را بزنید؛ پس از شمارش ۳، ۲، ۱ ضبط '
+                'آغاز می‌شود.',
+          ),
+        ];
 
   void _cancelPreparation() {
     final sound = _startSound;
@@ -118,6 +282,7 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
           if (chosen.contains(p.clientId))
             Attendee(personId: p.clientId, name: p.name),
       ];
+      _attendeeIds = {...chosen};
       final meetingType = ref.read(pendingMeetingTypeProvider);
       await ref
           .read(recorderControllerProvider.notifier)
@@ -146,6 +311,10 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
       if (meetingId != null && meetingId != previous?.savedMeetingId) {
         context.pushReplacement('/meeting/$meetingId');
       }
+      if (next.status == RecorderStatus.recording &&
+          previous?.status != RecorderStatus.recording) {
+        _onRecordingStarted();
+      }
     });
 
     final isRecording = state.status == RecorderStatus.recording;
@@ -166,26 +335,42 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
           context: context,
           builder: (context) => AlertDialog(
             title: const Text('توقف ضبط؟'),
-            content: const Text(
-              'ضبط در جریان است. با خروج، ضبط متوقف و جلسه ذخیره می‌شود.',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, 'continue'),
-                child: const Text('ادامه ضبط'),
-              ),
-              TextButton(
-                style: TextButton.styleFrom(
-                  foregroundColor: SsColors.of(context).danger,
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'ضبط در جریان است. با خروج، ضبط متوقف و جلسه ذخیره می‌شود.',
                 ),
-                onPressed: () => Navigator.pop(context, 'discard'),
-                child: const Text('حذف'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(context, 'save'),
-                child: const Text('توقف و ذخیره'),
-              ),
-            ],
+                const SizedBox(height: 18),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.pop(context, 'continue'),
+                        child: const Text('ادامه ضبط'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextButton(
+                        style: TextButton.styleFrom(
+                          foregroundColor: SsColors.of(context).danger,
+                        ),
+                        onPressed: () => Navigator.pop(context, 'discard'),
+                        child: const Text('حذف'),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                FilledButton(
+                  onPressed: () => Navigator.pop(context, 'save'),
+                  child: const Text('توقف و ذخیره'),
+                ),
+              ],
+            ),
+            actions: const [],
           ),
         );
         if (leave == 'save') await controller.stop();
@@ -225,34 +410,58 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
         }
       },
       child: Scaffold(
-        appBar: SsAppBar(title: const Text('ضبط جلسه'), actions: []),
+        appBar: SsAppBar(
+          title: const Text('ضبط جلسه'),
+          actions: [
+            if (isActive)
+              _HeaderTimer(
+                elapsed: state.elapsed,
+                status: state.status,
+                interrupted: state.interrupted,
+              ),
+            IconButton(
+              tooltip: 'راهنمای صفحه',
+              icon: const Icon(Icons.help_outline_rounded),
+              onPressed: _startTour,
+            ),
+          ],
+        ),
         body: SafeArea(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+            // The live stage sits right under the app bar; the extra top
+            // padding is only needed by the setup page above the illustration.
+            // The live stage is full-bleed so its aurora reaches the screen
+            // edges; only the setup page keeps the side and top gutters.
+            padding: EdgeInsets.fromLTRB(
+              isActive ? 0 : 16,
+              isActive ? 0 : 16,
+              isActive ? 0 : 16,
+              12,
+            ),
             child: Stack(
+              key: _tourHostKey,
               fit: StackFit.expand,
               children: [
                 Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Expanded(
                       child: isActive
-                          // Just the text, from the top of the page down to the
-                          // waveform: new lines slide in and, once the page
-                          // is full, older ones scroll up and fade out.
-                          ? ClipRect(
-                              child:
-                                  widget.liveTranscript ??
-                                  LiveTranscriptPanel(
-                                    state: controller.live,
-                                    bare: true,
-                                  ),
+                          ? LiveVoiceStage(
+                              status: state.status,
+                              interrupted: state.interrupted,
+                              live: controller.live,
+                              waveform: controller.waveform,
+                              captionOverride: widget.liveTranscript,
+                              orbKey: _tourOrbKey,
+                              captionKey: _tourCaptionKey,
                             )
                           : const SizedBox.expand(),
                     ),
                     if (isActive) ...[
                       if (state.interrupted || isPaused || isSaving)
                         Padding(
-                          padding: const EdgeInsets.only(bottom: 6),
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
                           child: Text(
                             isSaving
                                 ? 'در حال ذخیرهٔ جلسه، لطفاً صبر کنید…'
@@ -268,7 +477,12 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
                         builder: (context, notice, _) => notice == null
                             ? const SizedBox.shrink()
                             : Padding(
-                                padding: const EdgeInsets.only(bottom: 6),
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  0,
+                                  16,
+                                  6,
+                                ),
                                 child: Text(
                                   notice,
                                   textAlign: TextAlign.center,
@@ -276,126 +490,163 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
                                 ),
                               ),
                       ),
-                      ValueListenableBuilder<List<LiveAudioWaveform>>(
-                        valueListenable: controller.channelWaveforms,
-                        builder: (context, waveforms, _) =>
-                            ValueListenableBuilder<Set<int>>(
-                              valueListenable: controller.mutedChannels,
-                              builder: (context, muted, _) =>
-                                  ValueListenableBuilder<
-                                    Map<int, SpeakerIdentity>
-                                  >(
-                                    valueListenable: controller.channelOwners,
-                                    builder: (context, owners, _) =>
-                                        _RecordingMonitor(
-                                          state: state,
-                                          active:
-                                              isRecording && !state.interrupted,
-                                          waveforms: waveforms,
-                                          muted: muted,
-                                          owners: owners,
-                                          onToggleMute:
-                                              controller.toggleChannelMute,
-                                          onPickOwner: (i, label) async {
-                                            final choice =
-                                                await showChannelOwnerPicker(
-                                                  context,
-                                                  channelLabel: label,
-                                                  currentPersonId:
-                                                      owners[i]?.personId,
-                                                );
-                                            if (choice == null) return;
-                                            final p = choice.person;
-                                            controller.assignChannel(
-                                              i,
-                                              p == null
-                                                  ? null
-                                                  : SpeakerIdentity(
-                                                      name: p.name,
-                                                      personId: p.clientId,
-                                                      confidence: 100,
-                                                    ),
-                                            );
-                                          },
-                                        ),
-                                  ),
-                            ),
+                      ValueListenableBuilder<LiveTranscriptState>(
+                        valueListenable: controller.live,
+                        builder: (context, live, _) {
+                          final note = live.note;
+                          if (note == null) return const SizedBox.shrink();
+                          return _StageNote(
+                            note: note,
+                            color: live.phase == LivePhase.failed
+                                ? SsColors.of(context).danger
+                                : SsColors.of(context).warning,
+                          );
+                        },
                       ),
                     ],
-                    SizedBox(
-                      height: _controlsHeight,
-                      child: Center(
-                        child: switch (state.status) {
-                          RecorderStatus.idle when _preparing =>
-                            _openingMicrophone
-                                ? const SsProcessingMark(size: 30)
-                                : const SizedBox.shrink(),
-                          RecorderStatus.idle => _ControlColumn(
-                            label: 'شروع ضبط',
-                            child: TourTarget(
-                              step: TourStep.recording,
-                              child: SsDiamondButton(
-                                pulse: true,
-                                half: 38,
-                                // Same hand-drawn glyph as the bottom nav
-                                // bar's floating record button, since both
-                                // represent the same "start recording"
-                                // action.
-                                glyphBuilder: (color, size) =>
-                                    SsMicGlyph(color: color, size: size),
-                                onTap: _prepare,
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: SizedBox(
+                        height: _controlsHeight,
+                        child: Center(
+                          child: switch (state.status) {
+                            RecorderStatus.idle when _preparing =>
+                              _openingMicrophone
+                                  ? const SsProcessingMark(size: 30)
+                                  : const SizedBox.shrink(),
+                            RecorderStatus.idle => KeyedSubtree(
+                              key: _tourStartKey,
+                              child: _ControlColumn(
+                                label: 'شروع ضبط',
+                                child: TourTarget(
+                                  step: TourStep.recording,
+                                  child: SsDiamondButton(
+                                    pulse: true,
+                                    half: 38,
+                                    // Same hand-drawn glyph as the bottom nav
+                                    // bar's floating record button, since both
+                                    // represent the same "start recording"
+                                    // action.
+                                    glyphBuilder: (color, size) =>
+                                        SsMicGlyph(color: color, size: size),
+                                    onTap: _prepare,
+                                  ),
+                                ),
                               ),
                             ),
-                          ),
-                          RecorderStatus.saving => const Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [SsProcessingMark(size: 30)],
-                          ),
-                          _ => Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              _ControlColumn(
-                                label: isRecording ? 'توقف موقت' : 'ادامه',
-                                // Same half as "شروع ضبط" and the bottom
-                                // bar's record diamond: the gap between the
-                                // two buttons closes the space instead of
-                                // shrinking either one below that size.
-                                child: SsDiamondButton(
-                                  half: 38,
-                                  icon: isRecording
-                                      ? Icons.pause
-                                      : Icons.play_arrow,
-                                  outlined: true,
-                                  onTap: isRecording
-                                      ? controller.pause
-                                      : controller.resume,
+                            RecorderStatus.saving => const Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [SsProcessingMark(size: 30)],
+                            ),
+                            _ => Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  child: KeyedSubtree(
+                                    key: _tourSpeakerKey,
+                                    child: _ControlColumn(
+                                      label: 'صاحب سخن',
+                                      compact: true,
+                                      child: SsDiamondButton(
+                                        half: 27,
+                                        icon: Icons.person_outline_rounded,
+                                        outlined: true,
+                                        onTap: _pickPerson,
+                                      ),
+                                    ),
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(width: 28),
-                              _ControlColumn(
-                                label: 'پایان و ذخیره',
-                                child: SsDiamondButton(
-                                  half: 38,
-                                  icon: Icons.stop,
-                                  danger: true,
-                                  onTap: controller.stop,
+                                Expanded(
+                                  child: ValueListenableBuilder<Set<int>>(
+                                    valueListenable: controller.mutedChannels,
+                                    builder: (context, muted, _) {
+                                      final isMuted = muted.isNotEmpty;
+                                      return KeyedSubtree(
+                                        key: _tourMuteKey,
+                                        child: _ControlColumn(
+                                          label: 'سکوت',
+                                          compact: true,
+                                          child: SsDiamondButton(
+                                            half: 27,
+                                            icon: isMuted
+                                                ? Icons.mic_off_rounded
+                                                : Icons.mic_none_rounded,
+                                            outlined: true,
+                                            danger: isMuted,
+                                            onTap: _toggleMute,
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                  ),
                                 ),
-                              ),
-                            ],
-                          ),
-                        },
+                                Expanded(
+                                  child: KeyedSubtree(
+                                    key: _tourPauseKey,
+                                    child: _ControlColumn(
+                                      label: isRecording
+                                          ? 'توقف موقت'
+                                          : 'ادامه',
+                                      compact: true,
+                                      child: SsDiamondButton(
+                                        half: 27,
+                                        icon: isRecording
+                                            ? Icons.pause
+                                            : Icons.play_arrow,
+                                        outlined: true,
+                                        onTap: isRecording
+                                            ? controller.pause
+                                            : controller.resume,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                Expanded(
+                                  child: KeyedSubtree(
+                                    key: _tourStopKey,
+                                    child: _ControlColumn(
+                                      label: 'پایان و ذخیره',
+                                      compact: true,
+                                      child: SsDiamondButton(
+                                        half: 27,
+                                        icon: Icons.stop,
+                                        danger: true,
+                                        onTap: controller.stop,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          },
+                        ),
                       ),
                     ),
                   ],
                 ),
                 Positioned.fill(
                   bottom: _controlsHeight,
-                  child: _RecordingPreview(
-                    dispersed: _preparing || isActive,
-                    secondsRemaining: _secondsRemaining,
-                    onDispersed: _beginCountdown,
+                  child: IgnorePointer(
+                    ignoring: isActive,
+                    child: ExcludeSemantics(
+                      excluding: isActive,
+                      child: _RecordingPreview(
+                        dispersed: _preparing || isActive,
+                        secondsRemaining: _secondsRemaining,
+                        onDispersed: _beginCountdown,
+                        setupKey: _tourSetupKey,
+                      ),
+                    ),
                   ),
                 ),
+                if (_tourVisible)
+                  Positioned.fill(
+                    child: RecordingTourOverlay(
+                      hostKey: _tourHostKey,
+                      steps: _tourSteps(isActive),
+                      onDone: _finishRecordingTour,
+                    ),
+                  ),
               ],
             ),
           ),
@@ -410,11 +661,13 @@ class _RecordingPreview extends StatelessWidget {
     required this.dispersed,
     required this.secondsRemaining,
     required this.onDispersed,
+    this.setupKey,
   });
 
   final bool dispersed;
   final int? secondsRemaining;
   final VoidCallback onDispersed;
+  final Key? setupKey;
 
   @override
   Widget build(BuildContext context) {
@@ -464,7 +717,13 @@ class _RecordingPreview extends StatelessWidget {
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               const SizedBox(height: 14),
-              const SizedBox(width: double.infinity, child: _SetupSteps()),
+              KeyedSubtree(
+                key: setupKey,
+                child: const SizedBox(
+                  width: double.infinity,
+                  child: _SetupSteps(),
+                ),
+              ),
             ],
           ),
         ),
@@ -510,101 +769,122 @@ class _CountdownNumber extends StatelessWidget {
   }
 }
 
-class _RecordingMonitor extends StatelessWidget {
-  const _RecordingMonitor({
-    required this.state,
-    required this.active,
-    required this.waveforms,
-    required this.muted,
-    required this.owners,
-    required this.onToggleMute,
-    required this.onPickOwner,
+/// Compact recording clock shown in the app bar, opposite the title, while a
+/// recording is running or paused. The dot pulses with the session.
+class _HeaderTimer extends StatefulWidget {
+  const _HeaderTimer({
+    required this.elapsed,
+    required this.status,
+    required this.interrupted,
   });
 
-  final RecorderState state;
-  final bool active;
-  final List<LiveAudioWaveform> waveforms;
-  final Set<int> muted;
-  final Map<int, SpeakerIdentity> owners;
-  final ValueChanged<int> onToggleMute;
-  final void Function(int channel, String label) onPickOwner;
+  final Duration elapsed;
+  final RecorderStatus status;
+  final bool interrupted;
 
-  /// Height of three channel rows (button height 32).
-  static const double _maxRowsHeight = 3 * 32.0;
+  @override
+  State<_HeaderTimer> createState() => _HeaderTimerState();
+}
+
+class _HeaderTimerState extends State<_HeaderTimer>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _blink = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1200),
+  );
+  bool _reduce = false;
+
+  bool get _live =>
+      widget.status == RecorderStatus.recording && !widget.interrupted;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduce = MediaQuery.disableAnimationsOf(context);
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(_HeaderTimer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.status != widget.status ||
+        oldWidget.interrupted != widget.interrupted) {
+      _sync();
+    }
+  }
+
+  void _sync() {
+    if (_live && !_reduce) {
+      if (!_blink.isAnimating) _blink.repeat(reverse: true);
+    } else {
+      _blink.stop();
+      _blink.value = 1;
+    }
+  }
+
+  @override
+  void dispose() {
+    _blink.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final color = active
-        ? SsColors.of(context).danger
-        : SsColors.of(context).ink;
-    final many = waveforms.length > 1;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        border: Border(top: BorderSide(color: SsColors.of(context).line)),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
+    final colors = SsColors.of(context);
+    final saving = widget.status == RecorderStatus.saving;
+    final color = widget.interrupted
+        ? colors.warning
+        : _live
+        ? colors.danger
+        : colors.neutral;
+    return Semantics(
+      label: 'زمان ضبط ${formatDuration(widget.elapsed)}',
+      excludeSemantics: true,
+      child: Container(
+        margin: const EdgeInsetsDirectional.only(start: 4),
+        padding: const EdgeInsetsDirectional.fromSTEB(9, 5, 10, 5),
+        decoration: BoxDecoration(
+          color: colors.canvas.withValues(alpha: 0.72),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: colors.line),
+        ),
         child: Row(
-          textDirection: TextDirection.rtl,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Semantics(
-              label: 'زمان ضبط',
-              child: Text(
-                formatDuration(state.elapsed),
-                textDirection: TextDirection.ltr,
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: color,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              // Up to three channels are shown; more scroll, so the text keeps
-              // its room.
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: _maxRowsHeight),
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (var i = 0; i < waveforms.length; i++)
-                        Row(
-                          textDirection: TextDirection.rtl,
-                          children: [
-                            Expanded(
-                              child: Opacity(
-                                opacity: muted.contains(i) ? 0.3 : 1,
-                                child: LiveWaveform(
-                                  waveform: waveforms[i],
-                                  active: active && !muted.contains(i),
-                                ),
-                              ),
+            if (saving)
+              SsProcessingMark(size: 13)
+            else
+              AnimatedBuilder(
+                animation: _blink,
+                builder: (context, _) => Container(
+                  width: 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: color.withValues(
+                      alpha: _live ? 0.35 + 0.65 * _blink.value : 1,
+                    ),
+                    boxShadow: _live
+                        ? [
+                            BoxShadow(
+                              color: color.withValues(alpha: 0.35),
+                              blurRadius: 6,
                             ),
-                            const SizedBox(width: 8),
-                            _MuteButton(
-                              muted: muted.contains(i),
-                              label: many
-                                  ? 'کانال ${toPersianDigits('${i + 1}')}'
-                                  : 'میکروفون',
-                              number: many ? toPersianDigits('${i + 1}') : null,
-                              onTap: () => onToggleMute(i),
-                            ),
-                            const SizedBox(width: 4),
-                            _OwnerButton(
-                              name: owners[i]?.name,
-                              onTap: () => onPickOwner(
-                                i,
-                                many
-                                    ? 'کانال ${toPersianDigits('${i + 1}')}'
-                                    : 'میکروفون',
-                              ),
-                            ),
-                          ],
-                        ),
-                    ],
+                          ]
+                        : null,
                   ),
                 ),
+              ),
+            const SizedBox(width: 6),
+            Text(
+              formatDuration(widget.elapsed),
+              textDirection: TextDirection.ltr,
+              style: TextStyle(
+                fontFamily: 'YekanBakh',
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                fontFeatures: const [FontFeature.tabularFigures()],
+                color: _live ? colors.ink : colors.neutral,
               ),
             ),
           ],
@@ -614,98 +894,34 @@ class _RecordingMonitor extends StatelessWidget {
   }
 }
 
-/// Icon-only button naming who holds a microphone ("نامشخص" while nobody
-/// does and voices are recognised automatically); opens the picker.
-class _OwnerButton extends StatelessWidget {
-  const _OwnerButton({required this.name, required this.onTap});
+/// A longer live-transcription note (missing models, a lagging decoder) in a
+/// soft rounded banner above the channel dock, so it is readable without
+/// taking over the stage.
+class _StageNote extends StatelessWidget {
+  const _StageNote({required this.note, required this.color});
 
-  final String? name;
-  final VoidCallback onTap;
+  final String note;
+  final Color color;
 
   @override
   Widget build(BuildContext context) {
-    final assigned = name != null;
-    final color = assigned
-        ? SsColors.of(context).primary
-        : SsColors.of(context).ink;
-    return Tooltip(
-      message: assigned
-          ? 'صاحب میکروفون: $name؛ برای تغییر بزنید'
-          : 'انتساب میکروفون به یک فرد',
-      child: Semantics(
-        button: true,
-        label: assigned ? 'صاحب میکروفون $name' : 'انتساب میکروفون',
-        child: InkResponse(
-          onTap: onTap,
-          radius: 20,
-          child: SizedBox(
-            width: 32,
-            height: 32,
-            child: Icon(Icons.person_outline, size: 18, color: color),
-          ),
-        ),
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.07),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color.withValues(alpha: 0.22)),
       ),
-    );
-  }
-}
-
-/// Icon-only mute toggle: a plain mic while the channel is live, a crossed-out
-/// mic in the danger color when it is muted. No border, no fill.
-class _MuteButton extends StatelessWidget {
-  const _MuteButton({
-    required this.muted,
-    required this.label,
-    required this.onTap,
-    this.number,
-  });
-
-  final bool muted;
-  final String label;
-  final String? number;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = muted
-        ? SsColors.of(context).danger
-        : SsColors.of(context).primary;
-    return Tooltip(
-      message: muted
-          ? '$label بی‌صدا است؛ برای باز کردن بزنید'
-          : 'بی‌صدا کردن $label',
-      child: Semantics(
-        button: true,
-        toggled: muted,
-        label: label,
-        child: InkResponse(
-          onTap: onTap,
-          radius: 20,
-          child: SizedBox(
-            width: 32,
-            height: 32,
-            child: Center(
-              child: number == null
-                  ? Icon(
-                      muted ? Icons.mic_off : Icons.mic_none,
-                      size: 18,
-                      color: color,
-                    )
-                  : Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          muted ? Icons.mic_off : Icons.mic_none,
-                          size: 15,
-                          color: color,
-                        ),
-                        Text(
-                          number!,
-                          style: TextStyle(fontSize: 11, color: color),
-                        ),
-                      ],
-                    ),
-            ),
-          ),
+      child: Text(
+        note,
+        textAlign: TextAlign.center,
+        maxLines: 3,
+        overflow: TextOverflow.ellipsis,
+        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+          color: color,
+          fontSize: 11,
+          height: 1.6,
         ),
       ),
     );
@@ -713,10 +929,15 @@ class _MuteButton extends StatelessWidget {
 }
 
 class _ControlColumn extends StatelessWidget {
-  const _ControlColumn({required this.label, required this.child});
+  const _ControlColumn({
+    required this.label,
+    required this.child,
+    this.compact = false,
+  });
 
   final String label;
   final Widget child;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -727,9 +948,11 @@ class _ControlColumn extends StatelessWidget {
         const SizedBox(height: 8),
         Text(
           label,
+          maxLines: 1,
+          softWrap: false,
           style: TextStyle(
             fontFamily: 'YekanBakh',
-            fontSize: 12,
+            fontSize: compact ? 10.5 : 12,
             fontWeight: FontWeight.w600,
             color: SsColors.of(context).ink,
           ),

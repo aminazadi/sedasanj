@@ -56,16 +56,6 @@ class _PreciseFailure {
   final String message;
 }
 
-Isolate? _active;
-
-/// Stops the running analysis, if any. Its isolate is killed so the live
-/// transcription of a new recording does not share the CPU with diarization.
-void cancelPreciseAnalysis() {
-  final isolate = _active;
-  _active = null;
-  isolate?.kill(priority: Isolate.immediate);
-}
-
 void _preciseEntry((PreciseRequest, SendPort) args) {
   final (request, port) = args;
   analyzePrecise(request).then(
@@ -78,8 +68,7 @@ void _preciseEntry((PreciseRequest, SendPort) args) {
   );
 }
 
-/// Runs [analyzePrecise] in a separate isolate, so the screen stays smooth
-/// and a new recording can stop it with [cancelPreciseAnalysis].
+/// Runs [analyzePrecise] in a separate isolate, so the screen stays smooth.
 Future<PreciseAnalysis> runPreciseInIsolate(PreciseRequest request) async {
   final results = ReceivePort();
   final errors = ReceivePort();
@@ -90,7 +79,6 @@ Future<PreciseAnalysis> runPreciseInIsolate(PreciseRequest request) async {
     onError: errors.sendPort,
     onExit: exits.sendPort,
   );
-  _active = isolate;
   final done = Completer<PreciseAnalysis>();
   void succeed(PreciseAnalysis analysis) {
     if (!done.isCompleted) done.complete(analysis);
@@ -121,7 +109,6 @@ Future<PreciseAnalysis> runPreciseInIsolate(PreciseRequest request) async {
   try {
     return await done.future;
   } finally {
-    if (identical(_active, isolate)) _active = null;
     isolate.kill(priority: Isolate.immediate);
     for (final subscription in subscriptions) {
       await subscription.cancel();

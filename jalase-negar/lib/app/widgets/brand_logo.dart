@@ -431,6 +431,21 @@ class _LogoPainter extends CustomPainter {
       old.color != color || old.motion != motion;
 }
 
+/// Paints the SedaSanj wordmark into [rect] (width drives the scale, the
+/// height follows the artwork's 520:189 aspect). Shared by the brand widgets
+/// and the recording orb, which keeps the wordmark at its heart.
+void paintSedaSanjLogo(Canvas canvas, Rect rect, Color color) {
+  final geo = _Geometry.instance;
+  canvas.save();
+  canvas.translate(rect.left, rect.top);
+  canvas.scale(rect.width / _kLogoW);
+  final paint = Paint()..color = color;
+  canvas.drawPath(geo.body, paint);
+  canvas.drawPath(geo.topDot, paint);
+  canvas.drawPath(geo.bottomDot, paint);
+  canvas.restore();
+}
+
 class _StaticLogoPainter extends CustomPainter {
   const _StaticLogoPainter(this.color);
 
@@ -438,12 +453,7 @@ class _StaticLogoPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final geo = _Geometry.instance;
-    canvas.scale(size.width / _kLogoW);
-    final paint = Paint()..color = color;
-    canvas.drawPath(geo.body, paint);
-    canvas.drawPath(geo.topDot, paint);
-    canvas.drawPath(geo.bottomDot, paint);
+    paintSedaSanjLogo(canvas, Offset.zero & size, color);
   }
 
   @override

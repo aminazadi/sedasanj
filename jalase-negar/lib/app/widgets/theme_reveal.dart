@@ -13,8 +13,11 @@ class ThemeReveal extends InheritedWidget {
 
   final void Function(Offset globalPosition, VoidCallback changeTheme) reveal;
 
+  /// Looks the host up without registering a dependency: [revealFrom] runs from
+  /// tap handlers, and a dependency there outlives the tapped route long enough
+  /// to trip Flutter's inherited-widget deactivation assertion.
   static ThemeReveal? maybeOf(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<ThemeReveal>();
+      context.getInheritedWidgetOfExactType<ThemeReveal>();
 
   /// Reveals the new theme from the centre of [context]'s widget.
   static void revealFrom(BuildContext context, VoidCallback changeTheme) {
@@ -47,18 +50,28 @@ class ThemeRevealHost extends StatefulWidget {
 class _ThemeRevealHostState extends State<ThemeRevealHost>
     with SingleTickerProviderStateMixin {
   final GlobalKey _boundaryKey = GlobalKey();
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 550),
-  )..addStatusListener((status) {
-      if (status == AnimationStatus.completed) {
-        _clear();
-      }
-    });
+  late final AnimationController _controller;
 
   ui.Image? _oldImage;
   Offset? _origin;
   bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // Create the controller eagerly: a lazy `late final` would be initialized
+    // from dispose() when no theme change ever happened, and creating a ticker
+    // after the element is deactivated throws in debug mode.
+    _controller =
+        AnimationController(
+          vsync: this,
+          duration: const Duration(milliseconds: 550),
+        )..addStatusListener((status) {
+          if (status == AnimationStatus.completed) {
+            _clear();
+          }
+        });
+  }
 
   @override
   void dispose() {
@@ -83,8 +96,9 @@ class _ThemeRevealHostState extends State<ThemeRevealHost>
       changeTheme();
       return;
     }
-    final boundary = _boundaryKey.currentContext?.findRenderObject()
-        as RenderRepaintBoundary?;
+    final boundary =
+        _boundaryKey.currentContext?.findRenderObject()
+            as RenderRepaintBoundary?;
     if (boundary == null || boundary.debugNeedsPaint) {
       changeTheme();
       return;
@@ -147,9 +161,8 @@ class _ThemeRevealHostState extends State<ThemeRevealHost>
                   return ClipPath(
                     clipper: _InverseCircleClipper(
                       center: origin,
-                      radius: Curves.easeInOutCubic.transform(
-                            _controller.value,
-                          ) *
+                      radius:
+                          Curves.easeInOutCubic.transform(_controller.value) *
                           maxRadius,
                     ),
                     child: RawImage(
