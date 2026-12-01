@@ -12,26 +12,12 @@ import calendarClockIcon from "@iconify-icons/lucide/calendar-clock";
 import dashboardIcon from "@iconify-icons/lucide/layout-dashboard";
 import downloadIcon from "@iconify-icons/lucide/download";
 import extensionIcon from "@iconify-icons/lucide/phone-forwarded";
-import fileTextIcon from "@iconify-icons/lucide/file-text";
 import rocketIcon from "@iconify-icons/lucide/rocket";
 import volumeOffIcon from "@iconify-icons/lucide/volume-x";
 import volumeOnIcon from "@iconify-icons/lucide/volume-2";
 import logOutIcon from "@iconify-icons/lucide/log-out";
 import menuIcon from "@iconify-icons/lucide/menu";
 import meetingsIcon from "@iconify-icons/lucide/notebook-pen";
-import sparklesIcon from "@iconify-icons/lucide/sparkles";
-import graduationCapIcon from "@iconify-icons/lucide/graduation-cap";
-import usersIcon from "@iconify-icons/lucide/users";
-import messageSquareIcon from "@iconify-icons/lucide/message-square";
-import micIcon from "@iconify-icons/lucide/mic";
-import listChecksIcon from "@iconify-icons/lucide/list-checks";
-import lightbulbIcon from "@iconify-icons/lucide/lightbulb";
-import layersIcon from "@iconify-icons/lucide/layers";
-import clipboardListIcon from "@iconify-icons/lucide/clipboard-list";
-import scrollTextIcon from "@iconify-icons/lucide/scroll-text";
-import brainIcon from "@iconify-icons/lucide/brain";
-import presentationIcon from "@iconify-icons/lucide/presentation";
-import heartHandshakeIcon from "@iconify-icons/lucide/heart-handshake";
 import panelCloseIcon from "@iconify-icons/lucide/panel-right-close";
 import panelOpenIcon from "@iconify-icons/lucide/panel-right-open";
 import phoneIcon from "@iconify-icons/lucide/phone";
@@ -85,7 +71,7 @@ const NAVIGATION: Array<{ label: string; items: NavigationItem[] }> = [
   {
     label: "جلسه‌نگار",
     items: [
-      { to: "/meetings", label: "صورت‌جلسات عمومی", icon: meetingsIcon },
+      { to: "/meetings", label: "خروجی جلسات", icon: meetingsIcon },
       { to: "/jalase-negar-install", label: "راهنمای نصب و دانلود", icon: downloadIcon },
     ],
   },
@@ -109,13 +95,6 @@ const NAVIGATION: Array<{ label: string; items: NavigationItem[] }> = [
   },
 ];
 
-// Menu icons an admin can pick for a Jalase-Negar category; keep in sync with MENU_ICONS in the API.
-const CATEGORY_ICONS: Record<string, typeof sparklesIcon> = {
-  sparkles: sparklesIcon, "notebook-pen": meetingsIcon, "graduation-cap": graduationCapIcon, users: usersIcon,
-  "message-square": messageSquareIcon, mic: micIcon, "list-checks": listChecksIcon, "file-text": fileTextIcon,
-  "book-open": bookOpenIcon, lightbulb: lightbulbIcon, layers: layersIcon, "clipboard-list": clipboardListIcon,
-  "scroll-text": scrollTextIcon, brain: brainIcon, presentation: presentationIcon, "heart-handshake": heartHandshakeIcon,
-};
 
 const PAGE_TITLES: Record<string, string> = {
   "/account-settings/data/history": "تاریخچهٔ بک‌آپ و بازیابی",
@@ -198,15 +177,10 @@ function Sidebar({ closeMenu, collapsed = false, onToggleCollapse, onReplayGuide
   // the "جلسه‌نگار" group. The meetings page reads the same list to name the category it is showing.
   const meetingsAccess = hasPanelAccess(session, "meetings");
   const jalaseMenu = useJalaseMenu(meetingsAccess ? session?.tenantId : null);
-  const jalaseItems: NavigationItem[] = useMemo(
-    () => (jalaseMenu.data?.items ?? [])
-      .filter((entry) => entry.code !== "minutes")
-      .map((entry) => ({ to: `/meetings?output_type=${encodeURIComponent(entry.code)}`, label: entry.label, icon: CATEGORY_ICONS[entry.icon ?? ""] ?? sparklesIcon })),
-    [jalaseMenu.data],
-  );
+  void jalaseMenu;
   const groups = NAVIGATION.map((group) => ({
     ...group,
-    items: group.items.flatMap((item) => (item.to === "/meetings" ? [item, ...jalaseItems] : [item]))
+    items: group.items
       .filter((item) => !(operator && item.hideForOperator) && (!item.orgAdminOnly || orgAdmin) && canVisitPanel(session, item.to.split("?")[0]))
       // Without setup access the merged page only exposes its API-docs tab.
       .map((item) => (item.to === "/setup" && !hasPanelAccess(session, "setup") ? { ...item, label: "مستندات API" } : item)),

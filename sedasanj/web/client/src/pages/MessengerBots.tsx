@@ -108,7 +108,7 @@ export default function MessengerBots() {
         </p>
       ) : null}
 
-      <nav className="panel-tabs panel-tabs-fill" aria-label="بخش‌های ربات‌های پیام‌رسان">
+      <nav ref={(node) => { node?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "center" }); }} className="panel-tabs panel-tabs-fill" aria-label="بخش‌های ربات‌های پیام‌رسان">
         {tabs.map((item) => (
           <button
             key={item.id}

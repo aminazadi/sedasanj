@@ -29,10 +29,10 @@ test("view-only query changes keep the category marked", () => {
   }
 });
 
-test("filters and an unknown category keep the general list off", () => {
+test("real filters keep the general list off, but a session-output tab keeps it marked", () => {
   assert.equal(activeNavTarget(MENU, "/meetings", "?q=بودجه"), null);
-  assert.equal(activeNavTarget(MENU, "/meetings", "?output_type=retired"), null);
-  assert.equal(activeNavTarget(MENU, "/meetings", "?output_type=retired&page=2"), null);
+  assert.equal(activeNavTarget(MENU, "/meetings", "?output_type=retired"), "/meetings");
+  assert.equal(activeNavTarget(MENU, "/meetings", "?output_type=retired&page=2"), "/meetings");
 });
 
 test("a plain item owns its detail pages, and only those", () => {

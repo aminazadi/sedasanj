@@ -1,5 +1,5 @@
 import BulkActions, { SelectionCheckbox, useBulkSelection } from "../components/BulkActions";
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ApiError, fmt, MEETING_STATUS_LABELS, query, request } from "../api";
@@ -11,7 +11,31 @@ import { SkeletonTable, type SkeletonColumn } from "@cbi/web-shared/components/S
 import { useResource } from "@cbi/web-shared/lib/useResource";
 import ConfirmDialog from "../components/ConfirmDialog";
 import MeetingStatusBadge from "../components/MeetingStatusBadge";
+import { Icon, type IconifyIcon } from "@iconify/react";
+import bookOpenIcon from "@iconify-icons/lucide/book-open";
+import brainIcon from "@iconify-icons/lucide/brain";
+import fileTextIcon from "@iconify-icons/lucide/file-text";
+import clipboardListIcon from "@iconify-icons/lucide/clipboard-list";
+import graduationCapIcon from "@iconify-icons/lucide/graduation-cap";
+import heartHandshakeIcon from "@iconify-icons/lucide/heart-handshake";
+import layersIcon from "@iconify-icons/lucide/layers";
+import lightbulbIcon from "@iconify-icons/lucide/lightbulb";
+import listChecksIcon from "@iconify-icons/lucide/list-checks";
+import meetingsIcon from "@iconify-icons/lucide/notebook-pen";
+import messageSquareIcon from "@iconify-icons/lucide/message-square";
+import micIcon from "@iconify-icons/lucide/mic";
+import presentationIcon from "@iconify-icons/lucide/presentation";
+import scrollTextIcon from "@iconify-icons/lucide/scroll-text";
+import sparklesIcon from "@iconify-icons/lucide/sparkles";
+import usersIcon from "@iconify-icons/lucide/users";
 import { PageHeader } from "../components/PageHeader";
+
+const CATEGORY_ICONS: Record<string, IconifyIcon> = {
+  sparkles: sparklesIcon, "notebook-pen": meetingsIcon, "graduation-cap": graduationCapIcon, users: usersIcon,
+  "message-square": messageSquareIcon, mic: micIcon, "list-checks": listChecksIcon, "file-text": fileTextIcon,
+  "book-open": bookOpenIcon, lightbulb: lightbulbIcon, layers: layersIcon, "clipboard-list": clipboardListIcon,
+  "scroll-text": scrollTextIcon, brain: brainIcon, presentation: presentationIcon, "heart-handshake": heartHandshakeIcon,
+};
 import { useTablePageSize } from "../lib/useTablePagination";
 import { isMeetingActive, meetingFiltersFromSearch, meetingPageFromSearch, meetingProgress, searchFromMeetingFilters } from "../lib/meetingsHelpers.mjs";
 import { outputTypeFromSearch, useJalaseMenu } from "../lib/jalaseMenu";
@@ -245,7 +269,10 @@ export default function Meetings() {
   // A category page (a "جلسه‌نگار" menu item) is named after its category, not called "جلسات".
   const jalaseMenu = useJalaseMenu(session?.tenantId);
   const outputType = outputTypeFromSearch(searchKey);
-  const category = jalaseMenu.data?.categories.find((entry) => entry.code === outputType);
+  const tabsRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    tabsRef.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "center" });
+  }, [outputType]);
 
   async function downloadApp() {
     setFindingApp(true);
@@ -324,14 +351,6 @@ export default function Meetings() {
       control: <FilterSelect value={filters.status} onChange={(status) => setFilters({ ...filters, status })} options={Object.entries(MEETING_STATUS_LABELS).map(([value, label]) => ({ value, label }))} />,
     },
     {
-      id: "output_type",
-      label: "دسته",
-      active: Boolean(filters.output_type),
-      onRemove: () => resetField("output_type"),
-      // Choosing a category here moves to that category's page, the same URL its menu item links to.
-      control: <FilterSelect value={filters.output_type} onChange={(output_type) => updateSearch({ ...applied, output_type })} options={(jalaseMenu.data?.items ?? []).filter((entry) => entry.code !== "minutes").map((entry) => ({ value: entry.code, label: entry.label }))} />,
-    },
-    {
       id: "owner_id",
       label: "برگزارکننده",
       active: Boolean(filters.owner_id),
@@ -354,10 +373,8 @@ export default function Meetings() {
   return (
     <div className="space-y-4">
       <PageHeader
-        title={category?.title ?? "جلسات"}
-        description={category
-          ? `جلسه‌هایی که ${category.title} برایشان آماده شده است`
-          : orgAdmin ? "جلسه‌های ضبط‌شده با اپ جلسه‌نگار برای همه‌ی اعضای سازمان" : "جلسه‌هایی که شما با اپ جلسه‌نگار ضبط کرده‌اید"}
+        title="خروجی جلسات"
+        description={orgAdmin ? "جلسه‌های ضبط‌شده با اپ جلسه‌نگار برای همه‌ی اعضای سازمان" : "جلسه‌هایی که شما با اپ جلسه‌نگار ضبط کرده‌اید"}
         actions={
           <div className="flex flex-wrap items-end justify-end gap-3">
             {filterBar.toolbar}
@@ -371,6 +388,22 @@ export default function Meetings() {
         }
       />
       <ErrorBox message={downloadError} className="!rounded-none" />
+      <nav ref={tabsRef} className="panel-tabs" aria-label="خروجی جلسات">
+        <button type="button" aria-current={outputType === "" ? "page" : undefined} onClick={() => updateSearch({ ...applied, output_type: "" }, 1)} className="panel-tab">
+          <span className="flex items-center gap-2">
+            <Icon icon={meetingsIcon} className="h-5 w-5 shrink-0" aria-hidden="true" />
+            <span className="panel-tab-label">همه</span>
+          </span>
+        </button>
+        {(jalaseMenu.data?.items ?? []).map((entry) => (
+          <button key={entry.code} type="button" aria-current={outputType === entry.code ? "page" : undefined} onClick={() => updateSearch({ ...applied, output_type: entry.code }, 1)} className="panel-tab">
+            <span className="flex items-center gap-2">
+              <Icon icon={CATEGORY_ICONS[entry.icon ?? ""] ?? sparklesIcon} className="h-5 w-5 shrink-0" aria-hidden="true" />
+              <span className="panel-tab-label">{entry.label}</span>
+            </span>
+          </button>
+        ))}
+      </nav>
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative min-w-[16rem] flex-1">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400">

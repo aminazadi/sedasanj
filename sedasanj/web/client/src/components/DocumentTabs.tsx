@@ -7,7 +7,7 @@ export default function DocumentTabs<T extends string>({ value, options, onChang
   /** "sub" is a quiet underline switch for a second level of tabs. */
   variant?: "solid" | "sub";
 }) {
-  if (variant === "sub") return <div className="sub-tabs" role="tablist" aria-label={label}>
+  if (variant === "sub") return <div ref={(node) => { node?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: "nearest", inline: "center" }); }} className="sub-tabs" role="tablist" aria-label={label}>
     {options.map((option, index) => <button
       key={option.value} type="button" role="tab" aria-selected={value === option.value}
       tabIndex={value === option.value ? 0 : -1}
@@ -24,11 +24,11 @@ export default function DocumentTabs<T extends string>({ value, options, onChang
       }}
     >{option.label}</button>)}
   </div>;
-  return <div className={`${align === "start" ? "me-auto" : "mx-auto"} doc-tabs mb-6 flex w-fit max-w-full overflow-x-auto border border-[var(--color-accent)] bg-canvas p-1`} role="tablist" aria-label={label}>
+  return <div ref={(node) => { node?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: "nearest", inline: "center" }); }} className={`${align === "start" ? "me-auto" : "mx-auto"} doc-tabs mb-6 flex w-fit max-w-full overflow-x-auto border border-[var(--color-accent)] bg-canvas p-1`} role="tablist" aria-label={label}>
     {options.map((option, index) => <button
       key={option.value} type="button" role="tab" aria-selected={value === option.value}
       tabIndex={value === option.value ? 0 : -1}
-      className={`min-h-10 shrink-0 whitespace-nowrap px-4 text-sm font-bold transition ${value === option.value ? "bg-[var(--color-primary)] text-white" : "text-[var(--color-primary)] hover:bg-[var(--color-canvas)]"}`}
+      className={`min-h-10 shrink-0 whitespace-nowrap px-4 text-base font-medium transition ${value === option.value ? "bg-[var(--color-primary)] text-white" : "text-[var(--color-primary)] hover:bg-[var(--color-canvas)]"}`}
       onClick={() => onChange(option.value)}
       onKeyDown={(event) => {
         let next = index;

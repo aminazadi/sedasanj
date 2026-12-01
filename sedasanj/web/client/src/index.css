@@ -936,8 +936,8 @@ select {
 
 .panel-tab-label {
   color: inherit;
-  font-size: 0.8125rem;
-  font-weight: 700;
+  font-size: 0.875rem;
+  font-weight: 500;
   line-height: 1.5;
 }
 
@@ -2289,7 +2289,7 @@ img.article-thumbnail-fallback { object-fit: cover; background: var(--color-canv
 /* Second-level tabs: quiet underline switch under the primary segmented tabs */
 .sub-tabs { display: flex; gap: 22px; overflow-x: auto; border-bottom: 1px solid var(--line); scrollbar-width: none; }
 .sub-tabs::-webkit-scrollbar { display: none; }
-.sub-tabs > button { position: relative; flex: 0 0 auto; padding: 4px 2px 10px; border: 0; background: transparent; color: var(--color-neutral); font: inherit; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; transition: color .15s; }
+.sub-tabs > button { position: relative; flex: 0 0 auto; padding: 4px 2px 10px; border: 0; background: transparent; color: var(--color-neutral); font: inherit; font-size: 14px; font-weight: 500; white-space: nowrap; cursor: pointer; transition: color .15s; }
 .sub-tabs > button:hover { color: var(--color-primary); }
 .sub-tabs > button[aria-selected="true"] { color: var(--color-primary); }
 .sub-tabs > button::after { content: ""; position: absolute; inset: auto 0 -1px; height: 2px; background: var(--color-primary); transform: scaleX(0); transition: transform .2s ease; }

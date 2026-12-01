@@ -44,7 +44,11 @@ export function activeNavTarget(targets, pathname, search) {
   });
   if (typed) return typed;
   const plain = targets.find((target) => !target.includes("?") && coversPath(target, pathname));
-  return visibleSearch(search).toString() === "" ? plain ?? null : null;
+  // A single page now hosts every session output, so its tab changes (output_type) do not deselect
+  // the page itself; real filters still leave it unmarked.
+  const remaining = new URLSearchParams(search ?? "");
+  for (const key of [...VIEW_PARAMS, "output_type"]) remaining.delete(key);
+  return remaining.toString() === "" ? plain ?? null : null;
 }
 
 /**

@@ -33,11 +33,12 @@ test("the sidebar and the meetings page read the one shared category list", () =
   assert.match(settings, /invalidateJalaseMenu\(\)/);
 });
 
-test("a category page is titled and filtered by its category", () => {
+test("the meetings page is titled خروجی جلسات and keeps the category filter", () => {
   assert.match(meetings, /outputTypeFromSearch\(searchKey\)/);
-  assert.match(meetings, /title=\{category\?\.title \?\? "جلسات"\}/);
-  assert.match(meetings, /id: "output_type"/);
-  // The mobile header names the same category, so the two headers agree.
+  assert.match(meetings, /title="خروجی جلسات"/);
+  // Tabs expose every session output on one page.
+  assert.match(meetings, /panel-tabs/);
+  // The mobile header still resolves the page name.
   assert.match(layout, /menuTitles/);
   assert.match(layout, /getPageTitle\(location\.pathname, location\.search, menuTitles\)/);
 });

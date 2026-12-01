@@ -18,16 +18,16 @@ test("old /jalase-menu links still resolve, redirected into account settings", (
   assert.match(app, /path="\/jalase-menu" element=\{<Navigate to="\/account-settings\?tab=jalase" replace \/>\}/);
 });
 
-test("the sidebar has a dedicated \"جلسه‌نگار\" group with general minutes and the install guide", () => {
+test("the sidebar has a dedicated \"جلسه‌نگار\" group with session outputs and the install guide", () => {
   const groupIndex = layout.indexOf('label: "جلسه‌نگار"');
   assert.notEqual(groupIndex, -1);
   const groupSlice = layout.slice(groupIndex, groupIndex + 400);
-  assert.match(groupSlice, /to: "\/meetings", label: "صورت‌جلسات عمومی"/);
+  assert.match(groupSlice, /to: "\/meetings", label: "خروجی جلسات"/);
   assert.match(groupSlice, /to: "\/jalase-negar-install"/);
 });
 
-test("org categories are injected next to general minutes inside that group", () => {
-  assert.match(layout, /item\.to === "\/meetings" \? \[item, \.\.\.jalaseItems\]/);
+test("org categories are no longer separate sidebar items", () => {
+  assert.doesNotMatch(layout, /item\.to === "\/meetings" \? \[item, \.\.\.jalaseItems\]/);
 });
 
 test("account settings exposes a dedicated جلسه‌نگار tab with the menu visibility settings for admins only", () => {
