@@ -346,8 +346,16 @@ async def test_cleanup_visits_tenant_databases(monkeypatch):
         seen.append(tenant)
         yield Session()
 
+    @asynccontextmanager
+    async def cleanup_lock(tenant):
+        # The advisory lock needs a control-database connection. This test is about
+        # the tenant loop, and leaving the real lock in makes it reach for whatever
+        # engine another test module left behind.
+        yield True
+
     monkeypatch.setattr(exports, "export_tenant_ids", AsyncMock(return_value=tenants))
     monkeypatch.setattr(exports, "session_scope", scope)
+    monkeypatch.setattr(exports, "try_media_cleanup", cleanup_lock)
     monkeypatch.setattr(exports, "purge_session", AsyncMock(return_value=1))
     assert await exports.purge_expired() == 2
     assert seen == tenants

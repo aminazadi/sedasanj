@@ -11,7 +11,12 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
-from app.db import operational_tenant_ids, routable_tenant_ids, session_scope
+from app.db import (
+    TenantDatabaseUnavailable,
+    operational_tenant_ids,
+    routable_tenant_ids,
+    session_scope,
+)
 from app.errors import ApiError
 from app.metrics import (
     calls_stuck,
@@ -1319,17 +1324,36 @@ async def reconcile_stuck_calls() -> int:
 
 
 async def refresh_failure_gauge() -> None:
-    """§14 alerting input: how many jobs are waiting for another attempt."""
+    """§14 alerting input: how many jobs are waiting for another attempt.
+
+    A tenant whose database cannot be read is left out of this sample and named in
+    one log line, the way `reconcile_stuck_calls` already does it: a gauge shows
+    what it could read, and one tenant between migrations must not blank it.
+    """
     total = 0
+    skipped: list[str] = []
     for tenant_id in await operational_tenant_ids():
-        async with session_scope(tenant_id) as session:
-            total += int(
-                (
-                    await session.execute(
-                        select(func.count(Job.id)).where(Job.status == "failed_retryable")
-                    )
-                ).scalar_one()
+        try:
+            async with session_scope(tenant_id) as session:
+                total += int(
+                    (
+                        await session.execute(
+                            select(func.count(Job.id)).where(Job.status == "failed_retryable")
+                        )
+                    ).scalar_one()
+                )
+        except TenantDatabaseUnavailable as exc:
+            skipped.append(f"{tenant_id}={exc.reason}")
+        except Exception:  # noqa: BLE001 - one tenant must not stop the fleet read
+            logger.exception(
+                "failure gauge read failed",
+                extra={"extra_fields": {"tenant_id": str(tenant_id)}},
             )
+    if skipped:
+        logger.warning(
+            "failure gauge skipped tenants whose database is not available",
+            extra={"extra_fields": {"tenants": ",".join(skipped)}},
+        )
     jobs_failed_retryable.set(total)
 
 
@@ -1369,10 +1393,27 @@ async def refresh_queue_depth() -> None:
                 ).all()
             return list(rows), list(provider_rows)
 
+    # `return_exceptions`: the gather used to reject on the first tenant whose
+    # database was unavailable, so the whole tick raised and *every* queue gauge
+    # went stale — the opposite of what a debugging sample is for.
+    tenant_ids = await operational_tenant_ids()
     results = await asyncio.gather(
-        *(collect(tenant_id) for tenant_id in await operational_tenant_ids())
+        *(collect(tenant_id) for tenant_id in tenant_ids),
+        return_exceptions=True,
     )
-    for rows, provider_rows in results:
+    skipped: list[str] = []
+    for tenant_id, result in zip(tenant_ids, results, strict=True):
+        if isinstance(result, BaseException):
+            if isinstance(result, TenantDatabaseUnavailable):
+                skipped.append(f"{tenant_id}={result.reason}")
+            else:
+                logger.exception(
+                    "queue depth read failed",
+                    exc_info=result,
+                    extra={"extra_fields": {"tenant_id": str(tenant_id)}},
+                )
+            continue
+        rows, provider_rows = result
         for kind, queued_at in rows:
             key = str(kind)
             if queued_at is not None and (key not in oldest or queued_at < oldest[key]):
@@ -1380,6 +1421,11 @@ async def refresh_queue_depth() -> None:
         for task_status, total in provider_rows:
             key = str(task_status)
             counts[key] = counts.get(key, 0) + int(total)
+    if skipped:
+        logger.warning(
+            "queue depth skipped tenants whose database is not available",
+            extra={"extra_fields": {"tenants": ",".join(skipped)}},
+        )
     for kind in ("asr", "emotion", "llm", "notify"):
         queued_at = oldest.get(kind)
         oldest_job_seconds.labels(kind=kind).set(

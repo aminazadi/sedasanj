@@ -20,6 +20,23 @@ from app.services.tenant_secrets import decrypt_dsn
 
 logger = logging.getLogger(__name__)
 
+
+class TenantDatabaseUnavailable(RuntimeError):
+    """The tenant's own database cannot serve this request right now.
+
+    Raised instead of a bare `RuntimeError` so a fleet-wide loop can tell "this
+    tenant is between migrations or its database is down" from a bug in the
+    sweep itself: the first is skipped and named in one log line, the second
+    must still fail loudly. `reason` is one of `not_ready`, `identity_mismatch`,
+    `schema_revision_mismatch`.
+    """
+
+    def __init__(self, tenant_id: Any, reason: str) -> None:
+        super().__init__(f"tenant database unavailable ({reason})")
+        self.tenant_id = tenant_id
+        self.reason = reason
+
+
 _engine: AsyncEngine | None = None
 _sessionmaker: async_sessionmaker[AsyncSession] | None = None
 _tenant_engines: OrderedDict[UUID, tuple[AsyncEngine, float, str]] = OrderedDict()
@@ -107,7 +124,7 @@ async def _tenant_engine(tenant_id: UUID) -> AsyncEngine | None:
         if registry_status == "provisioning" and tenant_status == "active":
             return None
         if registry_status != "ready":
-            raise RuntimeError("tenant database is not ready")
+            raise TenantDatabaseUnavailable(tenant_id, "not_ready")
         dsn, database_name = decrypt_dsn(str(row[0])), str(row[1])
         expected_revision = str(row[2]) if row[2] else None
         engine = create_async_engine(
@@ -124,7 +141,7 @@ async def _tenant_engine(tenant_id: UUID) -> AsyncEngine | None:
                     await connection.execute(text("SELECT tenant_id FROM tenant_identity LIMIT 1"))
                 ).scalar_one_or_none()
                 if str(identity) != str(tenant_id):
-                    raise RuntimeError("tenant database identity mismatch")
+                    raise TenantDatabaseUnavailable(tenant_id, "identity_mismatch")
                 await assert_age_ready(connection)
                 revision = (
                     await connection.execute(
@@ -132,7 +149,7 @@ async def _tenant_engine(tenant_id: UUID) -> AsyncEngine | None:
                     )
                 ).scalar_one_or_none()
                 if expected_revision is not None and revision != expected_revision:
-                    raise RuntimeError("tenant database schema revision mismatch")
+                    raise TenantDatabaseUnavailable(tenant_id, "schema_revision_mismatch")
         except BaseException:
             await engine.dispose()
             raise

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
@@ -13,7 +14,7 @@ from arq.worker import func
 from sqlalchemy import exists, select
 
 from app.config import get_settings
-from app.db import dispose_engine, session_scope
+from app.db import TenantDatabaseUnavailable, dispose_engine, session_scope
 from app.errors import ApiError
 from app.logging import configure_logging, log_context
 from app.metrics import meeting_failures_total, start_metrics_server
@@ -78,114 +79,158 @@ async def transcribe_meeting_chunk(ctx: dict[str, Any], payload: dict[str, Any])
     return "ignored"
 
 
-async def requeue_stale_minutes() -> int:
+async def _tenant_ids() -> list[UUID]:
+    """Every tenant, including suspended ones: their leftover jobs still need to finish."""
+    async with session_scope(None, staff=True) as session:
+        return list((await session.execute(select(Tenant.id))).scalars().all())
+
+
+async def _requeue_per_tenant(name: str, work: Callable[[UUID], Awaitable[int]]) -> int:
+    """Run one requeue pass for every tenant, isolating each one's failure.
+
+    The tenant loop used to be one `try` in `reconciler_cron`, so a single tenant
+    whose database was between migrations (`TenantDatabaseUnavailable`) aborted
+    the pass for every other tenant, and the reconciler reported "failed" while
+    the panel showed meetings stuck in `processing` for hours. A skipped tenant
+    is expected, not a bug: it is named once so the operator knows the fleet is
+    waiting on it, and the rest of the fleet keeps flowing. A sweep-wide error
+    (the control query or a queue outage) still propagates.
+    """
+    queued = 0
+    skipped: list[str] = []
+    for tenant_id in await _tenant_ids():
+        try:
+            queued += await work(tenant_id)
+        except TenantDatabaseUnavailable as exc:
+            skipped.append(f"{tenant_id}={exc.reason}")
+        except Exception:  # noqa: BLE001 - one tenant must not stop the sweep
+            logger.exception(
+                f"{name} tenant pass failed",
+                extra={"extra_fields": {"tenant_id": str(tenant_id)}},
+            )
+    if skipped:
+        logger.warning(
+            f"{name} skipped tenants whose database is not available",
+            extra={"extra_fields": {"tenants": ",".join(skipped)}},
+        )
+    return queued
+
+
+async def _requeue_minutes_for_tenant(tenant_id: UUID, cutoff: datetime) -> int:
+    async with session_scope(tenant_id) as session:
+        meeting_ids = list(
+            (
+                await session.execute(
+                    select(Meeting.id).where(
+                        Meeting.input_kind == "text",
+                        Meeting.status == "processing",
+                        Meeting.updated_at < cutoff,
+                        ~exists().where(MeetingMinutes.meeting_id == Meeting.id),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+    for meeting_id in meeting_ids:
+        await queue.get_queue().enqueue(
+            queue.QUEUE_MEETING,
+            queue.JOB_MEETING_MINUTES,
+            {"tenant_id": str(tenant_id), "meeting_id": str(meeting_id), "version": 1},
+            job_id=f"meeting-minutes:{meeting_id}:reconcile:{int(cutoff.timestamp()) // 300}",
+        )
+    return len(meeting_ids)
+
+
+async def _requeue_documents_for_tenant(tenant_id: UUID, cutoff: datetime) -> int:
+    async with session_scope(tenant_id) as session:
+        document_ids = list(
+            (
+                await session.execute(
+                    select(MeetingDocument.id).where(
+                        MeetingDocument.status.in_(("queued", "running")),
+                        MeetingDocument.updated_at < cutoff,
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+    for document_id in document_ids:
+        await queue.get_queue().enqueue(
+            queue.QUEUE_MEETING,
+            queue.JOB_MEETING_DOCUMENT,
+            {"tenant_id": str(tenant_id), "document_id": str(document_id)},
+            job_id=f"meeting-doc:{document_id}:reconcile:{int(cutoff.timestamp()) // 300}",
+        )
+    return len(document_ids)
+
+
+async def _requeue_audio_for_tenant(tenant_id: UUID, cutoff: datetime) -> int:
+    async with session_scope(tenant_id) as session:
+        meeting_ids = list(
+            (
+                await session.execute(
+                    select(Meeting.id).where(
+                        Meeting.input_kind == "text",
+                        Meeting.status.in_(("processing", "complete")),
+                        Meeting.audio_id.is_(None),
+                        Meeting.total_chunks > 0,
+                        Meeting.updated_at < cutoff,
+                        exists().where(
+                            MeetingChunk.meeting_id == Meeting.id,
+                            MeetingChunk.audio_id.is_not(None),
+                        ),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+    for meeting_id in meeting_ids:
+        await queue.get_queue().enqueue(
+            queue.QUEUE_MEETING,
+            queue.JOB_MEETING_AUDIO,
+            {"tenant_id": str(tenant_id), "meeting_id": str(meeting_id)},
+            job_id=f"meeting-audio:{meeting_id}:reconcile:{int(cutoff.timestamp()) // 300}",
+        )
+    return len(meeting_ids)
+
+
+async def requeue_stale_minutes(cutoff: datetime | None = None) -> int:
     """Queue minutes for text meetings that are processing without a job; returns the count."""
-    cutoff = datetime.now(UTC) - STALE_AFTER
-    async with session_scope(None, staff=True) as session:
-        tenant_ids = list((await session.execute(select(Tenant.id))).scalars().all())
-    queued = 0
-    for tenant_id in tenant_ids:
-        async with session_scope(tenant_id) as session:
-            meeting_ids = list(
-                (
-                    await session.execute(
-                        select(Meeting.id).where(
-                            Meeting.input_kind == "text",
-                            Meeting.status == "processing",
-                            Meeting.updated_at < cutoff,
-                            ~exists().where(MeetingMinutes.meeting_id == Meeting.id),
-                        )
-                    )
-                )
-                .scalars()
-                .all()
-            )
-        for meeting_id in meeting_ids:
-            await queue.get_queue().enqueue(
-                queue.QUEUE_MEETING,
-                queue.JOB_MEETING_MINUTES,
-                {"tenant_id": str(tenant_id), "meeting_id": str(meeting_id), "version": 1},
-                job_id=f"meeting-minutes:{meeting_id}:reconcile:{int(cutoff.timestamp()) // 300}",
-            )
-            queued += 1
-    return queued
+    cutoff = cutoff or datetime.now(UTC) - STALE_AFTER
+    return await _requeue_per_tenant(
+        "requeue stale minutes", lambda tenant_id: _requeue_minutes_for_tenant(tenant_id, cutoff)
+    )
 
 
-async def requeue_stale_documents() -> int:
+async def requeue_stale_documents(cutoff: datetime | None = None) -> int:
     """Queue documents that are waiting or running without a live job; returns the count."""
-    cutoff = datetime.now(UTC) - STALE_AFTER
-    async with session_scope(None, staff=True) as session:
-        tenant_ids = list((await session.execute(select(Tenant.id))).scalars().all())
-    queued = 0
-    for tenant_id in tenant_ids:
-        async with session_scope(tenant_id) as session:
-            document_ids = list(
-                (
-                    await session.execute(
-                        select(MeetingDocument.id).where(
-                            MeetingDocument.status.in_(("queued", "running")),
-                            MeetingDocument.updated_at < cutoff,
-                        )
-                    )
-                )
-                .scalars()
-                .all()
-            )
-        for document_id in document_ids:
-            await queue.get_queue().enqueue(
-                queue.QUEUE_MEETING,
-                queue.JOB_MEETING_DOCUMENT,
-                {"tenant_id": str(tenant_id), "document_id": str(document_id)},
-                job_id=f"meeting-doc:{document_id}:reconcile:{int(cutoff.timestamp()) // 300}",
-            )
-            queued += 1
-    return queued
+    cutoff = cutoff or datetime.now(UTC) - STALE_AFTER
+    return await _requeue_per_tenant(
+        "requeue stale documents",
+        lambda tenant_id: _requeue_documents_for_tenant(tenant_id, cutoff),
+    )
 
 
-async def requeue_unassembled_audio() -> int:
+async def requeue_unassembled_audio(cutoff: datetime | None = None) -> int:
     """Queue the audio join for text meetings whose chunks were never joined."""
-    cutoff = datetime.now(UTC) - STALE_AFTER
-    async with session_scope(None, staff=True) as session:
-        tenant_ids = list((await session.execute(select(Tenant.id))).scalars().all())
-    queued = 0
-    for tenant_id in tenant_ids:
-        async with session_scope(tenant_id) as session:
-            meeting_ids = list(
-                (
-                    await session.execute(
-                        select(Meeting.id).where(
-                            Meeting.input_kind == "text",
-                            Meeting.status.in_(("processing", "complete")),
-                            Meeting.audio_id.is_(None),
-                            Meeting.total_chunks > 0,
-                            Meeting.updated_at < cutoff,
-                            exists().where(
-                                MeetingChunk.meeting_id == Meeting.id,
-                                MeetingChunk.audio_id.is_not(None),
-                            ),
-                        )
-                    )
-                )
-                .scalars()
-                .all()
-            )
-        for meeting_id in meeting_ids:
-            await queue.get_queue().enqueue(
-                queue.QUEUE_MEETING,
-                queue.JOB_MEETING_AUDIO,
-                {"tenant_id": str(tenant_id), "meeting_id": str(meeting_id)},
-                job_id=f"meeting-audio:{meeting_id}:reconcile:{int(cutoff.timestamp()) // 300}",
-            )
-            queued += 1
-    return queued
+    cutoff = cutoff or datetime.now(UTC) - STALE_AFTER
+    return await _requeue_per_tenant(
+        "requeue unassembled audio",
+        lambda tenant_id: _requeue_audio_for_tenant(tenant_id, cutoff),
+    )
 
 
 async def reconciler_cron(ctx: dict[str, Any]) -> str:
     try:
+        # One cutoff for the whole tick, so every tenant is judged at the same instant.
+        cutoff = datetime.now(UTC) - STALE_AFTER
         queued = (
-            await requeue_stale_minutes()
-            + await requeue_unassembled_audio()
-            + await requeue_stale_documents()
+            await requeue_stale_minutes(cutoff)
+            + await requeue_unassembled_audio(cutoff)
+            + await requeue_stale_documents(cutoff)
         )
     except Exception:  # noqa: BLE001 - the next tick retries
         logger.warning("meeting reconciler failed", exc_info=True)

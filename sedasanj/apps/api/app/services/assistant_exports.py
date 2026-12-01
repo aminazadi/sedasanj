@@ -17,7 +17,7 @@ from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
-from app.db import control_session_scope, session_scope
+from app.db import TenantDatabaseUnavailable, control_session_scope, session_scope
 from app.deps import Principal
 from app.errors import ApiError
 from app.models import (
@@ -583,8 +583,18 @@ async def export_tenant_ids() -> list[UUID]:
 
 
 async def purge_expired() -> int:
+    """Delete expired export files for every tenant, one tenant's failure contained.
+
+    This walks *every* tenant, deleted and suspended ones included, because their
+    temporary files must still go. A tenant whose database is between migrations is
+    therefore expected, not an error: it is skipped and named, and the sweep still
+    removes what it can for everyone else and returns normally. It used to raise
+    when any single tenant failed, so `assistant_exports_cron` logged a failure
+    every ten minutes and the whole job read as broken while it was mostly working.
+    """
     removed = 0
     failed = 0
+    skipped: list[str] = []
     for tenant_id in await export_tenant_ids():
         try:
             async with try_media_cleanup(tenant_id) as acquired:
@@ -596,13 +606,22 @@ async def purge_expired() -> int:
                     removed += batch
                     if batch < 100:
                         break
+        except TenantDatabaseUnavailable as exc:
+            skipped.append(f"{tenant_id}={exc.reason}")
         except Exception:
             failed += 1
-            logger.error(
+            logger.exception(
                 "assistant export cleanup failed; check tenant storage and database access",
                 extra={"extra_fields": {"tenant_id": str(tenant_id)}},
             )
+    if skipped:
+        logger.warning(
+            "assistant export cleanup skipped tenants whose database is not available",
+            extra={"extra_fields": {"tenants": ",".join(skipped)}},
+        )
     if failed:
+        # Still loud, but the remaining tenants were swept: the count is what the
+        # next run and the operator need, and it survives into the cron result.
         raise RuntimeError(
             f"assistant export cleanup failed for {failed} tenants; check worker logs"
         )

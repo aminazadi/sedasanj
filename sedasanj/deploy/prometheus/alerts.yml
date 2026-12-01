@@ -36,6 +36,7 @@ groups:
         labels: { severity: warning }
         annotations:
           summary: "queue backlog above 50 for 10 minutes"
+          runbook: "docs/runbook.md#dispatch-backlog"
 
       - alert: FailedRetryableBacklog
         expr: sum(cbi_jobs_failed_retryable) > 20
@@ -122,6 +123,7 @@ groups:
         labels: { severity: critical }
         annotations:
           summary: "durable job dispatch is delayed"
+          runbook: "docs/runbook.md#dispatch-backlog"
 
       - alert: ScheduledReportFailures
         expr: increase(cbi_scheduled_report_final_failures_total[15m]) > 0
