@@ -60,6 +60,10 @@ final ValueNotifier<double?> playingSpanProgress = ValueNotifier(null);
 /// Bumped to pause the span that is playing.
 final ValueNotifier<int> spanPauseRequests = ValueNotifier(0);
 
+/// Position and total duration of the bottom player, for the status row above
+/// it. Null while no player is mounted.
+final ValueNotifier<(Duration, Duration)?> playerTimes = ValueNotifier(null);
+
 /// Fixed bottom player that mirrors the web panel's waveform player.
 class AudioWaveformPlayer extends StatefulWidget {
   const AudioWaveformPlayer({super.key, required this.path});
@@ -78,6 +82,7 @@ class _AudioWaveformPlayerState extends State<AudioWaveformPlayer> {
   double? _dragRatio;
   int? _stopAtMs;
   StreamSubscription<Duration>? _stopWatch;
+  StreamSubscription<Duration?>? _durationWatch;
   StreamSubscription<bool>? _playingWatch;
 
   void _onSpanPause() {
@@ -97,6 +102,11 @@ class _AudioWaveformPlayerState extends State<AudioWaveformPlayer> {
         playingSpanProgress.value = null;
       }
     });
+    _durationWatch = _player.durationStream.listen((total) {
+      if (total != null && total > Duration.zero) {
+        playerTimes.value = (_player.position, total);
+      }
+    });
     _stopWatch = _player.positionStream.listen((position) {
       final span = playingSpan.value;
       if (span != null && span.endMs > span.startMs) {
@@ -104,6 +114,10 @@ class _AudioWaveformPlayerState extends State<AudioWaveformPlayer> {
             ((position.inMilliseconds - span.startMs) /
                     (span.endMs - span.startMs))
                 .clamp(0.0, 1.0);
+      }
+      final total = _player.duration;
+      if (total != null && total > Duration.zero) {
+        playerTimes.value = (position, total);
       }
       final stop = _stopAtMs;
       if (stop != null && position.inMilliseconds >= stop) {
@@ -142,7 +156,11 @@ class _AudioWaveformPlayerState extends State<AudioWaveformPlayer> {
 
   Future<void> _load() async {
     try {
-      await _player.setFilePath(widget.path);
+      final duration = await _player.setFilePath(widget.path);
+      // Show the total from the first frame, before the user presses play.
+      if (duration != null && duration > Duration.zero) {
+        playerTimes.value = (Duration.zero, duration);
+      }
       if (mounted) setState(() => _failed = false);
     } catch (e) {
       debugPrint('JN-PLAYER: loading ${widget.path} failed: $e');
@@ -162,10 +180,12 @@ class _AudioWaveformPlayerState extends State<AudioWaveformPlayer> {
     spanPlayRequests.removeListener(_onSpanRequest);
     spanPauseRequests.removeListener(_onSpanPause);
     _playingWatch?.cancel();
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => playingSpan.value = null,
-    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      playingSpan.value = null;
+      playerTimes.value = null;
+    });
     _stopWatch?.cancel();
+    _durationWatch?.cancel();
     _player.dispose();
     super.dispose();
   }
@@ -189,13 +209,16 @@ class _AudioWaveformPlayerState extends State<AudioWaveformPlayer> {
     _player.seek(total * ratio.clamp(0.0, 1.0));
   }
 
-  void _cycleRate() {
-    final next =
-        _playbackRates[(_playbackRates.indexOf(_rate) + 1) %
-            _playbackRates.length];
-    _player.setSpeed(next);
-    setState(() => _rate = next);
+  void _setRate(double rate) {
+    _player.setSpeed(rate);
+    setState(() => _rate = rate);
   }
+
+  String _rateLabel(double rate) => toPersianDigits(
+    rate == rate.roundToDouble()
+        ? rate.toStringAsFixed(0)
+        : rate.toStringAsFixed(2).replaceFirst(RegExp(r'0$'), ''),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -236,30 +259,12 @@ class _AudioWaveformPlayerState extends State<AudioWaveformPlayer> {
                     1.0,
                   )
                 : 0.0);
-        final shown = _dragRatio != null ? total * ratio : position;
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _Waveform(
-              peaks: _peaks,
-              progress: ratio,
-              onSeek: _seekToRatio,
-              onDrag: (value) => setState(() => _dragRatio = value),
-              onDragEnd: (value) {
-                _seekToRatio(value);
-                setState(() => _dragRatio = null);
-              },
-            ),
-            const SizedBox(height: 4),
-            _buildControls(theme, shown, total),
-          ],
-        );
+        return _buildControls(theme, ratio);
       },
     );
   }
 
-  Widget _buildControls(ThemeData theme, Duration position, Duration total) {
+  Widget _buildControls(ThemeData theme, double ratio) {
     return StreamBuilder<PlayerState>(
       stream: _player.playerStateStream,
       builder: (context, snapshot) {
@@ -285,85 +290,56 @@ class _AudioWaveformPlayerState extends State<AudioWaveformPlayer> {
                 icon: Icon(playing ? Icons.pause : Icons.play_arrow, size: 21),
               ),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: 8),
             Expanded(
-              child: Text(
-                '${formatDuration(position)} / ${formatDuration(total)}',
-                textDirection: TextDirection.ltr,
-                maxLines: 1,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colors.neutral,
-                  fontSize: 12,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
+              child: _Waveform(
+                peaks: _peaks,
+                progress: ratio,
+                onSeek: _seekToRatio,
+                onDrag: (value) => setState(() => _dragRatio = value),
+                onDragEnd: (value) {
+                  _seekToRatio(value);
+                  setState(() => _dragRatio = null);
+                },
               ),
             ),
-            _ControlButton(
-              tooltip: 'سرعت پخش',
-              onPressed: _cycleRate,
-              child: Text(
-                '${toPersianDigits(_rate.toString().replaceAll('.0', ''))}×',
-                style: theme.textTheme.labelMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: colors.ink,
-                ),
+            const SizedBox(width: 8),
+            SizedBox(
+              width: 40,
+              height: 38,
+              child: PopupMenuButton<Object>(
+                tooltip: 'امکانات پخش',
+                padding: EdgeInsets.zero,
+                icon: Icon(Icons.more_vert, size: 20, color: colors.neutral),
+                onSelected: (value) {
+                  if (value is double) {
+                    _setRate(value);
+                    return;
+                  }
+                  if (value == 'share') {
+                    SharePlus.instance.share(
+                      ShareParams(files: [XFile(widget.path)]),
+                    );
+                  }
+                },
+                itemBuilder: (context) => [
+                  for (final rate in _playbackRates)
+                    CheckedPopupMenuItem<double>(
+                      value: rate,
+                      checked: _rate == rate,
+                      child: Text('سرعت پخش ${_rateLabel(rate)}×'),
+                    ),
+                  const PopupMenuDivider(),
+                  const PopupMenuItem(
+                    value: 'share',
+                    child: Text('اشتراک‌گذاری فایل صوتی'),
+                  ),
+                ],
               ),
-            ),
-            PopupMenuButton<String>(
-              tooltip: 'بیشتر',
-              padding: EdgeInsets.zero,
-              icon: Icon(Icons.more_horiz, size: 20, color: colors.neutral),
-              onSelected: (value) {
-                if (value == 'share') {
-                  SharePlus.instance.share(
-                    ShareParams(files: [XFile(widget.path)]),
-                  );
-                }
-              },
-              itemBuilder: (context) => const [
-                PopupMenuItem(
-                  value: 'share',
-                  child: Text('اشتراک‌گذاری فایل صوتی'),
-                ),
-              ],
             ),
           ],
         );
       },
-    );
-  }
-}
-
-class _ControlButton extends StatelessWidget {
-  const _ControlButton({
-    required this.tooltip,
-    required this.onPressed,
-    required this.child,
-  });
-
-  final String tooltip;
-  final VoidCallback onPressed;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: tooltip,
-      child: SizedBox(
-        width: 42,
-        height: 44,
-        child: InkWell(
-          onTap: onPressed,
-          child: Center(
-            child: Container(
-              width: 36,
-              height: 36,
-              alignment: Alignment.center,
-              child: child,
-            ),
-          ),
-        ),
-      ),
     );
   }
 }

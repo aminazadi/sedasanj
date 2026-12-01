@@ -12,6 +12,7 @@ import '../../../core/asr/asr_common.dart';
 import '../../../core/utils/format.dart';
 import '../application/meeting_providers.dart';
 import '../data/transcript_edit.dart';
+import 'audio_waveform_player.dart';
 
 /// Editable meeting text.
 ///
@@ -446,7 +447,12 @@ class TranscriptEditorState extends State<TranscriptEditor>
         if (mounted && widget.statusDestination == destination) {
           destination.value = Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-            child: _statusRow(Theme.of(context), wordCount, lineCount),
+            child: _statusRow(
+              Theme.of(context),
+              wordCount,
+              lineCount,
+              showTime: true,
+            ),
           );
         }
       });
@@ -508,18 +514,55 @@ class TranscriptEditorState extends State<TranscriptEditor>
     );
   }
 
-  Widget _statusRow(ThemeData theme, int wordCount, int lineCount) => Row(
-    children: [
-      Expanded(
-        child: Text(
-          '${toPersianDigits('$wordCount')} کلمه · '
-          '${toPersianDigits('$lineCount')} بخش',
-          style: theme.textTheme.bodySmall,
+  Widget _statusRow(
+    ThemeData theme,
+    int wordCount,
+    int lineCount, {
+    bool showTime = false,
+  }) {
+    final words = Text(
+      '${toPersianDigits('$wordCount')} کلمه · '
+      '${toPersianDigits('$lineCount')} بخش',
+      style: theme.textTheme.bodySmall,
+    );
+    if (!showTime) {
+      return Row(
+        children: [
+          Expanded(child: words),
+          _saveStatus(theme),
+        ],
+      );
+    }
+    final colors = SsColors.of(context);
+    return Row(
+      children: [
+        Expanded(child: words),
+        ValueListenableBuilder<(Duration, Duration)?>(
+          valueListenable: playerTimes,
+          builder: (context, times, _) {
+            if (times == null) return const SizedBox.shrink();
+            final (position, total) = times;
+            return Text(
+              '${formatDuration(position)} / ${formatDuration(total)}',
+              textDirection: TextDirection.ltr,
+              maxLines: 1,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.neutral,
+                fontSize: 12,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            );
+          },
         ),
-      ),
-      _saveStatus(theme),
-    ],
-  );
+        Expanded(
+          child: Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: FittedBox(fit: BoxFit.scaleDown, child: _saveStatus(theme)),
+          ),
+        ),
+      ],
+    );
+  }
 
   Widget _saveStatus(ThemeData theme) {
     if (_saveFailed) {

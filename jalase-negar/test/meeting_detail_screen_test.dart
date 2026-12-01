@@ -59,46 +59,76 @@ void main() {
     expect(find.byTooltip('اشتراک‌گذاری متن'), findsNothing);
   });
 
-  testWidgets('places the timer beside compact controls below the waveform', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(320, 640);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    final meeting = _meeting(MeetingStatus.recorded);
-    await _openDetail(tester, MeetingDetail(meeting: meeting, segments: []));
+  testWidgets(
+    'places the time in the status row and every control in the menu',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(() => playerTimes.value = null);
+      final meeting = _meeting(MeetingStatus.recorded);
+      await _openDetail(
+        tester,
+        MeetingDetail(
+          meeting: meeting,
+          segments: const [
+            Segment(channel: 0, startMs: 0, endMs: 400, text: 'سلام'),
+          ],
+        ),
+      );
+      // Seed after opening: a previous screen's post-frame cleanup clears the
+      // notifier during the first pump.
+      playerTimes.value = (
+        const Duration(seconds: 1),
+        const Duration(seconds: 5),
+      );
+      await tester.pump();
 
-    final player = find.byType(AudioWaveformPlayer);
-    final waveform = find.descendant(
-      of: player,
-      matching: find.byWidgetPredicate(
-        (widget) =>
-            widget is GestureDetector && widget.onHorizontalDragUpdate != null,
-      ),
-    );
-    final timer = find.text('۰۰:۰۰ / ۰۰:۰۰');
-    final speed = find.byTooltip('سرعت پخش');
-    final more = find.byTooltip('بیشتر');
-    final play = find.byTooltip('پخش فایل صوتی');
+      final player = find.byType(AudioWaveformPlayer);
+      final waveform = find.descendant(
+        of: player,
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is GestureDetector &&
+              widget.onHorizontalDragUpdate != null,
+        ),
+      );
+      final timer = find.text('۰۰:۰۱ / ۰۰:۰۵');
+      final more = find.byTooltip('امکانات پخش');
+      final play = find.byTooltip('پخش فایل صوتی');
 
-    expect(find.text(meeting.title), findsOneWidget);
-    expect(tester.getTopLeft(waveform).dy - tester.getTopLeft(player).dy, 8);
-    expect(
-      tester.getTopLeft(timer).dy,
-      greaterThan(tester.getBottomLeft(waveform).dy),
-    );
-    expect(tester.getCenter(timer).dy, tester.getCenter(speed).dy);
-    expect(tester.getCenter(play).dx, greaterThan(tester.getCenter(timer).dx));
-    expect(tester.getCenter(timer).dx, greaterThan(tester.getCenter(speed).dx));
-    expect(tester.getCenter(speed).dx, greaterThan(tester.getCenter(more).dx));
+      expect(find.text(meeting.title), findsOneWidget);
+      // The timer lives in the transcript status row, above the player.
+      expect(
+        tester.getBottomLeft(timer).dy,
+        lessThanOrEqualTo(tester.getTopLeft(player).dy),
+      );
+      // Play, waveform and the vertical menu share one row.
+      expect(
+        (tester.getCenter(play).dy - tester.getCenter(waveform).dy).abs(),
+        lessThan(1),
+      );
+      expect(
+        tester.getCenter(play).dx,
+        greaterThan(tester.getCenter(waveform).dx),
+      );
+      expect(
+        tester.getCenter(waveform).dx,
+        greaterThan(tester.getCenter(more).dx),
+      );
 
-    // Sharing moved into the overflow menu to keep the bar minimal.
-    await tester.tap(more);
-    await tester.pumpAndSettle();
-    expect(find.text('اشتراک‌گذاری فایل صوتی'), findsOneWidget);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
+      // Every playback feature lives in the menu.
+      await tester.tap(more);
+      await tester.pumpAndSettle();
+      expect(find.text('سرعت پخش ۱×'), findsOneWidget);
+      expect(find.text('سرعت پخش ۱.۲۵×'), findsOneWidget);
+      expect(find.text('سرعت پخش ۱.۵×'), findsOneWidget);
+      expect(find.text('سرعت پخش ۲×'), findsOneWidget);
+      expect(find.text('اشتراک‌گذاری فایل صوتی'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 
   testWidgets('title menu offers renaming and deleting the meeting', (
     tester,
