@@ -12,7 +12,9 @@ import { PAGE_SIZES, pageSize, tableOffset, withPageSize } from "../../shared/li
 
 const require = createRequire(import.meta.url);
 async function sourceModule(relative) {
-  const result = await build({ entryPoints: [new URL(relative, import.meta.url).pathname], bundle: true, write: false, format: "esm", platform: "node", jsx: "automatic", plugins: [{ name: "shared-react", setup(build) { build.onResolve({ filter: /^(react|react-dom)(\/.*)?$/ }, (args) => ({ path: pathToFileURL(require.resolve(args.path)).href, external: true })); } }], nodePaths: [new URL("../node_modules", import.meta.url).pathname] });
+  // Assets are imported by the shared components too (the size menu's chevron is an SVG), and
+  // esbuild has no loader for them here; the markup never renders an image, so a data URL will do.
+  const result = await build({ entryPoints: [new URL(relative, import.meta.url).pathname], bundle: true, write: false, format: "esm", platform: "node", jsx: "automatic", loader: { ".svg": "dataurl", ".webp": "dataurl" }, plugins: [{ name: "shared-react", setup(build) { build.onResolve({ filter: /^(react|react-dom)(\/.*)?$/ }, (args) => ({ path: pathToFileURL(require.resolve(args.path)).href, external: true })); } }], nodePaths: [new URL("../node_modules", import.meta.url).pathname] });
   const directory = mkdtempSync(join(tmpdir(), "ss-table-test-"));
   const output = join(directory, "component.mjs");
   writeFileSync(output, result.outputFiles[0].text);

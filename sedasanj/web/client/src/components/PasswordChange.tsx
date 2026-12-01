@@ -4,7 +4,7 @@ import { ApiError, request } from "../api";
 import { useAuth } from "../auth";
 import type { TokenPair } from "../types";
 import { ErrorBox } from "./Widgets";
-import passwordArt from "../assets/password-change.svg";
+import passwordArt from "../assets/password-change.webp";
 import OtpDigits from "./OtpDigits";
 
 const clock = new Intl.NumberFormat("fa-IR", { minimumIntegerDigits: 2, useGrouping: false });

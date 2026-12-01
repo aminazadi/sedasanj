@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import chevronDownUrl from "@cbi/web-shared/assets/chevron-down.svg";
+import chevronDownUrl from "@cbi/web-shared/assets/chevron-down.webp";
 import { selectPosition } from "../lib/selectPosition";
 
 import { searchSelectOptions, type SearchSelectOption } from "../lib/searchSelectOptions";

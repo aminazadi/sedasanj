@@ -1,10 +1,10 @@
 import { footerSocialNetworks, isSafeFooterSocialUrl, type FooterSettings } from "../../../shared/lib/siteFooter";
-import aparat from "../assets/social/aparat.svg";
-import bale from "../assets/social/bale.svg";
-import eitaa from "../assets/social/eitaa.svg";
-import instagram from "../assets/social/instagram.svg";
-import telegram from "../assets/social/telegram.svg";
-import youtube from "../assets/social/youtube.svg";
+import aparat from "../assets/social/aparat.webp";
+import bale from "../assets/social/bale.webp";
+import eitaa from "../assets/social/eitaa.webp";
+import instagram from "../assets/social/instagram.webp";
+import telegram from "../assets/social/telegram.webp";
+import youtube from "../assets/social/youtube.webp";
 
 // Brand marks from Dashboard Icons (Eitaa, Bale) and Simple Icons.
 const icons = { eitaa, bale, telegram, instagram, aparat, youtube };

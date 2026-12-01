@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import chevronDownUrl from "../assets/chevron-down.svg";
+import chevronDownUrl from "../assets/chevron-down.webp";
 import { PAGE_SIZES } from "../lib/tablePagination.mjs";
 
 const useMenuLayoutEffect = typeof document === "undefined" ? useEffect : useLayoutEffect;

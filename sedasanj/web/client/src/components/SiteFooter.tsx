@@ -3,8 +3,8 @@ import { Link } from "react-router-dom";
 import { defaultFooter, isSafeFooterUrl, type FooterLink, type SiteContactSettingsValue } from "../../../shared/lib/siteFooter";
 import { request } from "../api";
 import logo from "../assets/sedasanj-refined-master.webp";
-import eshareLogoLight from "../assets/eshare-logo-light.svg";
-import eshareLogoDark from "../assets/eshare-logo-dark.svg";
+import eshareLogoLight from "../assets/eshare-logo-light.webp";
+import eshareLogoDark from "../assets/eshare-logo-dark.webp";
 import FooterSocialLinks from "./FooterSocialLinks";
 
 export default function SiteFooter() {
