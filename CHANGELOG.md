@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-01 — AMINAZADI
+
+- Changed the Jalase-Negar release version to 1.1.11 (build 20) and built it into `jalase-negar/dist/1.1.11+20/`: the three arm64 Android APKs (direct, Bazaar, Myket) and the macOS app zip plus styled DMG. The APKs keep the 1.1.9+18 release certificate, are 16 KB aligned, pass `scripts/check-jalase-negar-android-release.sh`, and only the direct flavor keeps `REQUEST_INSTALL_PACKAGES`; the macOS app is ad-hoc signed and not notarized. iOS is still not built: `xcodebuild -showdestinations` reports "iOS 26.5 is not installed", so the Runner scheme has no archive destination. Windows still needs the GitHub Actions runner.
+
 ## 2026-11-30 — AMINAZADI
 
 - Fixed the Jalase-Negar Android release dying at launch with `java.lang.ClassNotFoundException: dev.fluttercommunity.plus.share.ShareFileProvider` in `ActivityThread.installProvider`: the release `share_plus` jar was a stale Gradle cache entry from the 1.1.9+18 upgrade and no longer contained `ShareFileProvider.class`, while the merged manifest still declared that provider, so Android killed the process while binding the application, before any Dart code ran. 1.1.8+17 was fine; 1.1.9+18 and the first 1.1.10+19 build were both affected. The stale `build/share_plus` output was cleared and rebuilt, the provider and receiver are now pinned in `android/app/proguard-rules.pro`, and `scripts/check-jalase-negar-android-release.sh` checks that every class the manifest names is present in the APK's dex.
