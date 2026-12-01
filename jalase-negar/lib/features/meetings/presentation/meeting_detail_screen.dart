@@ -104,7 +104,7 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
                           ),
                         const Tab(
                           icon: Icon(Icons.auto_awesome_outlined),
-                          text: 'خروجی جلسه',
+                          text: 'خروجی',
                         ),
                       ],
                     )
