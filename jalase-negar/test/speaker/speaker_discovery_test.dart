@@ -68,4 +68,59 @@ void main() {
     expect(named[0].speakerPersonId, 'p9');
     expect(named[0].speakerManual, isTrue);
   });
+
+  test('naming one sample leaves the rest of that label alone', () {
+    final segments = [
+      seg('ناشناس 1', 0, 5000),
+      seg('ناشناس 1', 5000, 11000),
+      seg('ناشناس 1', 11000, 13000),
+    ];
+    final sample = unnamedSpeakerSampleLines(segments, 'ناشناس 1').first;
+    expect(sample.startMs, 5000, reason: 'the longest line is offered first');
+    final named = nameDetectedSpeaker(
+      segments,
+      'ناشناس 1',
+      const SpeakerChoice(name: 'سارا', personId: 'p9'),
+      sample: sample,
+    );
+    expect(
+      {for (final s in named) s.startMs: s.speaker},
+      {0: 'ناشناس 1', 5000: 'سارا', 11000: 'ناشناس 1'},
+    );
+    expect(named[1].speakerPersonId, 'p9');
+  });
+
+  test('one sample makes its own voiceprint group only', () {
+    final segments = [seg('ناشناس 1', 0, 5000), seg('ناشناس 1', 5000, 11000)];
+    final sample = unnamedSpeakerSampleLines(segments, 'ناشناس 1').first;
+    expect(voiceprintGroups(segments, 'ناشناس 1'), [
+      [
+        [0, 5000],
+        [5000, 11000],
+      ],
+    ]);
+    expect(voiceprintGroups(segments, 'ناشناس 1', sample: sample), [
+      [
+        [5000, 11000],
+      ],
+    ]);
+    const short = SpeakerSample(
+      startMs: 0,
+      endMs: 2000,
+      text: 'x',
+      overlap: false,
+    );
+    expect(
+      voiceprintGroups(segments, 'ناشناس 1', sample: short),
+      isEmpty,
+      reason: 'too little speech for a voiceprint',
+    );
+    const mixed = SpeakerSample(
+      startMs: 0,
+      endMs: 11000,
+      text: 'x',
+      overlap: true,
+    );
+    expect(voiceprintGroups(segments, 'ناشناس 1', sample: mixed), isEmpty);
+  });
 }

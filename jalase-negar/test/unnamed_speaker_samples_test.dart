@@ -42,4 +42,17 @@ void main() {
     expect(out.map((s) => s.text), ['سلام', 'x']);
     expect(out.map((s) => s.overlap), [false, true]);
   });
+
+  test('sample lines keep the channel the voice was heard on', () {
+    final out = unnamedSpeakerSampleLines([
+      Segment(
+        channel: 1,
+        startMs: 0,
+        endMs: 2000,
+        text: 'x',
+        speaker: 'ناشناس 1',
+      ),
+    ], 'ناشناس 1');
+    expect(out.single.channel, 1);
+  });
 }
