@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Read-only diagnostic bundle for two production symptoms:
+# Read-only diagnostic bundle for three production symptoms:
 #   * Jalase-Negar meetings never finish processing (sign-in by mobile/OTP)
+#   * scheduled reports never finish building in the panel
 #   * call transcript analysis never finishes in the SedaSanj panel
 #
 # Writes one text file per topic into an output directory and a tarball next to it. It changes
@@ -355,6 +356,15 @@ for row in "${tenant_rows[@]:-}"; do
                          min(error_code) as error_code
                   from meeting_analysis_steps where tenant_id = '${tid}'
                   group by 1, 2 order by 1, 2"
+    echo "   -- documents (output types): queued/running with no version is a lost job" >> "$FILE"
+    sql_db "$db" "select d.id, d.output_type_code, d.status, d.progress_pct as pct, d.error_code,
+                         (select max(v.version) from meeting_document_versions v
+                           where v.document_id = d.id) as last_version,
+                         to_char(d.created_at, 'MM-DD HH24:MI:SS') as created,
+                         to_char(d.updated_at, 'MM-DD HH24:MI:SS') as updated
+                  from meeting_documents d
+                  where d.tenant_id = '${tid}' and d.status <> 'complete'
+                  order by d.updated_at desc limit 10"
     sql_db "$db" "select meeting_id, version, provider, model, is_selected,
                          to_char(created_at, 'MM-DD HH24:MI:SS') as created, length(content_md) as chars
                   from meeting_minutes where tenant_id = '${tid}'
@@ -372,6 +382,7 @@ done
 } >> "$FILE"
 logs_to worker-meeting \
     'meeting minutes failed' \
+    'meeting document failed' \
     'meeting reconciler failed' \
     'requeued stale meeting minutes' \
     'audio meeting chunk ignored' \
@@ -380,8 +391,144 @@ logs_to worker-meeting \
     'Traceback|"level": "error"|"level": "critical"' \
     'timed out|TimeoutError|ConnectError|refused|unreachable' >> "$FILE"
 
-# ── 07 call analysis pipeline ────────────────────────────────────────────────────────────
-section 07 "call analysis pipeline"
+# ── 07 scheduled reports pipeline ───────────────────────────────────────────────────────
+# A scheduled report has four independent ways to never finish, and each leaves a different
+# fingerprint: the scheduler never created a run (worker-dispatch down, report disabled, tenant
+# not `active`), the run exists but its outbox row was never dispatched, the q:llm job keeps
+# failing on the provider, or generation fails permanently on a quota/subscription check.
+section 07 "scheduled reports pipeline"
+{
+    echo "== redis: q:llm carries generate_scheduled_report; q:dispatch owns the scheduler cron"
+    echo "   flat q:llm + a fresh heartbeat = worker-llm is idle (problem is upstream of it)"
+    redis_cli zcard q:llm
+    redis_cli get q:llm:health-check
+    redis_cli get q:dispatch:health-check
+    echo
+    echo "== tenants that have reports but cannot be scheduled: schedule_due_reports only walks"
+    echo "   tenants with status = 'active' (db.operational_tenant_ids), so anything else is skipped"
+    echo "   silently and its reports never create a run."
+    echo "   NOTE: report rows live in each tenant's own database. With TENANT_DATABASES_ENABLED"
+    echo "   on, the two control-database queries below hold no rows (the tables exist, the data"
+    echo "   does not) and the per-tenant block below is the one that answers."
+    sql "select t.status as tenant_status,
+                count(*) filter (where r.enabled and r.archived_at is null) as active_reports,
+                count(*) as all_reports,
+                to_char(max(r.next_run_at), 'MM-DD HH24:MI') as latest_next_run
+         from tenants t join scheduled_reports r on r.tenant_id = t.id
+         group by 1 order by 2 desc"
+    echo
+    echo "== report definitions whose next run is already due (a due row that stays due means"
+    echo "   the scheduler never reached the tenant)"
+    sql "select count(*) as due_now,
+                to_char(min(next_run_at), 'YYYY-MM-DD HH24:MI') as oldest_due,
+                count(*) filter (where next_run_at is null) as never_scheduled
+         from scheduled_reports where enabled and archived_at is null"
+    echo
+    echo "== outbox rows for report work that were never dispatched: a tenant left active, or the"
+    echo "   dispatcher stuck, strands the run in 'queued' with no error anywhere"
+} >> "$FILE"
+
+mapfile -t report_rows < <(
+    "${COMPOSE[@]}" exec -T postgres psql -U "$PG_USER" -d "$PG_DB" -X -A -t -F ' ' \
+        -c "select t.id || ' ' || coalesce(r.database_name, '$PG_DB')
+            from tenants t left join tenant_database_registry r on r.tenant_id = t.id
+            where t.status = 'active' order by t.created_at limit 60" 2>/dev/null || true
+)
+{
+    echo
+    echo "== per-tenant report state (${#report_rows[@]} active tenants)"
+    echo "   runs: queued = waiting for a worker, running = claimed, failed = gave up, succeeded = done"
+} >> "$FILE"
+for row in "${report_rows[@]:-}"; do
+    [ -n "$row" ] || continue
+    tid="${row%% *}"; db="${row#* }"
+    [ -n "$db" ] || db="$PG_DB"
+    {
+        echo
+        echo "── tenant $tid, database $db"
+    } >> "$FILE"
+    sql_db "$db" "select status, coalesce(error_code, '-') as error_code, count(*) as runs,
+                         max(attempt_count) as max_attempts,
+                         to_char(max(created_at), 'MM-DD HH24:MI:SS') as newest
+                  from scheduled_report_runs where tenant_id = '${tid}'
+                  group by 1, 2 order by 3 desc"
+    echo "   -- the last runs: the newest row is where the pipeline stopped" >> "$FILE"
+    sql_db "$db" "select r.name, r.trigger, r.status, r.attempt_count || '/' || r.max_retries
+                         as attempts,
+                         coalesce(r.error_code, '-') as error_code,
+                         left(coalesce(r.error_detail, ''), 160) as detail,
+                         length(coalesce(r.content, '')) as chars,
+                         to_char(r.created_at, 'MM-DD HH24:MI:SS') as created,
+                         to_char(r.started_at, 'MM-DD HH24:MI:SS') as started,
+                         to_char(r.next_attempt_at, 'MM-DD HH24:MI:SS') as next_attempt
+                  from scheduled_report_runs r where r.tenant_id = '${tid}'
+                  order by r.created_at desc limit 8"
+    sql_db "$db" "select queue_name, function_name, count(*) as rows,
+                         max(attempts) as max_attempts,
+                         to_char(min(created_at), 'MM-DD HH24:MI') as oldest,
+                         left(min(coalesce(last_error, '')), 200) as example_error
+                  from job_outbox
+                  where dispatched_at is null
+                        and function_name in ('generate_scheduled_report', 'deliver_report_message')
+                  group by 1, 2"
+    echo "   -- messenger deliveries: pending/sending rows sit under the per-minute sweep" >> "$FILE"
+    sql_db "$db" "select platform, format, status, count(*) as rows, max(attempts) as max_attempts,
+                         to_char(max(created_at), 'MM-DD HH24:MI') as newest,
+                         left(min(coalesce(error_detail, '')), 160) as example_error
+                  from scheduled_report_deliveries where tenant_id = '${tid}'
+                  group by 1, 2, 3 order by 4 desc limit 20"
+    echo "   -- the two gates generate_scheduled_report fails on permanently:" >> "$FILE"
+    echo "      subscription_inactive (no active subscription) and quota_exceeded (monthly" >> "$FILE"
+    echo "      assistant messages used up). Both are retried as 'queued', so they look stuck." >> "$FILE"
+    sql_db "$db" "select status, assistant_tier,
+                         assistant_monthly_messages as monthly_messages,
+                         to_char(period_start, 'YYYY-MM-DD') as period_start,
+                         to_char(period_end, 'YYYY-MM-DD') as period_end,
+                         cancel_at_period_end
+                  from subscriptions where tenant_id = '${tid}'
+                  order by case when status = 'active' then 0 else 1 end, created_at desc limit 1"
+    sql_db "$db" "select u.status, count(*) as messages,
+                         to_char(max(u.created_at), 'MM-DD HH24:MI') as newest,
+                         to_char(max(u.period_start), 'YYYY-MM-DD') as counted_period
+                  from assistant_usage u where u.tenant_id = '${tid}'
+                  group by 1 order by 2 desc"
+    echo "   -- operator-facing read: the same run in the panel answers 4xx without a body," >> "$FILE"
+    echo "      so a 'queued' run with no error and no attempt is the scheduler, not the model." >> "$FILE"
+done
+
+{
+    echo
+    echo "== how far each scheduled run reached (api view, last 40 runs across tenants)"
+    echo "   an id missing here but queued in the database means the API never saw it either"
+    grep -E 'scheduled-report|scheduled_reports' "$api_raw" 2>/dev/null \
+        | grep -E 'POST|GET' | cut -c1-300 | tail -n 20
+    echo
+    echo "== worker logs"
+} >> "$FILE"
+logs_to worker-dispatch \
+    'dispatched:' \
+    'scheduled report dispatch failed' \
+    'outbox dispatch failed' \
+    'Traceback|"level": "error"|"level": "critical"' >> "$FILE"
+logs_to worker-llm \
+    'scheduled report generation failed' \
+    'report semantic retrieval failed' \
+    'report criteria' \
+    'quota_exceeded|subscription_inactive' \
+    'Traceback|"level": "error"|"level": "critical"' \
+    'timed out|TimeoutError|ConnectError|refused|unreachable' >> "$FILE"
+logs_to worker-notify \
+    'report delivery crashed' \
+    'report delivery finished' \
+    'report delivery sweep failed' \
+    'report delivery staging failed' \
+    'report delivery role has no linked chat' \
+    'report delivery render failed' \
+    'failure digest' \
+    'Traceback|"level": "error"|"level": "critical"' >> "$FILE"
+
+# ── 08 call analysis pipeline ────────────────────────────────────────────────────────────
+section 08 "call analysis pipeline"
 {
     echo "== redis: queues and heartbeats (q:asr depth climbing with no heartbeat = worker-asr down)"
     redis_cli zcard q:asr
@@ -474,8 +621,8 @@ logs_to worker-llm \
     'Traceback|"level": "error"|"level": "critical"' \
     'timed out|TimeoutError|ConnectError|refused|unreachable' >> "$FILE"
 
-# ── 08 tenant database provisioning ─────────────────────────────────────────────────────
-section 08 "tenant databases provisioning"
+# ── 09 tenant database provisioning ─────────────────────────────────────────────────────
+section 09 "tenant databases provisioning"
 {
     echo "== a tenant without a ready registry row reads and writes the control database silently,"
     echo "   and one stuck in provisioning explains a meeting that never shows up"
@@ -498,8 +645,8 @@ logs_to worker-provision \
     'global tenant reference' \
     'Traceback|"level": "error"|"level": "critical"' >> "$FILE"
 
-# ── 09 metrics snapshot ─────────────────────────────────────────────────────────────────
-section 09 "metrics snapshot"
+# ── 10 metrics snapshot ─────────────────────────────────────────────────────────────────
+section 10 "metrics snapshot"
 {
     echo "== counters and gauges that name the failing stage."
     echo "   The API needs its bearer token; it is handed to the container through its environment"
@@ -521,8 +668,8 @@ for service in api worker-asr worker-llm worker-meeting worker-dispatch \
     {
         echo
         echo "-- $service ($(wc -l < "$raw" | tr -d ' ') sample lines)"
-        grep -E '^(cbi_queue_depth|cbi_outbox_pending|cbi_outbox_oldest_seconds|cbi_oldest_job_seconds|cbi_jobs_failed_retryable|cbi_dead_letter_total|cbi_calls_stuck|cbi_meeting_failures_total|cbi_meeting_chunks_total|cbi_provider_tasks|cbi_asr_call_attempts_total|cbi_llm_json_failures_total)' \
-            "$raw" 2>/dev/null | head -80
+        grep -E '^(cbi_queue_depth|cbi_outbox_pending|cbi_outbox_oldest_seconds|cbi_oldest_job_seconds|cbi_jobs_failed_retryable|cbi_dead_letter_total|cbi_calls_stuck|cbi_meeting_failures_total|cbi_meeting_chunks_total|cbi_provider_tasks|cbi_asr_call_attempts_total|cbi_llm_json_failures_total|cbi_scheduled_report_attempts_total|cbi_scheduled_report_retries_total|cbi_scheduled_report_stuck_total|cbi_scheduled_report_final_failures_total|cbi_messenger_pending|cbi_messenger_delivery_total)' \
+            "$raw" 2>/dev/null | head -100
         if [ "$service" = api ]; then
             echo "   -- API traffic on the paths of this investigation:"
             grep -E '^cbi_http_requests_total\{.*(jalase|meetings|/v1/calls)' "$raw" 2>/dev/null | head -40
@@ -532,13 +679,13 @@ for service in api worker-asr worker-llm worker-meeting worker-dispatch \
     } >> "$FILE"
 done
 
-# ── 10 everything else: error level only ────────────────────────────────────────────────
-section 10 "other services error level"
+# ── 11 everything else: error level only ────────────────────────────────────────────────
+section 11 "other services error level"
 for service in worker-notify worker-emotion worker-assistant worker-organization-data worker-tenant-backup; do
     logs_to "$service" 'Traceback|"level": "error"|"level": "critical"' 'ERROR|CRITICAL' >> "$FILE"
 done
 
-# ── 11 bundle ───────────────────────────────────────────────────────────────────────────
+# ── 12 bundle ───────────────────────────────────────────────────────────────────────────
 archive="${OUT}.tar.gz"
 if tar -czf "$archive" -C "$(dirname "$OUT")" "$(basename "$OUT")"; then
     echo
