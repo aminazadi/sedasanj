@@ -15,24 +15,25 @@ class ServerDiarizationCard extends ConsumerWidget {
     final enabled = ref.watch(serverDiarizationEnabledProvider).value ?? true;
     final notifier = ref.read(serverDiarizationEnabledProvider.notifier);
     return SsCard(
-      title: 'تشخیص گوینده روی سرور',
+      title: 'پردازش سریعتر گویندگان',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'برای اینکه نام گویندگان در جلسه‌های طولانی دقیق‌تر و سریع‌تر '
-            'تشخیص داده شود، صدای جلسه به سرور سداسنج فرستاده می‌شود. '
-            'اگر این گزینه خاموش باشد، تشخیص گوینده فقط روی همین گوشی انجام '
-            'می‌شود و صدایی از دستگاه خارج نمی‌شود.',
+            'با روشن بودن این سوییچ، تشخیص گوینده در جلسه‌های طولانی روی '
+            'سرور سداسنج انجام می‌شود: سریع‌تر است، نام گویندگان را درست‌تر '
+            'نگه می‌دارد و گوشی را کمتر گرم می‌کند. برای این کار صدای جلسه '
+            'به سرور فرستاده می‌شود. اگر خاموش باشد، تشخیص گوینده فقط روی '
+            'همین گوشی انجام می‌شود و صدایی از دستگاه خارج نمی‌شود.',
             style: theme.textTheme.bodyMedium,
           ),
           SwitchListTile.adaptive(
             contentPadding: EdgeInsets.zero,
-            title: const Text('استفاده از سرور'),
+            title: const Text('تشخیص گوینده در سرور'),
             subtitle: Text(
               enabled
-                  ? 'صدای جلسه برای تشخیص گوینده به سرور فرستاده می‌شود.'
-                  : 'تشخیص گوینده فقط روی این گوشی انجام می‌شود.',
+                  ? 'پردازش روی سرور انجام می‌شود و گوشی کمتر مشغول می‌شود.'
+                  : 'پردازش فقط روی همین گوشی انجام می‌شود.',
             ),
             value: enabled,
             onChanged: (value) => notifier.setEnabled(value),
