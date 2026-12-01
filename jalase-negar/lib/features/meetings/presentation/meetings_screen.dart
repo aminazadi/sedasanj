@@ -540,7 +540,14 @@ class _RenewalNotice extends StatelessWidget {
         borderRadius: BorderRadius.circular(10),
         onTap: () => context.push('/plans'),
         child: Ink(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          // Same padding and gaps as [_CreditStrip]: the two strips sit one
+          // above the other and must read as one family.
+          padding: const EdgeInsetsDirectional.only(
+            start: 12,
+            end: 8,
+            top: 9,
+            bottom: 9,
+          ),
           decoration: BoxDecoration(
             color: colors.warning.withValues(alpha: 0.08),
             borderRadius: BorderRadius.circular(10),
@@ -549,14 +556,14 @@ class _RenewalNotice extends StatelessWidget {
           child: Row(
             children: [
               Icon(Icons.event_repeat, size: 18, color: colors.warning),
-              const SizedBox(width: 6),
+              const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   text,
                   style: theme.textTheme.bodySmall?.copyWith(color: colors.ink),
                 ),
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 8),
               Text(
                 'تمدید',
                 style: theme.textTheme.bodySmall?.copyWith(
@@ -564,7 +571,8 @@ class _RenewalNotice extends StatelessWidget {
                   fontWeight: FontWeight.w700,
                 ),
               ),
-              Icon(Icons.chevron_left, size: 18, color: colors.warning),
+              const SizedBox(width: 2),
+              Icon(Icons.chevron_right, size: 18, color: colors.warning),
             ],
           ),
         ),
@@ -604,7 +612,14 @@ class _CreditStrip extends StatelessWidget {
         borderRadius: BorderRadius.circular(10),
         onTap: () => context.push('/plans'),
         child: Ink(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          // The chevron glyph keeps its own side bearings, so the end padding
+          // is a little tighter than the start for an even optical gap.
+          padding: const EdgeInsetsDirectional.only(
+            start: 12,
+            end: 8,
+            top: 9,
+            bottom: 9,
+          ),
           decoration: BoxDecoration(
             color: tone.withValues(alpha: 0.06),
             borderRadius: BorderRadius.circular(10),
@@ -613,7 +628,7 @@ class _CreditStrip extends StatelessWidget {
           child: Row(
             children: [
               Icon(Icons.bolt_outlined, size: 18, color: tone),
-              const SizedBox(width: 6),
+              const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   label,
@@ -623,11 +638,16 @@ class _CreditStrip extends StatelessWidget {
                   ),
                 ),
               ),
+              const SizedBox(width: 8),
               Text(
                 usage.exhausted || low ? 'خرید ساعت' : 'مدیریت',
                 style: theme.textTheme.bodySmall?.copyWith(color: tone),
               ),
-              Icon(Icons.chevron_left, size: 18, color: tone),
+              const SizedBox(width: 2),
+              // chevron_right mirrors to point left in RTL, the way "forward"
+              // reads in this app; chevron_left would deliberately overrule
+              // that and point the other way.
+              Icon(Icons.chevron_right, size: 18, color: tone),
             ],
           ),
         ),

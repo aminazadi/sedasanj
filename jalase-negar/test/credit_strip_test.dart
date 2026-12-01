@@ -82,6 +82,27 @@ void main() {
 
     expect(find.text('۲٫۵ ساعت اعتبار'), findsOneWidget);
     expect(find.textContaining('۳ روز دیگر'), findsOneWidget);
+
+    // The "forward" chevron is chevron_right, which mirrors to point left in
+    // RTL; chevron_left would mirror the other way and point back at the text.
+    expect(find.byIcon(Icons.chevron_right), findsNWidgets(2));
+    expect(find.byIcon(Icons.chevron_left), findsNothing);
+
+    // Both strips share one padding/gap rhythm so they line up above the list.
+    for (final strip in tester.widgetList<Ink>(
+      find.descendant(of: find.byType(InkWell), matching: find.byType(Ink)),
+    )) {
+      expect(
+        strip.padding,
+        const EdgeInsetsDirectional.only(
+          start: 12,
+          end: 8,
+          top: 9,
+          bottom: 9,
+        ),
+      );
+    }
+
     await tester.tap(find.text('مدیریت'));
     await tester.pumpAndSettle();
     expect(find.text('پلن‌ها'), findsOneWidget);
