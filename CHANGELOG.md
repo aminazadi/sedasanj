@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-02 — AMINAZADI
+
+- Changed the Jalase-Negar release version to 1.1.12 (build 21) and built it into `jalase-negar/dist/1.1.12+21/`: the three arm64 Android APKs (direct, Bazaar, Myket), the macOS app zip plus styled DMG, and the Windows installer and portable zip from the `Jalase-Negar Windows` workflow. The APKs keep the 1.1.9+18 release certificate, are 16 KB aligned, and pass `scripts/check-jalase-negar-android-release.sh`. iOS is still not built: `xcodebuild -showdestinations` reports "iOS 26.5 is not installed".
+
 ## 2026-12-01 — AMINAZADI
 
 - Extended server-first speaker diarization to organization meetings. The precise pass now chooses `POST /v1/meetings/{meeting_id}/diarize/audio` and the organization key when the meeting's workspace is `org`, and keeps the stand-alone `/v1/jalase-negar/...` route with the personal token otherwise; organization-only mode reuses its primary key. The endpoint choice is unit-tested for both shapes in `test/speaker/server_diarizer_test.dart`.
