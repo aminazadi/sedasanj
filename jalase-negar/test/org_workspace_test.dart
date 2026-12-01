@@ -318,6 +318,74 @@ void main() {
     expect((await repo.meeting('b'))!.accountId, 'personal-1');
   });
 
+  test(
+    'a linked organization keeps both keys: the personal and the organization '
+    'account stay two different accounts',
+    () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      const channel = MethodChannel(
+        'plugins.it_nomads.com/flutter_secure_storage',
+      );
+      final written = <String, String>{};
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            final args = call.arguments as Map<Object?, Object?>;
+            if (call.method == 'write') {
+              written['${args['key']}'] = '${args['value']}';
+            }
+            if (call.method == 'read') return written['${args['key']}'];
+            if (call.method == 'delete') {
+              written.remove('${args['key']}');
+            }
+            return null;
+          });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null),
+      );
+      sqfliteFfiInit();
+      final dir = Directory.systemTemp.createTempSync('twokeys');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final db = await AppDatabase.open(
+        '${dir.path}/a.db',
+        factory: databaseFactoryFfi,
+      );
+      addTearDown(db.db.close);
+      final store = ConnectionStore(db);
+      await store.save(
+        const PlatformConnection(
+          serverUrl: 'https://example.test',
+          userName: 'کاربر شخصی',
+          tenantName: 'حساب شخصی',
+          tokenPrefix: 'jn_me',
+          personal: true,
+          accountId: 'personal-1',
+        ),
+        'jn_personal_secret',
+      );
+      await store.saveOrg(
+        const OrgLink(
+          linkId: 'l1',
+          organization: 'سازمان نمونه',
+          userName: 'کاربر شخصی',
+        ),
+        'jn_org_secret',
+      );
+      // Linking writes the organization key to its own slot; rewriting the
+      // personal token must never reach it (and vice versa).
+      expect(await store.token(), 'jn_personal_secret');
+      expect(await store.orgToken(), 'jn_org_secret');
+      final connection = await store.load();
+      expect(connection!.personal, isTrue);
+      expect(connection.userName, 'کاربر شخصی');
+      expect((await store.loadOrg())!.organization, 'سازمان نمونه');
+      // Unlinking drops only the organization slot.
+      await store.clearOrg();
+      expect(await store.orgToken(), isNull);
+      expect(await store.token(), 'jn_personal_secret');
+    },
+  );
+
   test('deleting the account sends the verified token to DELETE /me', () async {
     final seen = <RequestOptions>[];
     final dio = Dio(BaseOptions(baseUrl: 'https://example.test'));

@@ -467,7 +467,7 @@ class _Header extends ConsumerWidget {
       notice =
           'اتصال به سازمان قطع شده است؛ از تنظیمات دوباره متصل شوید یا جلسه‌ها را به حساب خودتان بفرستید.';
       actionLabel = 'تنظیمات';
-      actionRoute = '/settings';
+      actionRoute = '/settings?tab=org';
     } else if (creditExhausted) {
       if (personal) {
         notice =
@@ -1051,7 +1051,11 @@ class _MeetingTile extends ConsumerWidget {
         content: Text(
           '«${displayMeetingTitle(meeting.title)}» به همراه فایل صوتی، متن و '
           'صورت‌جلسه از این گوشی حذف شود؟'
-          '${meeting.workspace == kWorkspacePrimary ? ' نسخهٔ سرور هم حذف می‌شود.' : ' نسخهٔ سازمان در پنل می‌ماند.'}',
+          '${switch (meeting.workspace) {
+            kWorkspacePrimary => ' نسخهٔ سرور هم حذف می‌شود.',
+            kWorkspaceLocal => ' این جلسه ارسال نشده بود.',
+            _ => ' نسخهٔ سازمان در پنل می‌ماند.',
+          }}',
         ),
         actions: [
           TextButton(

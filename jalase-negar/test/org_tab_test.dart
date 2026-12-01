@@ -10,6 +10,13 @@ import 'package:jalase_negar/features/settings/application/connection_controller
 import 'package:jalase_negar/features/settings/application/org_access.dart';
 import 'package:jalase_negar/features/settings/presentation/org_link_card.dart';
 
+class _Workspace extends Notifier<String> {
+  @override
+  String build() => kWorkspacePrimary;
+
+  void set(String value) => state = value;
+}
+
 class _Controller extends ConnectionController {
   _Controller(this.initial);
 
@@ -29,7 +36,7 @@ class _SwitchSpy extends ConnectionController {
   Future<ConnectionState> build() async => initial;
 
   @override
-  Future<void> setOrgOnlySendEnabled(bool enabled) async {
+  Future<void> setOrgSendEnabled(bool enabled) async {
     enabledCalls.add(enabled);
   }
 
@@ -110,11 +117,140 @@ void main() {
         const ConnectionState(connection: _personalConnection),
       ),
     );
-    expect(find.text('حساب شخصی'), findsOneWidget);
-    expect(find.text('کاربر شخصی'), findsOneWidget);
+    // The signed-in account belongs to the account tab; repeating its identity
+    // here would push the organization work below the fold.
+    expect(find.text('حساب شخصی'), findsNothing);
+    expect(find.text('کاربر شخصی'), findsNothing);
     expect(find.text('کد اتصال'), findsWidgets);
     // No organization is linked yet, so there is nowhere to send to.
     expect(find.byType(SsSwitchTile), findsNothing);
+  });
+
+  testWidgets('the tab re-renders when the stored workspace changes', (
+    tester,
+  ) async {
+    final workspace = NotifierProvider<_Workspace, String>(_Workspace.new);
+    Widget wrap() => ProviderScope(
+      overrides: [
+        connectionControllerProvider.overrideWith(
+          () => _Controller(
+            const ConnectionState(connection: _personalConnection),
+          ),
+        ),
+        orgAccessProvider.overrideWith((ref) async {
+          final ws = ref.watch(workspace);
+          return OrgAccess(
+            kind: OrgAccessKind.personalLinked,
+            sendToOrg: ws == kWorkspaceOrg,
+            personal: _personalConnection,
+            link: const OrgLink(
+              linkId: 'l1',
+              organization: 'سازمان نمونه',
+              userName: 'کاربر شخصی',
+            ),
+          );
+        }),
+        orgLinkProvider.overrideWith((ref) async {
+          final ws = ref.watch(workspace);
+          return (
+            link: const OrgLink(
+              linkId: 'l1',
+              organization: 'سازمان نمونه',
+              userName: 'کاربر شخصی',
+            ),
+            workspace: ws,
+          );
+        }),
+      ],
+      child: MaterialApp(
+        theme: buildAppTheme(),
+        home: const Directionality(
+          textDirection: TextDirection.rtl,
+          child: Scaffold(body: OrgTabBody()),
+        ),
+      ),
+    );
+    await tester.pumpWidget(wrap());
+    await tester.pumpAndSettle();
+    expect(tester.widget<SsSwitch>(find.byType(SsSwitch)).value, isFalse);
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(OrgTabBody)),
+    );
+    container.read(workspace.notifier).set(kWorkspaceOrg);
+    await tester.pumpAndSettle();
+    // The switch must follow the store, not keep the value it first built with.
+    expect(tester.widget<SsSwitch>(find.byType(SsSwitch)).value, isTrue);
+  });
+
+  testWidgets('the linked card names both accounts above the switch', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      const OrgAccess(
+        kind: OrgAccessKind.personalLinked,
+        sendToOrg: false,
+        personal: _personalConnection,
+        link: OrgLink(
+          linkId: 'l1',
+          organization: 'سازمان نمونه',
+          userName: 'کاربر شخصی',
+        ),
+      ),
+      controller: _Controller(
+        const ConnectionState(connection: _personalConnection),
+      ),
+      orgLink: (
+        link: const OrgLink(
+          linkId: 'l1',
+          organization: 'سازمان نمونه',
+          userName: 'کاربر شخصی',
+        ),
+        workspace: kWorkspacePrimary,
+      ),
+    );
+    // Two accounts, two rows: the person must see which one is which before
+    // touching the destination switch.
+    expect(find.text('سازمان'), findsOneWidget);
+    expect(find.text('سازمان نمونه'), findsOneWidget);
+    expect(find.text('حساب شخصی'), findsOneWidget);
+    expect(find.text('کاربر شخصی'), findsOneWidget);
+    // The switch follows the stored workspace, not a cached value.
+    expect(tester.widget<SsSwitch>(find.byType(SsSwitch)).value, isFalse);
+  });
+
+  testWidgets('turning the linked card switch on asks the controller', (
+    tester,
+  ) async {
+    final spy = _SwitchSpy(
+      const ConnectionState(connection: _personalConnection),
+    );
+    await _pump(
+      tester,
+      const OrgAccess(
+        kind: OrgAccessKind.personalLinked,
+        sendToOrg: false,
+        personal: _personalConnection,
+        link: OrgLink(
+          linkId: 'l1',
+          organization: 'سازمان نمونه',
+          userName: 'کاربر شخصی',
+        ),
+      ),
+      controller: spy,
+      orgLink: (
+        link: const OrgLink(
+          linkId: 'l1',
+          organization: 'سازمان نمونه',
+          userName: 'کاربر شخصی',
+        ),
+        workspace: kWorkspacePrimary,
+      ),
+    );
+    await tester.tap(find.byType(SsSwitch));
+    await tester.pumpAndSettle();
+    expect(spy.enabledCalls, [true]);
   });
 
   testWidgets('a linked organization shows the destination switch', (

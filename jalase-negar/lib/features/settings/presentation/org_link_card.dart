@@ -128,8 +128,10 @@ class OrgLinkCardState extends ConsumerState<OrgLinkCard> {
 
   @override
   Widget build(BuildContext context) {
+    final access = ref.watch(orgAccessProvider).value;
     final state = ref.watch(orgLinkProvider).value;
     final link = state?.link;
+    final personalName = access?.personal?.userName ?? '';
     final controller = ref.read(connectionControllerProvider.notifier);
     return SsCard(
       title: 'اتصال به سازمان صداسنج',
@@ -159,16 +161,22 @@ class OrgLinkCardState extends ConsumerState<OrgLinkCard> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 OrgRow('سازمان', link.organization),
+                if (personalName.isNotEmpty) OrgRow('حساب شخصی', personalName),
                 SsSwitchTile(
-                  title: const Text('ارسال جلسه‌های جدید به سازمان'),
+                  title: const Text('ارسال جلسه‌ها به سازمان'),
                   subtitle: const Text(
                     'روشن: از اشتراک سازمان کم می‌شود و مدیر سازمان آن را در '
-                    'پنل می‌بیند. خاموش: در حساب شخصی شما می‌ماند.',
+                    'پنل می‌بیند. خاموش: جلسه‌های جدید در حساب شخصی شما '
+                    'می‌مانند و همان‌جا ارسال می‌شوند.',
                   ),
                   value: state?.workspace == kWorkspaceOrg,
-                  onChanged: (value) => controller.setDefaultWorkspace(
-                    value ? kWorkspaceOrg : kWorkspacePrimary,
-                  ),
+                  onChanged: _busy
+                      ? null
+                      : (value) async {
+                          setState(() => _busy = true);
+                          await controller.setOrgSendEnabled(value);
+                          if (mounted) setState(() => _busy = false);
+                        },
                 ),
                 const SizedBox(height: 8),
                 // An organization that was connected as a plain device pairing
@@ -209,7 +217,7 @@ class _OrgOnlyCardState extends ConsumerState<OrgOnlyCard> {
     setState(() => _busy = true);
     await ref
         .read(connectionControllerProvider.notifier)
-        .setOrgOnlySendEnabled(enabled);
+        .setOrgSendEnabled(enabled);
     if (!mounted) return;
     setState(() => _busy = false);
   }
@@ -350,23 +358,9 @@ class OrgTabBody extends ConsumerWidget {
             const SizedBox(height: 12),
             const _OfflineNote(),
           ],
+          // No personal-account card here: the account tab already shows who is
+          // signed in, and repeating it buries the organization work below it.
           OrgAccessKind.personalOnly => [
-            SsCard(
-              title: 'حساب شخصی',
-              trailing: const SsBadge('متصل'),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  OrgRow('کاربر', state.personal?.userName ?? ''),
-                  const SizedBox(height: 6),
-                  const Text(
-                    'جلسه‌های شما الان به حساب شخصی ارسال می‌شوند. با کد اتصال '
-                    'سازمان، می‌توانید جلسه‌های بعدی را به سازمان بفرستید.',
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
             _ConnectMethodsCard(mode: _ConnectMode.link),
             const SizedBox(height: 12),
             const _OfflineNote(),

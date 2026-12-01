@@ -51,7 +51,10 @@ final orgAccessProvider = FutureProvider<OrgAccess>((ref) async {
     connectionControllerProvider.future,
   )).connection;
   final store = await ref.watch(connectionStoreProvider.future);
-  final workspace = await store.defaultWorkspace();
+  // Watched, not read: the tab's destination switch must flip the moment it is
+  // toggled, and every controller path that changes the default workspace
+  // invalidates [orgLinkProvider].
+  final workspace = (await ref.watch(orgLinkProvider.future)).workspace;
   if (connection == null) {
     return const OrgAccess(kind: OrgAccessKind.none, sendToOrg: false);
   }
