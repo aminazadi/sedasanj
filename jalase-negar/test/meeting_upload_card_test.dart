@@ -32,6 +32,11 @@ void main() {
     final track = find.descendant(of: toggle, matching: find.byType(Ink));
     final thumb = find.descendant(of: track, matching: find.byType(ColoredBox));
     final description = find.textContaining('صدا برای پخش و متن');
+    expect(
+      find.descendant(of: header, matching: find.byType(SsDots)),
+      findsNothing,
+      reason: 'section headings carry no dot pattern',
+    );
     expect(tester.getCenter(toggle).dx, lessThan(tester.getCenter(title).dx));
     expect(tester.getCenter(toggle).dy, tester.getCenter(title).dy);
     expect(

@@ -388,7 +388,11 @@ class _SsSkeletonState extends State<SsSkeleton>
   }
 }
 
-/// Section heading: dotted band fading out, separated from the body by a rule.
+/// Section heading: a plain band separated from the body by a rule.
+///
+/// No dot pattern here: the dotted texture behind headings made the title
+/// unreadable on long headings and showed up under every card title, so it is
+/// kept for the app bar and the onboarding surfaces only.
 class SsSectionTitle extends StatelessWidget {
   const SsSectionTitle({super.key, required this.title, this.trailing});
 
@@ -401,25 +405,13 @@ class SsSectionTitle extends StatelessWidget {
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: SsColors.of(context).line)),
       ),
-      child: Stack(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      child: Row(
         children: [
-          const Positioned.fill(
-            child: SsDots(color: Color(0x47898989), fadeToEnd: true),
+          Expanded(
+            child: Text(title, style: Theme.of(context).textTheme.titleSmall),
           ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    title,
-                    style: Theme.of(context).textTheme.titleSmall,
-                  ),
-                ),
-                if (trailing != null) trailing!,
-              ],
-            ),
-          ),
+          if (trailing != null) trailing!,
         ],
       ),
     );
