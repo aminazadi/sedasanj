@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../features/account/presentation/account_screen.dart';
+import '../features/account/presentation/badges_screen.dart';
 import '../features/account/presentation/devices_screen.dart';
 import '../features/account/presentation/credit_grants_screen.dart';
 import '../features/account/presentation/order_receipt_screen.dart';
@@ -70,9 +71,9 @@ final routerProvider = Provider<GoRouter>((ref) {
       if (state.uri.path.startsWith('/account') &&
           !TourStep.isTourLocation(state.uri)) {
         final signedIn =
-            (await ref.read(connectionControllerProvider.future))
-                .connection
-                ?.personal ==
+            (await ref.read(
+              connectionControllerProvider.future,
+            )).connection?.personal ==
             true;
         if (!signedIn) {
           return '/login?return=${Uri.encodeComponent(state.uri.toString())}';
@@ -130,6 +131,10 @@ final routerProvider = Provider<GoRouter>((ref) {
               GoRoute(
                 path: 'devices',
                 builder: (context, state) => const DevicesScreen(),
+              ),
+              GoRoute(
+                path: 'badges',
+                builder: (context, state) => const BadgesScreen(),
               ),
               GoRoute(
                 path: 'orders',

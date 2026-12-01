@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart' hide ConnectionState;
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jalase_negar/core/platform/api_client.dart';
 import 'package:jalase_negar/core/platform/platform_config.dart';
 import 'package:jalase_negar/features/account/application/account_providers.dart';
+import 'package:jalase_negar/app/theme.dart';
 import 'package:jalase_negar/features/account/presentation/account_screen.dart';
 import 'package:jalase_negar/features/plans/data/billing_models.dart';
 import 'package:jalase_negar/features/settings/application/connection_controller.dart';
@@ -19,10 +21,8 @@ void main() {
     overrides: [
       connectionControllerProvider.overrideWith(_PersonalConnected.new),
       personalProfileProvider.overrideWith(
-        (ref) async => const PersonalProfile(
-          remainingSeconds: 10800,
-          displayName: 'سارا',
-        ),
+        (ref) async =>
+            const PersonalProfile(remainingSeconds: 10800, displayName: 'سارا'),
       ),
       usageProvider.overrideWith(
         (ref) async => const UsageInfo(
@@ -36,7 +36,13 @@ void main() {
       ),
       subscriptionProvider.overrideWith((ref) async => subscription),
     ],
-    child: const MaterialApp(home: Scaffold(body: AccountScreen())),
+    child: MaterialApp(
+      theme: buildAppTheme(),
+      home: const Directionality(
+        textDirection: TextDirection.rtl,
+        child: Scaffold(body: AccountScreen()),
+      ),
+    ),
   );
 
   testWidgets('the free plan with no end date renders the balance card', (
@@ -77,6 +83,37 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(find.textContaining('دورهٔ فعلی تا'), findsOneWidget);
+  });
+
+  testWidgets('the balance button fits on one line beside «رسیدها»', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      host(
+        SubscriptionInfo(
+          status: 'active',
+          planCode: 'jn_bronze',
+          planName: 'جلسه‌نگار برنزی',
+          periodEnd: DateTime.utc(2026, 12, 1),
+          daysLeft: 12,
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    // «تمدید و خرید ساعت» wrapped onto two lines in the half-width button;
+    // the label is shortened so it stays on one.
+    expect(find.text('تمدید و خرید'), findsOneWidget);
+    final label = tester.renderObject<RenderParagraph>(
+      find.text('تمدید و خرید'),
+    );
+    expect(
+      label.getBoxesForSelection(
+        TextSelection(baseOffset: 0, extentOffset: 12),
+      ),
+      hasLength(1),
+    );
   });
 }
 

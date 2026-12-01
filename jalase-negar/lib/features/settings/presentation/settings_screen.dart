@@ -5,27 +5,21 @@ import 'package:go_router/go_router.dart';
 import '../../../app/theme.dart';
 import '../../../app/widgets/ss_widgets.dart';
 import '../../../core/providers.dart';
-import '../../../core/utils/format.dart';
-import '../../app_lock/presentation/app_lock_settings_card.dart';
 import '../../meetings/application/meeting_providers.dart';
 import '../../models/presentation/models_screen.dart' show ModelsBody;
-import '../../onboarding/tour_overlay.dart';
 import '../../onboarding/tour_step.dart';
-import '../../auth/presentation/delete_account_screen.dart';
 import '../../push/push_host.dart';
 import '../../recording/application/live_engine_provider.dart';
 import '../../updates/presentation/update_check_card.dart';
 import '../../upload/upload_controller.dart';
-import '../application/connection_controller.dart';
 import '../application/org_access.dart';
 import 'cpu_limit_card.dart';
 import 'meeting_upload_card.dart';
-import '../../../core/platform/api_client.dart';
-import 'org_link_card.dart' show OrgRow, OrgTabBody;
-import 'theme_mode_card.dart';
+import 'org_link_card.dart' show OrgTabBody;
 
-/// SedaSanj connection screen: pair with a QR code, a config file or pasted
-/// config text; shows who the app is connected as.
+/// Settings: how and where meetings are recorded and sent, the organization
+/// pairing tab, the local models and the app version. The personal account
+/// lives on its own hub (`/account`), not here.
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
 
@@ -138,17 +132,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   }
 }
 
-class _Row extends StatelessWidget {
-  const _Row(this.label, this.value, {this.ltr = false});
-
-  final String label;
-  final String value;
-  final bool ltr;
-
-  @override
-  Widget build(BuildContext context) => OrgRow(label, value, ltr: ltr);
-}
-
 class _SendTranscriptCard extends ConsumerWidget {
   const _SendTranscriptCard();
 
@@ -226,194 +209,4 @@ class _SoundEventsCard extends ConsumerWidget {
       ),
     );
   }
-}
-
-/// The server's own message and error code when the profile fails, so the cause is visible.
-String _profileErrorText(Object error) {
-  if (error is ApiException) {
-    final code = error.code;
-    return code == null ? error.message : '${error.message} [$code]';
-  }
-  return 'نامشخص: $error';
-}
-
-/// Plan name and remaining minutes of a personal account.
-class PersonalUsageRows extends ConsumerWidget {
-  const PersonalUsageRows({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final profile = ref.watch(personalProfileProvider);
-    return profile.when(
-      loading: () => const _Row('ساعت باقی‌مانده', '…'),
-      error: (e, _) => _Row('ساعت باقی‌مانده', _profileErrorText(e)),
-      data: (p) {
-        final usage = p.usage;
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (p.planName != null) _Row('پلن', p.planName!),
-            _Row(
-              'ساعت باقی‌مانده',
-              usage == null
-                  ? '${toPersianDigits('${p.remainingSeconds ~/ 60}')} دقیقه'
-                  : usage.unlimited
-                  ? 'نامحدود'
-                  : 'حدود ${formatHours(usage.remainingHours)} ساعت',
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () => context.push('/plans'),
-                    child: const Text('پلن و مصرف'),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () => context.push('/progress'),
-                    child: const Text('پیشرفت و دعوت'),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        );
-      },
-    );
-  }
-}
-
-/// The connection/account-management block that used to be the settings screen's
-/// «حساب» tab. It now lives on the account hub as well, so the same content
-/// appears where signed-in users expect it.
-class AccountConnectionSection extends ConsumerWidget {
-  const AccountConnectionSection({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final async = ref.watch(connectionControllerProvider);
-    final controller = ref.read(connectionControllerProvider.notifier);
-    final state = async.value;
-    final connection = state?.connection;
-    final busy = state?.busy ?? async.isLoading;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        SsCard(
-          title: 'وضعیت اتصال',
-          trailing: TourTarget(
-            step: TourStep.connection,
-            child: SsBadge(connection == null ? 'متصل نیست' : 'متصل'),
-          ),
-          child: connection == null
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'در پنل صداسنج از «تنظیمات حساب ← اتصال‌ها»، '
-                      'بخش «اتصال اپ جلسه‌نگار» را باز کنید '
-                      'و QR یا فایل کانفیگ را اینجا وارد کنید.',
-                    ),
-                    const SizedBox(height: 8),
-                    OutlinedButton(
-                      onPressed: () => context.push('/plans'),
-                      child: const Text('پلن‌ها و بسته‌های ساعت'),
-                    ),
-                  ],
-                )
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _Row('کاربر', connection.userName),
-                    if (connection.personal)
-                      const PersonalUsageRows()
-                    else
-                      _Row('سازمان', connection.tenantName),
-                    _Row('سرور', connection.serverUrl, ltr: true),
-                    if (connection.tokenPrefix.isNotEmpty)
-                      _Row('توکن', '${connection.tokenPrefix}…', ltr: true),
-                    if (connection.personal)
-                      TextButton(
-                        onPressed: busy
-                            ? null
-                            : () => Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) => const DeleteAccountScreen(),
-                                ),
-                              ),
-                        child: Text(
-                          'حذف حساب',
-                          style: TextStyle(color: SsColors.of(context).danger),
-                        ),
-                      ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton(
-                            onPressed: busy ? null : controller.recheck,
-                            child: const Text('بررسی اتصال'),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: OutlinedButton(
-                            onPressed: busy
-                                ? null
-                                : () => _confirmDisconnect(context, controller),
-                            child: const Text('قطع اتصال'),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-        ),
-        const SizedBox(height: 12),
-        if (state?.error != null) ...[
-          const SizedBox(height: 12),
-          SsCard(
-            child: Text(
-              state!.error!,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
-            ),
-          ),
-        ],
-        const SizedBox(height: 12),
-        const AppLockSettingsCard(),
-        const SizedBox(height: 12),
-        const ThemeModeCard(),
-      ],
-    );
-  }
-}
-
-Future<void> _confirmDisconnect(
-  BuildContext context,
-  ConnectionController controller,
-) async {
-  final ok = await showDialog<bool>(
-    context: context,
-    builder: (ctx) => AlertDialog(
-      title: const Text('قطع اتصال'),
-      content: const Text(
-        'توکن از این گوشی پاک می‌شود. برای ابطال کامل، دستگاه را در پنل هم حذف کنید.',
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(ctx, false),
-          child: const Text('انصراف'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(ctx, true),
-          child: const Text('قطع اتصال'),
-        ),
-      ],
-    ),
-  );
-  if (ok == true) await controller.disconnect();
 }

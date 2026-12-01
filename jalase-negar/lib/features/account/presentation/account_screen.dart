@@ -9,9 +9,12 @@ import '../../../core/platform/api_client.dart';
 import '../../../core/utils/format.dart';
 import '../../plans/data/billing_models.dart';
 import '../../settings/application/connection_controller.dart';
+import '../../settings/application/org_access.dart';
 import '../application/account_providers.dart';
-import '../../settings/presentation/settings_screen.dart';
 import '../../app_lock/presentation/app_lock_settings_card.dart';
+import '../../auth/presentation/delete_account_screen.dart';
+import '../../settings/presentation/theme_mode_card.dart';
+import 'badges_screen.dart';
 
 String _errorText(Object error) => switch (error) {
   ApiException(:final message) => message,
@@ -140,7 +143,7 @@ class _SignedOutAccount extends StatelessWidget {
           onTap: () => context.push('/guide'),
         ),
         const SizedBox(height: 12),
-        const AppLockSettingsCard(),
+        const _AppearanceCard(),
       ],
     );
   }
@@ -194,65 +197,13 @@ class _SignedInAccount extends ConsumerWidget {
             onRetrySubscription: () => ref.invalidate(subscriptionProvider),
           ),
           const SizedBox(height: 12),
-          const AccountConnectionSection(),
+          const _BadgesCard(),
           const SizedBox(height: 12),
-          const AppLockSettingsCard(),
+          const _AccountLinks(),
           const SizedBox(height: 12),
-          _Tile(
-            icon: Icons.receipt_long_outlined,
-            title: 'سفارش‌ها و رسیدها',
-            subtitle: 'خریدها، مبلغ، مالیات و شمارهٔ پیگیری.',
-            onTap: () => context.push('/account/orders'),
-          ),
-          _Tile(
-            icon: Icons.savings_outlined,
-            title: 'اعتبار اضافه',
-            subtitle: 'بسته‌های خریداری‌شده، هدیه‌ها و تاریخ انقضای هر کدام.',
-            onTap: () => context.push('/account/credits'),
-          ),
-          _Tile(
-            icon: Icons.folder_copy_outlined,
-            title: 'کتابخانهٔ اسناد',
-            subtitle: 'همهٔ سندهای ساخته‌شده، جدا از جلسه‌ها.',
-            onTap: () => context.push('/documents'),
-          ),
-          _Tile(
-            icon: Icons.insights_outlined,
-            title: 'تاریخچهٔ مصرف',
-            subtitle: 'ساعت پردازش هر روز و توکن مصرف‌شده.',
-            onTap: () => context.push('/account/usage'),
-          ),
-          _Tile(
-            icon: Icons.devices_outlined,
-            title: 'دستگاه‌های واردشده',
-            subtitle:
-                'گوشی‌هایی که به این حساب وارد شده‌اند؛ دستگاه گم‌شده را خارج کنید.',
-            onTap: () => context.push('/account/devices'),
-          ),
-          _Tile(
-            icon: Icons.workspace_premium_outlined,
-            title: 'تمدید و خرید ساعت',
-            subtitle: 'پلن‌ها، ساعت اضافه و قیمت هر ساعت.',
-            onTap: () => context.push('/plans'),
-          ),
-          _Tile(
-            icon: Icons.card_giftcard_outlined,
-            title: 'دعوت دوستان',
-            subtitle: 'کد دعوت، هدیه و نشان‌ها.',
-            onTap: () => context.push('/progress'),
-          ),
-          _Tile(
-            icon: Icons.apartment_outlined,
-            title: 'اتصال به سازمان',
-            subtitle: 'ارسال جلسه‌ها به فضای کار سازمان.',
-            onTap: () => context.go('/settings?tab=org'),
-          ),
-          _Tile(
-            icon: Icons.help_outline,
-            title: 'راهنما و پشتیبانی',
-            subtitle: 'آموزش‌ها، پرسش‌های خرید و کدهای خطا.',
-            onTap: () => context.push('/guide'),
-          ),
+          const _AppearanceCard(),
+          const SizedBox(height: 12),
+          const _AccountControls(),
           const SizedBox(height: 12),
           Text(
             'هیچ مبلغی خودکار کسر نمی‌شود؛ تمدید فقط با پرداخت خودتان انجام '
@@ -265,6 +216,235 @@ class _SignedInAccount extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// A minimal badge shelf: level, the count, and the earned medallions in a row.
+/// Every detail (progress, prizes, the locked ones) lives on `/account/badges`.
+class _BadgesCard extends ConsumerWidget {
+  const _BadgesCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final progress = ref.watch(progressProvider);
+    final colors = SsColors.of(context);
+    final theme = Theme.of(context);
+    final p = progress.value;
+    final earned = p == null
+        ? const <BadgeInfo>[]
+        : p.badges.where((b) => b.earned).toList();
+    final earnedCount = earned.length;
+    final total = p?.badges.length ?? 0;
+    return SsCard(
+      title: 'نشان‌ها',
+      trailing: p == null
+          ? null
+          : SsBadge('سطح ${toPersianDigits('${p.level}')}'),
+      onTap: () => context.push('/account/badges'),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (p == null)
+            Text(
+              progress.hasError ? 'نشان‌ها دریافت نشد؛ دوباره تلاش کنید.' : '…',
+              style: theme.textTheme.bodySmall,
+            )
+          else ...[
+            Row(
+              children: [
+                for (final badge in earned.take(5)) ...[
+                  BadgeMedallion(code: badge.code, earned: true, size: 30),
+                  const SizedBox(width: 6),
+                ],
+                if (earned.isEmpty)
+                  Text(
+                    'هنوز نشانی نگرفته‌اید؛ با ضبط اولین جلسه شروع کنید.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    earned.isEmpty
+                        ? 'اهداف بعدی: ${p.badges.take(3).map((b) => b.title).join('، ')}'
+                        : '${toPersianDigits('$earnedCount')} از '
+                              '${toPersianDigits('$total')} نشان',
+                    style: theme.textTheme.bodySmall,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                Text(
+                  'همهٔ نشان‌ها',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.primary,
+                  ),
+                ),
+                Icon(Icons.chevron_right, size: 18, color: colors.neutral),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// The other account destinations: credits, documents, usage and devices.
+/// (Plan, receipts, organization and appearance each have their own place on
+/// the hub — receipts sit next to the purchase button on the balance card.)
+class _AccountLinks extends StatelessWidget {
+  const _AccountLinks();
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        _Tile(
+          icon: Icons.savings_outlined,
+          title: 'اعتبار اضافه',
+          subtitle: 'بسته‌های خریداری‌شده، هدیه‌ها و تاریخ انقضای هر کدام.',
+          onTap: () => context.push('/account/credits'),
+        ),
+        _Tile(
+          icon: Icons.folder_copy_outlined,
+          title: 'کتابخانهٔ اسناد',
+          subtitle: 'همهٔ سندهای ساخته‌شده، جدا از جلسه‌ها.',
+          onTap: () => context.push('/documents'),
+        ),
+        _Tile(
+          icon: Icons.insights_outlined,
+          title: 'تاریخچهٔ مصرف',
+          subtitle: 'ساعت پردازش هر روز و توکن مصرف‌شده.',
+          onTap: () => context.push('/account/usage'),
+        ),
+        _Tile(
+          icon: Icons.devices_outlined,
+          title: 'دستگاه‌های واردشده',
+          subtitle:
+              'گوشی‌هایی که به این حساب وارد شده‌اند؛ دستگاه گم‌شده را خارج کنید.',
+          onTap: () => context.push('/account/devices'),
+        ),
+        _Tile(
+          icon: Icons.help_outline,
+          title: 'راهنما و پشتیبانی',
+          subtitle: 'آموزش‌ها، پرسش‌های خرید و کدهای خطا.',
+          onTap: () => context.push('/guide'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Appearance and app lock: real settings that belong to this device, moved
+/// off the settings screen now that it is about recording and models.
+class _AppearanceCard extends StatelessWidget {
+  const _AppearanceCard();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Column(
+      children: [AppLockSettingsCard(), SizedBox(height: 12), ThemeModeCard()],
+    );
+  }
+}
+
+/// What a signed-in person may do to this sign-in: sign out of this phone, or
+/// delete the account for good. The device pairing and the account's identity
+/// live in the account tab of settings and in the header above.
+class _AccountControls extends ConsumerWidget {
+  const _AccountControls();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colors = SsColors.of(context);
+    final theme = Theme.of(context);
+    // Signing out also unlinks a linked organization; say so before the
+    // dialog, so nobody loses the pairing without reading it.
+    final linkedOrg =
+        ref.watch(orgAccessProvider).value?.kind ==
+        OrgAccessKind.personalLinked;
+    return SsCard(
+      title: 'خروج و حذف حساب',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'خروج فقط توکن را از این گوشی پاک می‌کند؛ جلسه‌های روی گوشی '
+            'می‌مانند. حذف حساب همهٔ داده‌های شخصی را برای همیشه پاک می‌کند.',
+            style: theme.textTheme.bodySmall?.copyWith(color: colors.neutral),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: () =>
+                      _confirmSignOut(context, ref, linkedOrg: linkedOrg),
+                  child: const Text('خروج از حساب'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: TextButton(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const DeleteAccountScreen(),
+                    ),
+                  ),
+                  child: Text(
+                    'حذف حساب',
+                    style: TextStyle(color: colors.danger),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+Future<void> _confirmSignOut(
+  BuildContext context,
+  WidgetRef ref, {
+  required bool linkedOrg,
+}) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('خروج از حساب'),
+      content: Text(
+        linkedOrg
+            ? 'از حساب شخصی روی این گوشی خارج می‌شوید و برای استفاده دوباره '
+                  'باید با شمارهٔ موبایل وارد شوید. اتصال به سازمان هم قطع '
+                  'می‌شود؛ جلسه‌های روی گوشی حذف نمی‌شوند.'
+            : 'از حساب شخصی روی این گوشی خارج می‌شوید و برای استفاده دوباره '
+                  'باید با شمارهٔ موبایل وارد شوید. جلسه‌های روی گوشی حذف '
+                  'نمی‌شوند.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: const Text('انصراف'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          child: const Text('خروج'),
+        ),
+      ],
+    ),
+  );
+  if (ok != true) return;
+  await ref.read(connectionControllerProvider.notifier).disconnect();
+  ref
+    ..invalidate(personalProfileProvider)
+    ..invalidate(subscriptionProvider)
+    ..invalidate(usageProvider);
 }
 
 class _IdentityCard extends StatelessWidget {
@@ -459,7 +639,7 @@ class _BalanceCard extends StatelessWidget {
                   child: Text(
                     s.missing || s.status == 'expired' || s.status == 'canceled'
                         ? 'خرید پلن'
-                        : 'تمدید و خرید ساعت',
+                        : 'تمدید و خرید',
                   ),
                 ),
               ),
