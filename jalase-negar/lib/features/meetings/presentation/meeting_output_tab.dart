@@ -11,6 +11,7 @@ import '../../documents/presentation/documents_tab.dart';
 import '../../catalog/application/catalog_providers.dart';
 import '../data/meeting.dart';
 import '../../settings/application/connection_controller.dart';
+import 'category_document_tab.dart';
 import 'minutes_tab.dart';
 
 /// «خروجی جلسه»: the server-built minutes and documents, shown only to a
@@ -22,10 +23,16 @@ class MeetingOutputTab extends ConsumerWidget {
     super.key,
     this.remoteMeetingId,
     this.workspace = kWorkspacePrimary,
+    this.outputTypeCode = kBuiltinOutputType,
   });
 
   /// Null while the meeting has not reached the server yet; the categories still show.
   final String? remoteMeetingId;
+
+  /// The category chosen before recording. It decides which tab comes first:
+  /// the built-in minutes keeps «صورت‌جلسه», and any other category opens a tab
+  /// named after itself, holding its own document.
+  final String outputTypeCode;
 
   /// The organization's meetings are read with its own device key; the
   /// personal plan check does not apply to them.
@@ -40,7 +47,11 @@ class MeetingOutputTab extends ConsumerWidget {
     final loggedIn = connection != null && connection.personal;
     final remote = remoteMeetingId;
     if (workspace == kWorkspaceOrg && remote != null) {
-      return _OutputTabs(remoteMeetingId: remote, workspace: workspace);
+      return _OutputTabs(
+        remoteMeetingId: remote,
+        workspace: workspace,
+        outputTypeCode: outputTypeCode,
+      );
     }
     if (!loggedIn || remote == null) {
       // Categories are public and always listed. Only the account (sign-in, active plan)
@@ -113,6 +124,7 @@ class MeetingOutputTab extends ConsumerWidget {
         return _OutputTabs(
           remoteMeetingId: remote,
           workspace: workspace,
+          outputTypeCode: outputTypeCode,
           banner: _PlanCheckBanner(
             message: _usageErrorMessage(error),
             onAction: retry,
@@ -126,6 +138,7 @@ class MeetingOutputTab extends ConsumerWidget {
         return _OutputTabs(
           remoteMeetingId: remote,
           workspace: workspace,
+          outputTypeCode: outputTypeCode,
           banner: entitled
               ? null
               : _PlanCheckBanner(
@@ -140,47 +153,74 @@ class MeetingOutputTab extends ConsumerWidget {
   }
 }
 
-/// The minutes and documents sub-tabs, with an optional banner above them.
-class _OutputTabs extends StatelessWidget {
+/// The first output tab and the documents tab, with an optional banner above.
+///
+/// The first tab is the meeting's own category: «صورت‌جلسه» for the built-in
+/// minutes, and the category's name (for example «تقریر دروس حوزوی») when
+/// another one was chosen before recording. The second tab is named for what it
+/// holds — «سایر اسناد» — because «اسناد» next to a category tab read as if both
+/// showed the same thing.
+class _OutputTabs extends ConsumerWidget {
   const _OutputTabs({
     required this.remoteMeetingId,
     this.workspace = kWorkspacePrimary,
+    this.outputTypeCode = kBuiltinOutputType,
     this.banner,
   });
 
   final String remoteMeetingId;
   final String workspace;
+  final String outputTypeCode;
   final Widget? banner;
 
   @override
-  Widget build(BuildContext context) => DefaultTabController(
-    length: 2,
-    child: Column(
-      children: [
-        ?banner,
-        const TabBar(
-          tabs: [
-            Tab(text: 'صورت‌جلسه'),
-            Tab(text: 'اسناد'),
-          ],
-        ),
-        Expanded(
-          child: TabBarView(
-            children: [
-              MinutesTab(
-                remoteMeetingId: remoteMeetingId,
-                workspace: workspace,
+  Widget build(BuildContext context, WidgetRef ref) {
+    final builtin = outputTypeCode == kBuiltinOutputType;
+    String? categoryTitle;
+    if (!builtin) {
+      for (final type
+          in ref.watch(outputTypesProvider).value ?? const <OutputTypeInfo>[]) {
+        if (type.code == outputTypeCode) categoryTitle = type.title;
+      }
+    }
+    return DefaultTabController(
+      length: 2,
+      child: Column(
+        children: [
+          ?banner,
+          TabBar(
+            tabs: [
+              Tab(
+                text: builtin ? 'صورت‌جلسه' : (categoryTitle ?? 'خروجی اصلی'),
               ),
-              DocumentsTab(
-                remoteMeetingId: remoteMeetingId,
-                workspace: workspace,
-              ),
+              const Tab(text: 'سایر اسناد'),
             ],
           ),
-        ),
-      ],
-    ),
-  );
+          Expanded(
+            child: TabBarView(
+              children: [
+                builtin
+                    ? MinutesTab(
+                        remoteMeetingId: remoteMeetingId,
+                        workspace: workspace,
+                      )
+                    : CategoryDocumentTab(
+                        remoteMeetingId: remoteMeetingId,
+                        outputTypeCode: outputTypeCode,
+                        workspace: workspace,
+                      ),
+                DocumentsTab(
+                  remoteMeetingId: remoteMeetingId,
+                  workspace: workspace,
+                  excludeOutputType: builtin ? null : outputTypeCode,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// Shown above the tabs when the plan check failed but the output is still

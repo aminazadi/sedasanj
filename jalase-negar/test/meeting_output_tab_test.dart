@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jalase_negar/core/platform/api_client.dart';
 import 'package:jalase_negar/features/catalog/application/catalog_providers.dart';
 import 'package:jalase_negar/core/platform/platform_config.dart';
+import 'package:jalase_negar/features/meetings/data/meeting.dart';
 import 'package:jalase_negar/features/meetings/presentation/meeting_output_tab.dart';
 import 'package:jalase_negar/features/plans/data/billing_models.dart';
 import 'package:jalase_negar/features/settings/application/connection_controller.dart';
@@ -31,19 +32,35 @@ class _Connected extends ConnectionController {
 Future<void> _pump(
   WidgetTester tester, {
   required List<Override> overrides,
+  String outputTypeCode = kBuiltinOutputType,
+  // A processing state draws the looping [SsProcessingMark], so `pumpAndSettle`
+  // would wait for an animation that never ends.
+  bool settle = true,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: overrides,
-      child: const MaterialApp(
+      child: MaterialApp(
         home: Directionality(
           textDirection: TextDirection.rtl,
-          child: Scaffold(body: MeetingOutputTab(remoteMeetingId: 'remote-1')),
+          child: Scaffold(
+            body: MeetingOutputTab(
+              remoteMeetingId: 'remote-1',
+              outputTypeCode: outputTypeCode,
+            ),
+          ),
         ),
       ),
     ),
   );
-  await tester.pumpAndSettle();
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    // Let the providers' futures resolve, then draw a frame.
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+  }
 }
 
 void main() {
@@ -180,6 +197,284 @@ void main() {
     },
   );
 
+  testWidgets('shows the stage and percent while the minutes are being built', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      overrides: [
+        connectionControllerProvider.overrideWith(_Connected.new),
+        usageProvider.overrideWith(
+          (ref) async => const UsageInfo(unlimited: false, exhausted: false),
+        ),
+        meetingMinutesProvider('remote-1').overrideWith(
+          (ref) async => const MinutesResult(
+            status: 'processing',
+            processing: true,
+            progressPct: 80,
+            progressDetail: 'در حال تهیه صورت‌جلسه',
+          ),
+        ),
+        meetingDocumentsProvider(
+          'remote-1',
+        ).overrideWith((ref) async => const []),
+        outputTypesProvider.overrideWith((ref) => Stream.value(const [])),
+      ],
+      settle: false,
+    );
+
+    expect(find.text('در حال تهیه صورت‌جلسه'), findsOneWidget);
+    expect(find.textContaining('۸۰٪'), findsOneWidget);
+    // The "check back later" wording belongs to meetings the server has not
+    // started on; a running one must not read as if nothing were happening.
+    expect(find.textContaining('هنوز آماده نیست'), findsNothing);
+  });
+
+  testWidgets('a stopped meeting says so instead of asking to wait', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      overrides: [
+        connectionControllerProvider.overrideWith(_Connected.new),
+        usageProvider.overrideWith(
+          (ref) async => const UsageInfo(unlimited: false, exhausted: false),
+        ),
+        meetingMinutesProvider('remote-1').overrideWith(
+          (ref) async => const MinutesResult(
+            status: 'failed_terminal',
+            errorCode: 'meeting_provider_timeout',
+          ),
+        ),
+        meetingDocumentsProvider(
+          'remote-1',
+        ).overrideWith((ref) async => const []),
+        outputTypesProvider.overrideWith((ref) => Stream.value(const [])),
+      ],
+    );
+
+    expect(find.textContaining('meeting_provider_timeout'), findsOneWidget);
+    expect(find.textContaining('تلاش مجدد'), findsOneWidget);
+    expect(find.textContaining('هنوز آماده نیست'), findsNothing);
+  });
+
+  testWidgets(
+    'the chosen category names the first tab and holds its document',
+    (tester) async {
+      await _pump(
+        tester,
+        outputTypeCode: 'lecture_notes',
+        overrides: [
+          connectionControllerProvider.overrideWith(_Connected.new),
+          usageProvider.overrideWith(
+            (ref) async => const UsageInfo(unlimited: false, exhausted: false),
+          ),
+          meetingMinutesProvider('remote-1').overrideWith(
+            (ref) async => const MinutesResult(status: 'complete'),
+          ),
+          meetingDocumentsProvider('remote-1').overrideWith(
+            (ref) async => const [
+              DocumentInfo(
+                id: 'doc-1',
+                outputType: 'lecture_notes',
+                status: 'done',
+                progressPct: 100,
+              ),
+            ],
+          ),
+          documentDetailProvider('doc-1').overrideWith(
+            (ref) async => const DocumentDetail(
+              info: DocumentInfo(
+                id: 'doc-1',
+                outputType: 'lecture_notes',
+                status: 'done',
+                progressPct: 100,
+              ),
+              markdown: '# تقریر درس\n\n## خلاصه\nمتن تقریر.',
+            ),
+          ),
+          outputTypesProvider.overrideWith(
+            (ref) => Stream.value(const [
+              OutputTypeInfo(
+                code: 'lecture_notes',
+                title: 'تقریر دروس حوزوی',
+                description: '',
+                automatic: false,
+                fields: [],
+              ),
+            ]),
+          ),
+        ],
+      );
+
+      // The tab carries the category's name, not «صورت‌جلسه», and the document
+      // is rendered inside it rather than hidden behind the accounts tab.
+      expect(find.widgetWithText(Tab, 'تقریر دروس حوزوی'), findsOneWidget);
+      expect(find.widgetWithText(Tab, 'صورت‌جلسه'), findsNothing);
+      expect(find.widgetWithText(Tab, 'سایر اسناد'), findsOneWidget);
+      expect(find.text('تقریر درس'), findsOneWidget);
+      expect(find.textContaining('متن تقریر.'), findsOneWidget);
+      expect(find.textContaining('هنوز آماده نیست'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'the category tab says the percentage while its document is built',
+    (tester) async {
+      await _pump(
+        tester,
+        outputTypeCode: 'lecture_notes',
+        settle: false,
+        overrides: [
+          connectionControllerProvider.overrideWith(_Connected.new),
+          usageProvider.overrideWith(
+            (ref) async => const UsageInfo(unlimited: false, exhausted: false),
+          ),
+          meetingMinutesProvider('remote-1').overrideWith(
+            (ref) async => const MinutesResult(status: 'complete'),
+          ),
+          meetingDocumentsProvider('remote-1').overrideWith(
+            (ref) async => const [
+              DocumentInfo(
+                id: 'doc-1',
+                outputType: 'lecture_notes',
+                status: 'running',
+                progressPct: 60,
+              ),
+            ],
+          ),
+          outputTypesProvider.overrideWith(
+            (ref) => Stream.value(const [
+              OutputTypeInfo(
+                code: 'lecture_notes',
+                title: 'تقریر دروس حوزوی',
+                description: '',
+                automatic: false,
+                fields: [],
+              ),
+            ]),
+          ),
+        ],
+      );
+
+      expect(find.text('در حال ساخت سند «تقریر دروس حوزوی»'), findsOneWidget);
+      expect(find.textContaining('۶۰٪'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'the category tab shows the meeting processing, not an empty tab',
+    (tester) async {
+      await _pump(
+        tester,
+        outputTypeCode: 'lecture_notes',
+        settle: false,
+        overrides: [
+          connectionControllerProvider.overrideWith(_Connected.new),
+          usageProvider.overrideWith(
+            (ref) async => const UsageInfo(unlimited: false, exhausted: false),
+          ),
+          meetingMinutesProvider('remote-1').overrideWith(
+            (ref) async => const MinutesResult(
+              status: 'processing',
+              processing: true,
+              progressPct: 45,
+              progressDetail: 'در حال تهیه صورت‌جلسه',
+            ),
+          ),
+          meetingDocumentsProvider(
+            'remote-1',
+          ).overrideWith((ref) async => const []),
+          outputTypesProvider.overrideWith(
+            (ref) => Stream.value(const [
+              OutputTypeInfo(
+                code: 'lecture_notes',
+                title: 'تقریر دروس حوزوی',
+                description: '',
+                automatic: false,
+                fields: [],
+              ),
+            ]),
+          ),
+        ],
+      );
+
+      expect(find.text('در حال تهیه صورت‌جلسه'), findsOneWidget);
+      expect(find.textContaining('۴۵٪'), findsOneWidget);
+      expect(find.textContaining('هنوز ساخته نشده'), findsNothing);
+    },
+  );
+
+  testWidgets('the other documents leave out the tab\'s own category', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      outputTypeCode: 'lecture_notes',
+      overrides: [
+        connectionControllerProvider.overrideWith(_Connected.new),
+        usageProvider.overrideWith(
+          (ref) async => const UsageInfo(unlimited: false, exhausted: false),
+        ),
+        meetingMinutesProvider(
+          'remote-1',
+        ).overrideWith((ref) async => const MinutesResult(status: 'complete')),
+        meetingDocumentsProvider('remote-1').overrideWith(
+          (ref) async => const [
+            DocumentInfo(
+              id: 'doc-1',
+              outputType: 'lecture_notes',
+              status: 'done',
+              progressPct: 100,
+            ),
+            DocumentInfo(
+              id: 'doc-2',
+              outputType: 'counseling',
+              status: 'done',
+              progressPct: 100,
+            ),
+          ],
+        ),
+        documentDetailProvider('doc-1').overrideWith(
+          (ref) async => const DocumentDetail(
+            info: DocumentInfo(
+              id: 'doc-1',
+              outputType: 'lecture_notes',
+              status: 'done',
+              progressPct: 100,
+            ),
+            markdown: '# تقریر درس\n\nمتن.',
+          ),
+        ),
+        outputTypesProvider.overrideWith(
+          (ref) => Stream.value(const [
+            OutputTypeInfo(
+              code: 'lecture_notes',
+              title: 'تقریر دروس حوزوی',
+              description: '',
+              automatic: false,
+              fields: [],
+            ),
+            OutputTypeInfo(
+              code: 'counseling',
+              title: 'گزارش مشاوره',
+              description: '',
+              automatic: false,
+              fields: [],
+            ),
+          ]),
+        ),
+      ],
+    );
+
+    await tester.tap(find.widgetWithText(Tab, 'سایر اسناد'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('گزارش مشاوره'), findsOneWidget);
+    // The category already shown in the first tab must not be listed again.
+    expect(find.text('تقریر دروس حوزوی'), findsOneWidget);
+  });
+
   testWidgets('shows the minutes and documents sub-tabs when entitled', (
     tester,
   ) async {
@@ -203,11 +498,11 @@ void main() {
       ],
     );
 
-    expect(find.text('صورت‌جلسه'), findsOneWidget);
-    expect(find.text('اسناد'), findsOneWidget);
+    expect(find.widgetWithText(Tab, 'صورت‌جلسه'), findsOneWidget);
+    expect(find.widgetWithText(Tab, 'سایر اسناد'), findsOneWidget);
     expect(find.text('صورت‌جلسه آماده است'), findsOneWidget);
 
-    await tester.tap(find.widgetWithText(Tab, 'اسناد'));
+    await tester.tap(find.widgetWithText(Tab, 'سایر اسناد'));
     await tester.pumpAndSettle();
     expect(find.text('ساخت سند در دستهٔ دیگر'), findsOneWidget);
   });

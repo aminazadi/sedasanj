@@ -120,11 +120,39 @@ ApiException mapLoginError(DioException e) {
 }
 
 /// The selected minutes of a meeting; `markdown` is null until they are ready.
+///
+/// `processing` and its two progress fields are what tell "still being made"
+/// from "stopped": a meeting in `processing` has no markdown yet and will get
+/// some, while a `failed_terminal` one will not, and the tab must not show the
+/// same "check again later" for both.
 class MinutesResult {
-  const MinutesResult({required this.status, this.markdown});
+  const MinutesResult({
+    required this.status,
+    this.markdown,
+    this.processing = false,
+    this.progressPct = 0,
+    this.progressDetail,
+    this.errorCode,
+  });
+
+  factory MinutesResult.fromJson(Map<String, dynamic> json) => MinutesResult(
+    status: (json['status'] ?? '') as String,
+    markdown: json['markdown'] as String?,
+    processing: json['processing'] == true,
+    progressPct: (json['progress_pct'] as num?)?.toInt() ?? 0,
+    progressDetail: json['progress_detail'] as String?,
+    errorCode: json['error_code'] as String?,
+  );
 
   final String status;
   final String? markdown;
+  final bool processing;
+  final int progressPct;
+  final String? progressDetail;
+  final String? errorCode;
+
+  /// The server gave up on this meeting; nothing more will arrive by waiting.
+  bool get stopped => status.startsWith('failed') || status == 'canceled';
 }
 
 /// Plan and remaining allowance of a personal account.
@@ -720,11 +748,7 @@ class ApiClient implements MeetingUploadApi, SpeakerSyncApi {
       final res = await _dio.get<Map<String, dynamic>>(
         '/v1/jalase-negar/meetings/$remoteMeetingId/minutes',
       );
-      final body = res.data!;
-      return MinutesResult(
-        status: (body['status'] ?? '') as String,
-        markdown: body['markdown'] as String?,
-      );
+      return MinutesResult.fromJson(res.data!);
     } on DioException catch (e) {
       throw mapDioError(e);
     }

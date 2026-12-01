@@ -32,10 +32,15 @@ class DocumentsTab extends ConsumerStatefulWidget {
     super.key,
     required this.remoteMeetingId,
     this.workspace = kWorkspacePrimary,
+    this.excludeOutputType,
   });
 
   final String remoteMeetingId;
   final String workspace;
+
+  /// The category the output tab already shows in its own first tab; it is
+  /// left out here so the same document never appears twice.
+  final String? excludeOutputType;
 
   @override
   ConsumerState<DocumentsTab> createState() => _DocumentsTabState();
@@ -85,7 +90,12 @@ class _DocumentsTabState extends ConsumerState<DocumentsTab> {
         action: 'بررسی دوباره',
         onTap: _refresh,
       ),
-      data: (items) {
+      data: (all) {
+        // The output tab's first tab already shows the meeting's own category.
+        final items = [
+          for (final d in all)
+            if (d.outputType != widget.excludeOutputType) d,
+        ];
         WidgetsBinding.instance.addPostFrameCallback(
           (_) => _schedulePoll(items.any((d) => d.inProgress)),
         );
@@ -103,7 +113,7 @@ class _DocumentsTabState extends ConsumerState<DocumentsTab> {
                   builder: (_) => CategoryPickerSheet(
                     remoteMeetingId: widget.remoteMeetingId,
                     workspace: widget.workspace,
-                    existing: {for (final d in items) d.outputType},
+                    existing: {for (final d in all) d.outputType},
                   ),
                 );
                 if (made == true) _refresh();
@@ -112,7 +122,7 @@ class _DocumentsTabState extends ConsumerState<DocumentsTab> {
             const SizedBox(height: 12),
             if (items.isEmpty)
               const Text(
-                'هنوز سندی در دسته‌های دیگر ساخته نشده است؛ «ساخت سند» را بزنید و دسته‌ها را انتخاب کنید.',
+                'هنوز سندی در دسته‌های دیگر ساخته نشده است؛ «ساخت سند در دستهٔ دیگر» را بزنید و دسته‌ها را انتخاب کنید.',
               ),
             for (final d in items)
               Padding(
