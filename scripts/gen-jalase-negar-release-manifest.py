@@ -16,6 +16,7 @@ import json
 import pathlib
 import subprocess
 import sys
+import tempfile
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 MACOS_APP = REPO / "jalase-negar/build/macos/Build/Products/Release/Jalase-Negar.app"
@@ -83,21 +84,48 @@ def android_checks(tools: pathlib.Path, apk: pathlib.Path, expect_install: bool)
     }
 
 
-def macos_checks(app: pathlib.Path) -> dict:
-    plist = app / "Contents/Info.plist"
+def macos_plist_checks(plist: pathlib.Path) -> dict:
     read = lambda key: subprocess.run(  # noqa: E731
         ["/usr/libexec/PlistBuddy", "-c", f"Print :{key}", str(plist)],
         capture_output=True, text=True,
     ).stdout.strip()
-    verify = subprocess.run(
-        ["codesign", "--verify", "--deep", "--strict", str(app)], capture_output=True
-    )
-    return {
-        "bundle_version": read("CFBundleShortVersionString"),
-        "bundle_build": read("CFBundleVersion"),
-        "ad_hoc_signed": verify.returncode == 0,
-        "notarized": False,
-    }
+    return {"bundle_version": read("CFBundleShortVersionString"), "bundle_build": read("CFBundleVersion")}
+
+
+def macos_checks(app: pathlib.Path | None, zip_path: pathlib.Path | None) -> dict:
+    """Read the app that was actually shipped, never a leftover build in the checkout.
+
+    A release may be built in a separate worktree (so another session's uncommitted edits do not
+    reach the binary), leaving this checkout's build/ holding the previous version. Measuring that
+    would report the wrong version, so prefer the zip in the dist folder and fall back to build/.
+    """
+    checks: dict = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        if zip_path is not None and zip_path.is_file():
+            extract = pathlib.Path(tmp) / "app"
+            extract.mkdir()
+            subprocess.run(
+                ["ditto", "-x", "-k", str(zip_path), str(extract)],
+                check=True, capture_output=True,
+            )
+            apps = list(extract.glob("*.app"))
+            if apps:
+                app = apps[0]
+                verify = subprocess.run(
+                    ["codesign", "--verify", "--deep", "--strict", str(app)], capture_output=True
+                )
+                checks.update(macos_plist_checks(app / "Contents/Info.plist"))
+                checks["ad_hoc_signed"] = verify.returncode == 0
+                checks["source"] = f"zip:{zip_path.name}"
+    if not checks and app is not None and app.is_dir():
+        verify = subprocess.run(
+            ["codesign", "--verify", "--deep", "--strict", str(app)], capture_output=True
+        )
+        checks.update(macos_plist_checks(app / "Contents/Info.plist"))
+        checks["ad_hoc_signed"] = verify.returncode == 0
+        checks["source"] = "build/"
+    checks.setdefault("notarized", False)
+    return checks
 
 
 def main() -> int:
@@ -124,8 +152,9 @@ def main() -> int:
         if apk.is_file():
             manifest.setdefault("android_checks", {})[store] = android_checks(tools, apk, expect)
 
-    if MACOS_APP.is_dir():
-        manifest["macos_checks"] = macos_checks(MACOS_APP)
+    zip_path = folder / f"JalaseNegar-macos-v{version}.zip"
+    if zip_path.is_file() or MACOS_APP.is_dir():
+        manifest["macos_checks"] = macos_checks(MACOS_APP, zip_path)
         manifest["macos_signing"] = "ad-hoc"
 
     out = folder / "release-manifest.json"

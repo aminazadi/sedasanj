@@ -2,7 +2,7 @@
 
 ## 2026-12-02 — AMINAZADI
 
-- Changed the Jalase-Negar release version to 1.1.12 (build 21) and built it into `jalase-negar/dist/1.1.12+21/`: the three arm64 Android APKs (direct, Bazaar, Myket), the macOS app zip plus styled DMG, and the Windows installer and portable zip from the `Jalase-Negar Windows` workflow. The APKs keep the 1.1.9+18 release certificate, are 16 KB aligned, and pass `scripts/check-jalase-negar-android-release.sh`. iOS is still not built: `xcodebuild -showdestinations` reports "iOS 26.5 is not installed".
+- Changed the Jalase-Negar release version to 1.1.12 (build 21) and built it into `jalase-negar/dist/1.1.12+21/` from commit `7a608562`: the direct and Bazaar arm64 Android APKs, the macOS app zip plus styled DMG, and the Windows installer and portable zip from the `Jalase-Negar Windows` workflow (run 46742115341, all steps green). Both APKs keep the 1.1.9+18 release certificate, are 16 KB aligned, and pass `scripts/check-jalase-negar-android-release.sh`. The Myket APK is missing: the store-only payments change after 1.1.11+20 made the Myket flavor require `~/.sedasanj-secrets/jalase-negar/myket-rsa-key.txt`, which is not on this machine, and the release script stops rather than ship a build that cannot buy. iOS is still not built: `xcodebuild -showdestinations` reports "iOS 26.5 is not installed".
 
 ## 2026-12-01 — AMINAZADI
 
