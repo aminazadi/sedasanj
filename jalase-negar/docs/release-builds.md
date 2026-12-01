@@ -38,7 +38,17 @@ scripts/build-jalase-negar-release.sh android  # فقط اندروید
 
 ## ویندوز
 
-ویندوز روی مک ساخته نمی‌شود. workflow `.github/workflows/jalase-negar-windows.yml` را در GitHub Actions اجرا کنید (Run workflow، یا تگ `jalase-negar-v<نسخه>`)؛ خروجی‌ها در Artifacts هستند: نصب‌کنندهٔ `JalaseNegar-Setup-v<نسخه>.exe` (Inno Setup، اسکریپت `windows/installer/jalase_negar.iss`، با تصاویر برند) و zip پرتابل. زمان‌اجرای Visual C++ کنار برنامه بسته می‌شود. ⚠ این workflow هنوز اجرا نشده و روی ویندوز واقعی آزمایش نشده است.
+ویندوز روی مک ساخته نمی‌شود. workflow `.github/workflows/jalase-negar-windows.yml` را در GitHub Actions اجرا کنید (Run workflow، یا تگ `jalase-negar-v<نسخه>`)؛ خروجی‌ها در Artifacts هستند: نصب‌کنندهٔ `JalaseNegar-Setup-v<نسخه>.exe` (Inno Setup، اسکریپت `windows/installer/jalase_negar.iss`، با تصاویر برند) و zip پرتابل. زمان‌اجرای Visual C++ کنار برنامه بسته می‌شود.
+
+- **اجرای دستی بدون `gh`:** اگر `gh` نصب نیست، با توکن ذخیره‌شده در `git credential` می‌توانید workflow را dispatch کنید و Artifacts را دانلود کنید (توکن را در خروجی چاپ نکنید):
+  ```bash
+  TOKEN=$(printf "protocol=https\nhost=github.com\n\n" | git credential fill | sed -n 's/^password=//p')
+  curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" \
+    -d '{"ref":"main"}' https://api.github.com/repos/aminazadi/sedasanj/actions/workflows/409186088/dispatches
+  ```
+  سپس شناسهٔ اجرا را از `/actions/runs` بردارید و با `/actions/runs/<id>/artifacts` شناسهٔ Artifact را پیدا کنید و فایل zip را از همان مسیر دانلود کنید.
+- **نسخهٔ exe:** نسخه‌ای که برنامه در «درباره» نشان می‌دهد از `pubspec.yaml` می‌آید (`1.1.11+20`)، اما `-DAppVersion` پسوند `+20` را حذف می‌کند، پس نام نصب‌کننده `JalaseNegar-Setup-v1.1.11.exe` است. این طبیعی است.
+- این workflow برای `1.1.6` تا `1.1.8` و `1.1.11` با موفقیت اجرا شده است؛ ولی ⚠ هیچ‌کدام روی ویندوز واقعی نصب و اجرا نشده است.
 
 محدودیت‌های دسکتاپ: اسکن QR در ویندوز نیست (از فایل کانفیگ یا متن چسبانده‌شده استفاده کنید)؛ سرویس پیش‌زمینه و به‌روزرسانی خودکار فقط روی اندروید هستند؛ پایگاه داده در ویندوز با `sqflite_common_ffi` کار می‌کند.
 

@@ -2,7 +2,7 @@
 
 ## 2026-12-01 — AMINAZADI
 
-- Changed the Jalase-Negar release version to 1.1.11 (build 20) and built it into `jalase-negar/dist/1.1.11+20/`: the three arm64 Android APKs (direct, Bazaar, Myket) and the macOS app zip plus styled DMG. The APKs keep the 1.1.9+18 release certificate, are 16 KB aligned, pass `scripts/check-jalase-negar-android-release.sh`, and only the direct flavor keeps `REQUEST_INSTALL_PACKAGES`; the macOS app is ad-hoc signed and not notarized. iOS is still not built: `xcodebuild -showdestinations` reports "iOS 26.5 is not installed", so the Runner scheme has no archive destination. Windows still needs the GitHub Actions runner.
+- Changed the Jalase-Negar release version to 1.1.11 (build 20) and built it into `jalase-negar/dist/1.1.11+20/`: the three arm64 Android APKs (direct, Bazaar, Myket), the macOS app zip plus styled DMG, and the Windows installer and portable zip. The APKs keep the 1.1.9+18 release certificate, are 16 KB aligned, pass `scripts/check-jalase-negar-android-release.sh`, and only the direct flavor keeps `REQUEST_INSTALL_PACKAGES`; the macOS app is ad-hoc signed and not notarized. The Windows artifacts came from the `Jalase-Negar Windows` workflow (run 46627187066, all steps green), whose `jalase_negar.exe` reports `1.1.11+20` and bundles the Visual C++ runtime. iOS is still not built: `xcodebuild -showdestinations` reports "iOS 26.5 is not installed", so the Runner scheme has no archive destination.
 
 ## 2026-11-30 — AMINAZADI
 
