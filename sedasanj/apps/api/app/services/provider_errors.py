@@ -48,12 +48,16 @@ class ProviderError(RuntimeError):
         *,
         retryable: bool = True,
         stop_reason: str | None = None,
+        partial: str = "",
     ) -> None:
         super().__init__(detail)
         self.code = code
         self.detail = detail
         self.retryable = retryable
         self.stop_reason = stop_reason
+        # Text the provider had produced before it was cut. A truncated answer is still
+        # an answer: the streaming path hands this to the user instead of an error banner.
+        self.partial = partial
 
 
 def looks_like_credit(text: str) -> bool:

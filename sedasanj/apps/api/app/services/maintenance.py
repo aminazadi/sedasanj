@@ -101,6 +101,12 @@ TERMINAL_STATES = ("complete", "failed_terminal", "canceled", "missed")
 
 ABANDONED_RESERVATION_AFTER = timedelta(hours=6)
 
+# Anything waiting further out than the furthest wait any policy writes is a schedule no
+# code produces: the reconciler treats that as lost and every shorter wait as the retry
+# working as designed. Derived from `RETRY_POLICY`, with a minute of slack so a sweep that
+# lands just before the wake time does not re-arm a wait that is about to elapse.
+MAX_RETRY_WAIT = pipeline.longest_policy_wait() + timedelta(minutes=1)
+
 
 async def release_abandoned_reservations() -> int:
     """Give back credit held by calls whose upload never finished.
@@ -956,6 +962,17 @@ async def _recover_call(
         # deliveries for the same job.
         if await _pending_outbox(session, job.id):
             return None, False
+        if job.status == "failed_retryable" and job.run_after is not None:
+            # A backoff or provider-parking delay that has not elapsed is the retry
+            # working as designed; only a schedule further out than any policy allows is
+            # treated as lost. This pass visits every `transcribed` call on every sweep,
+            # so without the check a waiting retry was moved back to `queued` and sent
+            # again while its delay had not elapsed — the wait was never honoured.
+            wait = job.run_after - datetime.now(UTC)
+            if timedelta(0) < wait <= MAX_RETRY_WAIT:
+                return None, False
+            if wait > MAX_RETRY_WAIT:
+                job.run_after = datetime.now(UTC)
     extras = await _recovery_extras(
         session,
         tenant_id=tenant_id,

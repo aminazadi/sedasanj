@@ -10,9 +10,21 @@ from app.services.provider_errors import ProviderError, inspect_payload
 
 
 def _invalid(
-    detail: str = "قالب پاسخ مدل نامعتبر است.", *, stop_reason: str | None = None
+    detail: str = "قالب پاسخ مدل نامعتبر است.",
+    *,
+    stop_reason: str | None = None,
+    partial: str = "",
 ) -> ProviderError:
-    return ProviderError("llm_provider_response", detail, retryable=False, stop_reason=stop_reason)
+    return ProviderError(
+        "llm_provider_response", detail, retryable=False, stop_reason=stop_reason, partial=partial
+    )
+
+
+def _answer_text(message: Any) -> str:
+    """Text inside a Chat Completions ``message`` or ``delta``, whatever shape it arrived in."""
+    if not isinstance(message, dict):
+        return ""
+    return content_text(message.get("content")) or content_text(message.get("refusal"))
 
 
 def content_text(value: Any) -> str:
@@ -48,7 +60,11 @@ def chat_message(payload: Any) -> dict[str, Any]:
     if isinstance(choices, list) and choices and isinstance(choices[0], dict):
         choice = choices[0]
         if choice.get("finish_reason") in {"length", "content_filter"}:
-            raise _invalid("پاسخ مدل به‌دلیل محدودیت خروجی کامل نشد.", stop_reason="length")
+            raise _invalid(
+                "پاسخ مدل به‌دلیل محدودیت خروجی کامل نشد.",
+                stop_reason="length",
+                partial=_answer_text(choice.get("message")),
+            )
         message = choice.get("message")
         if not isinstance(message, dict):
             raise _invalid()
@@ -161,7 +177,13 @@ class ChatStream:
             raise _invalid()
         choice = choices[0]
         if choice.get("finish_reason") in {"length", "content_filter"}:
-            raise _invalid("پاسخ مدل به‌دلیل محدودیت خروجی کامل نشد.", stop_reason="length")
+            # ``self.text`` already holds the deltas streamed before the cut; the final
+            # chunk may carry the rest. Keep whatever arrived so the user sees it.
+            raise _invalid(
+                "پاسخ مدل به‌دلیل محدودیت خروجی کامل نشد.",
+                stop_reason="length",
+                partial=self.text + _answer_text(choice.get("message") or choice.get("delta")),
+            )
         self.finished = self.finished or choice.get("finish_reason") in {
             "stop",
             "tool_calls",

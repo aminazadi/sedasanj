@@ -72,6 +72,11 @@ asr_call_realtime_factor = Histogram(
     buckets=(0.1, 0.25, 0.5, 1, 2, 4, 8, 16),
 )
 llm_tokens_per_second = Histogram("cbi_llm_tokens_per_second", "Observed llama-server throughput")
+llm_truncated_total = Counter(
+    "cbi_llm_truncated_total",
+    "Answers the provider cut at the token cap; the retry asked for more output",
+    ["cap"],
+)
 llm_json_failures_total = Counter(
     "cbi_llm_json_failures_total", "LLM outputs that failed schema validation", ["stage"]
 )

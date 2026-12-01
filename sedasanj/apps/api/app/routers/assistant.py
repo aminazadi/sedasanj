@@ -80,6 +80,7 @@ from app.services.platform import (
     effective_models,
     resolve_provider_settings,
 )
+from app.services.provider_errors import ProviderError
 from worker_llm.client import build_client
 
 router = APIRouter(prefix="/v1", tags=["call assistant"])
@@ -1040,11 +1041,18 @@ def _assistant_input(question: str, sources: str, history: str) -> str:
     return f"پرسش فعلی: {question}\n\n[سابقهٔ گفتگوها]\n{history or 'سابقه‌ای وجود ندارد.'}\n\n[دادهٔ مجاز سازمان]\n{sources}"
 
 
+TRUNCATION_NOTICE = "\n\n…پاسخ در همین‌جا به سقف طول خروجی رسید. برای ادامه، سؤال را کوتاه‌تر کنید."
+
+
 def _assistant_error(exc: Exception) -> str:
     code = getattr(exc, "code", type(exc).__name__)
     logger.warning("assistant response failed", extra={"extra_fields": {"error_code": code}})
     if isinstance(exc, ApiError):
         return f"{exc.message} (کد: {exc.code})"
+    if isinstance(exc, ProviderError) and exc.stop_reason == "length" and exc.partial.strip():
+        # The provider was healthy and the model answered; it only ran out of room.
+        # Discarding that answer is what made a normal long reply look like an outage.
+        return exc.partial.strip() + TRUNCATION_NOTICE
     return f"پاسخ سرویس هوش مصنوعی آماده نشد؛ دوباره تلاش کنید. (کد: {code})"
 
 

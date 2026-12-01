@@ -539,3 +539,89 @@ async def test_reconciler_rearms_a_retry_whose_delivery_was_lost(
             assert call is not None and call.status == "failed_retryable"
     finally:
         await _cleanup(tenant_id)
+
+
+@requires_postgres
+@pytest.mark.usefixtures("scratch")
+async def test_reconciler_leaves_a_waiting_llm_retry_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A call sitting in ``transcribed`` was re-queued on every sweep, backoff or not.
+
+    The call-driven pass visits every `transcribed` call every 30 s; without a
+    ``run_after`` check a retry still inside its backoff was moved back to `queued`
+    and dispatched again, so the wait a policy wrote never actually happened.
+    """
+    from sqlalchemy import func, select
+
+    from app import db
+    from app.models import Job, JobOutbox
+
+    async def dispatch_one(outbox_id: UUID, tenant_id: UUID | None = None) -> bool:
+        raise AssertionError("a retry still inside its backoff must not be re-dispatched")
+
+    monkeypatch.setattr(maintenance.outbox, "dispatch_one", dispatch_one)
+    now = datetime.now(UTC)
+    old = now - timedelta(minutes=5)
+    tenant_id, _call_id, _job = await _tenant_and_call(
+        status="transcribed",
+        updated_at=old,
+        with_job="llm",
+        job_status="failed_retryable",
+        run_after=now + timedelta(minutes=2),
+    )
+    try:
+        await maintenance.reconcile_stuck_calls()
+        async with db.session_scope(None, staff=True) as session:
+            job = (
+                await session.execute(select(Job).where(Job.tenant_id == tenant_id))
+            ).scalar_one()
+            assert job.status == "failed_retryable"
+            assert job.run_after > now
+            outbox = await session.scalar(
+                select(func.count(JobOutbox.id)).where(JobOutbox.tenant_id == tenant_id)
+            )
+            assert outbox == 0
+    finally:
+        await _cleanup(tenant_id)
+
+
+@requires_postgres
+@pytest.mark.usefixtures("scratch")
+async def test_reconciler_clamps_a_schedule_no_policy_writes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A retry scheduled past every policy's longest wait is lost, not merely waiting."""
+    from sqlalchemy import select
+
+    from app import db
+    from app.models import Job
+
+    dispatched: list[UUID] = []
+
+    async def dispatch_one(outbox_id: UUID, tenant_id: UUID | None = None) -> bool:
+        dispatched.append(outbox_id)
+        return True
+
+    monkeypatch.setattr(maintenance.outbox, "dispatch_one", dispatch_one)
+    now = datetime.now(UTC)
+    old = now - timedelta(minutes=5)
+    tenant_id, _call_id, _job = await _tenant_and_call(
+        status="transcribed",
+        updated_at=old,
+        with_job="llm",
+        job_status="failed_retryable",
+        run_after=now + timedelta(days=3),
+    )
+    try:
+        await maintenance.reconcile_stuck_calls()
+        async with db.session_scope(None, staff=True) as session:
+            job = (
+                await session.execute(select(Job).where(Job.tenant_id == tenant_id))
+            ).scalar_one()
+            # `mark_job` keeps `run_after` for a queued row, so only the clamp itself
+            # can bring an impossible schedule back to now.
+            assert job.run_after <= datetime.now(UTC)
+        assert len(dispatched) >= 1
+    finally:
+        await _cleanup(tenant_id)

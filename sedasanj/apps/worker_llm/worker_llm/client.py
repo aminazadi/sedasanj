@@ -15,7 +15,7 @@ from uuid import uuid4
 import httpx
 
 from app.config import Settings, normalize_api_key
-from app.metrics import llm_tokens_per_second
+from app.metrics import llm_tokens_per_second, llm_truncated_total
 from app.services.ai_usage import record_usage
 from app.services.ninerouter import BIFROST, NINE_ROUTER, is_direct, response_json
 from app.services.provider_chat import ChatStream, chat_message, post_streamed_chat, stream_chat
@@ -23,6 +23,36 @@ from app.services.provider_errors import ProviderError, classify_http, inspect_p
 from app.services.voicesanj import VOICESANJ_USER_AGENT
 
 PROMPT_DIR = Path(__file__).resolve().parents[1] / "prompts"
+
+# A `finish_reason=length` answer means the model ran out of output budget, not that the
+# request was wrong. Asking once more with twice the room is cheap; beyond this ceiling a
+# second cut is a real prompt problem and the failure stands.
+TRUNCATION_RETRY_CAP = 4096
+
+
+def _first_choice(response: httpx.Response) -> dict[str, Any] | None:
+    if response.status_code != 200:
+        return None
+    try:
+        payload = response.json()
+    except ValueError:
+        return None
+    choices = payload.get("choices") if isinstance(payload, dict) else None
+    choice = choices[0] if isinstance(choices, list) and choices else None
+    return choice if isinstance(choice, dict) else None
+
+
+def _cut_at_the_cap(response: httpx.Response) -> bool:
+    """A successful response whose first choice stopped for ``length``/``content_filter``."""
+    choice = _first_choice(response)
+    return choice is not None and choice.get("finish_reason") in {"length", "content_filter"}
+
+
+def _response_text(response: httpx.Response) -> str:
+    choice = _first_choice(response) or {}
+    message = choice.get("message")
+    content = message.get("content") if isinstance(message, dict) else None
+    return content if isinstance(content, str) else ""
 
 
 def available_prompt_versions() -> frozenset[str]:
@@ -262,10 +292,14 @@ class LlamaClient(LlmClient):
             body["response_format"] = {"type": "json_object"}
 
         last_error: Exception | None = None
-        for _ in range(3 if self._direct else len(self._urls)):
+        budget = self._max_tokens
+        slots = 3 if self._direct else len(self._urls)
+        while slots > 0:
+            slots -= 1
             base = next(self._cycle)
             started = time.perf_counter()
             try:
+                body["max_tokens"] = budget
                 response = await self._post_chat(f"{base}/v1/chat/completions", body)
                 if response.status_code == 400 and json_object and "response_format" in body:
                     retry_body = {
@@ -284,6 +318,20 @@ class LlamaClient(LlmClient):
                 data = response_json(response)
                 message = chat_message(data)
             except ProviderError as exc:
+                if exc.stop_reason == "length" and budget < TRUNCATION_RETRY_CAP:
+                    # The prompt was fine and the provider was healthy: the answer was
+                    # simply cut at the cap, so failing the call is wrong. Ask again with
+                    # room to finish; a second cut is a real budget problem. The retry is
+                    # granted a slot of its own — with a single configured server the
+                    # round-robin slots are already spent by the first request.
+                    budget = min(budget * 2, TRUNCATION_RETRY_CAP)
+                    llm_truncated_total.labels(cap="low").inc()
+                    last_error = exc
+                    slots += 1
+                    continue
+                if exc.stop_reason == "length":
+                    llm_truncated_total.labels(cap="exhausted").inc()
+                    raise
                 if not exc.retryable:
                     raise
                 last_error = exc
@@ -417,9 +465,14 @@ class LlamaClient(LlmClient):
             "tool_choice": "auto",
         }
         last_error: Exception | None = None
-        for attempt in range(3 if self._direct else len(self._urls)):
+        budget = self._max_tokens
+        slots = 3 if self._direct else len(self._urls)
+        attempt = 0
+        while slots > 0:
+            slots -= 1
             base = next(self._cycle)
             try:
+                body["max_tokens"] = budget
                 response = await self._post_chat(f"{base}/v1/chat/completions", body)
                 classified = classify_http(
                     response.status_code,
@@ -439,6 +492,20 @@ class LlamaClient(LlmClient):
                 await self._record(payload, body["model"])
                 return message
             except ProviderError as exc:
+                if exc.stop_reason == "length" and budget < TRUNCATION_RETRY_CAP:
+                    # Same rule as ``complete``: a cut planning answer is a budget problem,
+                    # and the widened retry gets a slot even when only one server exists.
+                    budget = min(budget * 2, TRUNCATION_RETRY_CAP)
+                    llm_truncated_total.labels(cap="low").inc()
+                    last_error = exc
+                    slots += 1
+                    if attempt < 2 and self._direct:
+                        await asyncio.sleep(0.25 * (2**attempt))
+                    attempt += 1
+                    continue
+                if exc.stop_reason == "length":
+                    llm_truncated_total.labels(cap="exhausted").inc()
+                    raise
                 if not exc.retryable:
                     raise
                 last_error = exc
@@ -446,6 +513,7 @@ class LlamaClient(LlmClient):
                 last_error = exc
             if attempt < 2 and self._direct:
                 await asyncio.sleep(0.25 * (2**attempt))
+            attempt += 1
         if isinstance(last_error, ProviderError):
             raise last_error
         raise ProviderError(
@@ -585,12 +653,31 @@ class VoiceSanjChatClient(LlmClient):
         if json_object:
             body["response_format"] = {"type": "json_object"}
         try:
-            response = await self._client.post(f"{self._base}{self._path}", json=body)
+            response = await self._post_synchronous(body)
             if response.status_code == 400 and "response_format" in body:
                 # A model that rejects response_format must not break the analysis:
                 # retry once with the plain chat contract the prompt already documents.
                 retry_body = {key: value for key, value in body.items() if key != "response_format"}
-                response = await self._client.post(f"{self._base}{self._path}", json=retry_body)
+                response = await self._post_synchronous(retry_body)
+            budget = self._max_tokens
+            while _cut_at_the_cap(response) and budget < TRUNCATION_RETRY_CAP:
+                # A healthy provider that simply ran out of output room: ask for the same
+                # answer with more room instead of failing a request that was never wrong.
+                llm_truncated_total.labels(cap="low").inc()
+                budget = min(budget * 2, TRUNCATION_RETRY_CAP)
+                body["max_tokens"] = budget
+                response = await self._post_synchronous(body)
+            if _cut_at_the_cap(response):
+                llm_truncated_total.labels(cap="exhausted").inc()
+                # Keep what did arrive: a text answer cut in the middle still answers, and
+                # replacing it with an error banner is what made the assistant look broken.
+                raise ProviderError(
+                    "llm_provider_response",
+                    "پاسخ سرویس هوش مصنوعی به سقف طول خروجی رسید و کامل نشد.",
+                    retryable=False,
+                    stop_reason="length",
+                    partial=_response_text(response),
+                )
         except httpx.TimeoutException as exc:
             raise ProviderError(
                 "llm_provider_timeout",
@@ -618,6 +705,9 @@ class VoiceSanjChatClient(LlmClient):
         if not isinstance(content, str) or not content.strip():
             raise ProviderError("llm_provider_empty", "سرویس هوش مصنوعی پاسخ متنی برنگرداند.")
         return content
+
+    async def _post_synchronous(self, body: dict[str, Any]) -> httpx.Response:
+        return await self._client.post(f"{self._base}{self._path}", json=body)
 
     async def complete_with_tools(
         self,

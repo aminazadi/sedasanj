@@ -577,6 +577,20 @@ def _trajectory(insight: CallInsight | None) -> SentimentTrajectory | None:
     return value
 
 
+def _analysis_is_active(job: Job, now: datetime) -> bool:
+    """Whether an LLM row can still run, so a manual re-analysis would duplicate it.
+
+    ``running`` always counts. ``queued``/``failed_retryable`` only count once their
+    ``run_after`` has passed: before that the row is waiting out a backoff or a provider
+    parking delay, and a re-analysis is exactly the answer a user wants in that window.
+    """
+    if job.status == "running":
+        return True
+    if job.status not in {"queued", "failed_retryable"}:
+        return False
+    return job.run_after is None or job.run_after <= now
+
+
 async def _load_call(
     session: AsyncSession,
     call_id: UUID,
@@ -1450,24 +1464,40 @@ async def reanalyze_call(call_id: UUID, request: Request, principal: OperatorDep
                 "متن تماس هنوز آماده نشده است؛ پس از اتمام تبدیل صوت به متن دوباره تلاش کنید.",
             )
 
-        active = (
+        # Only a row that can still run — or is running right now — makes a re-analysis a
+        # duplicate. A `failed_retryable` row is a *waiting* retry, not queue work: it sits
+        # behind `run_after` for up to the whole parking window, and counting it as active
+        # refused «تحلیل مجدد» for the very calls that needed it.
+        now = datetime.now(UTC)
+        candidates = (
             (
                 await session.execute(
-                    select(Job).where(
+                    select(Job)
+                    .where(
                         Job.call_id == call.id,
                         Job.tenant_id == tenant_id,
                         Job.kind == "llm",
                         Job.status.in_(("queued", "running", "failed_retryable")),
                     )
+                    .with_for_update()
                 )
             )
             .scalars()
-            .first()
+            .all()
         )
-        if active is not None:
+        if any(_analysis_is_active(row, now) for row in candidates):
             raise ApiError(
-                "conflict_idempotency", "an analysis job is already queued for this call"
+                "conflict_idempotency",
+                "تحلیل این تماس همین حالا در صف است یا در حال اجراست؛ تا تمام شدن آن صبر کنید.",
             )
+        # A backed-off retry would otherwise hold the one-active-job slot this request has
+        # to create (jobs_active_per_call_kind): close it and let this run own the call.
+        for row in candidates:
+            if row.status in {"queued", "failed_retryable"}:
+                row.status = "failed_terminal"
+                row.error_code = "job_superseded"
+                row.error_detail = "superseded by a manual re-analysis"
+                row.completed_at = now
 
         await call_retranscription.ensure_no_active(session, call)
         previous_status = call.status

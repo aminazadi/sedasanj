@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import Settings
 from app.deps import Principal
 from app.errors import ApiError
-from app.models import Call, PlatformSetting
+from app.models import Call, Job, PlatformSetting
 from app.routers import admin, calls
 from app.schemas import SettingsUpdate
 from worker_asr import main as asr_main
@@ -20,9 +20,16 @@ from worker_llm.client import LlamaClient
 
 
 class _Result:
-    def __init__(self, *, scalar: object | None = None, first: object | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        scalar: object | None = None,
+        first: object | None = None,
+        rows: list[object] | None = None,
+    ) -> None:
         self.scalar = scalar
         self._first = first
+        self._rows = [] if rows is None else rows
 
     def scalar_one_or_none(self) -> object | None:
         return self.scalar
@@ -30,8 +37,11 @@ class _Result:
     def scalars(self) -> _Result:
         return self
 
+    def all(self) -> list[object]:
+        return self._rows
+
     def first(self) -> object | None:
-        return self._first
+        return self._rows[0] if self._rows else self._first
 
 
 @pytest.mark.asyncio
@@ -73,10 +83,11 @@ async def test_asr_fallback_run_uses_persisted_platform_settings(
 
 
 @pytest.mark.asyncio
-async def test_reanalysis_rejects_a_retryable_llm_job(
+async def test_reanalysis_rejects_an_active_llm_job(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from contextlib import asynccontextmanager
+    from datetime import UTC, datetime
 
     call_id = uuid4()
     tenant_id = uuid4()
@@ -94,8 +105,16 @@ async def test_reanalysis_rejects_a_retryable_llm_job(
         assert requested_tenant_id == tenant_id
         return call
 
+    active = Job(
+        tenant_id=tenant_id,
+        call_id=call_id,
+        kind="llm",
+        status="running",
+        attempt=1,
+        run_after=datetime.now(UTC),
+    )
     session = AsyncSession()
-    execute = AsyncMock(side_effect=[_Result(scalar=object()), _Result(first=object())])
+    execute = AsyncMock(side_effect=[_Result(scalar=object()), _Result(rows=[active])])
     monkeypatch.setattr(session, "execute", execute)
     monkeypatch.setattr(calls, "_load_call", load_call)
 
@@ -107,7 +126,7 @@ async def test_reanalysis_rejects_a_retryable_llm_job(
     principal = Principal(kind="user", id=uuid4(), tenant_id=tenant_id, role="operator")
 
     try:
-        with pytest.raises(ApiError, match="already queued"):
+        with pytest.raises(ApiError, match="در صف است یا در حال اجراست"):
             await calls.reanalyze_call(
                 call_id,
                 None,  # type: ignore[arg-type]
@@ -115,6 +134,51 @@ async def test_reanalysis_rejects_a_retryable_llm_job(
             )
     finally:
         await session.close()
+
+
+@pytest.mark.asyncio
+async def test_reanalysis_replaces_a_backed_off_retry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A waiting retry is not queue work: it must not refuse the re-analysis it blocks.
+
+    The guard used to match any ``failed_retryable`` row regardless of ``run_after``, so a
+    parked or backed-off analysis refused «تحلیل مجدد» for as long as the retry waited.
+    """
+    from datetime import UTC, datetime, timedelta
+
+    call_id = uuid4()
+    tenant_id = uuid4()
+    now = datetime.now(UTC)
+    waiting = Job(
+        tenant_id=tenant_id,
+        call_id=call_id,
+        kind="llm",
+        status="failed_retryable",
+        attempt=1,
+        run_after=now + timedelta(minutes=5),
+    )
+    assert calls._analysis_is_active(waiting, now) is False
+
+    ready = Job(
+        tenant_id=tenant_id,
+        call_id=call_id,
+        kind="llm",
+        status="failed_retryable",
+        attempt=1,
+        run_after=now - timedelta(seconds=1),
+    )
+    assert calls._analysis_is_active(ready, now) is True
+
+    running = Job(
+        tenant_id=tenant_id,
+        call_id=call_id,
+        kind="llm",
+        status="running",
+        attempt=1,
+        run_after=now + timedelta(minutes=5),
+    )
+    assert calls._analysis_is_active(running, now) is True
 
 
 @pytest.mark.asyncio
@@ -168,8 +232,6 @@ async def test_requeue_enqueues_only_after_commit(
 ) -> None:
     from contextlib import asynccontextmanager
     from datetime import UTC, datetime
-
-    from app.models import Job
 
     job_id = uuid4()
     call_id = uuid4()

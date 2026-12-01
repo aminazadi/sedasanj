@@ -52,6 +52,10 @@ REANALYSIS_STATES: tuple[str, ...] = (
 )
 
 
+# Spread applied to every scheduled delay; a wait can reach at most this multiple.
+BACKOFF_JITTER = (0.8, 1.2)
+
+
 def backoff_for(kind: str, attempt: int) -> timedelta:
     """Exponential backoff with ±20 % jitter.
 
@@ -60,7 +64,21 @@ def backoff_for(kind: str, attempt: int) -> timedelta:
     """
     _, base, factor = RETRY_POLICY[kind]
     delay = base * (factor**attempt)
-    return timedelta(seconds=delay * random.uniform(0.8, 1.2))
+    return timedelta(seconds=delay * random.uniform(*BACKOFF_JITTER))
+
+
+def longest_policy_wait() -> timedelta:
+    """The furthest any policy can schedule a retry out, jitter included.
+
+    Derived, never guessed: the reconciler treats a wait longer than this as a
+    schedule no code writes. A hand-picked ceiling that a policy later outgrows
+    re-arms every healthy retry of that kind on each sweep.
+    """
+    longest = timedelta(seconds=PARK_DELAY_SECONDS)
+    for attempts, base, factor in RETRY_POLICY.values():
+        furthest = base * factor ** (attempts - 1) * BACKOFF_JITTER[-1]
+        longest = max(longest, timedelta(seconds=furthest))
+    return longest
 
 
 async def claim_call(
