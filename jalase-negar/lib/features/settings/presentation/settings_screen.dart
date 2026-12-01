@@ -1,17 +1,13 @@
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/theme.dart';
-import '../../../app/widgets/ss_toast.dart';
 import '../../../app/widgets/ss_widgets.dart';
 import '../../../core/providers.dart';
 import '../../../core/utils/format.dart';
 import '../../app_lock/presentation/app_lock_settings_card.dart';
 import '../../meetings/application/meeting_providers.dart';
-import '../../meetings/data/meeting.dart'
-    show Meeting, MeetingStatus, kWorkspaceOrg, kWorkspacePrimary;
 import '../../models/presentation/models_screen.dart' show ModelsBody;
 import '../../onboarding/tour_overlay.dart';
 import '../../onboarding/tour_step.dart';
@@ -21,9 +17,11 @@ import '../../recording/application/live_engine_provider.dart';
 import '../../updates/presentation/update_check_card.dart';
 import '../../upload/upload_controller.dart';
 import '../application/connection_controller.dart';
+import '../application/org_access.dart';
 import 'cpu_limit_card.dart';
 import 'meeting_upload_card.dart';
 import '../../../core/platform/api_client.dart';
+import 'org_link_card.dart' show OrgRow, OrgTabBody;
 import 'theme_mode_card.dart';
 
 /// SedaSanj connection screen: pair with a QR code, a config file or pasted
@@ -41,7 +39,7 @@ class SettingsScreen extends ConsumerStatefulWidget {
 /// instead of a hidden tab.
 class _SettingsScreenState extends ConsumerState<SettingsScreen>
     with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(length: 3, vsync: this);
+  late final TabController _tabs = TabController(length: 4, vsync: this);
 
   @override
   void dispose() {
@@ -58,23 +56,33 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     } on Object {
       uri = null;
     }
-    final tab = uri == null
+    final requested = uri?.queryParameters['tab'] == 'org'
+        ? 1
+        : uri == null
         ? null
         : switch (TourStep.fromUri(uri)) {
             TourStep.upload => 0,
-            TourStep.models => 1,
+            TourStep.connection => 1,
+            TourStep.models => 2,
             _ => null,
           };
-    if (tab != null && _tabs.index != tab) _tabs.index = tab;
+    if (requested != null && _tabs.index != requested) {
+      _tabs.index = requested;
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-
-
+    // The recording tab's send switch is about a personal account. In
+    // organization-only mode the organization tab owns the destination switch
+    // ('org' / 'local'), so this card is hidden instead of fighting it.
+    final orgOnly =
+        ref.watch(orgAccessProvider).value?.kind == OrgAccessKind.orgOnly;
     final recording = <Widget>[
-      const _SendTranscriptCard(),
-      const SizedBox(height: 12),
+      if (!orgOnly) ...[
+        const _SendTranscriptCard(),
+        const SizedBox(height: 12),
+      ],
       const _SpeakerNameCard(),
       const SizedBox(height: 12),
       const CpuLimitCard(),
@@ -103,12 +111,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         TabBar(
           controller: _tabs,
           // Four tabs no longer fit equally divided on a narrow phone
-          // (the longest label, "ضبط و ارسال", got clipped); scrolling
-          // gives every label its natural width instead.
+          // (the longest label got clipped); scrolling gives every label its
+          // natural width instead.
           isScrollable: true,
           tabAlignment: TabAlignment.start,
           tabs: const [
-            Tab(text: 'ضبط و ارسال'),
+            Tab(text: 'ضبط جلسات'),
+            Tab(text: 'اتصال به سازمان'),
             Tab(text: 'مدل‌ها'),
             Tab(text: 'نسخه اپ'),
           ],
@@ -116,13 +125,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         Expanded(
           child: TabBarView(
             controller: _tabs,
-            children: [tab(recording), tab(models), tab(app)],
+            children: [
+              tab(recording),
+              const OrgTabBody(),
+              tab(models),
+              tab(app),
+            ],
           ),
         ),
       ],
     );
   }
-
 }
 
 class _Row extends StatelessWidget {
@@ -133,217 +146,7 @@ class _Row extends StatelessWidget {
   final bool ltr;
 
   @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 64,
-            child: Text(label, style: Theme.of(context).textTheme.bodySmall),
-          ),
-          Expanded(
-            child: Text(
-              value,
-              textDirection: ltr ? TextDirection.ltr : null,
-              textAlign: ltr ? TextAlign.left : null,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Links the personal account to a SedaSanj organization and chooses where new
-/// meetings go ("حساب شخصی" or the organization).
-class OrgLinkCard extends ConsumerStatefulWidget {
-  const OrgLinkCard({super.key});
-
-  @override
-  ConsumerState<OrgLinkCard> createState() => OrgLinkCardState();
-}
-
-class OrgLinkCardState extends ConsumerState<OrgLinkCard> {
-  final _code = TextEditingController();
-  bool _busy = false;
-
-  @override
-  void dispose() {
-    _code.dispose();
-    super.dispose();
-  }
-
-  Future<void> _link() async {
-    final code = _code.text.trim();
-    if (code.isEmpty || _busy) return;
-    setState(() => _busy = true);
-    final error = await ref
-        .read(connectionControllerProvider.notifier)
-        .linkOrganization(code);
-    if (!mounted) return;
-    setState(() => _busy = false);
-    if (error == null) {
-      _code.clear();
-      await SsToastHost.show(context, 'به سازمان متصل شد.');
-    } else {
-      await SsToastHost.show(context, error);
-    }
-  }
-
-  Future<void> _import() async {
-    final all = await ref.read(meetingsProvider.future);
-    final candidates = [
-      for (final m in all)
-        if (m.status == MeetingStatus.complete &&
-            m.remoteMeetingId != null &&
-            m.workspace == kWorkspacePrimary)
-          m,
-    ];
-    if (!mounted) return;
-    if (candidates.isEmpty) {
-      await SsToastHost.show(
-        context,
-        'جلسهٔ تمام‌شدهٔ شخصی برای کپی وجود ندارد.',
-      );
-      return;
-    }
-    final chosen = await showDialog<List<String>>(
-      context: context,
-      builder: (context) => _ImportDialog(meetings: candidates),
-    );
-    if (chosen == null || chosen.isEmpty || !mounted) return;
-    setState(() => _busy = true);
-    final message = await ref
-        .read(connectionControllerProvider.notifier)
-        .importMeetings(chosen);
-    if (!mounted) return;
-    setState(() => _busy = false);
-    await SsToastHost.show(context, message);
-  }
-
-  Future<void> _unlink() async {
-    setState(() => _busy = true);
-    await ref.read(connectionControllerProvider.notifier).unlinkOrganization();
-    if (!mounted) return;
-    setState(() => _busy = false);
-    await SsToastHost.show(
-      context,
-      'اتصال به سازمان قطع شد؛ جلسه‌های ارسال‌نشده به حساب شخصی برگشتند.',
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final state = ref.watch(orgLinkProvider).value;
-    final link = state?.link;
-    final controller = ref.read(connectionControllerProvider.notifier);
-    return SsCard(
-      title: 'اتصال به سازمان صداسنج',
-      child: link == null
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'کد اتصال را مدیر سازمان در پنل صداسنج می‌سازد. پس از اتصال '
-                  'می‌توانید جلسه‌ها را به‌جای حساب شخصی به سازمان بفرستید.',
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _code,
-                  textDirection: TextDirection.ltr,
-                  decoration: const InputDecoration(labelText: 'کد اتصال'),
-                  onSubmitted: (_) => _link(),
-                ),
-                const SizedBox(height: 8),
-                FilledButton(
-                  onPressed: _busy ? null : _link,
-                  child: const Text('اتصال به سازمان'),
-                ),
-              ],
-            )
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _Row('سازمان', link.organization),
-                SsSwitchTile(
-                  title: const Text('ارسال جلسه‌های جدید به سازمان'),
-                  subtitle: const Text(
-                    'روشن: از اشتراک سازمان کم می‌شود و مدیر سازمان آن را در '
-                    'پنل می‌بیند. خاموش: در حساب شخصی شما می‌ماند.',
-                  ),
-                  value: state?.workspace == kWorkspaceOrg,
-                  onChanged: (value) => controller.setDefaultWorkspace(
-                    value ? kWorkspaceOrg : kWorkspacePrimary,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                OutlinedButton(
-                  onPressed: _busy ? null : _import,
-                  child: const Text('کپی جلسه‌های شخصی به سازمان'),
-                ),
-                const SizedBox(height: 8),
-                OutlinedButton(
-                  onPressed: _busy ? null : _unlink,
-                  child: const Text('قطع اتصال از سازمان'),
-                ),
-              ],
-            ),
-    );
-  }
-}
-
-class _ImportDialog extends StatefulWidget {
-  const _ImportDialog({required this.meetings});
-
-  final List<Meeting> meetings;
-
-  @override
-  State<_ImportDialog> createState() => _ImportDialogState();
-}
-
-class _ImportDialogState extends State<_ImportDialog> {
-  final _picked = <String>{};
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('کپی جلسه‌ها به سازمان'),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            const Text(
-              'اصل جلسه در حساب شخصی می‌ماند. جلسه‌ای که روی سرور پاک شده کپی نمی‌شود.',
-            ),
-            for (final m in widget.meetings)
-              CheckboxListTile(
-                value: _picked.contains(m.remoteMeetingId),
-                title: Text(m.title),
-                onChanged: (on) => setState(() {
-                  final id = m.remoteMeetingId!;
-                  on == true ? _picked.add(id) : _picked.remove(id);
-                }),
-              ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('انصراف'),
-        ),
-        FilledButton(
-          onPressed: _picked.isEmpty
-              ? null
-              : () => Navigator.pop(context, _picked.toList()),
-          child: const Text('کپی'),
-        ),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => OrgRow(label, value, ltr: ltr);
 }
 
 class _SendTranscriptCard extends ConsumerWidget {
@@ -483,7 +286,6 @@ class PersonalUsageRows extends ConsumerWidget {
   }
 }
 
-
 /// The connection/account-management block that used to be the settings screen's
 /// «حساب» tab. It now lives on the account hub as well, so the same content
 /// appears where signed-in users expect it.
@@ -539,10 +341,10 @@ class AccountConnectionSection extends ConsumerWidget {
                         onPressed: busy
                             ? null
                             : () => Navigator.of(context).push(
-                                  MaterialPageRoute<void>(
-                                    builder: (_) => const DeleteAccountScreen(),
-                                  ),
+                                MaterialPageRoute<void>(
+                                  builder: (_) => const DeleteAccountScreen(),
                                 ),
+                              ),
                         child: Text(
                           'حذف حساب',
                           style: TextStyle(color: SsColors.of(context).danger),
@@ -572,10 +374,6 @@ class AccountConnectionSection extends ConsumerWidget {
                 ),
         ),
         const SizedBox(height: 12),
-        if (connection != null && connection.personal) ...[
-          const OrgLinkCard(),
-          const SizedBox(height: 12),
-        ],
         if (state?.error != null) ...[
           const SizedBox(height: 12),
           SsCard(

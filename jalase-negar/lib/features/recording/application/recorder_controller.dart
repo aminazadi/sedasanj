@@ -505,7 +505,7 @@ class RecorderController extends Notifier<RecorderState> {
           state = state.copyWith(chunkCount: chunk.seq + 1);
         },
       );
-      final sendText = await ref.read(sendTranscriptEnabledProvider.future);
+      var sendText = await ref.read(sendTranscriptEnabledProvider.future);
       // Never let a failed read stop the recording; the own account is the default.
       var workspace = kWorkspacePrimary;
       var accountId = '';
@@ -513,6 +513,11 @@ class RecorderController extends Notifier<RecorderState> {
         final store = await ref.read(connectionStoreProvider.future);
         workspace = await store.defaultWorkspace();
         accountId = (await store.load())?.accountId ?? '';
+        // The recording tab's send switch only exists for a personal account;
+        // in organization-only mode the destination is the organization tab's
+        // switch (org / local), so the per-meeting flag always starts on.
+        final connection = await store.load();
+        if (connection != null && !connection.personal) sendText = true;
       } on Object catch (e) {
         debugPrint('JN-REC: reading the workspace failed: $e');
       }

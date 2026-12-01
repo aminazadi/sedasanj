@@ -277,6 +277,9 @@ void main() {
   });
 
   test('the settings screen exposes the manual check', () {
-    expect(const SettingsScreen(), isA<ConsumerWidget>());
+    // SettingsScreen is a ConsumerStatefulWidget so it can hold the tab
+    // controller; the card that actually offers the check is a ConsumerWidget.
+    expect(const SettingsScreen(), isA<ConsumerStatefulWidget>());
+    expect(const UpdateCheckCard(), isA<ConsumerWidget>());
   });
 }

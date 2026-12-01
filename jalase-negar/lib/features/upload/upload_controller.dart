@@ -131,15 +131,17 @@ class UploadController extends Notifier<UploadState> {
     final repo = await ref.read(meetingRepositoryProvider.future);
     await _closeAbandonedRecordings(repo);
     state = UploadState(running: true, connected: true, tick: state.tick);
-    var outcome = await _runQueue(
-      repo,
-      ApiClient(serverUrl: connection.serverUrl, token: token),
-      kWorkspacePrimary,
-      connection.accountId,
-    );
+    final api = ApiClient(serverUrl: connection.serverUrl, token: token);
+    // Organization-only mode: the primary key is the organization's device
+    // key, so its meetings go out through it — there is no personal queue.
+    // Meetings kept as 'local' (switch off) are never picked by either queue.
+    final orgOnly = !connection.personal;
+    var outcome = orgOnly
+        ? await _runQueue(repo, api, kWorkspaceOrg, connection.accountId)
+        : await _runQueue(repo, api, kWorkspacePrimary, connection.accountId);
     // A personal account may also be linked to an organization; the meetings
     // chosen for it go out with the organization's own key.
-    final orgToken = await connectionStore.orgToken();
+    final orgToken = orgOnly ? null : await connectionStore.orgToken();
     var orgNeedsReconnect = false;
     if (orgToken != null && await connectionStore.loadOrg() != null) {
       final orgOutcome = await _runQueue(

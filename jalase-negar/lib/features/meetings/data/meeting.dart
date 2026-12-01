@@ -10,6 +10,10 @@ const String kBuiltinOutputType = 'minutes';
 /// The SedaSanj organization linked to a personal account.
 const String kWorkspaceOrg = 'org';
 
+/// An organization-only device with the send switch off: the meeting stays on
+/// the phone and no queue ever uploads it.
+const String kWorkspaceLocal = 'local';
+
 enum MeetingStatus {
   recording,
   recorded,

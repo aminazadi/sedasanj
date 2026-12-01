@@ -245,7 +245,7 @@ class _SignedInAccount extends ConsumerWidget {
             icon: Icons.apartment_outlined,
             title: 'اتصال به سازمان',
             subtitle: 'ارسال جلسه‌ها به فضای کار سازمان.',
-            onTap: () => context.go('/settings'),
+            onTap: () => context.go('/settings?tab=org'),
           ),
           _Tile(
             icon: Icons.help_outline,

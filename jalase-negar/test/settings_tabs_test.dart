@@ -5,6 +5,7 @@ import 'package:jalase_negar/app/theme.dart';
 import 'package:jalase_negar/core/models/model_catalog.dart';
 import 'package:jalase_negar/features/models/application/models_controller.dart';
 import 'package:jalase_negar/features/settings/application/connection_controller.dart';
+import 'package:jalase_negar/features/settings/application/org_access.dart';
 import 'package:jalase_negar/features/settings/presentation/settings_screen.dart';
 
 class _Disconnected extends ConnectionController {
@@ -24,12 +25,17 @@ class _ReadyModels extends ModelsController {
 }
 
 void main() {
-  testWidgets('settings are split into account, recording, models and app '
+  testWidgets('settings are split into recording, organization, models and app '
       'tabs', (tester) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           connectionControllerProvider.overrideWith(_Disconnected.new),
+          // A disconnected device: the organization tab offers its ways in.
+          orgAccessProvider.overrideWith(
+            (ref) async =>
+                const OrgAccess(kind: OrgAccessKind.none, sendToOrg: false),
+          ),
           modelsControllerProvider.overrideWith(_ReadyModels.new),
         ],
         child: MaterialApp(
@@ -43,11 +49,17 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    for (final label in ['ضبط و ارسال', 'مدل‌ها', 'نسخه اپ']) {
+    for (final label in ['ضبط جلسات', 'اتصال به سازمان', 'مدل‌ها', 'نسخه اپ']) {
       expect(find.widgetWithText(Tab, label), findsOneWidget);
     }
     // The account tab moved to the account hub; settings no longer carries it.
     expect(find.text('وضعیت اتصال'), findsNothing);
+
+    // A disconnected device still sees the organization tab, offering the
+    // pairing-code ways in rather than an empty panel.
+    await tester.tap(find.widgetWithText(Tab, 'اتصال به سازمان'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('کد اتصال'), findsWidgets);
 
     await tester.tap(find.widgetWithText(Tab, 'مدل‌ها'));
     await tester.pumpAndSettle();

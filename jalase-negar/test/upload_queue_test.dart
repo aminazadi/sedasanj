@@ -232,6 +232,7 @@ void main() {
     String outputTypeCode = kBuiltinOutputType,
     Map<String, String> outputTypeInputValues = const {},
     String accountId = '',
+    String workspace = kWorkspacePrimary,
   }) => Meeting(
     id: 'm1',
     title: 'جلسه',
@@ -247,6 +248,7 @@ void main() {
     outputTypeCode: outputTypeCode,
     outputTypeInputValues: outputTypeInputValues,
     accountId: accountId,
+    workspace: workspace,
   );
 
   const lines = [

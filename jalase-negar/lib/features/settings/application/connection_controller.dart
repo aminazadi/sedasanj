@@ -8,10 +8,13 @@ import 'package:package_info_plus/package_info_plus.dart';
 import '../../../core/db/document_cache.dart';
 import '../../../core/platform/api_client.dart';
 import '../../../core/platform/connection_store.dart';
+import '../../../core/platform/distribution.dart';
 import '../../../core/platform/platform_config.dart';
 import '../../../core/providers.dart';
 import '../../meetings/application/meeting_providers.dart';
 import '../../meetings/data/meeting.dart';
+import '../../people/application/people_providers.dart';
+import '../../people/data/people_repository.dart';
 import '../../plans/data/billing_models.dart';
 import '../../plans/store_purchase_store.dart';
 import '../../recording/application/live_engine_provider.dart';
@@ -83,6 +86,8 @@ class ConnectionController extends AsyncNotifier<ConnectionState> {
       );
       final store = await ref.read(connectionStoreProvider.future);
       await store.save(connection, paired.token);
+      // An organization-only connection starts with its send switch on.
+      if (!connection.personal) await store.setDefaultWorkspace(kWorkspaceOrg);
       state = AsyncData(ConnectionState(connection: connection));
       // Auto-send: as soon as SedaSanj is connected, everything waiting goes
       // out (when the settings switch is on).
@@ -119,6 +124,54 @@ class ConnectionController extends AsyncNotifier<ConnectionState> {
     }
   }
 
+  /// Connects this device to an organization with its pairing code, without a
+  /// personal account. Returns a Persian error, or null on success.
+  Future<String?> connectOrganizationOnly({
+    required String pairingCode,
+    String? serverUrl,
+  }) async {
+    final url = serverUrl ?? kDefaultServerUrl;
+    try {
+      final paired = await ApiClient(serverUrl: url).pair(
+        pairingCode: pairingCode.trim(),
+        deviceLabel: _deviceLabel(),
+        appVersion: await ref.read(appVersionProvider.future),
+        platform: _serverPlatform(),
+      );
+      final info = await ApiClient(
+        serverUrl: url,
+        token: paired.token,
+      ).validate();
+      final connection = PlatformConnection(
+        serverUrl: url,
+        userName: info.userName.isEmpty ? paired.userName : info.userName,
+        tenantName: info.tenantName.isEmpty
+            ? paired.tenantName
+            : info.tenantName,
+        tokenPrefix: paired.tokenPrefix,
+        accountId: info.tenantId,
+      );
+      final store = await ref.read(connectionStoreProvider.future);
+      await store.save(connection, paired.token);
+      // The switch of the organization tab starts on: new meetings go out.
+      await store.setDefaultWorkspace(kWorkspaceOrg);
+      state = AsyncData(ConnectionState(connection: connection));
+      if (await ref.read(sendTranscriptEnabledProvider.future)) {
+        final repo = await ref.read(meetingRepositoryProvider.future);
+        await repo.enableSendForUnsent(accountId: connection.accountId);
+        ref.invalidate(meetingsProvider);
+      }
+      ref.invalidate(orgLinkProvider);
+      ref.read(uploadQueueProvider.notifier).kick();
+      return null;
+    } on ApiException catch (e) {
+      return e.message;
+    } on Object catch (e, st) {
+      debugPrint('JN-CONNECT: organization-only connect failed: $e\n$st');
+      return 'ذخیرهٔ اتصال روی این دستگاه ناموفق بود؛ برنامه را ببندید و دوباره باز کنید، سپس دوباره امتحان کنید.';
+    }
+  }
+
   /// Stores the device token of a phone-number (personal) sign-in. The upload
   /// queue then sends meetings with it exactly like a paired organization.
   Future<void> savePersonal({
@@ -136,6 +189,21 @@ class ConnectionController extends AsyncNotifier<ConnectionState> {
     final store = await ref.read(connectionStoreProvider.future);
     final previous = await store.load();
     final hadAccount = (previous?.accountId ?? '').isNotEmpty;
+    // Signing in after an organization-only connection keeps that organization:
+    // its device key moves to the linked-org slot and its meetings follow the
+    // new personal account id, so the organization queue still sends them.
+    if (previous != null && !previous.personal) {
+      await store.promotePairedOrgToLink(
+        organization: previous.tenantName,
+        userName: previous.userName,
+      );
+      final repo = await ref.read(meetingRepositoryProvider.future);
+      await repo.reassignAccountId(
+        from: previous.accountId,
+        to: connection.accountId,
+      );
+      await repo.moveUnsentToWorkspace(kWorkspaceOrg);
+    }
     await store.save(connection, login.token);
     state = AsyncData(ConnectionState(connection: connection));
     final repo = await ref.read(meetingRepositoryProvider.future);
@@ -166,6 +234,25 @@ class ConnectionController extends AsyncNotifier<ConnectionState> {
     }
     final repo = await ref.read(meetingRepositoryProvider.future);
     return (await repo.meetingsOfOtherAccounts(accountId)).length;
+  }
+
+  /// Whether this device is currently connected only to an organization. The
+  /// people list is then keyed by the organization's account, and signing in
+  /// with a phone number re-keys it, which clears the local people and their
+  /// voiceprints (see [PeopleRepository.bindToAccount]).
+  Future<bool> hasOrganizationOnlyConnection() async {
+    final store = await ref.read(connectionStoreProvider.future);
+    final connection = await store.load();
+    final orgLink = await store.loadOrg();
+    return connection != null && !connection.personal && orgLink == null;
+  }
+
+  /// How many people (and their voiceprints) on this phone belong to the
+  /// organization-only connection and would be cleared by signing in.
+  Future<int> organizationOnlyPeopleCount() async {
+    if (!await hasOrganizationOnlyConnection()) return 0;
+    final repo = await ref.read(peopleRepositoryProvider.future);
+    return (await repo.people()).length;
   }
 
   /// Removes the previous account's meetings, their audio and channel files
@@ -284,13 +371,18 @@ class ConnectionController extends AsyncNotifier<ConnectionState> {
 
   /// Revokes the organization key (best effort) and forgets it on this device.
   /// Meetings already sent stay in the organization; unsent ones go back to
-  /// the own account.
+  /// the own account (or stay on the phone when there is no personal account).
   Future<void> unlinkOrganization() async {
     final store = await ref.read(connectionStoreProvider.future);
     final link = await store.loadOrg();
     final connection = state.value?.connection;
     final token = await store.token();
-    if (link != null && connection != null && token != null) {
+    // An organization connected as a plain device pairing has no link row on
+    // the server; calling unlink/import with its sentinel id would 404/422.
+    if (link != null &&
+        !ConnectionStore.isDeviceLink(link) &&
+        connection != null &&
+        token != null) {
       try {
         await ApiClient(
           serverUrl: connection.serverUrl,
@@ -301,7 +393,13 @@ class ConnectionController extends AsyncNotifier<ConnectionState> {
       }
     }
     final repo = await ref.read(meetingRepositoryProvider.future);
-    await repo.moveUnsentToWorkspace(kWorkspacePrimary);
+    // Without a personal account there is nowhere to send: keep the meetings
+    // on the phone instead of queueing them for a key that is gone.
+    final personal = connection?.personal ?? false;
+    await repo.moveUnsentToWorkspace(
+      personal ? kWorkspacePrimary : kWorkspaceLocal,
+      from: kWorkspaceOrg,
+    );
     await store.clearOrg();
     ref.invalidate(orgLinkProvider);
     ref.invalidate(meetingsProvider);
@@ -311,6 +409,23 @@ class ConnectionController extends AsyncNotifier<ConnectionState> {
     final store = await ref.read(connectionStoreProvider.future);
     await store.setDefaultWorkspace(workspace);
     ref.invalidate(orgLinkProvider);
+  }
+
+  /// The organization tab's switch in organization-only mode: on sends new
+  /// meetings to the organization, off keeps them on the phone ('local').
+  /// Meetings that were never sent follow the switch either way, so turning it
+  /// on delivers the backlog and turning it off stops it.
+  Future<void> setOrgOnlySendEnabled(bool enabled) async {
+    final store = await ref.read(connectionStoreProvider.future);
+    await store.setDefaultWorkspace(enabled ? kWorkspaceOrg : kWorkspaceLocal);
+    final repo = await ref.read(meetingRepositoryProvider.future);
+    await repo.moveUnsentToWorkspace(
+      enabled ? kWorkspaceOrg : kWorkspaceLocal,
+      from: enabled ? kWorkspaceLocal : kWorkspaceOrg,
+    );
+    ref.invalidate(orgLinkProvider);
+    ref.invalidate(meetingsProvider);
+    if (enabled) ref.read(uploadQueueProvider.notifier).kick();
   }
 
   /// The stand-alone sign-in knows every desktop platform (the pairing API does not).
@@ -453,6 +568,13 @@ final orgClientProvider = FutureProvider.autoDispose<ApiClient>((ref) async {
     connectionControllerProvider.future,
   )).connection;
   final store = await ref.watch(connectionStoreProvider.future);
+  // Organization-only mode: the primary token *is* the organization's key.
+  if (connection != null && !connection.personal) {
+    final token = await store.token();
+    if (token != null) {
+      return ApiClient(serverUrl: connection.serverUrl, token: token);
+    }
+  }
   final token = await store.orgToken();
   final link = await store.loadOrg();
   if (connection == null || token == null || link == null) {

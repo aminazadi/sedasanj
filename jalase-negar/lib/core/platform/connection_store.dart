@@ -34,6 +34,11 @@ class OrgLink {
   final String userName;
 }
 
+/// The link id of an organization that was connected without a personal
+/// account and later moved into the linked-org slot. The server has no
+/// `JalaseAccountLink` row for it, so unlink/import must never be called.
+const String kDeviceOrgLinkId = 'device';
+
 /// Persists the SedaSanj connection: metadata in the app DB, the token only
 /// in the platform secure storage (Keystore / Keychain).
 class ConnectionStore {
@@ -131,13 +136,49 @@ class ConnectionStore {
     );
   }
 
-  /// Workspace new meetings are sent to: [kWorkspaceOrg] only while an
-  /// organization is linked, otherwise always the own account.
+  /// True when an organization is reachable: either linked to a personal
+  /// account, or the whole connection is an organization's device key.
+  Future<bool> orgAvailable() async {
+    if (await _db.getSetting(_kOrgLinkId) != null) return true;
+    return await _db.getSetting(_kPersonal) == '0' &&
+        await _db.getSetting(_kServerUrl) != null;
+  }
+
+  /// Moves the organization device key of an organization-only connection into
+  /// the linked-org slot, so signing in with a phone number later keeps the
+  /// organization. The personal token is written over [_kTokenKey] afterwards.
+  Future<void> promotePairedOrgToLink({
+    required String organization,
+    required String userName,
+  }) async {
+    final token = await _secure.read(key: _kTokenKey);
+    if (token != null) {
+      await _secure.write(key: _kOrgTokenKey, value: token);
+    }
+    await _db.setSetting(_kOrgLinkId, kDeviceOrgLinkId);
+    await _db.setSetting(_kOrgName, organization);
+    await _db.setSetting(_kOrgUser, userName);
+    await _db.setSetting(_kWorkspaceDefault, 'org');
+  }
+
+  /// A linked organization that was connected as a plain device pairing; the
+  /// server has no link row, so server-side unlink/import must be skipped.
+  static bool isDeviceLink(OrgLink? link) => link?.linkId == kDeviceOrgLinkId;
+
+  /// Workspace new meetings are sent to:
+  /// - personal account with a linked organization: 'org' when chosen, else 'primary';
+  /// - organization-only connection: 'org' when the switch is on, else 'local'
+  ///   (the meeting stays on the phone and is never uploaded);
+  /// - no connection: always the own account.
   Future<String> defaultWorkspace() async {
-    if (await _db.getSetting(_kOrgLinkId) == null) return 'primary';
-    return await _db.getSetting(_kWorkspaceDefault) == 'org'
-        ? 'org'
-        : 'primary';
+    final linked = await _db.getSetting(_kOrgLinkId) != null;
+    final personal = await _db.getSetting(_kPersonal) != '0';
+    final setting = await _db.getSetting(_kWorkspaceDefault);
+    if (linked) return setting == 'org' ? 'org' : 'primary';
+    if (!personal && await _db.getSetting(_kServerUrl) != null) {
+      return setting == 'local' ? 'local' : 'org';
+    }
+    return 'primary';
   }
 
   Future<void> setDefaultWorkspace(String workspace) =>
@@ -155,6 +196,9 @@ class ConnectionStore {
   }
 
   Future<void> clear() async {
+    // The primary token may be an organization's device key (organization-only
+    // mode); removing the connection must not leave it behind in the keychain.
+    // [clearOrg] also drops the workspace setting.
     await clearOrg();
     await _deleteSecret(_kTokenKey);
     await _deleteSecret(_kPushBinding);

@@ -123,6 +123,35 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   Future<void> _complete({String? displayName}) async {
     final controller = ref.read(connectionControllerProvider.notifier);
+    // Signing in on an organization-only device re-keys the people list to the
+    // new personal account, which clears the people and voiceprints enrolled
+    // under the organization. Ask first, and stop the sign-in on a no.
+    final people = await controller.organizationOnlyPeopleCount();
+    if (people > 0) {
+      if (!mounted) return;
+      final proceed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('افراد این دستگاه'),
+          content: Text(
+            '$people نفر (با اثر انگشت صدایشان) برای سازمان این دستگاه ثبت '
+            'شده‌اند. با ورود به حساب شخصی، این فهرست روی گوشی پاک می‌شود؛ '
+            'نسخهٔ سازمانی در سرور می‌ماند. ادامه می‌دهید؟',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('انصراف'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('ادامه'),
+            ),
+          ],
+        ),
+      );
+      if (proceed != true) return;
+    }
     final version = await ref.read(appVersionProvider.future);
     final login = await _api.completeLogin(
       verifiedToken: _verified!,

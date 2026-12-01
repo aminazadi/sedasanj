@@ -65,22 +65,24 @@ enum TourStep {
     panelAtTop: true,
   ),
   connection(
-    '/account',
+    '/settings',
     Icons.qr_code_scanner,
-    'به پنل صداسنج وصل شوید',
-    'راهنمای اتصال به صداسنج:\n'
+    'به سازمان صداسنج وصل شوید',
+    'راهنمای اتصال به سازمان:\n'
         '۱. در پنل صداسنج وارد «تنظیمات حساب ← اتصال‌ها» شوید.\n'
-        '۲. بخش «اتصال اپ جلسه‌نگار» را باز کنید تا QR نمایش داده شود.\n'
-        '۳. در همین صفحه QR را اسکن کنید یا فایل یا متن تنظیمات اتصال را '
-        'وارد کنید.\n'
-        '۴. وضعیت بالای کارت باید «متصل» شود.\n'
-        'ضبط و رونویسی روی گوشی بدون اتصال هم کار می‌کند.',
+        '۲. بخش «اتصال اپ جلسه‌نگار» را باز کنید تا QR یا کد اتصال را بگیرید.\n'
+        '۳. در تب «اتصال به سازمان» همین صفحه، QR را اسکن کنید، فایل کانفیگ '
+        'را انتخاب کنید یا کد را وارد کنید.\n'
+        '۴. وضعیت کارت باید «متصل» شود و سوییچ «ارسال جلسه‌ها به سازمان» '
+        'روشن باشد.\n'
+        'بدون حساب شخصی هم می‌توانید فقط به سازمان وصل شوید. ضبط و رونویسی '
+        'روی گوشی بدون اتصال هم کار می‌کند.',
   ),
   upload(
     '/settings',
     Icons.cloud_upload_outlined,
     'ارسال و ساخت صورت‌جلسه',
-    'پس از اتصال، در تب «ضبط و ارسال» همین صفحه، سوییچ «ارسال جلسه» را '
+    'پس از اتصال، در تب «ضبط جلسات» همین صفحه، سوییچ «ارسال جلسه» را '
         'برای ضبط‌های بعدی تنظیم کنید. در جلسه‌های دارای متن، صدا برای '
         'پخش و متن برای ساخت صورت‌جلسه ارسال می‌شود. پیشرفت ارسال را در '
         'فهرست جلسه‌ها و صورت‌جلسه را در پنل صداسنج ببینید.',
@@ -121,7 +123,8 @@ enum TourStep {
   /// The router consults this before applying redirects that assume an
   /// ordinary visit — the tour deliberately lands a signed-out first-run user
   /// on screens such as `/account` just to explain them.
-  static bool isTourLocation(Uri uri) => uri.queryParameters.containsKey('tour');
+  static bool isTourLocation(Uri uri) =>
+      uri.queryParameters.containsKey('tour');
 
   String location({bool fromSettings = false}) => Uri(
     path: path,

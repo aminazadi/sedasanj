@@ -358,7 +358,13 @@ class _MeetingMenu extends ConsumerWidget {
         content: Text(
           '«${displayMeetingTitle(meeting.title)}» به همراه فایل صوتی، متن و '
           'صورت‌جلسه از این گوشی حذف شود؟'
-          '${meeting.workspace == kWorkspacePrimary ? ' نسخهٔ سرور هم حذف می‌شود.' : ' نسخهٔ سازمان در پنل می‌ماند.'}',
+          // A 'local' meeting never reached any server, so there is no copy to
+          // speak of; the organization's copy (if any) stays in its panel.
+          '${switch (meeting.workspace) {
+            kWorkspacePrimary => ' نسخهٔ سرور هم حذف می‌شود.',
+            kWorkspaceLocal => ' این جلسه ارسال نشده بود.',
+            _ => ' نسخهٔ سازمان در پنل می‌ماند.',
+          }}',
         ),
         actions: [
           TextButton(

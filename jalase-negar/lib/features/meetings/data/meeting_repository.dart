@@ -336,14 +336,27 @@ class MeetingRepository implements UploadStore, TranscriptStore {
 
   /// Moves meetings that are not fully sent yet to [workspace] (used when the
   /// organization link is removed, so nothing is left waiting for a key that is gone).
-  Future<void> moveUnsentToWorkspace(String workspace) => _db.db.update(
-    'meetings',
-    {'workspace': workspace},
-    where:
-        "status IN ('recording', 'recorded', 'transcribed') "
-        'AND remote_meeting_id IS NULL AND workspace != ?',
-    whereArgs: [workspace],
-  );
+  /// [from] limits the move to one previous workspace.
+  Future<void> moveUnsentToWorkspace(String workspace, {String? from}) =>
+      _db.db.update(
+        'meetings',
+        {'workspace': workspace},
+        where:
+            "status IN ('recording', 'recorded', 'transcribed') "
+            'AND remote_meeting_id IS NULL AND workspace != ?'
+            '${from == null ? '' : ' AND workspace = ?'}',
+        whereArgs: [workspace, if (from != null) from],
+      );
+
+  /// Re-tags the meetings of one connection with the account that signs in
+  /// after it (organization-only mode → personal account).
+  Future<int> reassignAccountId({required String from, required String to}) =>
+      _db.db.update(
+        'meetings',
+        {'account_id': to},
+        where: 'account_id = ?',
+        whereArgs: [from],
+      );
 
   /// Recordings whose people still have to be identified (also those a
   /// closed app left mid-analysis).
