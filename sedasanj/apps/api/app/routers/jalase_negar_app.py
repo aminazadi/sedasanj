@@ -3,21 +3,15 @@
 from __future__ import annotations
 
 import logging
-import os
-import tempfile
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Annotated, Literal, cast
-from urllib.parse import quote
 from uuid import UUID
 
-import httpx
 from fastapi import APIRouter, File, Form, Header, Query, Request, Response, UploadFile, status
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import get_settings, normalize_api_key
 from app.db import control_session_scope, session_scope
 from app.deps import MeetingsKeyDep, PublicSession, client_ip
 from app.errors import ApiError
@@ -49,6 +43,7 @@ from app.security import hash_refresh_token
 from app.services import (
     audit,
     commerce,
+    diarization_proxy,
     document_docx,
     document_pdf,
     entitlements,
@@ -480,65 +475,8 @@ async def delete_my_meeting(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-def _aiservice_diarization_credentials() -> tuple[str, str]:
-    """Base URL and bearer key of the self-hosted diarization service."""
-    settings = get_settings()
-    base = (settings.voicesanj_base_url or "").rstrip("/")
-    key = normalize_api_key(settings.voicesanj_api_key)
-    if not base or not key:
-        raise ApiError(
-            "meeting_diarization_failed",
-            "سرویس تشخیص گوینده روی سرور تنظیم نشده است؛ با پشتیبانی تماس بگیرید.",
-            retryable=False,
-        )
-    return base, key
-
-
-def _diarization_status_path(meeting_id: UUID, task_id: str) -> str:
-    return f"/v1/jalase-negar/meetings/{meeting_id}/diarize/{task_id}"
-
-
-async def _post_diarization_audio(
-    *,
-    meeting_id: UUID,
-    path: Path,
-    filename: str,
-    num_speakers: int | None,
-    base: str,
-    key: str,
-) -> dict[str, object]:
-    """Upload one WAV to aiservice and return the accepted task payload."""
-    url = f"{base}{get_settings().aiservice_diarization_path}"
-    headers = {"Authorization": f"Bearer {key}", "User-Agent": "sedasanj-platform"}
-    data: dict[str, str] = {}
-    if num_speakers is not None:
-        data["num_speakers"] = str(num_speakers)
-    try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(60.0, read=300.0)) as client:
-            with path.open("rb") as handle:
-                files = {"file": (filename, handle, "audio/wav")}
-                response = await client.post(url, headers=headers, files=files, data=data)
-    except httpx.HTTPError as exc:
-        raise ApiError(
-            "meeting_diarization_failed",
-            "ارتباط با سرویس تشخیص گوینده برقرار نشد؛ کمی بعد دوباره تلاش کنید.",
-        ) from exc
-    if response.status_code not in (200, 201, 202):
-        raise ApiError(
-            "meeting_diarization_failed",
-            f"تشخیص گوینده روی سرور انجام نشد (HTTP {response.status_code}).",
-        )
-    try:
-        payload = response.json()
-    except ValueError:
-        payload = {"status": "accepted"}
-    if not isinstance(payload, dict):
-        payload = {"status": "accepted"}
-    task_id = payload.get("task_id")
-    if isinstance(task_id, str) and task_id:
-        payload["status_url"] = _diarization_status_path(meeting_id, task_id)
-    payload.setdefault("meeting_id", str(meeting_id))
-    return cast(dict[str, object], payload)
+def _diarization_status_prefix(meeting_id: UUID) -> str:
+    return f"/v1/jalase-negar/meetings/{meeting_id}/diarize"
 
 
 @router.post("/meetings/{meeting_id}/diarize", status_code=status.HTTP_202_ACCEPTED)
@@ -549,18 +487,16 @@ async def diarize_my_meeting(
 ) -> dict[str, object]:
     """Send a personal meeting's audio to the free server-side diarizer (aiservice)."""
     tenant_id, user_id = await _personal(principal)
-    base, key = _aiservice_diarization_credentials()
     async with session_scope(tenant_id) as session:
         await _owned_meeting(session, tenant_id, user_id, meeting_id)
 
     async with assembled_meeting_audio_file(tenant_id, meeting_id) as (path, filename):
-        return await _post_diarization_audio(
+        return await diarization_proxy.post_audio(
             meeting_id=meeting_id,
             path=path,
             filename=filename,
             num_speakers=num_speakers,
-            base=base,
-            key=key,
+            status_prefix=_diarization_status_prefix(meeting_id),
         )
 
 
@@ -573,46 +509,17 @@ async def diarize_my_meeting_audio(
 ) -> dict[str, object]:
     """Diarize a WAV the app already has, before its chunks finish uploading."""
     tenant_id, user_id = await _personal(principal)
-    base, key = _aiservice_diarization_credentials()
     async with session_scope(tenant_id) as session:
         await _owned_meeting(session, tenant_id, user_id, meeting_id)
 
-    descriptor, temp_name = tempfile.mkstemp(prefix=f"diarize-{meeting_id}-", suffix=".wav")
-    path = Path(temp_name)
-    try:
-        with os.fdopen(descriptor, "wb") as handle:
-            while block := await file.read(1024 * 1024):
-                handle.write(block)
-        return await _post_diarization_audio(
+    async with diarization_proxy.spooled_upload(file, prefix=f"diarize-{meeting_id}-") as path:
+        return await diarization_proxy.post_audio(
             meeting_id=meeting_id,
             path=path,
             filename=diarization_upload_name(meeting_id),
             num_speakers=num_speakers,
-            base=base,
-            key=key,
+            status_prefix=_diarization_status_prefix(meeting_id),
         )
-    finally:
-        path.unlink(missing_ok=True)
-        await file.close()
-
-
-async def _aiservice_json(url: str, key: str) -> tuple[int, dict[str, object]]:
-    """GET a JSON object from aiservice, keeping its status for the caller."""
-    headers = {"Authorization": f"Bearer {key}", "User-Agent": "sedasanj-platform"}
-    try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, read=60.0)) as client:
-            response = await client.get(url, headers=headers)
-    except httpx.HTTPError as exc:
-        raise ApiError(
-            "meeting_diarization_failed",
-            "ارتباط با سرویس تشخیص گوینده برقرار نشد؛ کمی بعد دوباره تلاش کنید.",
-        ) from exc
-    try:
-        payload = response.json()
-    except ValueError:
-        payload = {}
-    body = cast(dict[str, object], payload) if isinstance(payload, dict) else {}
-    return response.status_code, body
 
 
 @router.get("/meetings/{meeting_id}/diarize/{task_id}")
@@ -625,32 +532,11 @@ async def diarize_my_meeting_task(
     tenant_id, user_id = await _personal(principal)
     async with session_scope(tenant_id) as session:
         await _owned_meeting(session, tenant_id, user_id, meeting_id)
-    base, key = _aiservice_diarization_credentials()
-    safe_task_id = quote(task_id, safe="")
-    status_code, payload = await _aiservice_json(f"{base}/v1/tasks/{safe_task_id}", key)
-    if status_code == 404:
-        raise ApiError(
-            "meeting_diarization_failed",
-            "وظیفهٔ تشخیص گوینده پیدا نشد؛ جلسه را دوباره به سرور بفرستید.",
-            retryable=False,
-        )
-    if status_code != 200:
-        raise ApiError(
-            "meeting_diarization_failed",
-            f"وضعیت تشخیص گوینده خوانده نشد (HTTP {status_code}).",
-        )
-    if payload.get("filename") not in (None, diarization_upload_name(meeting_id)):
-        raise ApiError(
-            "meeting_diarization_failed",
-            "این وظیفهٔ تشخیص گوینده به این جلسه تعلق ندارد.",
-            retryable=False,
-        )
-    if payload.get("status") in {"succeeded", "partially_succeeded"}:
-        result_status, result = await _aiservice_json(f"{base}/v1/tasks/{safe_task_id}/result", key)
-        if result_status == 200 and isinstance(result.get("segments"), list):
-            payload["segments"] = result["segments"]
-    payload["status_url"] = _diarization_status_path(meeting_id, task_id)
-    return payload
+    return await diarization_proxy.task_payload(
+        meeting_id=meeting_id,
+        task_id=task_id,
+        status_prefix=_diarization_status_prefix(meeting_id),
+    )
 
 
 def _minutes_state(meeting: Meeting) -> dict[str, object]:

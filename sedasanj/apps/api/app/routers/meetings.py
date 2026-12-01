@@ -85,6 +85,7 @@ from app.security import generate_api_key, hash_api_key
 from app.services import (
     audit,
     billing,
+    diarization_proxy,
     document_pdf,
     entitlements,
     jalase_accounts,
@@ -100,6 +101,7 @@ from app.services import (
 from app.services.api_scopes import MOBILE_KEY_SCOPES
 from app.services.audio_lifecycle import has_audio_reference, retire_audio
 from app.services.call_export import to_jalali
+from app.services.meeting_audio import diarization_upload_name
 from app.services.meeting_scope import (
     apply_meeting_scope,
     sees_all,
@@ -718,6 +720,48 @@ async def meeting_status(meeting_id: UUID, principal: MeetingActorDep) -> Meetin
             progress_detail=meeting.progress_detail,
             error_code=meeting.error_code,
         )
+
+
+def _org_diarization_prefix(meeting_id: UUID) -> str:
+    return f"/v1/meetings/{meeting_id}/diarize"
+
+
+@router.post("/{meeting_id}/diarize/audio", status_code=status.HTTP_202_ACCEPTED)
+async def diarize_org_meeting_audio(
+    meeting_id: UUID,
+    principal: MeetingsKeyDep,
+    file: Annotated[UploadFile, File(description="Whole-meeting WAV recorded on the device.")],
+    num_speakers: Annotated[int | None, Form(ge=1, le=10)] = None,
+) -> dict[str, object]:
+    """Diarize an organization meeting's WAV before its chunks finish uploading."""
+    assert principal.tenant_id is not None
+    async with session_scope(principal.tenant_id) as session:
+        await _visible_meeting(session, meeting_id, principal)
+    async with diarization_proxy.spooled_upload(file, prefix=f"diarize-{meeting_id}-") as path:
+        return await diarization_proxy.post_audio(
+            meeting_id=meeting_id,
+            path=path,
+            filename=diarization_upload_name(meeting_id),
+            num_speakers=num_speakers,
+            status_prefix=_org_diarization_prefix(meeting_id),
+        )
+
+
+@router.get("/{meeting_id}/diarize/{task_id}")
+async def diarize_org_meeting_task(
+    meeting_id: UUID,
+    task_id: str,
+    principal: MeetingsKeyDep,
+) -> dict[str, object]:
+    """Poll an organization meeting's diarization task."""
+    assert principal.tenant_id is not None
+    async with session_scope(principal.tenant_id) as session:
+        await _visible_meeting(session, meeting_id, principal)
+    return await diarization_proxy.task_payload(
+        meeting_id=meeting_id,
+        task_id=task_id,
+        status_prefix=_org_diarization_prefix(meeting_id),
+    )
 
 
 @router.post(

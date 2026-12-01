@@ -54,6 +54,20 @@ Object? _decodeBody(String body) {
   }
 }
 
+/// Platform route that accepts a device-recorded WAV for diarization.
+///
+/// Personal meetings use the stand-alone app routes; organization meetings
+/// live in the organization tenant and use the meetings module routes.
+Uri serverDiarizationEndpoint({
+  required String serverUrl,
+  required String meetingId,
+  required bool organization,
+}) {
+  final base = serverUrl.replaceFirst(RegExp(r'/+$'), '');
+  final prefix = organization ? '/v1/meetings' : '/v1/jalase-negar/meetings';
+  return Uri.parse('$base$prefix/$meetingId/diarize/audio');
+}
+
 /// A diarizer that prefers a server-side result and falls back to an
 /// on-device [UtteranceDiarizer] when the server is unavailable or returns
 /// no turns.

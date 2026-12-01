@@ -224,6 +224,16 @@ GET  /v1/jalase-negar/meetings/{meeting_id}/diarize/{task_id}
   → {status, segments: [...], status_url}
 ```
 
+**جلسه‌های سازمانی** همان قرارداد را زیر ماژول جلسه‌ها دارند و با کلید سازمان احراز می‌شوند:
+
+```
+POST /v1/meetings/{meeting_id}/diarize/audio
+GET  /v1/meetings/{meeting_id}/diarize/{task_id}
+```
+
+اپ بر اساس `workspace` جلسه یکی از دو مسیر را انتخاب می‌کند؛ توکن سازمان از
+`ConnectionStore.orgToken()` می‌آید (در حالت فقط‌سازمانی، توکن اصلی همان کلید سازمان است).
+
 **Billing:** این endpoint‌ها در `jalase_billing` / `usage` / `token_grants` حساب **نمی‌شوند** (free). باید در router با flag free mark شوند (⚠ نیاز به تأیید: آیا platform یک decorator/flag برای free endpoints دارد؟).
 
 ### ۸.۳ app (Flutter)

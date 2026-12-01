@@ -382,19 +382,23 @@ class MeetingActions {
             .read(uploadQueueProvider.notifier)
             .ensureRemoteMeeting(meeting.id);
     if (remoteId == null) return const [];
-    if (meeting.workspace != kWorkspacePrimary) return const [];
     final audio = File(meeting.audioPath);
     if (!await audio.exists()) return const [];
     final connectionStore = await ref.read(connectionStoreProvider.future);
     final connection = await connectionStore.load();
-    // The platform diarization route is for personal Jalase-Negar accounts; an
-    // organization-only pairing key cannot use it, so stay on-device there.
-    if (connection == null || !connection.personal) return const [];
-    final token = await connectionStore.token();
+    if (connection == null) return const [];
+    // Organization meetings live in the organization tenant and use its key;
+    // personal meetings use the phone-number token. In organization-only mode
+    // the primary token *is* the organization key, so the fallback is right.
+    final organization = meeting.workspace == kWorkspaceOrg;
+    final token = organization
+        ? (await connectionStore.orgToken() ?? await connectionStore.token())
+        : await connectionStore.token();
     if (token == null) return const [];
-    final base = connection.serverUrl.replaceFirst(RegExp(r'/+$'), '');
-    final endpoint = Uri.parse(
-      '$base/v1/jalase-negar/meetings/$remoteId/diarize/audio',
+    final endpoint = serverDiarizationEndpoint(
+      serverUrl: connection.serverUrl,
+      meetingId: remoteId,
+      organization: organization,
     );
     // Uploading and diarizing a three-hour meeting takes longer than a short
     // one. The estimate is deliberately generous; a connection that is truly

@@ -39,6 +39,32 @@ void main() {
     });
   });
 
+  group('serverDiarizationEndpoint', () {
+    test('personal meetings use the stand-alone app route', () {
+      expect(
+        serverDiarizationEndpoint(
+          serverUrl: 'https://panel.test/',
+          meetingId: 'm1',
+          organization: false,
+        ),
+        Uri.parse(
+          'https://panel.test/v1/jalase-negar/meetings/m1/diarize/audio',
+        ),
+      );
+    });
+
+    test('organization meetings use the meetings module route', () {
+      expect(
+        serverDiarizationEndpoint(
+          serverUrl: 'https://panel.test',
+          meetingId: 'm2',
+          organization: true,
+        ),
+        Uri.parse('https://panel.test/v1/meetings/m2/diarize/audio'),
+      );
+    });
+  });
+
   group('FallbackDiarizer', () {
     test('uses server turns when available', () async {
       final fallback = FallbackDiarizer(
