@@ -235,8 +235,9 @@ void main() {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (call) async {
             final args = call.arguments as Map<Object?, Object?>;
-            if (call.method == 'write')
+            if (call.method == 'write') {
               written['${args['key']}'] = '${args['value']}';
+            }
             if (call.method == 'read') return written['${args['key']}'];
             return null;
           });
