@@ -40,7 +40,18 @@ scripts/build-jalase-negar-release.sh android  # فقط اندروید
 - **اناردونی:** مستندات عمومی پیدا نشد؛ پنل `developer.anardoni.com` پشت ورود است. ⚠ نوع فایل (IPA امضاشده یا بدون امضا) و قوانین بررسی را از پنل یا پشتیبانی اناردونی بپرسید.
 - حداقل iOS از نسخهٔ `1.1.9+18` به بعد برابر `14.0` است؛ افزونهٔ `file_picker_darwin` این حداقل را نیاز دارد. مقدار `platform` در `ios/Podfile`، مقدار `IPHONEOS_DEPLOYMENT_TARGET` پروژه و مقدار `MinimumOSVersion` در `ios/Flutter/AppFrameworkInfo.plist` باید هماهنگ باشند. اگر `pod install` خطای حداقل نسخه داد، این سه مقدار را با حداقل اعلام‌شده در فایل `podspec` افزونه تطبیق دهید و بیلد را دوباره اجرا کنید. شناسهٔ بسته: `app.jalasenegar.jalaseNegar`.
 - `ios/Podfile` نام فریم‌ورک `sherpa-onnx` را به `SherpaOnnxC` اصلاح می‌کند؛ بدون آن لینک و embed شکست می‌خورد. بعد از ارتقای `sherpa_onnx` بررسی کنید هنوز لازم است.
-- بیلد iOS به نصب «iOS platform» در Xcode نیاز دارد (`xcodebuild -downloadPlatform iOS`).
+- بیلد iOS به نصب «iOS platform» در Xcode نیاز دارد (`xcodebuild -downloadPlatform iOS`). در Xcode 26
+  پوشهٔ `iPhoneOS.platform` و SDK داخل آن بودنشان به این معنا نیست که پلتفرم نصب شده است:
+  `xcodebuild -showdestinations` و حتی آرشیو با `-destination generic/platform=iOS` تا وقتی مؤلفه
+  رسماً نصب نشده با خطای «iOS is not installed» رد می‌شوند. نصب واقعی از `Xcode > Settings >
+  Components` یا همین دستور انجام می‌شود.
+- اگر `-downloadPlatform` روی درصدی (مثلاً `71.5%`) می‌ماند و `lsof` روی آن پروسه هیچ سوکت شبکه‌ای
+  نشان نمی‌دهد، مشکل خودِ Xcode نیست: سرویس `com.apple.MobileAsset.DownloadService` (زیر
+  `com.apple.mobileassetd`) که با کاربر `root` اجرا می‌شود قفل کرده است. کش `downloadDir` را
+  پاک‌کردن یا اجرای دوباره کمکی نمی‌کند، چون ادامهٔ دانلود در آن سرویس نگه‌داری می‌شود. رفعش نیاز
+  به دسترسی مدیر دارد (ری‌استارت `mobileassetd` یا اجرای `sudo xcodebuild -downloadPlatform iOS`).
+  پوشهٔ نیمه‌کارهٔ `downloadDir/com_apple_MobileAsset_iOSSimulatorRuntime.*` هم فقط با `sudo` پاک
+  می‌شود؛ فایل `AssetData/Restore/*.dmg` آن با UDRW و اندازهٔ کمتر از کل، تصویر ناقص است.
 
 ## مک
 
