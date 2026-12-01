@@ -376,7 +376,11 @@ class MeetingActions {
     if (!await ref.read(serverDiarizationEnabledProvider.future)) {
       return const [];
     }
-    final remoteId = meeting.remoteMeetingId;
+    final remoteId =
+        meeting.remoteMeetingId ??
+        await ref
+            .read(uploadQueueProvider.notifier)
+            .ensureRemoteMeeting(meeting.id);
     if (remoteId == null) return const [];
     if (meeting.workspace != kWorkspacePrimary) return const [];
     final audio = File(meeting.audioPath);

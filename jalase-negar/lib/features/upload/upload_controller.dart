@@ -77,6 +77,33 @@ class UploadController extends Notifier<UploadState> {
     }
   }
 
+  /// Creates the meeting on the server when it has not been sent yet, so a
+  /// caller (for example the precise speaker pass) can address it. Returns
+  /// the remote id, or null when there is no connection or the server refuses.
+  Future<String?> ensureRemoteMeeting(String meetingId) async {
+    final connectionStore = await ref.read(connectionStoreProvider.future);
+    final connection = await connectionStore.load();
+    if (connection == null) return null;
+    final token = await connectionStore.token();
+    if (token == null) return null;
+    final repo = await ref.read(meetingRepositoryProvider.future);
+    final meeting = await repo.byId(meetingId);
+    if (meeting == null) return null;
+    final effectiveToken = meeting.workspace == kWorkspaceOrg
+        ? (await connectionStore.orgToken() ?? token)
+        : token;
+    final queue = UploadQueue(
+      store: repo,
+      api: ApiClient(serverUrl: connection.serverUrl, token: effectiveToken),
+      appVersion: await ref.read(appVersionProvider.future),
+      workspace: meeting.workspace == kWorkspaceOrg
+          ? kWorkspaceOrg
+          : kWorkspacePrimary,
+      accountId: connection.accountId,
+    );
+    return queue.ensureRemote(meeting);
+  }
+
   /// A meeting still marked "recording" while the recorder is idle was cut
   /// short (the final save failed, or the app was killed); it would otherwise
   /// look live forever and never be sent.

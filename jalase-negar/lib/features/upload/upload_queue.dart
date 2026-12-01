@@ -238,6 +238,68 @@ class UploadQueue {
     return (needsReconnect: false, lastError: lastError);
   }
 
+  /// Makes sure the meeting exists on the server and returns its remote id,
+  /// creating the session when it has not been uploaded yet. Returns null when
+  /// the server rejects it (for example an old app version).
+  Future<String?> ensureRemote(Meeting meeting) async {
+    if (meeting.remoteMeetingId != null) return meeting.remoteMeetingId;
+    final chunks = await store.chunks(meeting.id);
+    final ensured = await _ensureRemote(meeting, chunks);
+    return ensured?.meeting.remoteMeetingId;
+  }
+
+  Future<({Meeting meeting, List<UploadChunk> chunks})?> _ensureRemote(
+    Meeting current,
+    List<UploadChunk> chunks,
+  ) async {
+    if (current.remoteMeetingId != null) {
+      return (meeting: current, chunks: chunks);
+    }
+    final attendees = await store.attendees(current.id);
+    RemoteSession session;
+    try {
+      session = await api.createSession(
+        clientMeetingId: current.id,
+        title: current.title,
+        startedAt: current.createdAt,
+        appVersion: appVersion,
+        attendees: attendees,
+        outputType: current.outputTypeCode,
+        outputTypeInputValues: current.outputTypeInputValues,
+      );
+    } on ApiException catch (e) {
+      if (e.code != 'output_type_not_found' ||
+          current.outputTypeCode == kBuiltinOutputType) {
+        rethrow;
+      }
+      session = await api.createSession(
+        clientMeetingId: current.id,
+        title: current.title,
+        startedAt: current.createdAt,
+        appVersion: appVersion,
+        attendees: attendees,
+      );
+    }
+    if (session.inputKind != 'text') {
+      await store.setStatus(
+        current.id,
+        MeetingStatus.failed,
+        error:
+            'این جلسه با نسخه‌ی قدیمی اپ در صداسنج ثبت شده است؛ آن را در پنل ببینید و جلسهٔ جدید ضبط کنید.',
+      );
+      return null;
+    }
+    current = current.copyWith(remoteMeetingId: session.meetingId);
+    await store.setRemoteMeetingId(current.id, session.meetingId);
+    for (final chunk in chunks) {
+      if (session.receivedSeqs.contains(chunk.seq) && chunk.status != 'sent') {
+        await store.updateChunk(current.id, chunk.seq, status: 'sent');
+      }
+    }
+    chunks = await store.chunks(current.id);
+    return (meeting: current, chunks: chunks);
+  }
+
   /// Returns a user-facing problem text, or null when the pass went fine.
   Future<String?> _processMeeting(
     Meeting meeting,
@@ -277,53 +339,10 @@ class UploadQueue {
     }
 
     if (current.remoteMeetingId == null) {
-      final attendees = await store.attendees(current.id);
-      RemoteSession session;
-      try {
-        session = await api.createSession(
-          clientMeetingId: current.id,
-          title: current.title,
-          startedAt: current.createdAt,
-          appVersion: appVersion,
-          attendees: attendees,
-          outputType: current.outputTypeCode,
-          outputTypeInputValues: current.outputTypeInputValues,
-        );
-      } on ApiException catch (e) {
-        // The admin unpublished the chosen category after it was picked. The
-        // refusal is permanent, which would fail a meeting that is fine, so
-        // send it as the builtin minutes; the category can be added later from
-        // «اسناد».
-        if (e.code != 'output_type_not_found' ||
-            current.outputTypeCode == kBuiltinOutputType) {
-          rethrow;
-        }
-        session = await api.createSession(
-          clientMeetingId: current.id,
-          title: current.title,
-          startedAt: current.createdAt,
-          appVersion: appVersion,
-          attendees: attendees,
-        );
-      }
-      if (session.inputKind != 'text') {
-        await store.setStatus(
-          current.id,
-          MeetingStatus.failed,
-          error:
-              'این جلسه با نسخه‌ی قدیمی اپ در صداسنج ثبت شده است؛ آن را در پنل ببینید و جلسه‌ی جدید ضبط کنید.',
-        );
-        return null;
-      }
-      current = current.copyWith(remoteMeetingId: session.meetingId);
-      await store.setRemoteMeetingId(current.id, session.meetingId);
-      for (final chunk in chunks) {
-        if (session.receivedSeqs.contains(chunk.seq) &&
-            chunk.status != 'sent') {
-          await store.updateChunk(current.id, chunk.seq, status: 'sent');
-        }
-      }
-      chunks = await store.chunks(current.id);
+      final ensured = await _ensureRemote(current, chunks);
+      if (ensured == null) return null;
+      current = ensured.meeting;
+      chunks = ensured.chunks;
     }
     final remoteId = current.remoteMeetingId!;
 
