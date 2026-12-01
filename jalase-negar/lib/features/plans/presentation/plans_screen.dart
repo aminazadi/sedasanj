@@ -1019,11 +1019,13 @@ class _SubscriptionCard extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = SsColors.of(context);
     final end = subscription.periodEnd?.toLocal();
-    final days = subscription.daysLeft;
+    // A perpetual plan (the free one) has no end date and no days left to count.
+    final days = subscription.perpetual ? null : subscription.daysLeft;
     final ended =
-        subscription.status == 'expired' ||
-        subscription.status == 'canceled' ||
-        (days != null && days <= 0);
+        !subscription.perpetual &&
+        (subscription.status == 'expired' ||
+            subscription.status == 'canceled' ||
+            (days != null && days <= 0));
     final needsRenewal =
         subscription.inGrace || ended || (days != null && days <= 5);
     final tone = switch (subscription.status) {
@@ -1033,7 +1035,9 @@ class _SubscriptionCard extends StatelessWidget {
       _ => colors.neutral,
     };
     final date = end == null ? null : formatJalaliDay(end);
-    final detail = subscription.inGrace
+    final detail = subscription.perpetual
+        ? 'این پلن تاریخ پایان ندارد و همیشه فعال است.'
+        : subscription.inGrace
         ? date == null
               ? 'مهلت تمدید فعال است'
               : 'مهلت تمدید تا $date'

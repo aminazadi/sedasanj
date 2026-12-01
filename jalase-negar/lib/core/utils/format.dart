@@ -48,17 +48,48 @@ String formatBytes(int bytes) {
   return toPersianDigits(text);
 }
 
+/// The Gregorian years `shamsi_date` can convert. Outside this window its
+/// constructor throws `DateException("Gregorian date is out of computable
+/// range.")` instead of returning a date.
+const int _minConvertibleYear = 560;
+const int _maxConvertibleYear = 3798;
+
+/// The Jalali form of [dateTime], or null when the package cannot compute it.
+///
+/// A `DateTime` is always a valid Gregorian date, so the only failure here is
+/// the supported range: a far-future value that reaches the UI (for example a
+/// perpetual plan's year-9999 term end) must degrade to plain text, never
+/// throw while a widget builds.
+Jalali? _jalaliOrNull(DateTime dateTime) {
+  if (dateTime.year < _minConvertibleYear ||
+      dateTime.year > _maxConvertibleYear) {
+    return null;
+  }
+  return Jalali.fromDateTime(dateTime);
+}
+
+/// "2026/11/01" — the fallback for a date outside the Jalali-computable range,
+/// so the reader still gets the real value instead of a blank or a crash.
+String _gregorianDay(DateTime dateTime) {
+  final month = dateTime.month.toString().padLeft(2, '0');
+  final day = dateTime.day.toString().padLeft(2, '0');
+  return '${dateTime.year}/$month/$day';
+}
+
 String formatJalaliDate(DateTime dateTime) {
-  final j = Jalali.fromDateTime(dateTime);
-  final f = j.formatter;
   final time =
       '${dateTime.hour.toString().padLeft(2, '0')}:'
       '${dateTime.minute.toString().padLeft(2, '0')}';
+  final j = _jalaliOrNull(dateTime);
+  if (j == null) return toPersianDigits('${_gregorianDay(dateTime)} - $time');
+  final f = j.formatter;
   return toPersianDigits('${f.d} ${f.mN} ${f.yyyy} - $time');
 }
 
 String formatJalaliDay(DateTime dateTime) {
-  final f = Jalali.fromDateTime(dateTime).formatter;
+  final j = _jalaliOrNull(dateTime);
+  if (j == null) return toPersianDigits(_gregorianDay(dateTime));
+  final f = j.formatter;
   return toPersianDigits('${f.d} ${f.mN} ${f.yyyy}');
 }
 
@@ -117,6 +148,8 @@ String meetingGroupLabel(DateTime dateTime, DateTime now) {
   if (diff <= 0) return 'امروز';
   if (diff == 1) return 'دیروز';
   if (diff < 7) return 'این هفته';
-  final f = Jalali.fromDateTime(dateTime).formatter;
+  final j = _jalaliOrNull(dateTime);
+  if (j == null) return toPersianDigits(_gregorianDay(dateTime));
+  final f = j.formatter;
   return toPersianDigits('${f.mN} ${f.yyyy}');
 }

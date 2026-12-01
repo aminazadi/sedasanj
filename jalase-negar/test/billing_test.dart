@@ -120,6 +120,33 @@ void main() {
     expect(comfortably.runsOutEarly, isFalse);
   });
 
+  test('the free plan reports a perpetual term, not a sentinel date', () {
+    // The server omits the year-9999 term end of the free plan; the app must not
+    // read that null as "no plan", and no date reaches the Jalali formatter.
+    final free = SubscriptionInfo.fromJson({
+      'status': 'active',
+      'plan': {'code': 'jn_free', 'name': 'جلسه‌نگار رایگان'},
+      'billing_period': 'monthly',
+      'period_start': '2026-11-01T00:00:00Z',
+      'period_end': null,
+      'perpetual': true,
+      'days_left': 0,
+      'cancel_at_period_end': false,
+    });
+    expect(free.perpetual, isTrue);
+    expect(free.periodEnd, isNull);
+    expect(free.missing, isFalse);
+
+    final paid = SubscriptionInfo.fromJson({
+      'status': 'active',
+      'plan': {'code': 'jn_bronze', 'name': 'جلسه‌نگار برنزی'},
+      'period_end': '2026-12-01T00:00:00Z',
+      'days_left': 12,
+    });
+    expect(paid.perpetual, isFalse);
+    expect(paid.periodEnd, DateTime.utc(2026, 12, 1));
+  });
+
   test('usage and plans keep hours and prices', () {
     final usage = UsageInfo.fromJson(_usage);
     expect(usage.remainingHours, 16.5);

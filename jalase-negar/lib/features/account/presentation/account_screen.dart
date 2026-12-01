@@ -387,10 +387,12 @@ class _BalanceCard extends StatelessWidget {
               ),
             ],
           ),
-          if (!s.missing && s.periodEnd != null) ...[
+          if (!s.missing && (s.perpetual || s.periodEnd != null)) ...[
             const SizedBox(height: 4),
             Text(
-              s.status == 'expired' || s.status == 'canceled'
+              s.perpetual
+                  ? 'این پلن تاریخ پایان ندارد و همیشه فعال است.'
+                  : s.status == 'expired' || s.status == 'canceled'
                   ? 'دوره در ${formatJalaliDay(s.periodEnd!)} تمام شد.'
                   : s.cancelAtPeriodEnd
                   ? 'تا ${formatJalaliDay(s.periodEnd!)} فعال است و تمدید نمی‌شود.'

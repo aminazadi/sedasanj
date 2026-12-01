@@ -125,6 +125,7 @@ class SubscriptionInfo {
     this.billingPeriod,
     this.periodStart,
     this.periodEnd,
+    this.perpetual = false,
     this.daysLeft,
     this.cancelAtPeriodEnd = false,
     this.renewPriceToman = 0,
@@ -149,6 +150,8 @@ class SubscriptionInfo {
       periodEnd: json['period_end'] is String
           ? DateTime.tryParse(json['period_end'] as String)
           : null,
+      // The free plan never ends; the server says so instead of sending a sentinel date.
+      perpetual: json['perpetual'] == true,
       daysLeft: (json['days_left'] as num?)?.toInt(),
       cancelAtPeriodEnd: json['cancel_at_period_end'] == true,
       renewPriceToman: (json['renew_price_toman'] as num?)?.toInt() ?? 0,
@@ -168,6 +171,9 @@ class SubscriptionInfo {
   final String? billingPeriod;
   final DateTime? periodStart;
   final DateTime? periodEnd;
+
+  /// The term has no end date: the free plan stays until the person buys another.
+  final bool perpetual;
   final int? daysLeft;
   final bool cancelAtPeriodEnd;
   final int renewPriceToman;

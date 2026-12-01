@@ -20,6 +20,7 @@ from app.models import (
     JalaseCreditLedger,
     Meeting,
     MeetingDocument,
+    Subscription,
     Tenant,
     TokenGrant,
     User,
@@ -277,6 +278,38 @@ async def test_the_order_list_and_receipt_carry_the_invoice_and_tax(
     with pytest.raises(ApiError) as missing:
         await jalase_negar_app.invoice_document(uuid4(), buyer)  # type: ignore[arg-type]
     assert missing.value.code == "not_found"
+
+
+async def test_the_free_plan_reports_no_end_date(
+    created: list[UUID],
+) -> None:
+    """A new account is on the perpetual free plan, and the app crashed on its sentinel end.
+
+    The row keeps a year-9999 end so no sweep expires it, but the app's Jalali formatter only
+    computes Gregorian years 560-3798 and threw while the account card was building.  The API
+    must never hand that sentinel to a client: no end date, and a flag saying the plan is
+    perpetual so a null date is not read as "no plan".
+    """
+    tenant_id, user_id = await personal(created)
+    buyer = principal(tenant_id, user_id)
+
+    view = await jalase_negar_app.get_subscription(buyer)  # type: ignore[arg-type]
+    assert view["plan"]["code"] == "jn_free"
+    assert view["period_end"] is None
+    assert view["perpetual"] is True
+    assert view["days_left"] == 0
+
+    # Every other date the app reads from this router is guarded the same way.
+    async with db.session_scope(staff=True) as session:
+        period_end = (
+            await session.execute(
+                select(Subscription.period_end).where(Subscription.tenant_id == tenant_id)
+            )
+        ).scalar_one()
+        assert period_end.year == 9999
+    me = await jalase_negar_app.me(buyer)  # type: ignore[arg-type]
+    assert me["plan"] is not None
+    assert me["plan"]["period_end"] is None
 
 
 async def test_the_subscription_view_offers_a_manual_monthly_renewal(

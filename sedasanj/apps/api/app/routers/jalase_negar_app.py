@@ -126,13 +126,26 @@ async def auth_verify(payload: AuthVerify, request: Request) -> dict[str, object
     }
 
 
+def _renewable_end(value: datetime | None) -> datetime | None:
+    """The term end a client can show, or None for the perpetual free plan.
+
+    A Jalase-Negar personal account always has a plan, and the free one never lapses: its
+    subscription row is written with a year-9999 sentinel.  That is not a renewal date, and the
+    app cannot render it at all (its Jalali formatter only computes Gregorian years 560-3798),
+    so every date this API hands out goes through this helper.
+    """
+    if value is None or value.year >= commerce.PERMANENT_YEAR:
+        return None
+    return value
+
+
 def _plan_view(plan: Plan, version: PlanVersion, subscription: Subscription) -> dict[str, object]:
     return {
         "code": plan.code,
         "name": plan.name,
         "status": subscription.status,
         "monthly_minutes": version.intro_minutes,
-        "period_end": None if subscription.period_end.year >= 9999 else subscription.period_end,
+        "period_end": _renewable_end(subscription.period_end),
     }
 
 
@@ -1055,7 +1068,7 @@ async def get_subscription(principal: MeetingsKeyDep) -> dict[str, object]:
         return {"status": "missing", "plan": None}
     subscription, plan, version = row
     now = datetime.now(UTC)
-    end = subscription.period_end
+    end = _renewable_end(subscription.period_end)
     days_left = max(0, (end - now).days) if end else 0
     return {
         "status": value.status,
@@ -1071,7 +1084,10 @@ async def get_subscription(principal: MeetingsKeyDep) -> dict[str, object]:
         ),
         "billing_period": subscription.billing_period,
         "period_start": subscription.period_start,
+        # None for the perpetual free plan: there is no date at which its hours stop.
         "period_end": end,
+        # True when the plan never ends, so the app does not read a null end date as "no plan".
+        "perpetual": end is None,
         "days_left": days_left,
         "cancel_at_period_end": subscription.cancel_at_period_end,
         "renew_price_toman": version.monthly_price_toman,
@@ -1107,7 +1123,7 @@ async def cancel_subscription(principal: MeetingsKeyDep) -> dict[str, object]:
         return {
             "status": "ok",
             "cancel_at_period_end": True,
-            "period_end": subscription.period_end,
+            "period_end": _renewable_end(subscription.period_end),
         }
 
 
@@ -1133,7 +1149,7 @@ async def resume_subscription(principal: MeetingsKeyDep) -> dict[str, object]:
         return {
             "status": "ok",
             "cancel_at_period_end": False,
-            "period_end": subscription.period_end,
+            "period_end": _renewable_end(subscription.period_end),
         }
 
 
@@ -1189,7 +1205,7 @@ async def schedule_plan_change(
         subscription.cancel_at_period_end = False
         return {
             "status": "scheduled",
-            "effective_at": subscription.period_end,
+            "effective_at": _renewable_end(subscription.period_end),
             "plan": {"code": target.code, "name": target.name},
         }
 
