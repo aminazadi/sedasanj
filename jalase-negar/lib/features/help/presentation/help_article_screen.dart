@@ -22,7 +22,7 @@ class HelpArticleScreen extends ConsumerWidget {
     return Scaffold(
       appBar: SsAppBar(title: const Text('مقالهٔ راهنما')),
       body: article.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
+        loading: () => const Center(child: SsProcessingMark(size: 30)),
         error: (error, _) => Center(
           child: Padding(
             padding: const EdgeInsets.all(24),

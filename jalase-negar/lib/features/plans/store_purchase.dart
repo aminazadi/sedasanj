@@ -10,6 +10,23 @@ abstract class StoreBillingSdk {
 
   /// Tells the store the purchase was used, so the same product can be bought again next month.
   Future<void> consume(String purchaseToken);
+
+  /// Paid products the store still holds for this account — money taken, confirmation never
+  /// finished. Myket's rules require reading this at every start.
+  Future<List<StoreOwnedProduct>> owned();
+
+  /// The price exactly as the store's own payment sheet shows it, or null when the store
+  /// cannot answer (offline). Bazaar requires the in-app price to match its sheet, so the
+  /// screen prefers this over the server's number.
+  Future<String?> priceFor(String sku);
+}
+
+/// One unconfirmed purchase found in the store's inventory.
+class StoreOwnedProduct {
+  const StoreOwnedProduct({required this.sku, required this.token});
+
+  final String sku;
+  final String token;
 }
 
 class StorePurchaseResult {
@@ -74,4 +91,41 @@ Future<bool> retryPendingPurchase({
   await sdk.consume(purchase.token);
   await pending.clear();
   return true;
+}
+
+/// Finishes payments the store recorded but the server never heard about, and returns how many
+/// were activated. Every store requires this at start: the person paid, and the app may have
+/// been closed (or offline) before `/store/verify` answered. Each token is confirmed with the
+/// same idempotent call and consumed only afterwards, so a failed one stays for the next start
+/// and never stops the others. [skus] keeps a product this app no longer maps out of the loop:
+/// the server answers `store_purchase_invalid` for it every time, and it is left to support.
+Future<int> recoverStorePurchases({
+  required ApiClient api,
+  required StoreBillingSdk sdk,
+  required String store,
+  Set<String> skus = const {},
+}) async {
+  var activated = 0;
+  List<StoreOwnedProduct> pending;
+  try {
+    pending = await sdk.owned();
+  } on Object {
+    // No store app, no signed-in store account, or offline: try again next start.
+    return 0;
+  }
+  for (final product in pending) {
+    if (skus.isNotEmpty && !skus.contains(product.sku)) continue;
+    try {
+      await api.verifyStorePurchase(
+        store: store,
+        sku: product.sku,
+        purchaseToken: product.token,
+      );
+      await sdk.consume(product.token);
+      activated++;
+    } on Object {
+      // Left in the store's inventory; the next start retries it.
+    }
+  }
+  return activated;
 }

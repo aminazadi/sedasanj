@@ -10,6 +10,10 @@ version="$(grep -E '^version:' pubspec.yaml | awk '{print $2}')"
 out="dist/$version"
 mkdir -p "$out"
 export JALASE_KEY_PROPERTIES="${JALASE_KEY_PROPERTIES:-$HOME/.sedasanj-secrets/jalase-negar/key.properties}"
+# Myket's public licensing key, from its developer console. Without it the Myket build installs and
+# runs, but every purchase throws "کلید پرداخت مایکت ... تنظیم نشده" — a build that cannot buy.
+# Public, not a secret, but it still never goes into the repository or a log line.
+MYKET_KEY_FILE="${MYKET_RSA_KEY_FILE:-$HOME/.sedasanj-secrets/jalase-negar/myket-rsa-key.txt}"
 
 android() {
   [ -f "$JALASE_KEY_PROPERTIES" ] || { echo "Missing release signing file: $JALASE_KEY_PROPERTIES (set JALASE_KEY_PROPERTIES)." >&2; exit 1; }
@@ -19,7 +23,18 @@ android() {
     build_args+=("--dart-define-from-file=$JALASE_PUSH_CONFIG")
   fi
   for store in direct bazaar myket; do
-    flutter build apk --release --flavor "$store" --dart-define=STORE="$store" "${build_args[@]}"
+    local -a store_args=()
+    if [ "$store" = myket ]; then
+      [ -s "$MYKET_KEY_FILE" ] || {
+        echo "Missing Myket licensing key: $MYKET_KEY_FILE (set MYKET_RSA_KEY_FILE)." >&2
+        echo "Get it from the Myket developer console; the Myket build cannot sell without it." >&2
+        exit 1
+      }
+      # Read into a variable so the value is never echoed; passed only to the Myket flavor.
+      store_args+=("--dart-define=MYKET_RSA_KEY=$(<"$MYKET_KEY_FILE")")
+    fi
+    flutter build apk --release --flavor "$store" --dart-define=STORE="$store" \
+      "${build_args[@]}" ${store_args[@]+"${store_args[@]}"}
     cp "build/app/outputs/flutter-apk/app-$store-release.apk" "$out/JalaseNegar-$store-v$version.apk"
   done
 }

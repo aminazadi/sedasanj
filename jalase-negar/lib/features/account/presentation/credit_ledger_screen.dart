@@ -23,7 +23,7 @@ class CreditLedgerScreen extends ConsumerWidget {
         child: RefreshIndicator(
           onRefresh: () async => ref.invalidate(creditLedgerProvider),
           child: value.when(
-            loading: () => const Center(child: CircularProgressIndicator()),
+            loading: () => const Center(child: SsProcessingMark(size: 30)),
             error: (error, _) => ListView(
               padding: const EdgeInsets.all(16),
               children: [

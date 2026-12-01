@@ -7,6 +7,7 @@ import '../../features/meetings/data/attendee.dart';
 import '../../features/meetings/data/meeting.dart';
 import '../../features/plans/data/billing_models.dart';
 import '../../features/people/data/speaker_payload.dart';
+import 'distribution.dart';
 import 'speaker_api.dart';
 
 /// Typed API failure with a Persian message that names the next action.
@@ -636,7 +637,13 @@ class ApiClient implements MeetingUploadApi, SpeakerSyncApi {
               connectTimeout: const Duration(seconds: 15),
               receiveTimeout: const Duration(seconds: 30),
               sendTimeout: const Duration(seconds: 60),
-              headers: {if (token != null) 'Authorization': 'Bearer $token'},
+              headers: {
+                // Tells the server which build this is. Bazaar and Myket forbid another payment
+                // channel inside their builds, so the server refuses its bank pay route for a
+                // store build (`payment_store_only`). It is a path guard, not authentication.
+                'X-Client-Channel': kStoreChannel,
+                if (token != null) 'Authorization': 'Bearer $token',
+              },
             ),
           );
 

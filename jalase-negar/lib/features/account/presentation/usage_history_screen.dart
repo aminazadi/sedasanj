@@ -44,9 +44,27 @@ class _UsageHistoryScreenState extends ConsumerState<UsageHistoryScreen> {
               ),
               const SizedBox(height: 12),
               value.when(
-                loading: () => const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 48),
-                  child: Center(child: CircularProgressIndicator()),
+                loading: () => Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 24),
+                  child: SsSkeleton(
+                    child: SsCard(
+                      child: Column(
+                        children: [
+                          Container(
+                            width: double.infinity,
+                            height: 12,
+                            color: SsColors.of(context).selected,
+                          ),
+                          SizedBox(height: 8),
+                          Container(
+                            width: double.infinity,
+                            height: 8,
+                            color: SsColors.of(context).selected,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
                 error: (error, _) => _ErrorCard(
                   onRetry: () => ref.invalidate(usageHistoryProvider(_days)),

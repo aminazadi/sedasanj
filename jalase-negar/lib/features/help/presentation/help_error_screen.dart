@@ -21,7 +21,7 @@ class HelpErrorScreen extends ConsumerWidget {
     return Scaffold(
       appBar: SsAppBar(title: const Text('کد خطا')),
       body: info.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
+        loading: () => const Center(child: SsProcessingMark(size: 30)),
         error: (error, _) => _NotFound(
           code: code,
           error: error,

@@ -223,22 +223,28 @@ const ucShortLabels: Record<string, string> = {
   commerce: "فروشگاه آنلاین",
 };
 
-function RecClock() {
+const faDigits = (value: string) => value.replace(/\d/g, (digit) => "۰۱۲۳۴۵۶۷۸۹"[Number(digit)]);
+
+// The app bar's live pill (recording_screen.dart `_HeaderTimer`): elapsed time
+// in Latin order with Persian digits, beside a pulsing red dot.
+function RecTimer({ running }: { running: boolean }) {
   const [sec, setSec] = useState(167);
   useEffect(() => {
+    if (!running) return;
     const id = window.setInterval(() => setSec((v) => v + 1), 1000);
     return () => window.clearInterval(id);
-  }, []);
+  }, [running]);
   const mm = String(Math.floor(sec / 60)).padStart(2, "0");
   const ss = String(sec % 60).padStart(2, "0");
-  return <span dir="ltr">{mm}:{ss}</span>;
+  return <span className={`rec-timer${running ? " is-live" : ""}`} dir="ltr"><i aria-hidden="true"/>{faDigits(`${mm}:${ss}`)}</span>;
 }
 
 // A fuller, realistic snippet of an actual meeting being transcribed, with a
 // few sample attendees so the speaker-separation feature shows too (the
 // first two lines are the ones the real live-transcript panel is tested
-// with). Each line is kept short on purpose: a single long sentence would
-// auto-wrap and reflow mid-typing, which looks glitchy while it reveals.
+// with). The app keeps only the newest sentence on the stage, so each line is
+// kept short on purpose: a long one would wrap to three lines and crowd the
+// orb.
 const REC_LINES: { speaker: string; text: string }[] = [
   { speaker: "امیر رضایی", text: "خب شروع می‌کنیم" },
   { speaker: "سارا احمدی", text: "سلام، در خدمتم" },
@@ -267,23 +273,26 @@ function RecTranscript({ start }: { start: boolean }) {
         chars += 1;
         setCharCount(chars);
         timer = window.setTimeout(() => step(line, chars), 45);
-      } else if (line < REC_LINES.length - 1) {
+      } else {
+        // The stage is a loop, not a one-shot: hold the finished sentence for
+        // a beat, then start over from the first speaker.
+        const next = line < REC_LINES.length - 1 ? line + 1 : 0;
         timer = window.setTimeout(() => {
-          setLineIndex(line + 1);
+          setLineIndex(next);
           setCharCount(0);
-          step(line + 1, 0);
-        }, 650);
+          step(next, 0);
+        }, line < REC_LINES.length - 1 ? 650 : 2200);
       }
     };
     step(0, 0);
     return () => { cancelled = true; window.clearTimeout(timer); };
   }, [autoplay, start]);
-  return <div className="rec-live" aria-label={REC_LINES.map((l) => `${l.speaker}: ${l.text}`).join("؛ ")}>
-    {REC_LINES.slice(0, lineIndex + 1).map(({ speaker, text }, i) => {
-      const done = i < lineIndex;
-      const shown = done ? text : text.slice(0, charCount);
-      return <p key={i} aria-hidden="true" className={done ? "is-done" : undefined}><b className="rec-speaker">{speaker}:</b>{shown}{!done ? <i className="uc-caret"/> : null}</p>;
-    })}
+  // LiveVoiceStage's `_LiveCaption` shows one sentence at a time (an
+  // AnimatedSwitcher swaps the previous one out), with the speaker's name
+  // leading it — the same `Name: text` a saved segment carries.
+  const { speaker, text } = REC_LINES[Math.min(lineIndex, REC_LINES.length - 1)];
+  return <div className="rec-caption" aria-label={`${speaker}: ${text}`}>
+    <p aria-hidden="true"><b className="rec-speaker">{speaker}:</b>{text.slice(0, charCount)}{charCount < text.length ? <i className="uc-caret"/> : null}</p>
   </div>;
 }
 
@@ -328,28 +337,39 @@ function AppDownload() {
       </div>
     </div>
     {dialogOpen && data && <DownloadDialog data={data} onClose={() => setDialogOpen(false)}/>}
-    <div className="site-app-visual" role="img" aria-label="صفحهٔ ضبط جلسه در اپ جلسه‌نگار؛ متن زنده، موج صدا، انتساب میکروفون به افراد و دکمه‌های توقف موقت و پایان">
-      <div className="site-app-phone" aria-hidden="true" ref={phoneRef}>
-        <svg className="phone-app-icon" viewBox="0 0 192 192" aria-hidden="true"><rect width="192" height="192" rx="44" fill="#4b6e48"/><rect x="85" y="22" width="22" height="148" fill="#fff"/><rect x="54" y="54" width="22" height="84" fill="#b9b48f"/><rect x="116" y="54" width="22" height="84" fill="#b9b48f"/><rect x="24" y="76" width="22" height="40" fill="#b9b48f"/><rect x="146" y="76" width="22" height="40" fill="#b9b48f"/></svg>
+    <div className="site-app-visual" role="img" aria-label="صفحهٔ ضبط جلسه در اپ جلسه‌نگار؛ دایرهٔ صدا، آخرین جملهٔ نوشته‌شده و دکمه‌های صاحب سخن، سکوت، توقف موقت و پایان و ذخیره">
+      <div className="site-app-phone" aria-hidden="true">
         <span className="phone-btn phone-btn-power"/><span className="phone-btn phone-btn-vol"/>
-        <div className="site-app-screen">
-          <span className="phone-camera"/>
-          <div className="phone-status"><span dir="ltr">12:30</span><div><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M2 20h3V15H2zM7 20h3V11H7zM12 20h3V7h-3zM17 20h3V3h-3z"/></svg><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M2 9a15 15 0 0 1 20 0M5.5 13a10 10 0 0 1 13 0M9 17a5 5 0 0 1 6 0"/></svg><b><i/></b></div></div>
-          <div className="rec-bar"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m9 6 6 6-6 6"/></svg><span>ضبط جلسه</span></div>
-          <div className="rec-empty">
-            <RecTranscript start={phoneInView}/>
+        {/* The frame's matte rail and the black bezel around the panel; the
+            screen inside it is what the observer watches for scrolling. */}
+        <div className="site-app-bezel">
+          <div className="site-app-screen" ref={phoneRef}>
+            {/* Galaxy S24 Ultra: a flat 6.8" panel, centre punch-hole, no bezel
+                cutouts, so only the hole and the status row are drawn. */}
+            <div className="phone-status"><span dir="ltr">{faDigits("9:41")}</span><div><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M2 20h3V15H2zM7 20h3V11H7zM12 20h3V7h-3zM17 20h3V3h-3z"/></svg><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M2 9a15 15 0 0 1 20 0M5.5 13a10 10 0 0 1 13 0M9 17a5 5 0 0 1 6 0"/></svg><b><i/></b></div></div>
+            <span className="phone-camera"/>
+            {/* SsAppBar (recording_screen.dart): back arrow, «ضبط جلسه», then the
+                live timer pill and the page-help button, over the bar's dotted
+                band. As in the app, the aurora never reaches behind it. */}
+            <div className="rec-appbar">
+              <span className="rec-appbar-back"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></span>
+              <span className="rec-appbar-title">ضبط جلسه</span>
+              <span className="rec-appbar-actions"><RecTimer running={phoneInView}/><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.5 2.3c-.7.35-1.1.9-1.1 1.7v.4"/><path d="M12 17.2h.01"/></svg></span>
+            </div>
+            {/* LiveVoiceStage: aurora wash, the VoiceOrb (four rounded equaliser
+                bars, no disc) and only the newest sentence, revealed char by char. */}
+            <div className="rec-stage">
+              <div className={`rec-orb${phoneInView ? " is-live" : ""}`} aria-hidden="true"><i/><i/><i/><i/></div>
+              <RecTranscript start={phoneInView}/>
+            </div>
+            <div className="rec-controls">
+              <div><span className="rec-diamond rec-diamond-outline"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="8" r="3.2"/><path d="M5.5 19.5c1.4-3.2 4-4.8 6.5-4.8s5.1 1.6 6.5 4.8"/></svg></span><small>صاحب سخن</small></div>
+              <div><span className="rec-diamond rec-diamond-outline"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Z"/><path d="M19 11a7 7 0 0 1-14 0M12 18v3"/></svg></span><small>سکوت</small></div>
+              <div><span className="rec-diamond rec-diamond-outline"><svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg></span><small>توقف موقت</small></div>
+              <div><span className="rec-diamond rec-diamond-stop"><svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M6 6h12v12H6z"/></svg></span><small>پایان و ذخیره</small></div>
+            </div>
+            <span className="phone-home"/>
           </div>
-          <div className="rec-monitor">
-            <RecClock/>
-            <div className={`rec-wave${phoneInView ? " is-live" : ""}`}>{Array.from({ length: 46 }, (_, i) => <i key={i} style={{ "--h": `${12 + Math.abs(Math.sin(i * 1.7) * 62 + Math.cos(i * 0.6) * 22)}%`, "--d": `${(i % 9) * 90}ms` } as CSSProperties}/>)}</div>
-            <span className="rec-mute" aria-hidden="true"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Z"/><path d="M19 11a7 7 0 0 1-14 0M12 18v3"/></svg></span>
-            <span className="rec-owner" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="8" r="3.2"/><path d="M5.5 19.5c1.4-3.2 4-4.8 6.5-4.8s5.1 1.6 6.5 4.8"/></svg></span>
-          </div>
-          <div className="rec-controls">
-            <div><span className="rec-diamond rec-diamond-outline"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg></span><small>توقف موقت</small></div>
-            <div><span className="rec-diamond rec-diamond-stop"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M6 6h12v12H6z"/></svg></span><small>پایان و ذخیره</small></div>
-          </div>
-          <span className="phone-home"/>
         </div>
       </div>
     </div>

@@ -11,6 +11,7 @@ import '../../../app/theme.dart';
 import '../../../app/widgets/ss_toast.dart';
 import '../../../app/widgets/ss_widgets.dart';
 import '../../../core/platform/api_client.dart';
+import '../../../core/platform/distribution.dart';
 import '../../../core/utils/format.dart';
 import '../../plans/data/billing_models.dart';
 import '../../settings/application/connection_controller.dart';
@@ -96,7 +97,7 @@ class _OrderReceiptScreenState extends ConsumerState<OrderReceiptScreen>
     return Scaffold(
       appBar: SsAppBar(title: const Text('رسید سفارش')),
       body: receipt.when(
-        loading: () => const Center(child: SsDots()),
+        loading: () => const Center(child: SsProcessingMark(size: 30)),
         error: (error, _) => ListView(
           padding: const EdgeInsets.all(16),
           children: [
@@ -159,16 +160,25 @@ class _OrderReceiptScreenState extends ConsumerState<OrderReceiptScreen>
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        'بازپرداخت به سیاست بازگشت وجه و میزان مصرف بستگی دارد. '
-                        'برای ثبت درخواست، شمارهٔ سفارش را کپی می‌کنیم و صفحهٔ '
-                        'پشتیبانی را باز می‌کنیم.',
+                        isStoreBuild
+                            ? 'خریدهای $storeChannelName از پنل همان فروشگاه '
+                                  'بازپرداخت می‌شوند. برای ثبت درخواست، شمارهٔ '
+                                  'سفارش را کپی می‌کنیم و صفحهٔ پشتیبانی را باز '
+                                  'می‌کنیم تا راهنمایی لازم را بدهد.'
+                            : 'بازپرداخت به سیاست بازگشت وجه و میزان مصرف '
+                                  'بستگی دارد. برای ثبت درخواست، شمارهٔ سفارش را '
+                                  'کپی می‌کنیم و صفحهٔ پشتیبانی را باز می‌کنیم.',
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                       const SizedBox(height: 10),
                       OutlinedButton.icon(
                         onPressed: () => _requestRefund(order),
                         icon: const Icon(Icons.support_agent_outlined),
-                        label: const Text('درخواست بازپرداخت'),
+                        label: Text(
+                          isStoreBuild
+                              ? 'پیگیری بازپرداخت از پشتیبانی'
+                              : 'درخواست بازپرداخت',
+                        ),
                       ),
                     ],
                   ),
@@ -176,12 +186,15 @@ class _OrderReceiptScreenState extends ConsumerState<OrderReceiptScreen>
               ],
               if (order.payable) ...[
                 const SizedBox(height: 12),
-                FilledButton(
-                  onPressed: _paying ? null : () => _pay(order),
-                  child: _paying
-                      ? const SsDots.onPrimary(fadeToEnd: true)
-                      : const Text('پرداخت این سفارش'),
-                ),
+                if (isStoreBuild)
+                  const SsCard(child: StoreOnlyPayNote(withPlansButton: true))
+                else
+                  FilledButton(
+                    onPressed: _paying ? null : () => _pay(order),
+                    child: _paying
+                        ? const SsProcessingMark(size: 18)
+                        : const Text('پرداخت این سفارش'),
+                  ),
               ],
               const SizedBox(height: 12),
               Text(
@@ -421,7 +434,7 @@ class _InvoiceCardState extends ConsumerState<_InvoiceCard> {
                   ? const SizedBox(
                       width: 16,
                       height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                      child: SsProcessingMark(size: 16),
                     )
                   : const Icon(Icons.download_outlined),
               label: Text(

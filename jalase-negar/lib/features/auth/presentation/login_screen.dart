@@ -369,14 +369,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                       _Step.name => _saveName,
                                     },
                               child: _busy
-                                  ? SizedBox(
-                                      height: 20,
-                                      width: 20,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2.4,
-                                        color: SsColors.of(context).canvas,
-                                      ),
-                                    )
+                                  ? const SsProcessingMark(size: 20)
                                   : Text(switch (_step) {
                                       _Step.mobile => 'ارسال کد',
                                       _Step.code => 'تأیید و ورود',

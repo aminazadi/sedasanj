@@ -349,7 +349,11 @@ class MeetingRepository implements UploadStore, TranscriptStore {
         'AND remote_meeting_id IS NULL AND workspace != ?'
         '${from == null ? '' : ' AND workspace = ?'}'
         '${accountId == null ? '' : " AND account_id = ?"}',
-    whereArgs: [workspace, if (from != null) from, if (accountId != null) accountId],
+    whereArgs: [
+      workspace,
+      if (from != null) from,
+      if (accountId != null) accountId,
+    ],
   );
 
   /// Re-tags the meetings of one connection with the account that signs in

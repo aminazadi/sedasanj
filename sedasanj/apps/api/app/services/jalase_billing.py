@@ -48,7 +48,10 @@ async def usage(session: AsyncSession, tenant_id: UUID) -> dict[str, Any]:
         "used_hours": to_hours(budget.used, per_hour),
         "plan_remaining_hours": to_hours(budget.plan_remaining, per_hour),
         "bonus_hours": to_hours(budget.topup_remaining, per_hour),
-        "remaining_hours": to_hours(budget.plan_remaining + budget.topup_remaining, per_hour),
+        # Keep this equal to plan_remaining_hours + bonus_hours after rounding, so the app's
+        # "remaining" line never disagrees with the two components it also shows.
+        "remaining_hours": to_hours(budget.plan_remaining, per_hour)
+        + to_hours(budget.topup_remaining, per_hour),
         "exhausted": (budget.remaining or 0) <= 0,
         "resets_at": resets_at,
     }
@@ -78,18 +81,19 @@ async def history(
     used = {str(day_value): int(tokens) for day_value, tokens in rows}
     items = []
     total = 0
+    total_hours = 0.0
     for offset in range(days):
         value = first + timedelta(days=offset)
         tokens = used.get(value.isoformat(), 0)
         total += tokens
-        items.append(
-            {"day": value.isoformat(), "tokens": tokens, "hours": to_hours(tokens, per_hour)}
-        )
+        day_hours = to_hours(tokens, per_hour)
+        total_hours = round(total_hours + day_hours, 1)
+        items.append({"day": value.isoformat(), "tokens": tokens, "hours": day_hours})
     return {
         "days": days,
         "tokens_per_hour": per_hour,
         "total_tokens": total,
-        "total_hours": to_hours(total, per_hour),
+        "total_hours": total_hours,
         "items": items,
     }
 

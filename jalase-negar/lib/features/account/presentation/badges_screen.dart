@@ -37,7 +37,74 @@ class BadgesScreen extends ConsumerWidget {
       body: RefreshIndicator(
         onRefresh: () async => ref.invalidate(progressProvider),
         child: progress.when(
-          loading: () => const Center(child: SsDots()),
+          loading: () => ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              SsSkeleton(
+                child: SsCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        width: 120,
+                        height: 14,
+                        color: SsColors.of(context).selected,
+                      ),
+                      const SizedBox(height: 10),
+                      Container(
+                        width: double.infinity,
+                        height: 6,
+                        color: SsColors.of(context).selected,
+                      ),
+                      const SizedBox(height: 8),
+                      Container(
+                        width: 160,
+                        height: 10,
+                        color: SsColors.of(context).selected,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              const SsSectionTitle(title: 'همهٔ نشان‌ها'),
+              for (var i = 0; i < 5; i++) ...[
+                SsSkeleton(
+                  child: SsCard(
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 40,
+                          height: 40,
+                          color: SsColors.of(context).selected,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Container(
+                                width: 140,
+                                height: 14,
+                                color: SsColors.of(context).selected,
+                              ),
+                              const SizedBox(height: 6),
+                              Container(
+                                width: double.infinity,
+                                height: 10,
+                                color: SsColors.of(context).selected,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ],
+            ],
+          ),
           error: (error, _) => ListView(
             padding: const EdgeInsets.all(16),
             children: [

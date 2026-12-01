@@ -16,6 +16,18 @@
 -keep class dev.fluttercommunity.plus.share.ShareFileProvider { *; }
 -keep class dev.fluttercommunity.plus.share.SharePlusPendingIntent { *; }
 
+# Store billing. An activity declared in a manifest is instantiated by the system by its class
+# name, so R8 must not touch the four entry points of the two store SDKs: the Bazaar payment
+# activity and Myket's proxy, custom-tab and callback activity plus its purchase receiver. The
+# Myket plugin already ships its own keep file; the Bazaar one does not. This is the same class of
+# bug as the providers above, so `scripts/check-jalase-negar-android-release.sh` reads the merged
+# manifest, which includes these activities, and fails the build if one is absent from the dex.
+-keep class ir.cafebazaar.flutter_poolakey.PaymentActivity { *; }
+-keep class ir.myket.billingclient.web.activities.CustomTabLauncherActivity { *; }
+-keep class ir.myket.billingclient.web.activities.PaymentCallbackActivity { *; }
+-keep class ir.myket.billingclient.util.ProxyBillingActivity { *; }
+-keep class ir.myket.billingclient.util.IABReceiver { *; }
+
 # Kotlin
 -keepattributes *Annotation*
 -keepattributes SourceFile,LineNumberTable

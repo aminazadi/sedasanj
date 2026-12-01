@@ -339,6 +339,55 @@ class SsCard extends StatelessWidget {
   }
 }
 
+/// Pulsing placeholder used while a screen's content is loading, so the
+/// loading state keeps the same shape as the loaded elements instead of a
+/// spinner or an ellipsis.
+class SsSkeleton extends StatefulWidget {
+  const SsSkeleton({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<SsSkeleton> createState() => _SsSkeletonState();
+}
+
+class _SsSkeletonState extends State<SsSkeleton>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1100),
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _c.stop();
+    } else if (!_c.isAnimating) {
+      _c.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: 'در حال بارگذاری',
+      child: ExcludeSemantics(
+        child: FadeTransition(
+          opacity: Tween(begin: 0.45, end: 1.0).animate(_c),
+          child: widget.child,
+        ),
+      ),
+    );
+  }
+}
+
 /// Section heading: dotted band fading out, separated from the body by a rule.
 class SsSectionTitle extends StatelessWidget {
   const SsSectionTitle({super.key, required this.title, this.trailing});

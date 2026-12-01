@@ -84,7 +84,32 @@ class _ProgressScreenState extends ConsumerState<ProgressScreen> {
         padding: const EdgeInsets.all(16),
         children: [
           progress.when(
-            loading: () => const SsCard(child: Text('…')),
+            loading: () => SsSkeleton(
+              child: SsCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: 160,
+                      height: 14,
+                      color: SsColors.of(context).selected,
+                    ),
+                    const SizedBox(height: 12),
+                    Container(
+                      width: double.infinity,
+                      height: 10,
+                      color: SsColors.of(context).selected,
+                    ),
+                    const SizedBox(height: 8),
+                    Container(
+                      width: 200,
+                      height: 10,
+                      color: SsColors.of(context).selected,
+                    ),
+                  ],
+                ),
+              ),
+            ),
             error: (e, _) => SsCard(child: Text(_errorText(e))),
             data: (p) => Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -99,7 +124,26 @@ class _ProgressScreenState extends ConsumerState<ProgressScreen> {
           const SizedBox(height: 12),
           const SsSectionTitle(title: 'دعوت دوستان'),
           invite.when(
-            loading: () => const SsCard(child: Text('…')),
+            loading: () => SsSkeleton(
+              child: SsCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: 120,
+                      height: 14,
+                      color: SsColors.of(context).selected,
+                    ),
+                    const SizedBox(height: 8),
+                    Container(
+                      width: double.infinity,
+                      height: 10,
+                      color: SsColors.of(context).selected,
+                    ),
+                  ],
+                ),
+              ),
+            ),
             error: (e, _) => SsCard(child: Text(_errorText(e))),
             data: (info) => _InviteCard(
               info: info,

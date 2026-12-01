@@ -338,7 +338,7 @@ class OrgTabBody extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final access = ref.watch(orgAccessProvider);
     return access.when(
-      loading: () => const Center(child: SsDots()),
+      loading: () => const Center(child: SsProcessingMark(size: 30)),
       error: (e, _) => SsCard(
         child: Text(
           'وضعیت اتصال خوانده نشد؛ دوباره تلاش کنید.',

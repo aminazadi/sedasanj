@@ -78,29 +78,25 @@ void main() {
       ),
     );
     final timer = find.text('۰۰:۰۰ / ۰۰:۰۰');
-    final mute = find.byTooltip('قطع صدا');
-    final speed = find.byTooltip('افزایش سرعت پخش');
-    final share = find.byTooltip('اشتراک‌گذاری فایل صوتی');
+    final speed = find.byTooltip('سرعت پخش');
+    final more = find.byTooltip('بیشتر');
     final play = find.byTooltip('پخش فایل صوتی');
 
     expect(find.text(meeting.title), findsOneWidget);
-    expect(tester.getTopLeft(waveform).dy - tester.getTopLeft(player).dy, 10);
+    expect(tester.getTopLeft(waveform).dy - tester.getTopLeft(player).dy, 8);
     expect(
       tester.getTopLeft(timer).dy,
       greaterThan(tester.getBottomLeft(waveform).dy),
     );
-    expect(tester.getCenter(timer).dy, tester.getCenter(mute).dy);
-    expect(tester.getTopLeft(timer).dx, greaterThan(tester.getCenter(mute).dx));
+    expect(tester.getCenter(timer).dy, tester.getCenter(speed).dy);
     expect(tester.getCenter(play).dx, greaterThan(tester.getCenter(timer).dx));
-    expect(tester.getCenter(mute).dx, greaterThan(tester.getCenter(speed).dx));
-    expect(tester.getCenter(speed).dx, greaterThan(tester.getCenter(share).dx));
-    for (final control in [mute, speed, share]) {
-      final face = find.descendant(
-        of: control,
-        matching: find.byType(Container),
-      );
-      expect(tester.getSize(face), const Size(36, 36));
-    }
+    expect(tester.getCenter(timer).dx, greaterThan(tester.getCenter(speed).dx));
+    expect(tester.getCenter(speed).dx, greaterThan(tester.getCenter(more).dx));
+
+    // Sharing moved into the overflow menu to keep the bar minimal.
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    expect(find.text('اشتراک‌گذاری فایل صوتی'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

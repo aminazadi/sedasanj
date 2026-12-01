@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
@@ -108,8 +109,15 @@ async def test_verified_purchase_activates_the_plan_once(store: str, created: li
         assert again["replayed"] is True
     store_call = seen[-1]
     if store == "myket":
+        # The documented form: POST …/partners/…/verify with the token in the body, so the
+        # token never lands in a URL or an access log.
         assert store_call.headers["X-Access-Token"] == "mtoken"
-        assert "/purchases/products/jn_bronze_month/tokens/token-123456" in str(store_call.url)
+        assert store_call.method == "POST"
+        assert store_call.url.path == (
+            "/api/partners/applications/app.test.pkg/purchases/products/jn_bronze_month/verify"
+        )
+        assert "token-123456" not in str(store_call.url)
+        assert json.loads(store_call.content) == {"tokenId": "token-123456"}
     else:
         assert store_call.headers["Authorization"] == "Bearer A"
         assert "/inapp/jn_bronze_month/purchases/token-123456/" in str(store_call.url)

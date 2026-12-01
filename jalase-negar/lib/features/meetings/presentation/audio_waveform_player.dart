@@ -74,7 +74,6 @@ class _AudioWaveformPlayerState extends State<AudioWaveformPlayer> {
   final _player = AudioPlayer();
   List<double> _peaks = _emptyWaveform;
   double _rate = 1;
-  bool _muted = false;
   bool _failed = false;
   double? _dragRatio;
   int? _stopAtMs;
@@ -198,21 +197,18 @@ class _AudioWaveformPlayerState extends State<AudioWaveformPlayer> {
     setState(() => _rate = next);
   }
 
-  void _toggleMute() {
-    _muted = !_muted;
-    _player.setVolume(_muted ? 0 : 1);
-    setState(() {});
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Material(
-      color: SsColors.of(context).canvas,
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: SsColors.of(context).canvas,
+        border: Border(top: BorderSide(color: SsColors.of(context).line)),
+      ),
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
           child: _failed ? _buildError(theme) : _buildPlayer(theme),
         ),
       ),
@@ -255,7 +251,7 @@ class _AudioWaveformPlayerState extends State<AudioWaveformPlayer> {
                 setState(() => _dragRatio = null);
               },
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 4),
             _buildControls(theme, shown, total),
           ],
         );
@@ -271,63 +267,65 @@ class _AudioWaveformPlayerState extends State<AudioWaveformPlayer> {
         final playing =
             (state?.playing ?? false) &&
             state?.processingState != ProcessingState.completed;
+        final colors = SsColors.of(context);
         return Row(
           children: [
             SizedBox(
-              width: 44,
-              height: 44,
+              width: 38,
+              height: 38,
               child: IconButton.filled(
                 tooltip: playing ? 'توقف پخش' : 'پخش فایل صوتی',
                 style: IconButton.styleFrom(
-                  backgroundColor: SsColors.of(context).primary,
-                  foregroundColor: SsColors.of(context).canvas,
+                  backgroundColor: colors.primary,
+                  foregroundColor: colors.canvas,
                   shape: const RoundedRectangleBorder(),
+                  padding: EdgeInsets.zero,
                 ),
                 onPressed: _toggle,
-                icon: Icon(playing ? Icons.pause : Icons.play_arrow, size: 24),
+                icon: Icon(playing ? Icons.pause : Icons.play_arrow, size: 21),
               ),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 12),
             Expanded(
-              flex: 2,
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: AlignmentDirectional.centerEnd,
-                child: Text(
-                  '${formatDuration(position)} / ${formatDuration(total)}',
-                  textDirection: TextDirection.ltr,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: SsColors.of(context).neutral,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
+              child: Text(
+                '${formatDuration(position)} / ${formatDuration(total)}',
+                textDirection: TextDirection.ltr,
+                maxLines: 1,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.neutral,
+                  fontSize: 12,
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
             ),
-            const SizedBox(width: 6),
             _ControlButton(
-              tooltip: _muted ? 'فعال‌کردن صدا' : 'قطع صدا',
-              onPressed: _toggleMute,
-              child: Icon(
-                _muted ? Icons.volume_off : Icons.volume_up,
-                size: 18,
-              ),
-            ),
-            _ControlButton(
-              tooltip: 'افزایش سرعت پخش',
+              tooltip: 'سرعت پخش',
               onPressed: _cycleRate,
               child: Text(
                 '${toPersianDigits(_rate.toString().replaceAll('.0', ''))}×',
                 style: theme.textTheme.labelMedium?.copyWith(
                   fontWeight: FontWeight.w700,
+                  color: colors.ink,
                 ),
               ),
             ),
-            _ControlButton(
-              tooltip: 'اشتراک‌گذاری فایل صوتی',
-              onPressed: () => SharePlus.instance.share(
-                ShareParams(files: [XFile(widget.path)]),
-              ),
-              child: const Icon(Icons.ios_share, size: 18),
+            PopupMenuButton<String>(
+              tooltip: 'بیشتر',
+              padding: EdgeInsets.zero,
+              icon: Icon(Icons.more_horiz, size: 20, color: colors.neutral),
+              onSelected: (value) {
+                if (value == 'share') {
+                  SharePlus.instance.share(
+                    ShareParams(files: [XFile(widget.path)]),
+                  );
+                }
+              },
+              itemBuilder: (context) => const [
+                PopupMenuItem(
+                  value: 'share',
+                  child: Text('اشتراک‌گذاری فایل صوتی'),
+                ),
+              ],
             ),
           ],
         );
@@ -398,13 +396,12 @@ class _Waveform extends StatelessWidget {
             onHorizontalDragUpdate: (d) => onDrag(ratioOf(d.localPosition.dx)),
             onHorizontalDragEnd: (_) => onDragEnd(progress),
             child: SizedBox(
-              height: 56,
+              height: 38,
               width: double.infinity,
               child: CustomPaint(
                 painter: _WaveformPainter(
                   peaks: peaks,
                   progress: progress,
-                  canvasColor: SsColors.of(context).canvas,
                   accentColor: SsColors.of(context).accent,
                   primaryColor: SsColors.of(context).primary,
                 ),
@@ -421,43 +418,37 @@ class _WaveformPainter extends CustomPainter {
   _WaveformPainter({
     required this.peaks,
     required this.progress,
-    required this.canvasColor,
     required this.accentColor,
     required this.primaryColor,
   });
 
   final List<double> peaks;
   final double progress;
-  final Color canvasColor;
   final Color accentColor;
   final Color primaryColor;
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.drawRect(
-      Offset.zero & size,
-      Paint()..color = canvasColor.withValues(alpha: 0.6),
-    );
     final midY = size.height / 2;
     canvas.drawLine(
       Offset(0, midY),
       Offset(size.width, midY),
       Paint()
-        ..color = accentColor.withValues(alpha: 0.6)
+        ..color = accentColor.withValues(alpha: 0.28)
         ..strokeWidth = 1,
     );
     final slot = size.width / peaks.length;
     final active = (progress * peaks.length).round();
     for (var i = 0; i < peaks.length; i++) {
-      final h = (peaks[i] * (size.height - 8)).clamp(6.0, size.height - 4);
+      final h = (peaks[i] * (size.height - 6)).clamp(3.0, size.height - 2);
       final paint = Paint()
         ..color = i < active
             ? primaryColor
-            : accentColor.withValues(alpha: 0.72);
+            : accentColor.withValues(alpha: 0.5);
       canvas.drawRect(
         Rect.fromCenter(
           center: Offset(slot * i + slot / 2, midY),
-          width: (slot - 1.5).clamp(1.0, 6.0),
+          width: (slot - 2).clamp(1.0, 4.0),
           height: h,
         ),
         paint,
@@ -474,7 +465,6 @@ class _WaveformPainter extends CustomPainter {
   bool shouldRepaint(_WaveformPainter old) =>
       old.progress != progress ||
       old.peaks != peaks ||
-      old.canvasColor != canvasColor ||
       old.accentColor != accentColor ||
       old.primaryColor != primaryColor;
 }

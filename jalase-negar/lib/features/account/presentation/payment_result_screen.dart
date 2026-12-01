@@ -9,10 +9,12 @@ import '../../../app/theme.dart';
 import '../../../app/widgets/ss_toast.dart';
 import '../../../app/widgets/ss_widgets.dart';
 import '../../../core/platform/api_client.dart';
+import '../../../core/platform/distribution.dart';
 import '../../../core/utils/format.dart';
 import '../../plans/data/billing_models.dart';
 import '../../settings/application/connection_controller.dart';
 import '../application/account_providers.dart';
+import '../data/order_widgets.dart';
 
 /// What the buyer sees after the bank sends them back through
 /// `jalasenegar://payment/result?order=…`.
@@ -173,7 +175,8 @@ class _PaymentResultScreenState extends ConsumerState<PaymentResultScreen>
           : ref
                 .watch(orderReceiptProvider(orderId))
                 .when(
-                  loading: () => const Center(child: SsDots()),
+                  loading: () =>
+                      const Center(child: SsProcessingMark(size: 30)),
                   error: (error, _) => _LoadError(
                     message: _resultError(error),
                     onRetry: _check,
@@ -188,7 +191,10 @@ class _PaymentResultScreenState extends ConsumerState<PaymentResultScreen>
                     checking: _checking,
                     paying: _paying,
                     onCheck: _check,
-                    onPay: () => _payAgain(receipt),
+                    // A store build has no bank page to return to; the panel says where
+                    // payment happens instead of offering a retry that cannot work.
+                    onPay: isStoreBuild ? null : () => _payAgain(receipt),
+                    storeOnly: isStoreBuild,
                     onReceipt: () =>
                         context.push('/account/orders/${receipt.id}'),
                     onLeave: _leave,
@@ -210,6 +216,7 @@ class _Body extends StatelessWidget {
     required this.onReceipt,
     required this.onLeave,
     required this.onPlans,
+    this.storeOnly = false,
   });
 
   final OrderReceipt receipt;
@@ -217,10 +224,13 @@ class _Body extends StatelessWidget {
   final bool checking;
   final bool paying;
   final VoidCallback onCheck;
-  final VoidCallback onPay;
+
+  /// Null in a store build: there is no bank page to pay again on.
+  final VoidCallback? onPay;
   final VoidCallback onReceipt;
   final VoidCallback onLeave;
   final VoidCallback onPlans;
+  final bool storeOnly;
 
   @override
   Widget build(BuildContext context) {
@@ -310,7 +320,7 @@ class _Body extends StatelessWidget {
                       ? const SizedBox(
                           width: 16,
                           height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
+                          child: SsProcessingMark(size: 16),
                         )
                       : const Icon(Icons.refresh),
                   label: const Text('بررسی دوباره'),
@@ -318,13 +328,18 @@ class _Body extends StatelessWidget {
               ],
             ),
           ),
-        if (receipt.payable && outcome != PaymentOutcome.pending)
+        if (storeOnly && receipt.payable && outcome != PaymentOutcome.pending)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: SsCard(child: StoreOnlyPayNote(withPlansButton: true)),
+          ),
+        if (!storeOnly && receipt.payable && outcome != PaymentOutcome.pending)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: FilledButton(
               onPressed: paying ? null : onPay,
               child: paying
-                  ? const SsDots.onPrimary(fadeToEnd: true)
+                  ? const SsProcessingMark(size: 18)
                   : const Text('پرداخت دوباره'),
             ),
           ),

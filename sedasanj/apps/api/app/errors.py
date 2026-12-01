@@ -28,6 +28,7 @@ ERROR_STATUS: dict[str, int] = {
     "store_purchase_already_used": status.HTTP_409_CONFLICT,
     "store_purchase_processing": status.HTTP_409_CONFLICT,
     "store_verify_unavailable": status.HTTP_503_SERVICE_UNAVAILABLE,
+    "payment_store_only": 422,
     "invite_invalid": 422,
     "invite_not_allowed": status.HTTP_409_CONFLICT,
     "site_scripts_invalid": 422,

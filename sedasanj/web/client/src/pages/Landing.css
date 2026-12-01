@@ -543,51 +543,110 @@
 .site-app-actions .site-status a { text-decoration: underline; text-underline-offset: 4px; }
 .site-app-note { margin-top: 16px; color: var(--site-muted); font-size: 12px; }
 .site-app-visual { display: grid; place-items: center; }
-.marketing-site .site-app-phone { position: relative; width: min(100%, 236px); aspect-ratio: 9 / 18; padding: 9px; border-radius: 44px !important; background: linear-gradient(145deg, #2b302c, #121513 60%); border: 1px solid #4a514b; box-shadow: 0 34px 60px -26px rgb(32 37 31 / .55), 0 0 0 3px #d9d6cf, 0 0 0 4px #b9b5aa !important; }
-.marketing-site .phone-btn { position: absolute; width: 3px; background: #2b302c; border-radius: 2px !important; }
-.marketing-site .phone-btn-power { inset-inline-start: -5px; top: 112px; height: 52px; }
-.marketing-site .phone-btn-vol { inset-inline-start: -5px; top: 184px; height: 84px; }
-.marketing-site .site-app-screen { border-radius: 36px !important; position: relative; height: 100%; display: flex; flex-direction: column; padding: 8px 12px 6px; background: var(--site-canvas); color: var(--site-text); overflow: hidden; font-size: 11px; line-height: 1.7; }
-.rec-bar { display: flex; align-items: center; gap: 4px; height: 36px; font-size: 14px; font-weight: 500; }
-.rec-bar svg { color: var(--site-text); }
-.rec-empty { flex: 1; min-height: 0; display: flex; margin-top: 4px; padding: 10px; }
-.rec-live { align-self: flex-end; width: 100%; display: flex; flex-direction: column; gap: 5px; }
-.rec-live p { margin: 0; font-size: 11px; line-height: 1.6; text-align: start; white-space: nowrap; color: var(--site-text); }
-.rec-live p.is-done { color: var(--site-muted); }
-.rec-speaker { color: var(--site-primary); font-weight: 700; margin-inline-end: 5px; }
-.rec-live p.is-done .rec-speaker { color: inherit; }
-.rec-monitor { display: flex; align-items: center; gap: 7px; margin-top: 8px; padding-top: 7px; border-top: 1px solid rgb(var(--color-accent-rgb) / .5); }
-.rec-monitor > span { flex: none; color: var(--color-danger); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.marketing-site .rec-mute { display: grid; flex: none; place-items: center; width: 22px; height: 22px; color: var(--site-primary); }
-.marketing-site .rec-owner { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 22px; height: 22px; color: var(--site-text); }
-.rec-wave { position: relative; flex: 1; display: flex; align-items: center; justify-content: space-between; height: 30px; }
-.rec-wave::before { content: ""; position: absolute; inset-inline: 0; top: 50%; height: 1px; background: rgb(var(--color-danger-rgb) / .25); }
-.marketing-site .rec-wave i { position: relative; display: block; width: 2px; height: var(--h); background: #be123c; }
-.marketing-site .rec-wave.is-live i { animation: rec-bar 1.1s ease-in-out infinite alternate; animation-delay: var(--d); }
-@keyframes rec-bar { to { transform: scaleY(.4); } }
-@media (prefers-reduced-motion: reduce) { .marketing-site .rec-wave.is-live i { animation: none; } }
-.rec-controls { display: flex; justify-content: center; gap: 30px; padding: 14px 0 6px; }
-.rec-controls > div { display: grid; justify-items: center; gap: 12px; }
-.rec-controls small { font-size: 10px; font-weight: 600; color: var(--site-text); line-height: 1.4; }
-.marketing-site .rec-diamond { display: grid; place-items: center; width: 34px; height: 34px; margin: 6px; transform: rotate(45deg); border: 1.5px solid #4b6e48; border-radius: 8px !important; }
+/* Galaxy S24 Ultra: a flat slab with square corners, a hairline rail with the
+   keys on the start edge, a thin black bezel and the panel inside it. The
+   body is the phone's real 79.0 × 162.3 mm, so the slab is as tall and as
+   narrow as a handset rather than a generic 9:19.5 rectangle. The rail and
+   bezel together are kept to a few pixels: the picture is about the app, and
+   a wide frame only steals width from the screen. */
+.marketing-site .site-app-phone { position: relative; width: min(100%, 448px); aspect-ratio: 79 / 162.3; padding: 3px; border-radius: 0 !important; background: linear-gradient(150deg, #3c4046 0%, #141618 18%, #26292d 46%, #0e1012 72%, #34373c 100%); border: 1px solid #5a5e64; box-shadow: 0 30px 55px -24px rgb(18 20 20 / .6), 0 0 0 1px rgb(255 255 255 / .16) inset !important; }
+/* The black bezel between rail and panel: the Ultra's display sits inside a
+   black glass border, and without it the phone reads as a printed picture. */
+.marketing-site .site-app-bezel { position: relative; height: 100%; padding: 2px; border-radius: 0 !important; background: #0a0b0c; }
+.marketing-site .phone-btn { position: absolute; width: 3px; border-radius: 0 !important; background: linear-gradient(90deg, #22252a, #4a4e54); }
+.marketing-site .phone-btn-power { inset-inline-start: -2px; top: 33%; height: 70px; }
+.marketing-site .phone-btn-vol { inset-inline-start: -2px; top: 18%; height: 56px; }
+/* The display: a black glass inset with square corners — the Ultra's panel is
+   famously square, and the whole frame is square to match it. */
+.marketing-site .site-app-screen { border-radius: 0 !important; position: relative; height: 100%; display: flex; flex-direction: column; padding: 8px 12px 6px; background: var(--site-canvas); color: var(--site-text); overflow: hidden; font-size: 11px; line-height: 1.7; box-shadow: none !important; }
+/* SsAppBar with its dotted band, as on the recording page: back arrow,
+   «ضبط جلسه», the live timer pill and the help button. */
+.rec-appbar { position: relative; display: flex; align-items: center; gap: 6px; height: 45px; margin-inline: -12px; padding-inline: 10px; border-bottom: 1px solid var(--site-border); background-color: var(--site-canvas); background-image: radial-gradient(circle, rgb(var(--color-neutral-rgb) / 12%) .6px, transparent .7px); background-size: 7px 7px; }
+.rec-appbar > svg, .rec-appbar-back { flex: none; }
+.rec-appbar-back { display: grid; place-items: center; width: 24px; height: 24px; color: var(--site-text); }
+.rec-appbar-title { flex: 1; font-size: 16px; font-weight: 500; line-height: 1; color: var(--site-text); }
+.rec-appbar-actions { display: flex; flex: none; align-items: center; gap: 6px; color: var(--site-text); }
+.rec-timer { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border: 1px solid var(--site-border); border-radius: 999px !important; background: rgb(var(--color-canvas-rgb) / .72); color: var(--site-muted); font-size: 12px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; font-feature-settings: "tnum"; }
+.rec-timer i { display: block; width: 6px; height: 6px; border-radius: 50% !important; background: var(--color-neutral); }
+.rec-timer.is-live { color: var(--site-text); }
+.rec-timer.is-live i { background: var(--color-danger); box-shadow: 0 0 0 2px rgb(var(--color-danger-rgb) / .35) !important; animation: rec-pulse 1.2s ease-in-out infinite alternate; }
+@keyframes rec-pulse { from { opacity: .35; } to { opacity: 1; } }
+/* LiveVoiceStage: the drifting aurora wash, the voice orb and the newest
+   sentence. */
+.rec-stage { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; margin-inline: -12px; padding: 10px 14px 2px; overflow: hidden; background: linear-gradient(to bottom, var(--site-canvas), rgb(var(--color-selected-rgb) / .55), var(--site-canvas)); }
+.rec-stage::before, .rec-stage::after { content: ""; position: absolute; border-radius: 50% !important; pointer-events: none; }
+.rec-stage::before { inset-block-start: -18%; inset-inline-start: -22%; width: 78%; aspect-ratio: 1; background: radial-gradient(circle, rgb(var(--color-primary-rgb) / .16), transparent 70%); }
+.rec-stage::after { inset-block-end: 4%; inset-inline-end: -24%; width: 84%; aspect-ratio: 1; background: radial-gradient(circle, rgb(var(--color-accent-rgb) / .22), transparent 72%); }
+/* VoiceOrb in the app is about two-fifths of the stage; at this frame it was
+   filling it. The bars keep the painter's 55/100/100/55 weights, and all four
+   breathe — each on its own period, so the group never pulses in lockstep. */
+.marketing-site .rec-orb { position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 10px; width: 146px; height: 118px; }
+.marketing-site .rec-orb i { display: block; width: 24px; height: 55%; border-radius: 12px !important; background: var(--site-primary); animation: rec-eq 1.5s ease-in-out infinite alternate; }
+.marketing-site .rec-orb i:nth-child(1) { height: 55%; animation-duration: 1.7s; animation-delay: -0.6s; }
+.marketing-site .rec-orb i:nth-child(2) { height: 88%; animation-duration: 1.15s; animation-delay: -0.2s; }
+.marketing-site .rec-orb i:nth-child(3) { height: 82%; animation-duration: 1.4s; animation-delay: -0.9s; animation-direction: alternate-reverse; }
+.marketing-site .rec-orb i:nth-child(4) { height: 55%; animation-duration: 1.9s; animation-delay: -0.35s; animation-direction: alternate-reverse; }
+@keyframes rec-eq { from { transform: scaleY(.62); } to { transform: scaleY(1.06); } }
+/* The one sentence on the stage: `Name: text`, revealed char by char. */
+.rec-caption { position: relative; z-index: 1; min-height: 48px; display: flex; align-items: center; padding: 0 4px; }
+.rec-caption p { margin: 0; font-size: 13px; line-height: 1.9; text-align: center; color: var(--site-text); }
+.rec-speaker { color: var(--site-primary); font-weight: 700; margin-inline-end: 4px; }
+/* Four equal columns; the rotated square stays well inside its column so the
+   four controls keep an even air gap. */
+.rec-controls { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; padding: 12px 0 18px; }
+.rec-controls > div { display: grid; justify-items: center; gap: 9px; min-width: 0; }
+.rec-controls small { font-size: 9.5px; font-weight: 600; color: var(--site-text); line-height: 1.3; white-space: nowrap; }
+/* SsDiamondButton: a 45° square with an 11px radius — so the diamond's points
+   are soft — and a fixed green/red gradient, the same in both themes. Its
+   border is the theme's `primary` (`SsDiamondButton`, ss_widgets.dart), so
+   the outline diamonds follow the panel's palette. */
+.marketing-site .rec-diamond { display: grid; place-items: center; width: 26px; height: 26px; transform: rotate(45deg); border: 1.5px solid var(--site-primary); border-radius: 8px !important; }
 .marketing-site .rec-diamond svg { transform: rotate(-45deg); }
 .marketing-site .rec-diamond-outline { background: var(--site-canvas); color: var(--site-primary); }
-.marketing-site .rec-diamond-stop { background: linear-gradient(135deg, #d1305a, #be123c 55%, #9f0f36); border-color: #be123c; color: #f2f0ef; box-shadow: 0 5px 12px rgb(var(--color-danger-rgb) / .4) !important; }
+/* The red diamond keeps its fixed gradient — the app's `danger` button sheen
+   is theme-independent — but its border is `SsColors.danger`, which lifts to
+   a bright rose in the app's dark set. */
+.marketing-site .rec-diamond-stop { border-color: var(--site-danger); color: #fff; background: linear-gradient(to bottom right, #e5484d, #be123c 55%, #8f0e2e); box-shadow: 0 3px 8px rgb(var(--color-danger-rgb) / .4) !important; }
+/* The panel is a picture of the app, so it carries the app's own palette
+   (`SsColors` in jalase-negar/lib/app/theme.dart) instead of the site's —
+   the two happen to share their brand tokens, but the app's dark set is what
+   the screenshot has to match, not whatever the site is doing around it.
+   Light values here; the night rules further down swap in `SsColors.dark`. */
+.marketing-site .site-app-phone, .marketing-site .site-app-phone * { --site-canvas: #f2f0ef; --site-text: #334155; --site-muted: #898989; --site-border: rgb(178 172 136 / .5); --site-primary: #4b6e48; --site-danger: #be123c; --color-canvas-rgb: 242 240 239; --color-neutral-rgb: 137 137 137; --color-primary-rgb: 75 110 72; --color-accent-rgb: 178 172 136; --color-selected-rgb: 231 236 221; --color-danger: #be123c; --color-danger-rgb: 190 18 60; }
+@media (prefers-reduced-motion: reduce) { .marketing-site .rec-orb i, .rec-timer.is-live i { animation: none; } }
+
+/* Night theme: the phone itself turns white — a white titanium rail, black
+   bezel — instead of the black slab dissolving into the page, and the panel
+   goes dark because that is what the app does when the handset is in night
+   mode. Every value below is `SsColors.dark` (jalase-negar/lib/app/theme.dart),
+   so the screenshot and the running app agree token for token. */
+:root[data-theme="dark"] .marketing-site .site-app-phone { background: linear-gradient(150deg, #ffffff 0%, #dfe3e7 20%, #f6f7f8 48%, #d7dbdf 76%, #ffffff 100%); border-color: #c9ced3; box-shadow: 0 30px 55px -24px rgb(0 0 0 / .58), 0 0 0 1px rgb(0 0 0 / .07) inset !important; }
+:root[data-theme="dark"] .marketing-site .phone-btn { background: linear-gradient(90deg, #cdd2d7, #eef0f2); }
+:root[data-theme="dark"] .marketing-site .site-app-phone * { --site-canvas: #1a1917; --site-text: #edebe6; --site-muted: #a6a6a6; --site-border: rgb(201 194 154 / .5); --site-primary: #5fa05a; --site-danger: #ff6b85; --color-canvas-rgb: 26 25 23; --color-neutral-rgb: 166 166 166; --color-primary-rgb: 95 160 90; --color-accent-rgb: 201 194 154; --color-selected-rgb: 34 48 39; --color-danger: #ff6b85; --color-danger-rgb: 255 107 133; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .marketing-site .site-app-phone { background: linear-gradient(150deg, #ffffff 0%, #dfe3e7 20%, #f6f7f8 48%, #d7dbdf 76%, #ffffff 100%); border-color: #c9ced3; box-shadow: 0 30px 55px -24px rgb(0 0 0 / .58), 0 0 0 1px rgb(0 0 0 / .07) inset !important; }
+  :root:not([data-theme="light"]) .marketing-site .phone-btn { background: linear-gradient(90deg, #cdd2d7, #eef0f2); }
+  :root:not([data-theme="light"]) .marketing-site .site-app-phone * { --site-canvas: #1a1917; --site-text: #edebe6; --site-muted: #a6a6a6; --site-border: rgb(201 194 154 / .5); --site-primary: #5fa05a; --site-danger: #ff6b85; --color-canvas-rgb: 26 25 23; --color-neutral-rgb: 166 166 166; --color-primary-rgb: 95 160 90; --color-accent-rgb: 201 194 154; --color-selected-rgb: 34 48 39; --color-danger: #ff6b85; --color-danger-rgb: 255 107 133; }
+}
+
 @media (max-width: 860px) {
   .site-app-grid { grid-template-columns: 1fr; gap: 40px; }
   .site-app-visual { order: -1; }
-  .marketing-site .site-app-phone { width: 200px; }
+  .marketing-site .site-app-phone { width: 360px; }
   .site-app-copy h2 { text-align: center; }
   .site-app-eyebrow, .site-app-lead { display: block; text-align: center; }
   .site-app-actions { justify-content: center; }
   .site-app-note { text-align: center; }
 }
-.marketing-site .phone-camera { position: absolute; top: 9px; left: 50%; width: 10px; height: 10px; margin-left: -5px; border-radius: 50% !important; background: #0c0e0d; box-shadow: 0 0 0 2px #1c201d !important; z-index: 2; }
-.phone-status { display: flex; justify-content: space-between; align-items: center; height: 24px; padding-inline: 10px; font-size: 10px; font-weight: 600; direction: ltr; }
+.marketing-site .phone-camera { position: absolute; top: 15px; left: 50%; width: 8px; height: 8px; margin-left: -4px; border-radius: 50% !important; background: #0c0e0d; box-shadow: 0 0 0 1.5px #1c201d !important; z-index: 2; }
+.phone-status { display: flex; justify-content: space-between; align-items: center; height: 26px; padding-inline: 6px; font-size: 10px; font-weight: 600; direction: ltr; }
 .phone-status > div { display: flex; align-items: center; gap: 4px; }
-.marketing-site .phone-status b { position: relative; display: block; width: 18px; height: 9px; border: 1px solid #334155; border-radius: 3px !important; padding: 1px; }
-.marketing-site .phone-status b i { display: block; width: 70%; height: 100%; background: #334155; border-radius: 1px !important; }
-.marketing-site .phone-home { position: absolute; bottom: 6px; left: 50%; width: 84px; height: 4px; margin-left: -42px; border-radius: 3px !important; background: #334155; opacity: .55; }
+/* The status row, battery and gesture handle are the panel's `ink`, so they
+   follow the app palette instead of staying a fixed light grey. */
+.marketing-site .phone-status b { position: relative; display: block; width: 18px; height: 9px; border: 1px solid var(--site-text); border-radius: 3px !important; padding: 1px; }
+.marketing-site .phone-status b i { display: block; width: 70%; height: 100%; background: var(--site-text); border-radius: 1px !important; }
+/* One UI's gesture handle, not an iOS bar: short, thin and inset. */
+.marketing-site .phone-home { position: absolute; bottom: 8px; left: 50%; width: 64px; height: 3px; margin-left: -32px; border-radius: 3px !important; background: var(--site-text); opacity: .45; }
 .marketing-site .rec-controls { padding-bottom: 14px; }
 .site-app-copy .site-hero-title { text-align: start; }
 .site-app-features { list-style: none; margin: 24px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 10px 22px; }
@@ -598,12 +657,11 @@
 .site-app-copy .site-actions .site-button { flex: 0 1 auto; }
 .marketing-site .site-app-copy .site-button:disabled { opacity: .6; cursor: not-allowed; transform: none; }
 .marketing-site .site-app-copy .site-button:disabled::after { display: none; }
-.phone-app-icon { position: absolute; z-index: 3; top: 12px; left: 12px; width: 76px; height: 76px; transform: translate(-50%, -50%) rotate(45deg); filter: drop-shadow(0 12px 16px rgb(32 37 31 / .32)); }
 
 /* App section: copy gets the spare width; the phone stays compact. */
 @media (min-width: 861px) {
-  .site-app-grid { grid-template-columns: minmax(0, 1fr) 340px; gap: 48px; }
-  .site-app-visual { order: 0; padding-inline: 52px; }
+  .site-app-grid { grid-template-columns: minmax(0, 1fr) auto; gap: 48px; }
+  .site-app-visual { order: 0; padding-inline: 32px; }
 }
 
 .site-app-copy .site-app-pitch { max-width: 36em; margin-top: 22px; font-size: 17px; line-height: 2.2; color: var(--site-muted); text-wrap: pretty; }
@@ -701,7 +759,6 @@
     overscroll-behavior-x: contain;
   }
   .marketing-site .site-app-copy .site-actions .site-button { flex: 0 0 auto; white-space: nowrap; }
-  .marketing-site .site-app-phone { box-shadow: 0 18px 30px -20px rgb(32 37 31 / .45), 0 0 0 3px #d9d6cf, 0 0 0 4px #b9b5aa !important; }
   .marketing-site #features .site-benefits,
   .marketing-site .site-security .site-benefits,
   .marketing-site .site-article-grid {

@@ -1417,6 +1417,15 @@ async def store_verify(
 async def pay_order(
     order_id: UUID, request: Request, principal: MeetingsKeyDep, payload: PayCreate | None = None
 ) -> dict[str, object]:
+    # Bazaar and Myket forbid an alternative payment channel inside their builds, so an order
+    # opened by one of those builds may only be paid through the store's own sheet
+    # (`/store/verify`). No header means an older or non-store build and keeps working.
+    if request.headers.get("x-client-channel", "").strip().lower() in store_billing.STORES:
+        raise ApiError(
+            "payment_store_only",
+            "در این نسخه پرداخت فقط از طریق کافه‌بازار یا مایکت انجام می‌شود؛ "
+            "از صفحهٔ «پلن و مصرف» دوباره خرید کنید.",
+        )
     tenant_id, user_id = await _personal(principal)
     async with session_scope(tenant_id) as session:
         order = (

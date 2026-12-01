@@ -72,7 +72,7 @@ class _DevicesScreenState extends ConsumerState<DevicesScreen> {
         child: RefreshIndicator(
           onRefresh: () async => ref.invalidate(sessionsProvider),
           child: value.when(
-            loading: () => const Center(child: CircularProgressIndicator()),
+            loading: () => const Center(child: SsProcessingMark(size: 30)),
             error: (error, _) => ListView(
               padding: const EdgeInsets.all(16),
               children: [
@@ -183,7 +183,7 @@ class _SessionCard extends StatelessWidget {
                 ? const SizedBox(
                     width: 20,
                     height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                    child: SsProcessingMark(size: 16),
                   )
                 : TextButton(onPressed: onRevoke, child: const Text('خروج')),
         ],

@@ -27,7 +27,10 @@ async def test_call_mode_overrides_provider_and_disables_preprocessing(monkeypat
     )
     monkeypatch.setattr(main, "build_engine", lambda settings: settings)
     tenant = SimpleNamespace(call_asr_mode="vad_segment", call_asr_profile="telephony")
-    stored = [SimpleNamespace(key="ninerouter_asr_model", value="openai/whisper-1")]
+    stored = [
+        SimpleNamespace(key="asr_ai_provider", value="ninerouter_direct"),
+        SimpleNamespace(key="ninerouter_asr_model", value="openai/whisper-1"),
+    ]
     session = SimpleNamespace(
         get=AsyncMock(return_value=tenant),
         execute=AsyncMock(return_value=SimpleNamespace(scalars=lambda: stored)),
@@ -358,6 +361,89 @@ async def test_retranscription_reuses_unbilled_analysis_after_emotion(monkeypatc
     )
     assert stage.await_args.kwargs["reanalysis"] is True
     assert stage.await_args.kwargs["previous_status"] == "complete"
+
+
+async def test_manual_correction_resolves_its_own_capability(monkeypatch) -> None:
+    """The revision snapshots the correction provider, not the global one.
+
+    Resolving without ``capability="correction"`` ignored a per-capability direct gateway:
+    the worker then read the wrong provider from the revision it had just created.
+    """
+    from app.deps import Principal
+    from app.routers import calls
+
+    call = SimpleNamespace(id=uuid4(), tenant_id=uuid4(), status="transcribed")
+    transcript = SimpleNamespace(call_id=call.id)
+    session = SimpleNamespace(
+        execute=AsyncMock(return_value=SimpleNamespace(scalar_one_or_none=lambda: transcript))
+    )
+
+    @asynccontextmanager
+    async def scope(_tenant):
+        yield session
+
+    async def load_call(*_args, **_kwargs):
+        return call
+
+    seen: list[str | None] = []
+
+    async def resolve(_session, *, capability=None, **_kwargs):
+        seen.append(capability)
+        return Settings(correction_enabled=True)
+
+    revision = SimpleNamespace(id=uuid4(), status="queued")
+
+    async def create(*_args, **kwargs):
+        assert kwargs["runtime"].active_ai_provider == "aiservice"
+        return revision, SimpleNamespace(), uuid4(), True
+
+    monkeypatch.setattr(calls, "_load_call", load_call)
+    monkeypatch.setattr(calls, "session_scope", scope)
+    monkeypatch.setattr(calls, "resolve_provider_settings", resolve)
+    monkeypatch.setattr(calls, "create_revision", create)
+    monkeypatch.setattr(calls.call_retranscription, "ensure_no_active", AsyncMock())
+    monkeypatch.setattr(calls.token_quota, "require_ai_work", AsyncMock())
+    monkeypatch.setattr(calls.audit, "record", AsyncMock())
+    monkeypatch.setattr(calls.outbox, "dispatch_one", AsyncMock())
+    monkeypatch.setattr(calls, "client_ip", lambda request: None)
+    principal = Principal(kind="user", id=uuid4(), tenant_id=call.tenant_id, role="operator")
+
+    await calls.correct_call_transcript(call.id, None, principal)  # type: ignore[arg-type]
+
+    assert seen == ["correction"]
+
+
+async def test_emotion_handoff_resolves_the_correction_capability(monkeypatch) -> None:
+    from worker_emotion import main as emotion
+
+    call = SimpleNamespace(status="emotion_analyzing")
+    seen: list[str | None] = []
+
+    async def resolve(_session, *, capability=None, **_kwargs):
+        seen.append(capability)
+        return Settings(correction_enabled=False)
+
+    session = SimpleNamespace(
+        get=AsyncMock(side_effect=[call, SimpleNamespace(result={})]),
+        execute=AsyncMock(return_value=SimpleNamespace(scalar_one_or_none=lambda: None)),
+        add=lambda row: None,
+        flush=AsyncMock(),
+    )
+
+    @asynccontextmanager
+    async def scope(_tenant):
+        yield session
+
+    monkeypatch.setattr(emotion, "session_scope", scope)
+    monkeypatch.setattr(emotion, "resolve_provider_settings", resolve)
+    monkeypatch.setattr(emotion.processing_events, "record", AsyncMock())
+    monkeypatch.setattr(emotion.outbox, "stage_job", AsyncMock(return_value=uuid4()))
+
+    await emotion._stage_llm(
+        tenant_id=uuid4(), call_id=uuid4(), analysis_run_id=uuid4(), message=""
+    )
+
+    assert seen == ["correction"]
 
 
 def test_asr_rollout_help_covers_all_new_errors(monkeypatch) -> None:

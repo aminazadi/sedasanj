@@ -84,6 +84,27 @@ class BazaarBillingSdk implements StoreBillingSdk {
     await _connect();
     await FlutterPoolakey.consume(purchaseToken);
   }
+
+  @override
+  Future<List<StoreOwnedProduct>> owned() async {
+    await _connect();
+    return [
+      for (final info in await FlutterPoolakey.getAllPurchasedProducts())
+        if (info.purchaseState == PurchaseState.PURCHASED)
+          StoreOwnedProduct(sku: info.productId, token: info.purchaseToken),
+    ];
+  }
+
+  @override
+  Future<String?> priceFor(String sku) async {
+    await _connect();
+    for (final details in await FlutterPoolakey.getInAppSkuDetails([sku])) {
+      if (details.sku == sku && details.price.trim().isNotEmpty) {
+        return details.price;
+      }
+    }
+    return null;
+  }
 }
 
 /// Myket through `myket_iap`. Official docs: https://github.com/myketstore/billing-sample-flutter
@@ -160,4 +181,35 @@ class MyketBillingSdk implements StoreBillingSdk {
     }
     await MyketIAP.consume(purchase: purchase);
   }
+
+  @override
+  Future<List<StoreOwnedProduct>> owned() async {
+    await _init();
+    final inventory = await MyketIAP.queryInventory(
+      querySkuDetails: false,
+      skus: <String>[],
+    );
+    final owned = (inventory[MyketIAP.INVENTORY] as Inventory?)?.mPurchaseMap;
+    return [
+      for (final purchase in owned?.values ?? const <Purchase>[])
+        if (purchase.mPurchaseState == _purchased) ...[
+          StoreOwnedProduct(sku: purchase.mSku, token: purchase.mToken),
+        ],
+    ];
+  }
+
+  @override
+  Future<String?> priceFor(String sku) async {
+    await _init();
+    final inventory = await MyketIAP.queryInventory(
+      querySkuDetails: true,
+      skus: [sku],
+    );
+    final price =
+        (inventory[MyketIAP.INVENTORY] as Inventory?)?.mSkuMap[sku]?.mPrice;
+    return price == null || price.trim().isEmpty ? null : price;
+  }
 }
+
+/// Myket's purchase states follow Google's constants: 0 purchased, 1 canceled, 2 refunded.
+const int _purchased = 0;

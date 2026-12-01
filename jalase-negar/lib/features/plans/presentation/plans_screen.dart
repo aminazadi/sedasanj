@@ -49,8 +49,10 @@ class PlansScreen extends ConsumerStatefulWidget {
     bool? canBuy,
     StoreBillingSdk? storeSdk,
     this.storeChannel,
+    PendingPurchaseStore? pending,
   }) : canBuy = canBuy ?? !Platform.isIOS,
-       storeSdk = storeSdk ?? currentStoreSdk;
+       storeSdk = storeSdk ?? currentStoreSdk,
+       pending = pending ?? SecurePendingPurchaseStore();
 
   final PaymentLauncher launcher;
 
@@ -64,6 +66,9 @@ class PlansScreen extends ConsumerStatefulWidget {
   final StoreBillingSdk? storeSdk;
   final String? storeChannel;
 
+  /// Where a paid-but-unconfirmed purchase is remembered; tests pass an in-memory one.
+  final PendingPurchaseStore pending;
+
   @override
   ConsumerState<PlansScreen> createState() => _PlansScreenState();
 }
@@ -71,13 +76,13 @@ class PlansScreen extends ConsumerStatefulWidget {
 class _PlansScreenState extends ConsumerState<PlansScreen>
     with WidgetsBindingObserver {
   bool _busy = false;
-  final _pending = SecurePendingPurchaseStore();
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     Future<void>.microtask(_retryPending);
+    Future<void>.microtask(_loadStoreCatalogue);
   }
 
   /// A purchase paid earlier may have failed confirmation; finish it before
@@ -90,7 +95,7 @@ class _PlansScreenState extends ConsumerState<PlansScreen>
       final done = await retryPendingPurchase(
         api: client,
         sdk: sdk,
-        pending: _pending,
+        pending: widget.pending,
       );
       if (!done) return;
       _paidDone();
@@ -102,6 +107,54 @@ class _PlansScreenState extends ConsumerState<PlansScreen>
       }
     } on Object {
       // Still stored: the next start or plan visit tries again.
+    }
+  }
+
+  /// The server's SKU catalogue, and the price the store itself reports for each SKU. Bazaar
+  /// requires the in-app price to equal its payment sheet's price, so the store's number wins
+  /// and the server's is only the fallback while the store has not answered.
+  final _skuToPlan = <String, String>{};
+  final _skuToPack = <String, String>{};
+  final _storePrices = <String, String>{};
+
+  String? _priceOfSku(String? sku) => sku == null ? null : _storePrices[sku];
+
+  String? _skuForPlan(String planCode) {
+    for (final entry in _skuToPlan.entries) {
+      if (entry.value == planCode) return entry.key;
+    }
+    return null;
+  }
+
+  String? _skuForPack(String packageId) {
+    for (final entry in _skuToPack.entries) {
+      if (entry.value == packageId) return entry.key;
+    }
+    return null;
+  }
+
+  Future<void> _loadStoreCatalogue() async {
+    final sdk = widget.storeSdk;
+    if (sdk == null) return;
+    final store = widget.storeChannel ?? kStoreChannel;
+    try {
+      final client = await ref.read(personalClientProvider.future);
+      final skus = await client.storeSkus(store);
+      if (!mounted) return;
+      setState(() {
+        _skuToPlan
+          ..clear()
+          ..addAll(skus.skuToPlan);
+        _skuToPack
+          ..clear()
+          ..addAll(skus.skuToPack);
+      });
+      for (final sku in [...skus.skuToPlan.keys, ...skus.skuToPack.keys]) {
+        final price = await sdk.priceFor(sku);
+        if (price != null && mounted) setState(() => _storePrices[sku] = price);
+      }
+    } on Object {
+      // The server's price stays on screen; the store sheet still charges its own.
     }
   }
 
@@ -248,6 +301,17 @@ class _PlansScreenState extends ConsumerState<PlansScreen>
     required int basePriceToman,
   }) async {
     if (_busy) return;
+    final store = widget.storeChannel ?? kStoreChannel;
+    if (isStoreChannel(store) && widget.storeSdk == null) {
+      // Defense in depth: reaching the bank branch in a store build would offer the channel
+      // the store forbids, so a mis-wired store build refuses before any order is opened.
+      await SsToastHost.show(
+        context,
+        'پرداخت بانکی در نسخهٔ ${storeNameFor(store)} فعال نیست؛ فروشگاه را '
+        'باز کنید و دوباره تلاش کنید.',
+      );
+      return;
+    }
     setState(() => _busy = true);
     try {
       final client = await ref.read(personalClientProvider.future);
@@ -256,8 +320,8 @@ class _PlansScreenState extends ConsumerState<PlansScreen>
         final result = await buyFromStore(
           api: client,
           sdk: sdk,
-          store: widget.storeChannel ?? kStoreChannel,
-          pending: _pending,
+          store: store,
+          pending: widget.pending,
           planCode: planCode,
           packageId: packageId,
         );
@@ -361,6 +425,7 @@ class _PlansScreenState extends ConsumerState<PlansScreen>
           );
     final current = subscription.value;
     final canBuy = widget.canBuy;
+    final storeBuild = isStoreChannel(widget.storeChannel ?? kStoreChannel);
     return Scaffold(
       appBar: SsAppBar(title: const Text('پلن و مصرف')),
       body: ListView(
@@ -419,12 +484,18 @@ class _PlansScreenState extends ConsumerState<PlansScreen>
                         onCancelChange: s.nextPlanCode != null
                             ? _cancelPlanChange
                             : null,
-                        onStopRenewal: s.usable && !s.cancelAtPeriodEnd
+                        // The renewal toggle and the store's payment sheet do not mix: a
+                        // store build renews by buying again, so it explains that instead.
+                        onStopRenewal:
+                            s.usable && !s.cancelAtPeriodEnd && !storeBuild
                             ? _stopRenewal
                             : null,
-                        onResumeRenewal: s.cancelAtPeriodEnd
+                        onResumeRenewal: s.cancelAtPeriodEnd && !storeBuild
                             ? _resumeRenewal
                             : null,
+                        storeChannel: storeBuild
+                            ? widget.storeChannel ?? kStoreChannel
+                            : '',
                       ),
                     ),
             ),
@@ -456,6 +527,10 @@ class _PlansScreenState extends ConsumerState<PlansScreen>
                     busy: _busy,
                     current: current?.planCode == plan.code,
                     next: current?.nextPlanCode == plan.code,
+                    storePrice: _priceOfSku(_skuForPlan(plan.code)),
+                    store: storeBuild
+                        ? widget.storeChannel ?? kStoreChannel
+                        : '',
                     onChoose:
                         plan.buyable &&
                             canBuy &&
@@ -513,6 +588,7 @@ class _PlansScreenState extends ConsumerState<PlansScreen>
                               child: _PackTile(
                                 pack: pack,
                                 busy: _busy,
+                                storePrice: _priceOfSku(_skuForPack(pack.id)),
                                 onChoose: canBuy
                                     ? () => _select(
                                         personal: personal,
@@ -582,12 +658,32 @@ class _LoadingCard extends StatelessWidget {
   const _LoadingCard();
 
   @override
-  Widget build(BuildContext context) => const Padding(
-    padding: EdgeInsets.only(bottom: 12),
-    child: SsCard(
-      child: SizedBox(
-        height: 72,
-        child: Center(child: SsProcessingMark(size: 28)),
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: SsSkeleton(
+      child: SsCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 140,
+              height: 14,
+              color: SsColors.of(context).selected,
+            ),
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              height: 10,
+              color: SsColors.of(context).selected,
+            ),
+            const SizedBox(height: 6),
+            Container(
+              width: 200,
+              height: 10,
+              color: SsColors.of(context).selected,
+            ),
+          ],
+        ),
       ),
     ),
   );
@@ -868,7 +964,7 @@ class _UsageCard extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          formatHours(usage.remainingHours),
+                          formatHours(usage.totalRemainingHours),
                           style: theme.textTheme.titleLarge?.copyWith(
                             color: tone,
                             fontWeight: FontWeight.w700,
@@ -886,7 +982,7 @@ class _UsageCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'حدود ${formatHours(usage.remainingHours)} ساعت جلسه باقی مانده',
+                      'حدود ${formatHours(usage.totalRemainingHours)} ساعت جلسه باقی مانده',
                       style: theme.textTheme.titleSmall,
                     ),
                     const SizedBox(height: 6),
@@ -1004,6 +1100,7 @@ class _SubscriptionCard extends StatelessWidget {
     this.onStopRenewal,
     this.onResumeRenewal,
     this.onCancelChange,
+    this.storeChannel = '',
   });
 
   final SubscriptionInfo subscription;
@@ -1013,6 +1110,10 @@ class _SubscriptionCard extends StatelessWidget {
   final Future<void> Function()? onStopRenewal;
   final Future<void> Function()? onResumeRenewal;
   final Future<void> Function()? onCancelChange;
+
+  /// Empty in a non-store build. A store build renews by buying again through the store,
+  /// so it explains that instead of offering the server's renewal toggle.
+  final String storeChannel;
 
   @override
   Widget build(BuildContext context) {
@@ -1119,7 +1220,11 @@ class _SubscriptionCard extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Text(
-                'تمدید خودکار ندارد؛ در پایان دوره خودتان تمدید می‌کنید.',
+                isStoreChannel(storeChannel)
+                    ? 'این نسخه تمدید خودکار ندارد؛ پیش از پایان دوره دکمهٔ '
+                          '«تمدید یک ماه» را بزنید و پرداخت را در پنجرهٔ '
+                          '${storeNameFor(storeChannel)} کامل کنید.'
+                    : 'تمدید خودکار ندارد؛ در پایان دوره خودتان تمدید می‌کنید.',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: colors.neutral,
                 ),
@@ -1155,10 +1260,18 @@ class _PlanCard extends StatelessWidget {
     required this.onChoose,
     this.next = false,
     this.onSchedule,
+    this.storePrice,
+    this.store = '',
   });
 
   final PlanInfo plan;
   final bool busy;
+
+  /// The store's own formatted price for this plan's SKU, when it has answered.
+  final String? storePrice;
+
+  /// Empty outside a store build; the label there says where payment happens.
+  final String store;
 
   /// The person already has this plan; buying it again renews the term.
   final bool current;
@@ -1218,7 +1331,7 @@ class _PlanCard extends StatelessWidget {
                   child: _Figure(
                     value: free
                         ? 'رایگان'
-                        : formatToman(plan.monthlyPriceToman),
+                        : storePrice ?? formatToman(plan.monthlyPriceToman),
                     caption: free ? 'بدون هزینه' : 'در ماه',
                   ),
                 ),
@@ -1239,7 +1352,13 @@ class _PlanCard extends StatelessWidget {
               if (onChoose != null)
                 FilledButton(
                   onPressed: busy ? null : onChoose,
-                  child: Text(current ? 'تمدید یک ماه' : 'خرید'),
+                  child: Text(
+                    current
+                        ? 'تمدید یک ماه'
+                        : store.isEmpty
+                        ? 'خرید'
+                        : 'خرید از ${storeNameFor(store)}',
+                  ),
                 )
               else
                 OutlinedButton(
@@ -1259,10 +1378,14 @@ class _PackTile extends StatelessWidget {
     required this.pack,
     required this.busy,
     required this.onChoose,
+    this.storePrice,
   });
 
   final PackInfo pack;
   final bool busy;
+
+  /// The store's own formatted price for this pack's SKU, when it has answered.
+  final String? storePrice;
 
   /// Null on iOS: the price is shown without a button.
   final VoidCallback? onChoose;
@@ -1271,7 +1394,7 @@ class _PackTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = SsColors.of(context);
-    final price = formatToman(pack.priceToman);
+    final price = storePrice ?? formatToman(pack.priceToman);
     return SsCard(
       padding: const EdgeInsets.all(14),
       child: Column(

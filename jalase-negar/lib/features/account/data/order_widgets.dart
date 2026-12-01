@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../app/theme.dart';
 import '../../../app/widgets/ss_widgets.dart';
+import '../../../core/platform/distribution.dart';
 import '../../../core/utils/format.dart';
 import '../../plans/data/billing_models.dart';
 
@@ -24,6 +26,41 @@ Color orderStatusColor(BuildContext context, String status) {
   };
 }
 
+/// What a store build shows where the bank button would be. The wording names the store and
+/// the next action, because an order opened before the update can still be payable here.
+class StoreOnlyPayNote extends StatelessWidget {
+  const StoreOnlyPayNote({super.key, this.withPlansButton = false});
+
+  /// True where there is room for the button that actually completes a purchase.
+  final bool withPlansButton;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'این سفارش با درگاه بانکی پرداخت نمی‌شود. در نسخهٔ $storeChannelName '
+          'خرید و تمدید فقط از پنجرهٔ پرداخت خود فروشگاه انجام می‌شود؛ سفارش '
+          'پرداخت‌نشده را رها کنید و از «پلن و مصرف» دوباره خرید کنید.',
+          style: theme.textTheme.bodySmall,
+        ),
+        if (withPlansButton) ...[
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.tonal(
+              onPressed: () => context.push('/plans'),
+              child: const Text('رفتن به پلن و مصرف'),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
 class OrderTile extends StatelessWidget {
   const OrderTile({
     super.key,
@@ -31,6 +68,7 @@ class OrderTile extends StatelessWidget {
     required this.onTap,
     this.onPay,
     this.paying = false,
+    this.storeOnly,
   });
 
   final OrderSummary order;
@@ -38,10 +76,14 @@ class OrderTile extends StatelessWidget {
   final VoidCallback? onPay;
   final bool paying;
 
+  /// Defaults to this build's channel; tests pass it explicitly.
+  final bool? storeOnly;
+
   @override
   Widget build(BuildContext context) {
     final colors = SsColors.of(context);
     final theme = Theme.of(context);
+    final store = storeOnly ?? isStoreBuild;
     return SsCard(
       onTap: onTap,
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -94,10 +136,14 @@ class OrderTile extends StatelessWidget {
               child: FilledButton(
                 onPressed: paying ? null : onPay,
                 child: paying
-                    ? const SsDots.onPrimary(fadeToEnd: true)
+                    ? const SsProcessingMark(size: 18)
                     : const Text('ادامهٔ پرداخت'),
               ),
             ),
+          ] else if (store && order.payable) ...[
+            // No button at all: a store build may not send anyone to a bank page.
+            const SizedBox(height: 10),
+            const StoreOnlyPayNote(),
           ],
         ],
       ),

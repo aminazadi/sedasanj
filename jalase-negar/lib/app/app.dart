@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/platform/distribution.dart';
 import '../core/providers.dart';
+import '../features/account/application/account_providers.dart';
 import '../features/app_lock/application/app_lock_providers.dart';
 import '../features/push/push_host.dart';
 import '../features/plans/store_purchase.dart';
@@ -89,28 +91,39 @@ class _RouterAppState extends ConsumerState<_RouterApp>
       () =>
           ref.read(updateControllerProvider.notifier).startBackgroundUpdates(),
     );
-    Future<void>.microtask(_retryPendingStorePurchase);
+    Future<void>.microtask(_recoverStorePurchases);
   }
 
-  /// Finishes a store purchase that was paid but whose confirmation failed
-  /// last time, so the person does not have to buy it again.
-  Future<void> _retryPendingStorePurchase() async {
+  /// Finishes store purchases the store recorded but the server never confirmed — the token we
+  /// saved ourselves, and anything else still sitting in the store's inventory, which both
+  /// stores require the app to check at start.
+  Future<void> _recoverStorePurchases() async {
     final sdk = currentStoreSdk;
     if (sdk == null) return;
+    var activated = false;
     try {
       final client = await ref.read(personalClientProvider.future);
-      final done = await retryPendingPurchase(
+      activated = await retryPendingPurchase(
         api: client,
         sdk: sdk,
         pending: SecurePendingPurchaseStore(),
       );
-      if (!done) return;
-      ref
-        ..invalidate(usageProvider)
-        ..invalidate(personalProfileProvider);
+      final skus = await client.storeSkus(kStoreChannel);
+      final recovered = await recoverStorePurchases(
+        api: client,
+        sdk: sdk,
+        store: kStoreChannel,
+        skus: {...skus.skuToPlan.keys, ...skus.skuToPack.keys},
+      );
+      if (recovered > 0) activated = true;
     } on Object {
       // Kept for the next start or a visit to the plan page.
     }
+    if (!activated) return;
+    ref
+      ..invalidate(usageProvider)
+      ..invalidate(personalProfileProvider)
+      ..invalidate(subscriptionProvider);
   }
 
   @override

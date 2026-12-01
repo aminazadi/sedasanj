@@ -121,6 +121,13 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
     // Keeps people sync alive for the whole session.
     ref.watch(speakerSyncProvider.select((s) => s.running));
     final index = _currentIndex(context);
+    // Account subpages (badges, credits, usage, devices, orders…) build their
+    // own Scaffold and AppBar with the right title and a back button. The
+    // shell must not add its own app bar on top of them, or the page shows
+    // two headers.
+    final accountSubpage = GoRouterState.of(
+      context,
+    ).uri.path.startsWith('/account/');
     final themeMode = ref.watch(themeModeProvider).value ?? ThemeMode.system;
     // The meetings tab's search box lives in this header, not its body, so
     // it can take over the whole bar while active.
@@ -142,70 +149,72 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
       extendBody: true,
       drawer: const AppMenuDrawer(),
       onDrawerChanged: (opened) => setState(() => _drawerOpen = opened),
-      appBar: _HidingAppBar(
-        progress: progress,
-        appBar: SsAppBar(
-          // The menu button keeps the app's standard icon-button size (same
-          // as every other AppBar icon button); only the dead space the
-          // AppBar would otherwise reserve before the title is trimmed. While
-          // searching there's no drawer button, and no leading widget at all
-          // (not even an auto-implied one) so the field gets the full width;
-          // its close button moves to the actions side instead, opposite
-          // where the search/filter buttons it replaces were.
-          leading: searching ? null : const DrawerButton(),
-          automaticallyImplyLeading: !searching,
-          titleSpacing: 0,
-          centerTitle: false,
-          title: searching
-              ? const MeetingsSearchField()
-              : pageTitle != null
-              ? Text(pageTitle)
-              : SsBrandLogo(width: 104, color: ssBrandLogoColor(context)),
-          actions: [
-            if (searching) const MeetingsSearchCloseButton(),
-            if (index == 0 && !searching) ...[
-              const MeetingsSearchButton(),
-              const MeetingsFilterButton(),
-            ],
-            if (index == 1)
-              SsAppBarAction(
-                icon: Icons.person_add_alt_1,
-                label: 'افزودن فرد',
-                onPressed: () => context.push('/people/new'),
+      appBar: accountSubpage
+          ? null
+          : _HidingAppBar(
+              progress: progress,
+              appBar: SsAppBar(
+                // The menu button keeps the app's standard icon-button size (same
+                // as every other AppBar icon button); only the dead space the
+                // AppBar would otherwise reserve before the title is trimmed. While
+                // searching there's no drawer button, and no leading widget at all
+                // (not even an auto-implied one) so the field gets the full width;
+                // its close button moves to the actions side instead, opposite
+                // where the search/filter buttons it replaces were.
+                leading: searching ? null : const DrawerButton(),
+                automaticallyImplyLeading: !searching,
+                titleSpacing: 0,
+                centerTitle: false,
+                title: searching
+                    ? const MeetingsSearchField()
+                    : pageTitle != null
+                    ? Text(pageTitle)
+                    : SsBrandLogo(width: 104, color: ssBrandLogoColor(context)),
+                actions: [
+                  if (searching) const MeetingsSearchCloseButton(),
+                  if (index == 0 && !searching) ...[
+                    const MeetingsSearchButton(),
+                    const MeetingsFilterButton(),
+                  ],
+                  if (index == 1)
+                    SsAppBarAction(
+                      icon: Icons.person_add_alt_1,
+                      label: 'افزودن فرد',
+                      onPressed: () => context.push('/people/new'),
+                    ),
+                  if (index == 3) ...[
+                    Builder(
+                      builder: (buttonContext) => IconButton(
+                        icon: Icon(switch (themeMode) {
+                          ThemeMode.light => Icons.light_mode_outlined,
+                          ThemeMode.dark => Icons.dark_mode_outlined,
+                          _ => Icons.brightness_auto_outlined,
+                        }),
+                        tooltip: 'ظاهر برنامه',
+                        onPressed: () {
+                          final next = switch (themeMode) {
+                            ThemeMode.light => ThemeMode.dark,
+                            ThemeMode.dark => ThemeMode.system,
+                            ThemeMode.system => ThemeMode.light,
+                          };
+                          ThemeReveal.revealFrom(
+                            buttonContext,
+                            () => ref
+                                .read(themeModeProvider.notifier)
+                                .setMode(next),
+                          );
+                        },
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.settings_outlined),
+                      tooltip: 'تنظیمات',
+                      onPressed: () => context.go('/settings'),
+                    ),
+                  ],
+                ],
               ),
-            if (index == 3) ...[
-              Builder(
-                builder: (buttonContext) => IconButton(
-                  icon: Icon(
-                    switch (themeMode) {
-                      ThemeMode.light => Icons.light_mode_outlined,
-                      ThemeMode.dark => Icons.dark_mode_outlined,
-                      _ => Icons.brightness_auto_outlined,
-                    },
-                  ),
-                  tooltip: 'ظاهر برنامه',
-                  onPressed: () {
-                    final next = switch (themeMode) {
-                      ThemeMode.light => ThemeMode.dark,
-                      ThemeMode.dark => ThemeMode.system,
-                      ThemeMode.system => ThemeMode.light,
-                    };
-                    ThemeReveal.revealFrom(
-                      buttonContext,
-                      () => ref.read(themeModeProvider.notifier).setMode(next),
-                    );
-                  },
-                ),
-              ),
-              IconButton(
-                icon: const Icon(Icons.settings_outlined),
-                tooltip: 'تنظیمات',
-                onPressed: () => context.go('/settings'),
-              ),
-            ],
-          ],
-        ),
-      ),
+            ),
       body: NotificationListener<ScrollNotification>(
         onNotification: _onScroll,
         // The same `widget.child` instance every time, so this listener
@@ -363,7 +372,6 @@ class _FloatingRecordButton extends StatelessWidget {
   final VoidCallback onTap;
 
   /// Gap kept from the screen's left edge once fully floating.
-  static const _floatMarginLeft = 8.0;
 
   /// How far it drops from its docked, raised height once fully floating —
   /// a deliberate step down, not a dive to the screen's edge: the diamond
@@ -388,7 +396,10 @@ class _FloatingRecordButton extends StatelessWidget {
     // vertical slack to work with, so only a direct translate actually
     // moves it down.
     final screenWidth = MediaQuery.sizeOf(context).width;
-    final dx = (_floatMarginLeft + slotWidth / 2 - screenWidth / 2) * progress;
+    // Docked in the right-hand notch at rest; keep horizontal position
+    // fixed (mirroring the old behaviour from the right side) and only
+    // drop on scroll.
+    final baseX = screenWidth / 2 - 12 - slotWidth / 2;
     final dy = _floatDrop * progress;
 
     return Positioned(
@@ -407,7 +418,7 @@ class _FloatingRecordButton extends StatelessWidget {
             child: Align(
               alignment: Alignment.topCenter,
               child: Transform.translate(
-                offset: Offset(dx, dy),
+                offset: Offset(baseX, dy),
                 child: Transform.rotate(
                   // One full turn over the move itself (not a fixed-time
                   // flourish), so it always lands upright, however short or
@@ -608,7 +619,7 @@ class _BarPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final cx = size.width / 2;
+    final cx = size.width - 12 - _SsBottomBar._slotWidth / 2;
     final edge = _roundedPolyline([
       Offset(0, lift),
       Offset(cx - half, lift),
@@ -682,7 +693,7 @@ class _SsBottomBar extends StatelessWidget {
   // Kept close to the V notch's own width (2 * (_half + _drop) = 108) so the
   // gap from a nav icon to the notch's edge lands close to the gap between
   // two nav icons, instead of the notch's slack stacking on top of it.
-  static const _slotWidth = 116.0;
+  static const _slotWidth = 108.0;
 
   @override
   Widget build(BuildContext context) {
@@ -709,9 +720,10 @@ class _SsBottomBar extends StatelessWidget {
             bottom: bottom,
             height: _bar,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+              padding: const EdgeInsets.only(left: 4, right: 12),
               child: Row(
                 children: [
+                  const SizedBox(width: _slotWidth),
                   Expanded(
                     child: TourTarget(
                       step: TourStep.meetings,
@@ -731,7 +743,6 @@ class _SsBottomBar extends StatelessWidget {
                       onTap: () => onSelected(1),
                     ),
                   ),
-                  const SizedBox(width: _slotWidth),
                   Expanded(
                     child: _NavTab(
                       glyph: _Glyph.settings,
@@ -829,15 +840,13 @@ class _NavTabState extends State<_NavTab> with SingleTickerProviderStateMixin {
           child: AnimatedContainer(
             duration: _pillAnim,
             curve: Curves.easeOutCubic,
-            width: 68,
+            width: 48,
             margin: const EdgeInsets.symmetric(vertical: 6),
             padding: const EdgeInsets.symmetric(vertical: 6),
             alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: selected
-                  ? SsColors.of(context).primary.withValues(alpha: 0.12)
-                  : Colors.transparent,
-              borderRadius: BorderRadius.circular(8),
+            decoration: const BoxDecoration(
+              color: Colors.transparent,
+              borderRadius: BorderRadius.zero,
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,

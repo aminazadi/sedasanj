@@ -11,6 +11,24 @@ const String kStoreChannel = String.fromEnvironment(
 /// True only for the direct Android build, the one that may download and install its own APK.
 bool get selfUpdateEnabled => kStoreChannel == 'direct' && Platform.isAndroid;
 
+/// Whether [channel] is one of the two stores that forbid another payment channel.
+bool isStoreChannel(String channel) =>
+    channel == 'bazaar' || channel == 'myket';
+
+/// True for the Cafe Bazaar and Myket builds. Both stores accept only their own payment
+/// channel inside the app, so these builds never offer the bank gateway; the server refuses
+/// that route too (`payment_store_only`), and the app sends the channel as `X-Client-Channel`.
+bool get isStoreBuild => isStoreChannel(kStoreChannel);
+
+/// The store's Persian name, for text that has to say where payment happens.
+String storeNameFor(String channel) => switch (channel) {
+  'bazaar' => 'کافه‌بازار',
+  'myket' => 'مایکت',
+  _ => 'فروشگاه',
+};
+
+String get storeChannelName => storeNameFor(kStoreChannel);
+
 /// Whether the Settings "check for update" card is shown (only builds that update themselves).
 bool get updateCardVisible => kStoreChannel == 'direct';
 

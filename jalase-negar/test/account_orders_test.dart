@@ -138,6 +138,37 @@ void main() {
     expect(find.text('ادامهٔ پرداخت'), findsNothing);
   });
 
+  testWidgets('a store build offers no bank button and says where to pay', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(),
+        locale: const Locale('fa'),
+        supportedLocales: const [Locale('fa')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: Scaffold(
+          body: OrderTile(
+            order: OrderSummary(
+              id: 'o-store',
+              number: '1405-21',
+              kind: 'token_pack',
+              status: 'pending_payment',
+              amountToman: 66000,
+              createdAt: DateTime(2026, 11, 27),
+            ),
+            onTap: () {},
+            onPay: null,
+            storeOnly: true,
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('ادامهٔ پرداخت'), findsNothing);
+    expect(find.textContaining('فقط از پنجرهٔ پرداخت خود فروشگاه'), findsOneWidget);
+  });
+
   test('a refund request carries the order number to support', () {
     final uri = refundRequestUri('1405-20');
     expect(uri.host, 'sedasanj.ir');

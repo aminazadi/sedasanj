@@ -171,7 +171,7 @@ class _HelpCenterScreenState extends ConsumerState<HelpCenterScreen> {
           results.when(
             loading: () => const Padding(
               padding: EdgeInsets.symmetric(vertical: 40),
-              child: Center(child: CircularProgressIndicator()),
+              child: Center(child: SsProcessingMark(size: 30)),
             ),
             error: (error, _) => SsCard(
               child: Column(

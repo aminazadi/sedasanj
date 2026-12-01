@@ -4,8 +4,10 @@ import 'package:jalase_negar/features/plans/store_purchase.dart';
 import 'package:jalase_negar/features/plans/store_purchase_store.dart';
 
 class _Api extends ApiClient {
-  _Api({this.verifyFails = false}) : super(serverUrl: 'https://example.test');
+  _Api({this.verifyFails = false, this.rejectSkus = const {}})
+    : super(serverUrl: 'https://example.test');
   final bool verifyFails;
+  final Set<String> rejectSkus;
   final verified = <String>[];
 
   @override
@@ -28,14 +30,18 @@ class _Api extends ApiClient {
     required String sku,
     required String purchaseToken,
   }) async {
-    if (verifyFails) throw StateError('server said no');
+    if (verifyFails || rejectSkus.contains(sku)) {
+      throw StateError('server said no');
+    }
     verified.add('$store:$sku:$purchaseToken');
   }
 }
 
 class _Sdk implements StoreBillingSdk {
-  _Sdk(this.token);
+  _Sdk(this.token, {List<StoreOwnedProduct> owned = const []})
+    : pending = owned;
   final String? token;
+  final List<StoreOwnedProduct> pending;
   final payloads = <String>[];
   final consumed = <String>[];
 
@@ -48,6 +54,12 @@ class _Sdk implements StoreBillingSdk {
   @override
   Future<void> consume(String purchaseToken) async =>
       consumed.add(purchaseToken);
+
+  @override
+  Future<List<StoreOwnedProduct>> owned() async => pending;
+
+  @override
+  Future<String?> priceFor(String sku) async => null;
 }
 
 class _Pending implements PendingPurchaseStore {
@@ -168,4 +180,99 @@ void main() {
       expect(sdk.payloads, isEmpty);
     },
   );
+
+  test(
+    'purchases left in the store inventory are confirmed and consumed at start',
+    () async {
+      final api = _Api();
+      final sdk = _Sdk(
+        null,
+        owned: const [
+          StoreOwnedProduct(sku: 'jn_plus_month', token: 'inv-1'),
+          StoreOwnedProduct(sku: 'jn_plus_month', token: 'inv-2'),
+        ],
+      );
+      final recovered = await recoverStorePurchases(
+        api: api,
+        sdk: sdk,
+        store: 'myket',
+        skus: {'jn_plus_month'},
+      );
+      expect(recovered, 2);
+      expect(api.verified, [
+        'myket:jn_plus_month:inv-1',
+        'myket:jn_plus_month:inv-2',
+      ]);
+      expect(sdk.consumed, ['inv-1', 'inv-2']);
+    },
+  );
+
+  test('one rejected recovery does not stop the rest', () async {
+    final api = _Api(rejectSkus: {'jn_plus_month'});
+    final sdk = _Sdk(
+      null,
+      owned: const [
+        StoreOwnedProduct(sku: 'jn_plus_month', token: 'bad'),
+        StoreOwnedProduct(sku: 'jn_pack_4', token: 'good'),
+      ],
+    );
+    final recovered = await recoverStorePurchases(
+      api: api,
+      sdk: sdk,
+      store: 'bazaar',
+      skus: {'jn_plus_month', 'jn_pack_4'},
+    );
+    expect(recovered, 1);
+    expect(api.verified, ['bazaar:jn_pack_4:good']);
+    // The rejected token stays in the store for a later retry, never consumed.
+    expect(sdk.consumed, ['good']);
+  });
+
+  test('a SKU the app no longer sells is left for support, not retried', () async {
+    final api = _Api();
+    final sdk = _Sdk(
+      null,
+      owned: const [StoreOwnedProduct(sku: 'jn_gone', token: 'old')],
+    );
+    final recovered = await recoverStorePurchases(
+      api: api,
+      sdk: sdk,
+      store: 'bazaar',
+      skus: {'jn_plus_month'},
+    );
+    expect(recovered, 0);
+    expect(api.verified, isEmpty);
+    expect(sdk.consumed, isEmpty);
+  });
+
+  test('a store that cannot read its inventory changes nothing', () async {
+    final sdk = _OfflineSdk();
+    final recovered = await recoverStorePurchases(
+      api: _Api(),
+      sdk: sdk,
+      store: 'myket',
+      skus: {'jn_plus_month'},
+    );
+    expect(recovered, 0);
+    expect(sdk.consumed, isEmpty);
+  });
+}
+
+/// A store app that is not installed or has no account: reading its inventory throws.
+class _OfflineSdk implements StoreBillingSdk {
+  final consumed = <String>[];
+
+  @override
+  Future<String?> purchase(String sku, String developerPayload) async => null;
+
+  @override
+  Future<void> consume(String purchaseToken) async =>
+      consumed.add(purchaseToken);
+
+  @override
+  Future<List<StoreOwnedProduct>> owned() async =>
+      throw StateError('store not installed');
+
+  @override
+  Future<String?> priceFor(String sku) async => null;
 }

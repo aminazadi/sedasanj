@@ -6,6 +6,7 @@ from unittest.mock import patch
 import pytest
 
 from app.services.audio import AudioPreprocessingConfig, AudioPreprocessingError
+from app.services.llm_chain import ChainStep
 from app.services.platform import mask_api_key, normalize_api_key, settings_public_view
 from worker_asr.engine import AsrSegment, build_engine
 from worker_asr.main import _engine_for_job, _transcribe_tracks
@@ -317,8 +318,13 @@ async def test_engine_job_rejects_corrupt_persisted_audio_model(
     async def fake_runtime(session: object, **kwargs: object) -> Settings:
         return corrupt
 
+    async def no_chain(session: object, resume_from: str | None = None) -> list[ChainStep]:
+        return [ChainStep(provider="aiservice")]
+
     monkeypatch.setattr("worker_asr.main.get_settings", lambda: base)
     monkeypatch.setattr("worker_asr.main.resolve_provider_settings", fake_runtime)
+    # The chain is read before the runtime; a database is not part of this test.
+    monkeypatch.setattr("worker_asr.main._asr_chain_steps", no_chain)
     ctx = {"engine": build_engine(base)}
     with pytest.raises(AudioPreprocessingError, match="unsupported denoiser"):
         await _engine_for_job(ctx, object())  # type: ignore[arg-type]

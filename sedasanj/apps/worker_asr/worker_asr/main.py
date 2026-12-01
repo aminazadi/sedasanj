@@ -37,6 +37,7 @@ from app.models import (
     Tenant,
 )
 from app.services import analysis_runs, outbox, pipeline, processing_events, progress, queue
+from app.services.ai_gateways import is_direct
 from app.services.asr_revisions import activate_new
 from app.services.audio import (
     AudioPreprocessingConfig,
@@ -47,7 +48,7 @@ from app.services.audio import (
     split_channels,
 )
 from app.services.call_speakers import render_turns, speaker_mode
-from app.services.llm_chain import ChainStep, capability_chain
+from app.services.llm_chain import ChainStep, ordered_steps
 from app.services.platform import effective_models, resolve_provider_settings
 from app.services.provider_errors import ASR_NO_SPEECH_DETAIL, ProviderError, classify_failure
 from app.services.storage import get_storage
@@ -279,10 +280,36 @@ async def _transcribe_tracks(
     return recognized
 
 
-async def _asr_chain_steps(session: AsyncSession) -> list[ChainStep]:
+async def _asr_chain_steps(
+    session: AsyncSession, resume_from: str | None = None
+) -> list[ChainStep]:
     """The configured ASR chain; a single step means no fallback wrapper."""
     values = await effective_models(session)
-    return capability_chain(values, "asr")
+    return ordered_steps(values, "asr", resume_from=resume_from)
+
+
+def _with_model(runtime: Settings, model: str) -> Settings:
+    return runtime.model_copy(
+        update={
+            "asr_model_name": model,
+            "voicesanj_asr_model": model,
+            "whisper_model": model,
+        }
+    )
+
+
+def _step_model(step: ChainStep, model_override: str | None, *, legacy: bool) -> str:
+    """The model one chain step should run.
+
+    A step's own model always wins. A gateway step otherwise runs the model configured for
+    that gateway; only the AISERVICE path, which has no per-provider model setting, may
+    reuse the job's snapshot, and only where the legacy path honours a model name.
+    """
+    if step.model:
+        return step.model
+    if legacy and not is_direct(step.provider):
+        return model_override or ""
+    return ""
 
 
 async def _step_engine(
@@ -297,22 +324,21 @@ async def _step_engine(
         runtime = await resolve_provider_settings(
             session, capability="asr", provider_override=step.provider, call_tenant=tenant
         )
-        chosen = step.model or model_override
+        chosen = _step_model(step, model_override, legacy=runtime.call_asr_mode == "legacy")
         if chosen:
-            runtime = runtime.model_copy(
-                update={
-                    "asr_model_name": chosen,
-                    "voicesanj_asr_model": chosen,
-                    "whisper_model": chosen,
-                }
-            )
-        if runtime.asr_engine in {"voicesanj", "whisper"}:
-            return build_engine(runtime)
-        local_engine = ctx.get("engine")
-        if not isinstance(local_engine, AsrEngine):
-            raise RuntimeError("local ASR engine was not initialized")
-        local_engine.model_name = runtime.asr_model_name
-        return local_engine
+            runtime = _with_model(runtime, chosen)
+        return _engine_for_runtime(ctx, runtime)
+
+
+def _engine_for_runtime(ctx: dict[str, Any], runtime: Settings) -> AsrEngine:
+    """Remote engines are built per resolution; the local engine is shared from startup."""
+    if runtime.asr_engine in {"voicesanj", "whisper"}:
+        return build_engine(runtime)
+    local_engine = ctx.get("engine")
+    if not isinstance(local_engine, AsrEngine):
+        raise RuntimeError("local ASR engine was not initialized")
+    local_engine.model_name = runtime.asr_model_name
+    return local_engine
 
 
 async def _engine_for_job(
@@ -322,28 +348,25 @@ async def _engine_for_job(
     model_override: str | None = None,
     tenant_id: UUID | None = None,
 ) -> tuple[AsrEngine, AudioPreprocessingConfig, Settings]:
-    """Remote engines rebuild per job so admin model/API-key changes apply immediately."""
+    """Build the ordered ASR chain for one job; its first step is the one that runs first.
+
+    The primary engine is built from the chain's first step (or from the direct provider a
+    retranscription was pinned to), exactly like the analysis worker. Building it from the
+    ``asr_ai_provider`` snapshot instead used to label the local engine as the first
+    gateway and silently skip that gateway.
+    """
     tenant = await session.get(Tenant, tenant_id) if tenant_id is not None else None
+    pinned = provider_override if provider_override and is_direct(provider_override) else None
+    steps = await _asr_chain_steps(session, pinned)
+    first, rest = steps[0], steps[1:]
     runtime = await resolve_provider_settings(
-        session, capability="asr", provider_override=provider_override, call_tenant=tenant
+        session, capability="asr", provider_override=first.provider, call_tenant=tenant
     )
     mode = runtime.call_asr_mode
-    if model_override and mode == "legacy":
-        runtime = runtime.model_copy(
-            update={
-                "asr_model_name": model_override,
-                "voicesanj_asr_model": model_override,
-                "whisper_model": model_override,
-            }
-        )
-    if runtime.asr_engine in {"voicesanj", "whisper"}:
-        engine = build_engine(runtime)
-    else:
-        local_engine = ctx.get("engine")
-        if not isinstance(local_engine, AsrEngine):
-            raise RuntimeError("local ASR engine was not initialized")
-        engine = local_engine
-        engine.model_name = runtime.asr_model_name
+    chosen = _step_model(first, model_override, legacy=mode == "legacy")
+    if chosen:
+        runtime = _with_model(runtime, chosen)
+    engine = _engine_for_runtime(ctx, runtime)
     preprocessing = AudioPreprocessingConfig(
         enabled=runtime.audio_preprocessing_enabled and mode == "legacy",
         denoiser_model=runtime.audio_denoiser_model,
@@ -354,11 +377,10 @@ async def _engine_for_job(
     preprocessing.validate()
     # Resolved after validation so a broken audio configuration fails before any
     # gateway work, and so the chain never hides a configuration error.
-    steps = await _asr_chain_steps(session)
-    if len(steps) > 1:
+    if rest:
         engine = ChainedAsrEngine(
             engine,
-            steps[1:],
+            rest,
             lambda step: _step_engine(ctx, step, model_override, tenant_id),
         )
     return engine, preprocessing, runtime

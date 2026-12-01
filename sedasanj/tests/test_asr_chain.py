@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from app.services.llm_chain import ChainStep
+from app.config import Settings
+from app.services.llm_chain import ChainStep, ordered_steps
 from app.services.provider_errors import ProviderError
+from worker_asr import main
 from worker_asr.engine import AsrEngine, AsrSegment, ChainedAsrEngine, should_fallback_asr
 
 
@@ -119,3 +123,96 @@ def test_invalid_request_is_not_retried_on_another_provider() -> None:
     assert should_fallback_asr(ProviderError("invalid_request", "بدنهٔ نامعتبر")) is False
     assert should_fallback_asr(ProviderError("gateway_unreachable", "قطعی")) is True
     assert should_fallback_asr(ProviderError("asr_no_speech", "سکوت")) is False
+
+
+# --- the configured first step is the one the worker builds ---------------------------------
+
+
+def _runtime(provider: str) -> Settings:
+    return Settings(
+        asr_engine="whisper",
+        whisper_model="gateway-asr",
+        active_ai_provider=provider,
+    )
+
+
+async def _job_engine(monkeypatch: pytest.MonkeyPatch, steps: list[ChainStep], pinned: str | None):
+    """Run ``_engine_for_job`` against a configured chain, without a database."""
+    built: list[Settings] = []
+    values = {"asr_chain": json.dumps([{"provider": s.provider, "model": s.model} for s in steps])}
+
+    async def chain(session: object, resume_from: str | None = None) -> list[ChainStep]:
+        return ordered_steps(values, "asr", resume_from=resume_from)
+
+    async def resolve(session: object, **kwargs: object) -> Settings:
+        return _runtime(str(kwargs["provider_override"]))
+
+    def build(settings: Settings) -> SimpleNamespace:
+        built.append(settings)
+        return SimpleNamespace(model_name=settings.whisper_model, model_version="test")
+
+    monkeypatch.setattr(main, "_asr_chain_steps", chain)
+    monkeypatch.setattr(main, "resolve_provider_settings", resolve)
+    monkeypatch.setattr(main, "build_engine", build)
+    engine, _preprocessing, _used = await main._engine_for_job(
+        {},
+        object(),
+        pinned,
+        None,
+        None,  # type: ignore[arg-type]
+    )
+    return engine, built
+
+
+async def test_the_first_configured_step_runs_first(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The job's provider snapshot used to build the primary engine, so a chain whose first
+    # step was a gateway ran the local engine instead and silently skipped that gateway.
+    steps = [
+        ChainStep(provider="ninerouter_direct", model="openai/whisper-1"),
+        ChainStep(provider="bifrost_direct", model="openai/whisper-1"),
+    ]
+
+    engine, built = await _job_engine(monkeypatch, steps, "aiservice")
+
+    assert [settings.active_ai_provider for settings in built] == ["ninerouter_direct"]
+    assert isinstance(engine, main.ChainedAsrEngine)
+    assert [step.provider for step in engine._steps] == ["bifrost_direct"]  # noqa: SLF001
+
+
+async def test_a_retranscription_resumes_at_the_provider_it_was_queued_for(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    steps = [
+        ChainStep(provider="aiservice"),
+        ChainStep(provider="bifrost_direct", model="openai/whisper-1"),
+    ]
+
+    engine, built = await _job_engine(monkeypatch, steps, "bifrost_direct")
+
+    assert [settings.active_ai_provider for settings in built] == ["bifrost_direct"]
+    assert not isinstance(engine, main.ChainedAsrEngine)
+
+
+async def test_a_stale_aiservice_snapshot_does_not_pin_the_chain(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Every job row carries asr_ai_provider="aiservice" by default; that snapshot must not
+    # outrank the configured chain, or the admin's primary gateway never runs.
+    steps = [ChainStep(provider="bifrost_direct", model="openai/whisper-1")]
+
+    _engine, built = await _job_engine(monkeypatch, steps, "aiservice")
+
+    assert [settings.active_ai_provider for settings in built] == ["bifrost_direct"]
+
+
+def test_a_gateway_step_never_runs_the_aiservice_snapshot_model() -> None:
+    gateway = ChainStep(provider="ninerouter_direct")
+    assert main._step_model(gateway, "asr-snapshot", legacy=True) == ""
+    # The AISERVICE path has no per-provider model, so the queued snapshot still applies.
+    assert main._step_model(ChainStep(provider="aiservice"), "asr-snapshot", legacy=True) == (
+        "asr-snapshot"
+    )
+    assert main._step_model(ChainStep(provider="aiservice"), "asr-snapshot", legacy=False) == ""
+    assert main._step_model(ChainStep(provider="aiservice", model="chosen"), None, legacy=True) == (
+        "chosen"
+    )

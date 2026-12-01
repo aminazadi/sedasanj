@@ -13,6 +13,8 @@ import 'package:jalase_negar/core/platform/platform_config.dart';
 import 'package:jalase_negar/core/utils/format.dart';
 import 'package:jalase_negar/features/plans/data/billing_models.dart';
 import 'package:jalase_negar/features/plans/presentation/plans_screen.dart';
+import 'package:jalase_negar/features/plans/store_purchase.dart';
+import 'package:jalase_negar/features/plans/store_purchase_store.dart';
 import 'package:jalase_negar/features/plans/presentation/progress_screen.dart';
 import 'package:jalase_negar/features/settings/application/connection_controller.dart';
 
@@ -331,6 +333,63 @@ void main() {
       expect(opened.single.toString(), 'https://bank.test/pay');
       expect(find.text('پرداخت انجام شد؟'), findsNothing);
       expect(find.textContaining('خودکار به اپ برمی‌گردید'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 6));
+    },
+  );
+
+  testWidgets(
+    'a store build asks the store SDK to buy and never opens a bank page',
+    (tester) async {
+      final fake = _StoreClient();
+      final sdk = _FakeSdk();
+      final opened = <Uri>[];
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            usageProvider.overrideWith(
+              (ref) async => UsageInfo.fromJson(_usage),
+            ),
+            plansProvider.overrideWith(
+              (ref) => Stream.value(PlansResult.fromJson(_plans)),
+            ),
+            tokenPackagesProvider.overrideWith(
+              (ref) => Stream.value(const []),
+            ),
+            connectionControllerProvider.overrideWith(_PersonalConnected.new),
+            personalClientProvider.overrideWith((ref) async => fake),
+          ],
+          child: MaterialApp(
+            home: SsToastHost(
+              child: PlansScreen(
+                launcher: (url) async {
+                  opened.add(url);
+                  return true;
+                },
+                storeSdk: sdk,
+                storeChannel: 'bazaar',
+                pending: _MemoryPending(),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      // The store's own price replaces the server's number, as Bazaar requires.
+      expect(find.text('۲۸۰٬۰۰۰ تومان'), findsNothing);
+      expect(find.text('۲۵۰٬۰۰۰ تومان'), findsOneWidget);
+      final buy = find.widgetWithText(FilledButton, 'خرید از کافه‌بازار');
+      await tester.ensureVisible(buy);
+      await tester.pump();
+      await tester.tap(buy);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(sdk.bought, ['jn_bronze_month:tenant-9']);
+      expect(fake.verified, ['bazaar:jn_bronze_month:store-token']);
+      expect(fake.started, isEmpty);
+      expect(opened, isEmpty);
       await tester.pump(const Duration(seconds: 6));
     },
   );
@@ -660,6 +719,81 @@ void main() {
     expect(fake.canceledChanges, 1);
     await tester.pump(const Duration(seconds: 6));
   });
+}
+
+/// A personal account whose store catalogue maps one plan to one Bazaar product.
+class _StoreClient extends ApiClient {
+  _StoreClient() : super(serverUrl: 'https://example.test');
+
+  final started = <String>[];
+  final verified = <String>[];
+
+  @override
+  Future<
+    ({
+      Map<String, String> skuToPlan,
+      Map<String, String> skuToPack,
+      String payload,
+    })
+  >
+  storeSkus(String store) async => (
+    skuToPlan: {'jn_bronze_month': 'jn_bronze'},
+    skuToPack: <String, String>{},
+    payload: 'tenant-9',
+  );
+
+  @override
+  Future<void> verifyStorePurchase({
+    required String store,
+    required String sku,
+    required String purchaseToken,
+  }) async => verified.add('$store:$sku:$purchaseToken');
+
+  @override
+  Future<({String orderId, int amountToman})> createPurchaseOrder({
+    String? planCode,
+    String? packageId,
+    required String idempotencyKey,
+  }) async {
+    started.add(planCode != null ? 'plan:$planCode' : 'pack:$packageId');
+    return (orderId: 'o1', amountToman: 308000);
+  }
+}
+
+/// An in-memory pending store: the widget test has no keychain.
+class _MemoryPending implements PendingPurchaseStore {
+  PendingStorePurchase? value;
+
+  @override
+  Future<void> save(PendingStorePurchase purchase) async => value = purchase;
+
+  @override
+  Future<PendingStorePurchase?> load() async => value;
+
+  @override
+  Future<void> clear() async => value = null;
+}
+
+/// The store sheet: pays immediately and reports Bazaar's own price for the SKU.
+class _FakeSdk implements StoreBillingSdk {
+  final bought = <String>[];
+  final consumed = <String>[];
+
+  @override
+  Future<String?> purchase(String sku, String developerPayload) async {
+    bought.add('$sku:$developerPayload');
+    return 'store-token';
+  }
+
+  @override
+  Future<void> consume(String purchaseToken) async =>
+      consumed.add(purchaseToken);
+
+  @override
+  Future<List<StoreOwnedProduct>> owned() async => const [];
+
+  @override
+  Future<String?> priceFor(String sku) async => '۲۵۰٬۰۰۰ تومان';
 }
 
 class _FakeClient extends ApiClient {

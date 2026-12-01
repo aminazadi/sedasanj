@@ -6,12 +6,16 @@ own payment sheet; this module asks the store's developer API whether the purcha
 fulfils a normal order through the existing `payments.fulfill_order` so plan terms, credits and
 invoices behave exactly like a bank-gateway payment.
 
-Official sources (read 2026-11-15):
+Official sources (read 2026-12-01):
 - Bazaar OAuth2 token, `…/devapi/v2/auth/token/` with grant_type=refresh_token, and
   `…/devapi/v2/api/validate/<package>/inapp/<sku>/purchases/<token>/`:
-  https://developers.cafebazaar.ir/en/guidelines/in-app-billing/api/validation
-- Myket `GET https://developer.myket.ir/api/applications/<package>/purchases/products/<sku>/
-  tokens/<token>` with the X-Access-Token header (Myket developer console settings).
+  https://developers.cafebazaar.ir/fa/guidelines/in-app-billing/api/validation
+- Myket `POST https://developer.myket.ir/api/partners/applications/<package>/purchases/products/
+  <sku>/verify` with the X-Access-Token header and a `{"tokenId": …}` body:
+  https://myket.ir/docs/technical/services/purchase-validation/
+
+The older Myket `GET …/applications/<package>/…/tokens/<token>` form this module used before is
+not in the current documentation; the POST form above is the documented one.
 
 ⚠ needs lab confirmation: live responses of both stores, and the meaning of `consumptionState`
 (the two stores document it differently), so consumption is not used as a validity signal; the
@@ -142,14 +146,29 @@ async def _fetch_myket(sku: str, token: str, client: httpx.AsyncClient) -> Store
     if not settings.myket_access_token:
         raise _unavailable()
     url = (
-        f"{MYKET_BASE}/applications/{settings.jalase_android_package}/purchases/products/"
-        f"{quote(sku, safe='')}/tokens/{quote(token, safe='')}"
+        f"{MYKET_BASE}/partners/applications/{settings.jalase_android_package}/purchases/"
+        f"products/{quote(sku, safe='')}/verify"
     )
     try:
-        response = await client.get(url, headers={"X-Access-Token": settings.myket_access_token})
+        response = await client.post(
+            url,
+            headers={"X-Access-Token": settings.myket_access_token},
+            json={"tokenId": token},
+        )
     except httpx.HTTPError as exc:
         raise _unavailable() from exc
     if response.status_code in (400, 404):
+        # 400/404 are Myket's "this purchase or product does not exist" answers; the token is
+        # never logged, only the reason the API names.
+        logger.info(
+            "myket refused a purchase",
+            extra={
+                "extra_fields": {
+                    "status": response.status_code,
+                    "message_code": _myket_message_code(response),
+                }
+            },
+        )
         raise _invalid()
     if response.status_code != 200:
         logger.error(
@@ -157,6 +176,16 @@ async def _fetch_myket(sku: str, token: str, client: httpx.AsyncClient) -> Store
         )
         raise _unavailable()
     return _facts(response)
+
+
+def _myket_message_code(response: httpx.Response) -> str | None:
+    """Myket's error body is `{"code": …, "messageCode": …}`; keep the label, never the token."""
+    try:
+        body = response.json()
+    except ValueError:
+        return None
+    code = body.get("messageCode") if isinstance(body, dict) else None
+    return code if isinstance(code, str) else None
 
 
 def _facts(response: httpx.Response) -> StorePurchaseFacts:

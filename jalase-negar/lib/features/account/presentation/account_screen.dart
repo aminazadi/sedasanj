@@ -80,7 +80,7 @@ class AccountScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final connection = ref.watch(connectionControllerProvider);
     return connection.when(
-      loading: () => const Center(child: SsDots()),
+      loading: () => const Center(child: SsProcessingMark(size: 30)),
       error: (error, _) => _RetryCard(
         message: _errorText(error),
         onRetry: () => ref.invalidate(connectionControllerProvider),
@@ -179,7 +179,38 @@ class _SignedInAccount extends ConsumerWidget {
         ),
         children: [
           profile.when(
-            loading: () => const SsCard(child: Text('…')),
+            loading: () => SsSkeleton(
+              child: SsCard(
+                child: Row(
+                  children: [
+                    Container(
+                      width: 56,
+                      height: 56,
+                      color: SsColors.of(context).selected,
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            width: 140,
+                            height: 14,
+                            color: SsColors.of(context).selected,
+                          ),
+                          const SizedBox(height: 8),
+                          Container(
+                            width: 100,
+                            height: 10,
+                            color: SsColors.of(context).selected,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
             error: (error, _) => _RetryCard(
               message: _errorText(error),
               onRetry: () => ref.invalidate(personalProfileProvider),
@@ -245,10 +276,36 @@ class _BadgesCard extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (p == null)
-            Text(
-              progress.hasError ? 'نشان‌ها دریافت نشد؛ دوباره تلاش کنید.' : '…',
-              style: theme.textTheme.bodySmall,
-            )
+            progress.hasError
+                ? Text(
+                    'نشان‌ها دریافت نشد؛ دوباره تلاش کنید.',
+                    style: theme.textTheme.bodySmall,
+                  )
+                : SsSkeleton(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            for (var i = 0; i < 5; i++) ...[
+                              Container(
+                                width: 30,
+                                height: 30,
+                                color: colors.selected,
+                              ),
+                              const SizedBox(width: 6),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Container(
+                          width: 140,
+                          height: 10,
+                          color: colors.selected,
+                        ),
+                      ],
+                    ),
+                  )
           else ...[
             Row(
               children: [
@@ -536,7 +593,32 @@ class _BalanceCard extends StatelessWidget {
       );
     }
     if (usage.isLoading || subscription.isLoading) {
-      return const SsCard(child: Text('…'));
+      return SsSkeleton(
+        child: SsCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 120,
+                height: 14,
+                color: SsColors.of(context).selected,
+              ),
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                height: 10,
+                color: SsColors.of(context).selected,
+              ),
+              const SizedBox(height: 8),
+              Container(
+                width: 180,
+                height: 10,
+                color: SsColors.of(context).selected,
+              ),
+            ],
+          ),
+        ),
+      );
     }
 
     final u = usage.requireValue;
@@ -545,8 +627,8 @@ class _BalanceCard extends StatelessWidget {
     final total = u.planHours + u.bonusHours;
     final fraction = total <= 0
         ? 0.0
-        : (u.remainingHours / total).clamp(0.0, 1.0);
-    final low = !u.unlimited && u.remainingHours <= 1;
+        : (u.totalRemainingHours / total).clamp(0.0, 1.0);
+    final low = !u.unlimited && u.totalRemainingHours <= 1;
 
     return SsCard(
       child: Column(
@@ -588,7 +670,7 @@ class _BalanceCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Text(
-                  formatHours(u.remainingHours),
+                  formatHours(u.totalRemainingHours),
                   style: theme.textTheme.headlineMedium?.copyWith(
                     color: low ? colors.danger : colors.ink,
                   ),

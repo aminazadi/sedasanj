@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../app/widgets/ss_toast.dart';
 import '../../../app/widgets/ss_widgets.dart';
 import '../../../core/platform/api_client.dart';
+import '../../../core/platform/distribution.dart';
 import '../../../core/utils/format.dart';
 import '../../plans/data/billing_models.dart';
 import '../../settings/application/connection_controller.dart';
@@ -197,7 +198,11 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen>
                       order: order,
                       paying: _payingId == order.id,
                       onTap: () => context.push('/account/orders/${order.id}'),
-                      onPay: order.payable ? () => _pay(order) : null,
+                      // A store build has no bank page: it says so and sends the person back
+                      // to «پلن و مصرف», where the store's own sheet sells the same product.
+                      onPay: order.payable && !isStoreBuild
+                          ? () => _pay(order)
+                          : null,
                     ),
                   );
                 },

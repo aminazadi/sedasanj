@@ -41,6 +41,13 @@ class UsageInfo {
   final double remainingHours;
   final bool exhausted;
   final DateTime? resetsAt;
+
+  /// Total processing time left (plan allowance plus bought/gift hours), kept
+  /// consistent with the two components the UI also shows separately.
+  double get totalRemainingHours {
+    final sum = planRemainingHours + bonusHours;
+    return sum > 0 ? sum : remainingHours;
+  }
 }
 
 class PlanInfo {
@@ -218,7 +225,7 @@ class UsageForecast {
     if (start == null || end == null) return null;
     if (usage.planHours <= 0 ||
         usage.usedHours <= 0 ||
-        usage.remainingHours <= 0) {
+        usage.totalRemainingHours <= 0) {
       return null;
     }
     final at = now ?? DateTime.now();
@@ -229,7 +236,7 @@ class UsageForecast {
     if (dailyHours <= 0) return null;
     return UsageForecast(
       dailyHours: dailyHours,
-      daysToEmpty: (usage.remainingHours / dailyHours).floor(),
+      daysToEmpty: (usage.totalRemainingHours / dailyHours).floor(),
       daysLeft: leftDays.ceil(),
     );
   }

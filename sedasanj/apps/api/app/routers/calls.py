@@ -1413,7 +1413,9 @@ async def correct_call_transcript(
                 "متن تماس هنوز آماده نشده است؛ پس از اتمام تبدیل صوت به متن دوباره تلاش کنید.",
             )
         await call_retranscription.ensure_no_active(session, call)
-        runtime = await resolve_provider_settings(session)
+        # The correction capability, not the global one: otherwise a per-capability direct
+        # gateway is ignored and the revision snapshots the wrong provider for the worker.
+        runtime = await resolve_provider_settings(session, capability="correction")
         if not runtime.correction_enabled:
             raise ApiError("invalid_request", "تصحیح هوشمند در تنظیمات ادمین غیرفعال است.")
         revision, _job, outbox_id, created = await create_revision(

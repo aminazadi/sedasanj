@@ -226,7 +226,7 @@ class _MeetingsScreenState extends ConsumerState<MeetingsScreen> {
                     // of the header's left-over 2px.
                     padding: EdgeInsets.fromLTRB(
                       12,
-                      index == 0 ? 12 : 2,
+                      index == 0 ? 10 : 2,
                       12,
                       4,
                     ),
@@ -483,22 +483,25 @@ class _Header extends ConsumerWidget {
       return const SizedBox.shrink();
     }
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+      // The first strip starts 10px below the header and the list starts
+      // 10px below the last strip; the header itself carries no bottom gap
+      // so the first meeting card is not pushed further down than the rest.
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (renewSoon) ...[
             _RenewalNotice(subscription: subscription),
             if (usage != null || date != null || notice != null)
-              const SizedBox(height: 8),
+              const SizedBox(height: 10),
           ],
           if (usage != null) ...[
             _CreditStrip(usage: usage),
-            if (date != null || notice != null) const SizedBox(height: 8),
+            if (date != null || notice != null) const SizedBox(height: 10),
           ],
           if (date != null) ...[
             _DateFilterChip(date),
-            if (notice != null) const SizedBox(height: 8),
+            if (notice != null) const SizedBox(height: 10),
           ],
           if (notice != null)
             _QueueNotice(
@@ -537,7 +540,7 @@ class _RenewalNotice extends StatelessWidget {
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.zero,
         onTap: () => context.push('/plans'),
         child: Ink(
           // Same padding and gaps as [_CreditStrip]: the two strips sit one
@@ -550,7 +553,7 @@ class _RenewalNotice extends StatelessWidget {
           ),
           decoration: BoxDecoration(
             color: colors.warning.withValues(alpha: 0.08),
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.zero,
             border: Border.all(color: colors.warning.withValues(alpha: 0.45)),
           ),
           child: Row(
@@ -594,7 +597,7 @@ class _CreditStrip extends StatelessWidget {
     final colors = SsColors.of(context);
     final fraction = usage.planHours <= 0
         ? (usage.exhausted ? 0.0 : 1.0)
-        : usage.remainingHours / usage.planHours;
+        : usage.totalRemainingHours / usage.planHours;
     final low = !usage.unlimited && fraction <= 0.2;
     final tone = usage.exhausted
         ? colors.danger
@@ -605,11 +608,11 @@ class _CreditStrip extends StatelessWidget {
         ? 'اعتبار نامحدود'
         : usage.exhausted
         ? 'اعتبار تمام شده'
-        : '${formatHours(usage.remainingHours)} ساعت اعتبار';
+        : '${formatHours(usage.totalRemainingHours)} ساعت اعتبار';
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.zero,
         onTap: () => context.push('/plans'),
         child: Ink(
           // The chevron glyph keeps its own side bearings, so the end padding
@@ -622,7 +625,7 @@ class _CreditStrip extends StatelessWidget {
           ),
           decoration: BoxDecoration(
             color: tone.withValues(alpha: 0.06),
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.zero,
             border: Border.all(color: tone.withValues(alpha: 0.35)),
           ),
           child: Row(
