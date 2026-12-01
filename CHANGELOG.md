@@ -2,6 +2,12 @@
 
 ## 2026-12-01 — AMINAZADI
 
+- Removed the 40-minute ceiling from the server-first precise pass in Jalase-Negar. `analyzePrecise` now reads only the spans it needs for each speaker's voiceprint through the new `fromMs`/`toMs` range support in `readChannelSamples`, so a 3-hour WAV is never loaded whole; the cap still applies when the on-device Sherpa diarizer has to run as the fallback. The server wait now scales with meeting length (20–90 minutes) instead of a fixed 20. Covered by `test/wav_test.dart`; ⚠ the server-side chunking and a real 3-hour run still need lab confirmation.
+
+- Wired server-first speaker diarization into Jalase-Negar: the precise pass now uploads the recorded WAV to `POST /v1/jalase-negar/meetings/{meeting_id}/diarize/audio`, polls the queued task, and feeds the returned turns into `analyzePrecise`, falling back to the on-device Sherpa diarizer when the server is unreachable, the task fails, or the user turns the new «تشخیص گوینده روی سرور» switch off. The switch defaults to on and is stored as `server_diarization_enabled`. Covered by `test/server_diarization_setting_test.dart` and the existing `server_diarizer_test.dart`.
+
+- Added `FallbackDiarizer` and `parseServerDiarization` in `jalase-negar` (`lib/core/speaker/server_diarizer.dart`) so the app can use server-side diarization turns and fall back to the on-device Sherpa diarizer offline or on failure. Covered by `test/speaker/server_diarizer_test.dart`.
+
 - Changed the Jalase-Negar release version to 1.1.11 (build 20) and built it into `jalase-negar/dist/1.1.11+20/`: the three arm64 Android APKs (direct, Bazaar, Myket), the macOS app zip plus styled DMG, and the Windows installer and portable zip. The APKs keep the 1.1.9+18 release certificate, are 16 KB aligned, pass `scripts/check-jalase-negar-android-release.sh`, and only the direct flavor keeps `REQUEST_INSTALL_PACKAGES`; the macOS app is ad-hoc signed and not notarized. The Windows artifacts came from the `Jalase-Negar Windows` workflow (run 46627187066, all steps green), whose `jalase_negar.exe` reports `1.1.11+20` and bundles the Visual C++ runtime. iOS is still not built: `xcodebuild -showdestinations` reports "iOS 26.5 is not installed", so the Runner scheme has no archive destination.
 
 ## 2026-11-30 — AMINAZADI

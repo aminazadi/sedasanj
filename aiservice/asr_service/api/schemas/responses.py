@@ -384,7 +384,7 @@ class TaskResponse(ApiSchema):
     """Public state and resource links for an asynchronous task."""
 
     task_id: str
-    kind: Literal["asr", "text", "chat", "chat_async", "decision"]
+    kind: Literal["asr", "text", "chat", "chat_async", "decision", "diarize"]
     status: TaskStatus
     created_at: str
     started_at: str | None = None

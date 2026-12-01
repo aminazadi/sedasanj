@@ -209,6 +209,67 @@ void main() {
     });
   });
 
+  group('readChannelSamples range', () {
+    test('reads only the requested half-open time range', () async {
+      final file = File('${tmp.path}/range.wav');
+      final writer = await WavFileWriter.open(
+        file,
+        sampleRate: 16000,
+        channels: 1,
+      );
+      // 1 s: first half +0.25, second half -0.25.
+      await writer.add(
+        interleavedPcm16([
+          List.generate(16000, (i) => i < 8000 ? 8192 : -8192),
+        ]),
+      );
+      await writer.close();
+
+      final info = await readWavInfo(file.path);
+      final samples = <double>[];
+      await for (final chunk in readChannelSamples(
+        file.path,
+        info: info,
+        channel: 0,
+        targetSampleRate: 16000,
+        fromMs: 250,
+        toMs: 750,
+      )) {
+        samples.addAll(chunk.samples);
+      }
+      expect(samples.length, 8000);
+      for (var i = 0; i < samples.length; i++) {
+        // 250–500 ms is the positive half, 500–750 ms the negative one.
+        expect(samples[i], closeTo(i < 4000 ? 0.25 : -0.25, 1e-4));
+      }
+    });
+
+    test('clamps a range past the end of the file', () async {
+      final file = File('${tmp.path}/clamp.wav');
+      final writer = await WavFileWriter.open(
+        file,
+        sampleRate: 16000,
+        channels: 1,
+      );
+      await writer.add(interleavedPcm16([List.filled(1600, 100)]));
+      await writer.close();
+
+      final info = await readWavInfo(file.path);
+      final samples = <double>[];
+      await for (final chunk in readChannelSamples(
+        file.path,
+        info: info,
+        channel: 0,
+        targetSampleRate: 16000,
+        fromMs: 50,
+        toMs: 5000,
+      )) {
+        samples.addAll(chunk.samples);
+      }
+      expect(samples.length, 800);
+    });
+  });
+
   group('pcm16ToChannelFloats', () {
     test('splits interleaved channels', () {
       final pcm = interleavedPcm16([

@@ -9,8 +9,11 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import os
 import struct
 import tempfile
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -191,3 +194,45 @@ async def _assemble_meeting_audio(tenant_id: UUID, meeting_id: UUID) -> str:
         extra={"extra_fields": {"meeting_id": str(meeting_id), "chunks": len(chunks)}},
     )
     return "assembled"
+
+
+def diarization_upload_name(meeting_id: UUID) -> str:
+    """Stable upload name that binds a server-side diarization task to a meeting."""
+    return f"jalase-{meeting_id}.wav"
+
+
+@asynccontextmanager
+async def assembled_meeting_audio_file(
+    tenant_id: UUID, meeting_id: UUID
+) -> AsyncIterator[tuple[Path, str]]:
+    """Yield a temporary copy of the meeting's whole WAV and its upload filename.
+
+    Assembles the chunks first when needed, then streams the stored object to a
+    temp file so a 3-hour meeting is not held in memory. The caller must use the
+    path only inside the ``async with`` block.
+    """
+    await assemble_meeting_audio(tenant_id, meeting_id)
+    async with session_scope(tenant_id) as session:
+        meeting = await session.get(Meeting, meeting_id)
+        if meeting is None:
+            raise ApiError("meeting_not_found", "جلسه پیدا نشد.")
+        audio = (
+            await session.get(AudioObject, meeting.audio_id)
+            if meeting.audio_id is not None
+            else None
+        )
+    if audio is None or audio.deleted_at is not None:
+        raise ApiError(
+            "meeting_incomplete_chunks",
+            "صدای جلسه آماده نیست؛ تکه‌های ضبط‌شده را بررسی کنید.",
+        )
+    storage = get_storage()
+    descriptor, name = tempfile.mkstemp(prefix=f"meeting-{meeting_id}-", suffix=".wav")
+    path = Path(name)
+    try:
+        with os.fdopen(descriptor, "wb") as handle:
+            async for block in storage.iter_chunks(audio.object_key):
+                handle.write(block)
+        yield path, diarization_upload_name(meeting_id)
+    finally:
+        path.unlink(missing_ok=True)

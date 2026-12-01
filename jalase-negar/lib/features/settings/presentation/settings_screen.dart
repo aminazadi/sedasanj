@@ -14,6 +14,7 @@ import '../../updates/presentation/update_check_card.dart';
 import '../../upload/upload_controller.dart';
 import '../application/org_access.dart';
 import 'cpu_limit_card.dart';
+import 'server_diarization_card.dart';
 import 'meeting_upload_card.dart';
 import 'org_link_card.dart' show OrgTabBody;
 
@@ -80,6 +81,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       const _SpeakerNameCard(),
       const SizedBox(height: 12),
       const CpuLimitCard(),
+      const SizedBox(height: 12),
+      const ServerDiarizationCard(),
       const SizedBox(height: 12),
       const _SoundEventsCard(),
     ];

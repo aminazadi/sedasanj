@@ -615,6 +615,58 @@ class TaskQueueTests(unittest.TestCase):
             ["failed", "skipped"],
         )
 
+    def test_diarize_runs_on_cpu_and_reports_both_timestamp_shapes(self):
+        from asr_service.services.speech_segmentation import SpeechRegion
+
+        path = Path(self.temp.name) / "meeting.wav"
+        path.touch()
+        task, _ = self.queue.enqueue(
+            "diarize", models=["sherpa-diarization-2speaker"],
+            input_data={"num_speakers": 2}, input_path=str(path),
+        )
+        manager = self.queue.TaskManager()
+        regions = [SpeechRegion(0.5, 1.75, 0), SpeechRegion(2.0, 3.5, 1),
+                   SpeechRegion(4.0, 4.5, 0)]
+        with (
+            # No GPU and no 9Router: the claim must still be taken by the CPU lane.
+            patch.object(self.queue.gpu_runtime, "get_settings", return_value={"mode": "cpu"}),
+            patch.object(self.queue, "uses_ninerouter", side_effect=AssertionError("no route")),
+            patch("asr_service.services.speech_segmentation.diarization_regions",
+                  return_value=regions) as regions_fn,
+        ):
+            claimed = manager._claim("cpu")
+            self.assertEqual(claimed["run"]["device_type"], "cpu")
+            manager._run(claimed, admitted_slot=object())
+        self.assertEqual(regions_fn.call_args.kwargs["num_speakers"], 2)
+        result = self.queue.public_task(self.queue.get_task(task["task_id"]))["result"]
+        self.assertEqual(result["num_speakers"], 2)
+        self.assertEqual(result["speakers"], [{"id": 0}, {"id": 1}])
+        self.assertEqual(
+            [(row["start_ms"], row["end_ms"], row["speaker_id"]) for row in result["segments"]],
+            [(500, 1750, 0), (2000, 3500, 1), (4000, 4500, 0)],
+        )
+        self.assertEqual(result["segments"][0]["start"], 0.5)
+
+    def test_diarize_removes_its_materialized_input(self):
+        path = Path(self.temp.name) / "meeting.wav"
+        path.touch()
+        task, _ = self.queue.enqueue(
+            "diarize", models=["sherpa-diarization-2speaker"], input_path=str(path),
+        )
+        manager = self.queue.TaskManager()
+        with (
+            patch.object(self.queue.gpu_runtime, "get_settings", return_value={"mode": "cpu"}),
+            patch.object(self.queue, "_materialize_input",
+                         return_value=(str(path), True)),
+            patch("asr_service.services.speech_segmentation.diarization_regions",
+                  side_effect=RuntimeError("model bundle missing")),
+        ):
+            manager._run(manager._claim("cpu"), admitted_slot=object())
+        # A missing model leaves the run retryable, and the spooled copy is cleaned
+        # up either way rather than being left behind for the retry to trip over.
+        self.assertEqual(self.queue.get_task(task["task_id"])["status"], "retrying")
+        self.assertFalse(path.exists())
+
     def test_unavailable_silero_model_advances_to_fallback(self):
         task = self._silero_task()
         manager = self.queue.TaskManager()

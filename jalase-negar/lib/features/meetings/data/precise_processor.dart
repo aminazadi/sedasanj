@@ -13,9 +13,12 @@ import '../../../core/speaker/speaker_matcher.dart';
 import '../../people/data/person.dart';
 import 'precise_labels.dart';
 
-/// Longest recording the precise pass accepts. The whole waveform is held in
-/// memory (twice, once more inside the native library), about 8 MB per
-/// minute. ⚠ needs lab confirmation on a real mid-range phone.
+/// Longest recording the on-device diarizer accepts. The whole waveform is
+/// held in memory (twice, once more inside the native library), about 8 MB per
+/// minute. Server-side diarization has no such cap: its turns are read from
+/// disk in short spans, so a 3-hour meeting only keeps a few seconds of audio
+/// in memory at a time. ⚠ the server path still needs lab confirmation on a
+/// real long recording and phone.
 const Duration kPreciseMaxDuration = Duration(minutes: 40);
 
 /// Plain data for the isolate that runs the analysis.
@@ -26,6 +29,7 @@ class PreciseRequest {
     required this.embeddingModelPath,
     required this.enrolled,
     this.progressPort,
+    this.serverTurns,
     this.threads = 2,
   });
 
@@ -34,6 +38,7 @@ class PreciseRequest {
   final String embeddingModelPath;
   final List<Map<String, Object?>> enrolled;
   final SendPort? progressPort;
+  final List<SpeakerTurn>? serverTurns;
 
   /// Cores this analysis may use (the owner's CPU limit in Settings).
   final int threads;
@@ -125,31 +130,43 @@ Future<PreciseAnalysis> runPreciseInIsolate(PreciseRequest request) async {
 Future<PreciseAnalysis> analyzePrecise(PreciseRequest request) async {
   sherpa.initBindings();
   final info = await readWavInfo(request.wavPath);
-  if (info.duration > kPreciseMaxDuration) {
+  final serverTurns = request.serverTurns;
+  final useServer = serverTurns != null && serverTurns.isNotEmpty;
+  // The 40-minute cap protects the on-device diarizer, which needs the whole
+  // waveform in memory. With server turns we only read the spans we embed.
+  if (!useServer && info.duration > kPreciseMaxDuration) {
     throw const FormatException('recording_too_long');
   }
-  final audio = await _loadAudio(request.wavPath, info);
+  final audio = useServer ? null : await _loadAudio(request.wavPath, info);
 
-  final diarizer = SherpaDiarizer.tryCreate(
-    segmentationModelPath: request.segmentationModelPath,
-    embeddingModelPath: request.embeddingModelPath,
-    numThreads: request.threads,
-  );
+  List<SpeakerTurn> turns;
+  SherpaDiarizer? diarizer;
   final embedder = SherpaVoiceEmbedder.tryCreate(
     request.embeddingModelPath,
     numThreads: request.threads,
   );
-  if (diarizer == null || embedder == null) {
-    diarizer?.free();
+  if (embedder == null) {
     embedder?.free();
     throw const FormatException('models_unavailable');
   }
   try {
-    final turns = diarizer.diarizeWithProgress(audio, (done, total) {
-      if (total > 0) {
-        request.progressPort?.send((done * 99 ~/ total).clamp(0, 99));
+    if (useServer) {
+      turns = serverTurns;
+    } else {
+      diarizer = SherpaDiarizer.tryCreate(
+        segmentationModelPath: request.segmentationModelPath,
+        embeddingModelPath: request.embeddingModelPath,
+        numThreads: request.threads,
+      );
+      if (diarizer == null) {
+        throw const FormatException('models_unavailable');
       }
-    });
+      turns = diarizer.diarizeWithProgress(audio!, (done, total) {
+        if (total > 0) {
+          request.progressPort?.send((done * 99 ~/ total).clamp(0, 99));
+        }
+      });
+    }
     final matcher = SpeakerMatcher([
       for (final e in request.enrolled) EnrolledVoice.fromMap(e),
     ]);
@@ -163,17 +180,37 @@ Future<PreciseAnalysis> analyzePrecise(PreciseRequest request) async {
           .compareTo(turns.firstWhere((t) => t.speaker == b).startMs),
     );
     for (final cluster in clusters) {
-      final clean = _longestClean(audio, turns, cluster);
-      final enough = clean.length >= kAsrSampleRate; // 1 s
-      final sample = enough ? clean : _all(audio, turns, cluster);
+      final Float32List sample;
+      final bool enough;
+      if (useServer) {
+        final clean = cleanSpans(turns, cluster)
+          ..sort((a, b) => (b.$2 - b.$1).compareTo(a.$2 - a.$1));
+        final cleanMs = clean.fold<int>(
+          0,
+          (sum, span) => sum + (span.$2 - span.$1),
+        );
+        enough = cleanMs >= 1000; // 1 s
+        final spans = enough
+            ? clean
+            : [
+                for (final t in turns)
+                  if (t.speaker == cluster) (t.startMs, t.endMs),
+              ];
+        sample = await _gatherFile(request.wavPath, info, spans);
+      } else {
+        final clean = _longestClean(audio!, turns, cluster);
+        enough = clean.length >= kAsrSampleRate; // 1 s
+        sample = enough ? clean : _all(audio, turns, cluster);
+      }
       if (sample.length < kAsrSampleRate ~/ 2) continue;
       final embedding = embedder.embed(sample);
       if (embedding == null) continue;
       identities[cluster] = matcher.identify(embedding, reliable: enough);
     }
+    request.progressPort?.send(99);
     return PreciseAnalysis(turns: turns, identities: identities);
   } finally {
-    diarizer.free();
+    diarizer?.free();
     embedder.free();
   }
 }
@@ -213,6 +250,54 @@ Float32List _gather(Float32List audio, List<(int, int)> spans) {
   final joined = Float32List(n);
   var at = 0;
   for (final piece in out) {
+    joined.setRange(at, at + piece.length, piece);
+    at += piece.length;
+  }
+  return joined;
+}
+
+/// [gather] for a recording that is too long to hold in memory: reads only
+/// the requested spans from the WAV, still capped at [_maxClusterSamples].
+Future<Float32List> _gatherFile(
+  String wavPath,
+  WavInfo info,
+  List<(int, int)> spans,
+) async {
+  final pieces = <Float32List>[];
+  var total = 0;
+  for (final (from, to) in spans) {
+    if (total >= _maxClusterSamples) break;
+    if (to <= from) continue;
+    final roomMs = (_maxClusterSamples - total) * 1000 ~/ kAsrSampleRate;
+    final end = math.min(to, from + roomMs);
+    if (end <= from) break;
+    final buffer = <Float32List>[];
+    var length = 0;
+    await for (final chunk in readChannelSamples(
+      wavPath,
+      info: info,
+      channel: 0,
+      targetSampleRate: kAsrSampleRate,
+      fromMs: from,
+      toMs: end,
+    )) {
+      buffer.add(chunk.samples);
+      length += chunk.samples.length;
+      if (total + length >= _maxClusterSamples) break;
+    }
+    if (length == 0) continue;
+    final piece = Float32List(length);
+    var at = 0;
+    for (final part in buffer) {
+      piece.setRange(at, at + part.length, part);
+      at += part.length;
+    }
+    pieces.add(piece);
+    total += length;
+  }
+  final joined = Float32List(total);
+  var at = 0;
+  for (final piece in pieces) {
     joined.setRange(at, at + piece.length, piece);
     at += piece.length;
   }

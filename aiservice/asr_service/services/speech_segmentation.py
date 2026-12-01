@@ -87,6 +87,7 @@ def diarization_regions(
     *,
     min_seconds: float = 0.3,
     padding_seconds: float = 0.2,
+    num_speakers: int | None = None,
 ) -> list[SpeechRegion]:
     root = MODEL_DIR / "sherpa-diarization-2speaker"
     segmentation = root / "model.onnx"
@@ -95,6 +96,7 @@ def diarization_regions(
         raise RuntimeError("Install sherpa-diarization-2speaker before diarizing mono audio")
     import sherpa_onnx
 
+    clusters = 2 if num_speakers is None else max(1, int(num_speakers))
     config = sherpa_onnx.OfflineSpeakerDiarizationConfig(
         segmentation=sherpa_onnx.OfflineSpeakerSegmentationModelConfig(
             pyannote=sherpa_onnx.OfflineSpeakerSegmentationPyannoteModelConfig(
@@ -102,7 +104,7 @@ def diarization_regions(
             )
         ),
         embedding=sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=str(embedding)),
-        clustering=sherpa_onnx.FastClusteringConfig(num_clusters=2),
+        clustering=sherpa_onnx.FastClusteringConfig(num_clusters=clusters),
         min_duration_on=min_seconds,
         min_duration_off=0.5,
     )

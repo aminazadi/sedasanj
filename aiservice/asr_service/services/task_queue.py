@@ -384,6 +384,54 @@ def _materialize_input(task):
         raise
 
 
+def _diarize_result(local_input, args):
+    """Run speaker diarization on a materialized input and shape the task result.
+
+    Segments carry both the millisecond ids the app reads and the second-based
+    aliases the older audio routes returned, so one payload serves both.
+    """
+    from .speech_segmentation import diarization_regions
+
+    regions = diarization_regions(
+        local_input,
+        num_speakers=args.get("num_speakers"),
+        min_seconds=float(args.get("min_seconds", 0.3)),
+        padding_seconds=float(args.get("padding_seconds", 0.2)),
+    )
+    segments = []
+    speaker_ids = []
+    for region in regions:
+        speaker = int(region.speaker or 0)
+        segments.append(
+            {
+                "start_ms": int(round(region.start * 1000)),
+                "end_ms": int(round(region.end * 1000)),
+                "speaker_id": speaker,
+                "speaker": speaker,
+                "start": region.start,
+                "end": region.end,
+            }
+        )
+        if speaker not in speaker_ids:
+            speaker_ids.append(speaker)
+    duration = None
+    try:
+        import soundfile as sf
+
+        audio, sample_rate = sf.read(local_input, dtype="float32", always_2d=True)
+        duration = len(audio) / max(sample_rate, 1)
+    except Exception:
+        # The segments are the answer; a missing duration only leaves the
+        # length of the run unrecorded.
+        pass
+    return {
+        "segments": segments,
+        "speakers": [{"id": speaker} for speaker in speaker_ids],
+        "num_speakers": len(speaker_ids),
+        "duration": duration,
+    }
+
+
 def _event(table, key, value, message, level="info", event_type="message"):
     try:
         stamp = now()
@@ -1039,7 +1087,18 @@ class TaskManager:
                 kind = candidate["kind"]
                 model_id = candidate["next_model_id"]
                 device_reason = None
-                route_kind = "asr" if kind == "asr" else "llm" if kind in {"chat", "chat_async", "text"} else kind
+                # Diarization runs the local Sherpa bundle on CPU. Passing its own
+                # kind through the 9Router lookup would ask the question "is this
+                # model configured remotely?", which has no meaning here.
+                route_kind = (
+                    "asr"
+                    if kind == "asr"
+                    else "llm"
+                    if kind in {"chat", "chat_async", "text"}
+                    else None
+                    if kind == "diarize"
+                    else kind
+                )
                 local_silero = (
                     kind == "asr"
                     and supports_silero(model_id)
@@ -1048,7 +1107,8 @@ class TaskManager:
                 # Sherpa spans are CPU-only; faster-whisper spans use the normal device choice.
                 cpu_silero = local_silero and silero_cpu_only(model_id)
                 remote = (
-                    not local_silero and route_kind in {"asr", "llm"}
+                    route_kind in {"asr", "llm"}
+                    and not local_silero
                     and uses_ninerouter(route_kind, model_id)
                 )
                 if remote_only != remote:
@@ -1396,6 +1456,8 @@ class TaskManager:
         thread.start()
         try:
             args = json.loads(task["input_json"] or "{}")
+            duration = None
+            duration_vad = None
             if task["cancel_requested"]:
                 raise CancelledError()
             if run.get("device_reason") == GPU_UNAVAILABLE_CODE:
@@ -1486,6 +1548,16 @@ class TaskManager:
                     else:
                         result = {"model": run["model_id"], "operation": args["operation"], **process_text(run["model_id"], args.get("text"), args["operation"], args["style"], args.get("segments"), args.get("prompt"))}
                 duration = duration_vad = None
+            elif task["kind"] == "diarize":
+                with (nullcontext() if admitted_slot else inference_slot()):
+                    local_input, temporary_input = _materialize_input(task)
+                    try:
+                        result = _diarize_result(local_input, args)
+                        duration = result.get("duration")
+                    finally:
+                        if temporary_input:
+                            Path(local_input).unlink(missing_ok=True)
+                duration_vad = None
             elif task["kind"] == "decision":
                 with (nullcontext() if admitted_slot else inference_slot()):
                     from .decision_processing import decide

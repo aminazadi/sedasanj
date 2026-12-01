@@ -95,6 +95,7 @@ class Settings(BaseSettings):
     asr_provider_base_url: str | None = None
     asr_provider_api_key: str | None = None
     aiservice_asr_path: str = "/v1/audio/transcriptions"
+    aiservice_diarization_path: str = "/v1/audio/diarize"
     aiservice_analysis_path: str = "/v1/chat/tasks"
     aiservice_chat_path: str = "/v1/chat/tasks"
     aiservice_decision_path: str = "/v1/decisions"

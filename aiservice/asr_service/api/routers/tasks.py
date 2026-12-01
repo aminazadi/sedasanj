@@ -507,6 +507,138 @@ async def transcription(
 
 
 @router.post(
+    "/audio/diarize",
+    status_code=202,
+    response_model=TaskResponse,
+    summary="Schedule speaker diarization",
+    description="Uploads audio once and queues speaker diarization. Returns segments with speaker ids.",
+    response_description="The accepted asynchronous diarization task and its polling URL.",
+    responses=TASK_ACCEPT_ERRORS,
+    tags=["Diarization"],
+)
+async def diarize(
+    request: Request,
+    response: Response,
+    file: UploadFile = File(..., description="Audio file to diarize."),
+    audio_encoding: str = Form(
+        "identity", description="Audio payload encoding: identity or gzip."
+    ),
+    model: str | None = Form(None, description="Legacy single diarization model identifier."),
+    models: list[str] | None = Form(
+        None, description="Ordered diarization model identifiers; repeat this multipart field."
+    ),
+    num_speakers: int | None = Form(
+        None, ge=1, le=8, description="Optional expected number of speakers."
+    ),
+    idempotency_key: str | None = Header(
+        default=None,
+        alias="Idempotency-Key",
+        description="Optional 1–200 character key used to safely retry task creation.",
+    ),
+    principal: Principal = Depends(authorize),
+):
+    """Validate, spool, and enqueue an asynchronous speaker diarization."""
+
+    if model is None and models is None:
+        models = ["sherpa-diarization-2speaker"]
+    selected_models = ordered_models(
+        model, models, "diarization", defer_local_availability=True
+    )
+    # The task itself runs the local Sherpa bundle, so availability is reported
+    # by the job (and by /models) rather than refusing the upload up front.
+    require_access(principal, "transcription", selected_models)
+    if audio_encoding not in {"identity", "gzip"}:
+        raise HTTPException(400, "audio_encoding must be identity or gzip")
+    key = idempotency(idempotency_key)
+    TASK_DIR.mkdir(parents=True, exist_ok=True)
+    if queue_depth() >= QUEUE_LIMIT:
+        raise HTTPException(503, "Task queue is full", headers={"Retry-After": "10"})
+    guard = upload_slot()
+    guard_entered = False
+    try:
+        await guard.__aenter__()
+        guard_entered = True
+        ensure_spool_capacity(TASK_DIR)
+    except UploadCapacityError as exc:
+        if guard_entered:
+            await guard.__aexit__(type(exc), exc, exc.__traceback__)
+        raise HTTPException(503, str(exc), headers={"Retry-After": "10"}) from exc
+    temp = ""
+    size = 0
+    next_capacity_check = 16 * 1024 * 1024
+    digest = hashlib.sha256()
+    content_digest = None
+    try:
+        suffix = Path(file.filename or "audio").suffix
+        if audio_encoding == "gzip" and suffix.lower() == ".gz":
+            suffix = Path(Path(file.filename or "audio").stem).suffix or ".audio"
+        with tempfile.NamedTemporaryFile(dir=TASK_DIR, suffix=suffix, delete=False) as output:
+            temp = output.name
+            if audio_encoding == "gzip":
+                await file.seek(0)
+                try:
+                    result = decompress_gzip(
+                        file.file, output, maximum_bytes=MAX_UPLOAD_MB * 1024 * 1024,
+                        maximum_encoded_bytes=HTTP_MAX_BODY_BYTES,
+                        on_progress=lambda decoded: ensure_spool_capacity(TASK_DIR, decoded),
+                    )
+                except GzipAudioError as exc:
+                    message = str(exc)
+                    raise HTTPException(413 if "large" in message else 400, message) from exc
+                size = result["audio_bytes"]
+                content_digest = result["sha256"]
+            else:
+                while chunk := await file.read(1024 * 1024):
+                    size += len(chunk)
+                    if size > MAX_UPLOAD_MB * 1024 * 1024:
+                        raise HTTPException(413, "Audio file is too large")
+                    if size >= next_capacity_check:
+                        ensure_spool_capacity(TASK_DIR, size)
+                        next_capacity_check += 16 * 1024 * 1024
+                    digest.update(chunk)
+                    output.write(chunk)
+        input_data = {"num_speakers": num_speakers}
+        if audio_encoding == "gzip":
+            input_data.update(
+                audio_encoding="gzip",
+                compressed_audio_bytes=result["compressed_bytes"],
+                uncompressed_audio_bytes=size,
+            )
+        content_digest = content_digest or digest.hexdigest()
+        task, created = enqueue(
+            "diarize",
+            models=selected_models,
+            input_path=temp,
+            input_data=input_data,
+            response_format="json",
+            filename=file.filename,
+            client_ip=request.client.host if request.client else None,
+            idempotency_key=key,
+            audio_bytes=size,
+            request_fingerprint=fingerprint("diarize", selected_models, input_data, "json", content_digest),
+            api_key_id=principal.key_id,
+        )
+        if not created:
+            Path(temp).unlink(missing_ok=True)
+        temp = ""
+    except OverflowError:
+        raise HTTPException(503, "Task queue is full", headers={"Retry-After": "10"})
+    except IdempotencyConflict:
+        raise HTTPException(409, "Idempotency-Key was already used with a different request")
+    except UploadCapacityError as exc:
+        raise HTTPException(503, str(exc), headers={"Retry-After": "10"}) from exc
+    finally:
+        try:
+            await file.close()
+            if temp:
+                Path(temp).unlink(missing_ok=True)
+        finally:
+            if guard_entered:
+                await guard.__aexit__(None, None, None)
+    return accepted(task, response)
+
+
+@router.post(
     "/uploads",
     status_code=201,
     response_model=UploadResponse,

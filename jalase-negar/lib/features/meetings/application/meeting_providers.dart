@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:isolate';
 
@@ -9,11 +10,14 @@ import '../../../core/models/model_catalog.dart';
 import '../../../core/platform/cpu_budget.dart';
 import '../../../core/providers.dart';
 import '../../../core/platform/api_client.dart';
+import '../../../core/speaker/overlap_planner.dart' show SpeakerTurn;
+import '../../../core/speaker/server_diarizer.dart';
 import '../../people/application/people_providers.dart';
 import '../../recording/application/recorder_controller.dart';
 import '../data/precise_labels.dart';
 import '../data/precise_processor.dart';
 import '../../settings/application/connection_controller.dart';
+import '../../settings/application/server_diarization_controller.dart';
 import '../../upload/upload_controller.dart';
 import '../data/meeting_repository.dart';
 import '../data/attendee.dart';
@@ -79,6 +83,11 @@ final textSyncApiProvider = FutureProvider<MeetingUploadApi?>((ref) async {
 /// Runs the whole-recording speaker analysis. Overridden in tests.
 final preciseRunnerProvider = Provider<PreciseRunner>(
   (ref) => runPreciseInIsolate,
+);
+
+/// Talks to the platform's diarization proxy. Overridden in tests.
+final serverDiarizationClientProvider = Provider<ServerDiarizationClient>(
+  (ref) => ServerDiarizationClient(),
 );
 
 final speakerProgressProvider =
@@ -269,13 +278,12 @@ class MeetingActions {
     final store = await ref.read(modelStoreProvider.future);
     const embedding = ModelCatalog.speakerEmbedding;
     const segmentation = ModelCatalog.speakerSegmentation;
-    if (!await store.isInstalled(embedding) ||
-        !await store.isInstalled(segmentation)) {
+    if (!await store.isInstalled(embedding)) {
       return const PreciseOutcome(PreciseStatus.needsModels);
     }
-    if (meeting.duration > kPreciseMaxDuration) {
-      return const PreciseOutcome(PreciseStatus.tooLong);
-    }
+    // Server first: it keeps labels consistent and keeps the phone cool. The
+    // on-device diarizer is the fallback when the server is off, not paired,
+    // busy, or the task fails.
     final people = await ref.read(peopleRepositoryProvider.future);
     final voices = await people.enrolledVoices(
       modelId: embedding.id,
@@ -306,6 +314,16 @@ class MeetingActions {
       }
     });
     try {
+      final serverTurns = await _serverTurns(meeting);
+      if (serverTurns.isEmpty) {
+        // The on-device fallback needs the whole waveform in memory.
+        if (meeting.duration > kPreciseMaxDuration) {
+          return const PreciseOutcome(PreciseStatus.tooLong);
+        }
+        if (!await store.isInstalled(segmentation)) {
+          return const PreciseOutcome(PreciseStatus.needsModels);
+        }
+      }
       analysis = await ref.read(preciseRunnerProvider)(
         PreciseRequest(
           wavPath: meeting.audioPath,
@@ -315,6 +333,7 @@ class MeetingActions {
           ),
           embeddingModelPath: store.filePath(embedding, embedding.files[0]),
           progressPort: progress.sendPort,
+          serverTurns: serverTurns.isEmpty ? null : serverTurns,
           threads: (await ref.read(cpuBudgetProvider.future)).analysisThreads,
           enrolled: [
             for (final v in voices)
@@ -349,6 +368,50 @@ class MeetingActions {
     }
     await saveSegments(relabelled);
     return PreciseOutcome(PreciseStatus.done, changedLines: changed);
+  }
+
+  /// Whole-recording diarization on the platform, or an empty list when the
+  /// server is off, not reachable, or still busy.
+  Future<List<SpeakerTurn>> _serverTurns(Meeting meeting) async {
+    if (!await ref.read(serverDiarizationEnabledProvider.future)) {
+      return const [];
+    }
+    final remoteId = meeting.remoteMeetingId;
+    if (remoteId == null) return const [];
+    if (meeting.workspace != kWorkspacePrimary) return const [];
+    final audio = File(meeting.audioPath);
+    if (!await audio.exists()) return const [];
+    final connectionStore = await ref.read(connectionStoreProvider.future);
+    final connection = await connectionStore.load();
+    // The platform diarization route is for personal Jalase-Negar accounts; an
+    // organization-only pairing key cannot use it, so stay on-device there.
+    if (connection == null || !connection.personal) return const [];
+    final token = await connectionStore.token();
+    if (token == null) return const [];
+    final base = connection.serverUrl.replaceFirst(RegExp(r'/+$'), '');
+    final endpoint = Uri.parse(
+      '$base/v1/jalase-negar/meetings/$remoteId/diarize/audio',
+    );
+    // Uploading and diarizing a three-hour meeting takes longer than a short
+    // one. The estimate is deliberately generous; a connection that is truly
+    // down fails in submit(), not here. ⚠ needs lab timing on the real server.
+    final timeout = Duration(
+      minutes: (meeting.duration.inMinutes ~/ 4 + 15).clamp(20, 90),
+    );
+    try {
+      return await ref
+          .read(serverDiarizationClientProvider)
+          .diarize(
+            endpoint: endpoint,
+            apiKey: token,
+            audioFile: audio,
+            timeout: timeout,
+          )
+          .timeout(timeout + const Duration(minutes: 1));
+    } catch (_) {
+      // Busy, offline, unauthorized, or failed: diarize on the phone instead.
+      return const [];
+    }
   }
 
   /// Turns an unnamed voice of this meeting into a person: its clean speech

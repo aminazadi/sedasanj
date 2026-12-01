@@ -1,0 +1,292 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'overlap_planner.dart' show SpeakerTurn;
+import 'speaker_labeler.dart' show UtteranceDiarizer;
+
+/// Turns a server-side diarization response (the JSON returned by
+/// `POST /v1/audio/diarize` or the platform proxy) into local [SpeakerTurn]s.
+///
+/// The server reports each turn in milliseconds; we keep the cluster numbers
+/// it assigned so the caller can still name them locally. Returns an empty list
+/// when the payload has no usable turns, so callers can fall back to the
+/// on-device diarizer.
+List<SpeakerTurn> parseServerDiarization(Object? payload) {
+  if (payload is! Map) return const [];
+  final rawSegments = payload['segments'];
+  if (rawSegments is! List) return const [];
+  final turns = <SpeakerTurn>[];
+  for (final item in rawSegments) {
+    if (item is! Map) continue;
+    final start = _asInt(
+      item['start_ms'] ??
+          (item['start'] is num ? (item['start'] as num) * 1000 : null),
+    );
+    final end = _asInt(
+      item['end_ms'] ??
+          (item['end'] is num ? (item['end'] as num) * 1000 : null),
+    );
+    final speaker = _asInt(item['speaker_id'] ?? item['speaker']);
+    if (start == null || end == null || speaker == null) continue;
+    if (end <= start) continue;
+    turns.add(SpeakerTurn(startMs: start, endMs: end, speaker: speaker));
+  }
+  return turns;
+}
+
+int? _asInt(Object? value) {
+  if (value is int) return value;
+  if (value is num) return value.round();
+  if (value is String) return int.tryParse(value.trim());
+  return null;
+}
+
+String? _asString(Object? value) =>
+    value is String && value.isNotEmpty ? value : null;
+
+Object? _decodeBody(String body) {
+  try {
+    return jsonDecode(body);
+  } catch (_) {
+    return null;
+  }
+}
+
+/// A diarizer that prefers a server-side result and falls back to an
+/// on-device [UtteranceDiarizer] when the server is unavailable or returns
+/// no turns.
+///
+/// The server call is asynchronous, so this is not an [UtteranceDiarizer];
+/// callers await [diarize] and pass the resulting turns to the rest of the
+/// pipeline. The fallback keeps the app working offline or when the server
+/// is busy.
+class FallbackDiarizer {
+  FallbackDiarizer({required this.server, this.local});
+
+  /// Returns server turns for [samples], or throws when unavailable.
+  final Future<List<SpeakerTurn>> Function(Float32List samples) server;
+
+  /// On-device diarizer used when [server] fails or returns nothing.
+  final UtteranceDiarizer? local;
+
+  Future<List<SpeakerTurn>> diarize(Float32List samples) async {
+    try {
+      final turns = await server(samples);
+      if (turns.isNotEmpty) return turns;
+    } catch (_) {
+      // Fall through to the local diarizer.
+    }
+    final fallback = local;
+    if (fallback == null) return const [];
+    try {
+      return fallback.diarize(samples);
+    } catch (_) {
+      return const [];
+    }
+  }
+}
+
+/// One HTTP response the diarization client needs.
+class DiarizationHttpResponse {
+  const DiarizationHttpResponse(this.statusCode, this.body);
+
+  final int statusCode;
+  final String body;
+}
+
+/// Transport seam so [ServerDiarizationClient] can be unit tested without
+/// opening sockets.
+abstract interface class DiarizationTransport {
+  Future<DiarizationHttpResponse> post(
+    Uri url, {
+    required Map<String, String> headers,
+    required List<int> body,
+  });
+
+  Future<DiarizationHttpResponse> get(
+    Uri url, {
+    required Map<String, String> headers,
+  });
+}
+
+/// Default [DiarizationTransport] over `dart:io`.
+class IoDiarizationTransport implements DiarizationTransport {
+  @override
+  Future<DiarizationHttpResponse> post(
+    Uri url, {
+    required Map<String, String> headers,
+    required List<int> body,
+  }) async {
+    final request = await HttpClient().postUrl(url);
+    headers.forEach(request.headers.set);
+    request.headers.contentLength = body.length;
+    request.add(body);
+    return _read(request);
+  }
+
+  @override
+  Future<DiarizationHttpResponse> get(
+    Uri url, {
+    required Map<String, String> headers,
+  }) async {
+    final request = await HttpClient().getUrl(url);
+    headers.forEach(request.headers.set);
+    return _read(request);
+  }
+
+  Future<DiarizationHttpResponse> _read(HttpClientRequest request) async {
+    final response = await request.close();
+    final body = await response.transform(utf8.decoder).join();
+    return DiarizationHttpResponse(response.statusCode, body);
+  }
+}
+
+/// The task aiservice queued for a meeting's audio.
+class ServerDiarizationTask {
+  const ServerDiarizationTask({
+    required this.taskId,
+    this.statusUrl,
+    this.turns = const [],
+  });
+
+  final String taskId;
+
+  /// Platform route to poll; already resolved against the submit endpoint.
+  final Uri? statusUrl;
+
+  /// Turns returned with the accepted response, if the server was synchronous.
+  final List<SpeakerTurn> turns;
+
+  bool get hasTurns => turns.isNotEmpty;
+}
+
+/// Client for the server-side diarization endpoint and its polling route.
+///
+/// `submit` uploads the WAV once; `wait` polls until the task finishes and
+/// returns its segments. Completion is reported by the presence of
+/// `segments`, which the platform proxy attaches once aiservice succeeds.
+class ServerDiarizationClient {
+  ServerDiarizationClient({
+    this.userAgent = 'jalase-negar',
+    DiarizationTransport? transport,
+  }) : _transport = transport ?? IoDiarizationTransport();
+
+  final String userAgent;
+  final DiarizationTransport _transport;
+
+  Future<ServerDiarizationTask> submit({
+    required Uri endpoint,
+    required String apiKey,
+    required File audioFile,
+    int? numSpeakers,
+  }) async {
+    final body = await _multipartBody(audioFile, numSpeakers);
+    final response = await _transport.post(
+      endpoint,
+      headers: _headers(apiKey),
+      body: body,
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw HttpException(
+        'diarize failed: HTTP ${response.statusCode}',
+        uri: endpoint,
+      );
+    }
+    final decoded = _decodeBody(response.body);
+    final taskId = decoded is Map ? _asString(decoded['task_id']) ?? '' : '';
+    final statusPath = decoded is Map ? _asString(decoded['status_url']) : null;
+    return ServerDiarizationTask(
+      taskId: taskId,
+      statusUrl: statusPath == null ? null : endpoint.resolve(statusPath),
+      turns: parseServerDiarization(decoded),
+    );
+  }
+
+  Future<List<SpeakerTurn>> wait(
+    ServerDiarizationTask task, {
+    required String apiKey,
+    Duration interval = const Duration(seconds: 2),
+    Duration timeout = const Duration(minutes: 30),
+  }) async {
+    if (task.hasTurns) return task.turns;
+    final statusUrl = task.statusUrl;
+    if (statusUrl == null) return const [];
+    final deadline = DateTime.now().add(timeout);
+    while (DateTime.now().isBefore(deadline)) {
+      final response = await _transport.get(
+        statusUrl,
+        headers: _headers(apiKey),
+      );
+      if (response.statusCode == 404) return const [];
+      if (response.statusCode != 200) {
+        throw HttpException(
+          'diarize status failed: HTTP ${response.statusCode}',
+          uri: statusUrl,
+        );
+      }
+      final decoded = _decodeBody(response.body);
+      final turns = parseServerDiarization(decoded);
+      if (turns.isNotEmpty) return turns;
+      final status = decoded is Map ? _asString(decoded['status']) : null;
+      if (status == 'failed' || status == 'cancelled') {
+        throw HttpException('diarize task $status', uri: statusUrl);
+      }
+      if (status == 'succeeded' || status == 'partially_succeeded') {
+        return const [];
+      }
+      await Future<void>.delayed(interval);
+    }
+    throw TimeoutException('diarize task timed out', timeout);
+  }
+
+  /// Submits and waits in one call; returns empty when the server has no
+  /// usable turns so the caller can fall back to the on-device diarizer.
+  Future<List<SpeakerTurn>> diarize({
+    required Uri endpoint,
+    required String apiKey,
+    required File audioFile,
+    int? numSpeakers,
+    Duration interval = const Duration(seconds: 2),
+    Duration timeout = const Duration(minutes: 30),
+  }) async {
+    final task = await submit(
+      endpoint: endpoint,
+      apiKey: apiKey,
+      audioFile: audioFile,
+      numSpeakers: numSpeakers,
+    );
+    if (task.hasTurns) return task.turns;
+    return wait(task, apiKey: apiKey, interval: interval, timeout: timeout);
+  }
+
+  Map<String, String> _headers(String apiKey) => {
+    'Authorization': 'Bearer $apiKey',
+    'User-Agent': userAgent,
+  };
+
+  Future<List<int>> _multipartBody(File audioFile, int? numSpeakers) async {
+    final boundary = '----jalase-${DateTime.now().microsecondsSinceEpoch}';
+    final bytes = await audioFile.readAsBytes();
+    final filename = audioFile.uri.pathSegments.isEmpty
+        ? 'audio.wav'
+        : audioFile.uri.pathSegments.last;
+    final builder = BytesBuilder(copy: false);
+    void write(String text) => builder.add(utf8.encode(text));
+    write('--$boundary\r\n');
+    write(
+      'Content-Disposition: form-data; name="file"; filename="$filename"\r\n',
+    );
+    write('Content-Type: audio/wav\r\n\r\n');
+    builder.add(bytes);
+    write('\r\n');
+    if (numSpeakers != null) {
+      write('--$boundary\r\n');
+      write('Content-Disposition: form-data; name="num_speakers"\r\n\r\n');
+      write('$numSpeakers\r\n');
+    }
+    write('--$boundary--\r\n');
+    return builder.toBytes();
+  }
+}

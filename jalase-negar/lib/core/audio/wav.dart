@@ -320,25 +320,40 @@ class LinearResampler {
 
 /// Streams one channel of a PCM16 WAV as Float32 chunks, optionally
 /// resampled to [targetSampleRate], without loading the file into memory.
+///
+/// [fromMs] and [toMs] limit the read to that half-open time range. The
+/// resampler starts fresh at [fromMs], so a range is not sample-identical to
+/// the same slice of a full read when resampling is needed, but it is accurate
+/// enough for voiceprint extraction and keeps long recordings out of memory.
 Stream<ChannelChunk> readChannelSamples(
   String path, {
   required WavInfo info,
   required int channel,
   required int targetSampleRate,
+  int? fromMs,
+  int? toMs,
   int chunkFrames = 64 * 1024,
 }) async* {
   if (channel < 0 || channel >= info.channels) {
     throw RangeError.range(channel, 0, info.channels - 1, 'channel');
   }
+  final fromFrame = fromMs == null
+      ? 0
+      : (fromMs * info.sampleRate ~/ 1000).clamp(0, info.frameCount).toInt();
+  final toFrame = toMs == null
+      ? info.frameCount
+      : (toMs * info.sampleRate ~/ 1000)
+            .clamp(fromFrame, info.frameCount)
+            .toInt();
   final resampler = LinearResampler(
     srcRate: info.sampleRate,
     dstRate: targetSampleRate,
   );
   final source = await File(path).open();
   try {
-    await source.setPosition(info.dataOffset);
     final frameBytes = info.channels * 2;
-    var remaining = info.dataBytes;
+    await source.setPosition(info.dataOffset + fromFrame * frameBytes);
+    var remaining = (toFrame - fromFrame) * frameBytes;
     while (remaining > 0) {
       final toRead = remaining < chunkFrames * frameBytes
           ? remaining
