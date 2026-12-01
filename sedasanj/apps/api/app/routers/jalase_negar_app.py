@@ -473,6 +473,25 @@ async def delete_my_meeting(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+def _minutes_state(meeting: Meeting) -> dict[str, object]:
+    """What the app needs to tell "still being made" from "done" and "stopped".
+
+    The app polls this route while the minutes tab is open, so `processing`,
+    `progress_pct`, `progress_detail` and `error_code` are sent with the
+    Markdown: without them a meeting whose minutes are still being built is
+    indistinguishable from one that will never have any.
+    """
+    return {
+        "status": meeting.status,
+        # The two states the pipeline is still working through; a failed or
+        # cancelled meeting is neither of them.
+        "processing": meeting.status in ("receiving", "processing"),
+        "progress_pct": meeting.progress_pct,
+        "progress_detail": meeting.progress_detail,
+        "error_code": meeting.error_code,
+    }
+
+
 @router.get("/meetings/{meeting_id}/minutes")
 async def my_meeting_minutes(meeting_id: UUID, principal: MeetingsKeyDep) -> dict[str, object]:
     """The selected minutes as Markdown, so the app can show and store them."""
@@ -490,11 +509,12 @@ async def my_meeting_minutes(meeting_id: UUID, principal: MeetingsKeyDep) -> dic
         if meeting is None:
             raise ApiError("meeting_not_found", "جلسه پیدا نشد.")
         minutes = await _selected_minutes(session, meeting.id)
+        state = _minutes_state(meeting)
         if minutes is None:
-            return {"status": meeting.status, "version": None, "markdown": None}
+            return {**state, "version": None, "markdown": None}
         out = _minutes_out(minutes)
         return {
-            "status": meeting.status,
+            **state,
             "version": out.version,
             "markdown": _minutes_markdown(out),
             "structured": out.structured,

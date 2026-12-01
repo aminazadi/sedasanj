@@ -20,6 +20,7 @@ from app.models import (
     JalaseCreditLedger,
     Meeting,
     MeetingDocument,
+    MeetingMinutes,
     Subscription,
     Tenant,
     TokenGrant,
@@ -132,6 +133,73 @@ async def test_an_organization_key_cannot_use_the_personal_endpoints(
         with pytest.raises(ApiError) as refused:
             await call(org_principal)  # type: ignore[arg-type]
         assert refused.value.code == "forbidden"
+
+
+async def test_the_minutes_route_says_whether_the_meeting_is_still_processing(
+    created: list[UUID],
+) -> None:
+    """A minutes tab cannot tell "not built yet" from "never going to be": send the state."""
+    tenant_id, user_id = await personal(created)
+    async with db.session_scope(tenant_id) as session:
+        building = Meeting(
+            tenant_id=tenant_id,
+            owner_user_id=user_id,
+            client_meeting_id=uuid4(),
+            status="processing",
+            progress_pct=80,
+            progress_detail="در حال تهیه صورت‌جلسه",
+            started_at=datetime.now(UTC),
+        )
+        done = Meeting(
+            tenant_id=tenant_id,
+            owner_user_id=user_id,
+            client_meeting_id=uuid4(),
+            status="complete",
+            progress_pct=100,
+            started_at=datetime.now(UTC),
+        )
+        broken = Meeting(
+            tenant_id=tenant_id,
+            owner_user_id=user_id,
+            client_meeting_id=uuid4(),
+            status="failed_terminal",
+            error_code="meeting_provider_timeout",
+            started_at=datetime.now(UTC),
+        )
+        session.add_all([building, done, broken])
+        await session.flush()
+        session.add(
+            MeetingMinutes(
+                tenant_id=tenant_id,
+                meeting_id=done.id,
+                version=1,
+                content_md="# جلسه\n\n## خلاصه\nمتن",
+                structured={"summary": "متن"},
+                is_selected=True,
+            )
+        )
+        ids = {"building": building.id, "done": done.id, "broken": broken.id}
+
+    async def read(meeting_id: UUID) -> dict[str, object]:
+        return await jalase_negar_app.my_meeting_minutes(  # type: ignore[arg-type]
+            meeting_id, principal(tenant_id, user_id)
+        )
+
+    building_out = await read(ids["building"])
+    assert building_out["processing"] is True
+    assert building_out["status"] == "processing"
+    assert building_out["progress_pct"] == 80
+    assert building_out["progress_detail"] == "در حال تهیه صورت‌جلسه"
+    assert building_out["markdown"] is None
+
+    done_out = await read(ids["done"])
+    assert done_out["processing"] is False
+    assert done_out["markdown"] == "# جلسه\n\n## خلاصه\nمتن"
+
+    # A stopped meeting is not "still processing": the app must not keep polling it.
+    broken_out = await read(ids["broken"])
+    assert broken_out["processing"] is False
+    assert broken_out["error_code"] == "meeting_provider_timeout"
 
 
 async def test_deleting_a_meeting_removes_it_and_its_documents(created: list[UUID]) -> None:
