@@ -432,6 +432,7 @@ class MeetingActions {
     required bool consentGiven,
     Person? existingPerson,
     bool addVoiceprints = true,
+    discovery.SpeakerSample? sample,
   }) async {
     final cleanName = name.trim();
     if (existingPerson == null && (!consentGiven || cleanName.isEmpty)) {
@@ -453,6 +454,7 @@ class MeetingActions {
           current,
           label,
           SpeakerChoice(name: person.name, personId: person.clientId),
+          sample: sample,
         ),
       );
       return NameSpeakerStatus.assignedWithoutVoiceprint;
@@ -488,7 +490,7 @@ class MeetingActions {
       return NameSpeakerStatus.needsModels;
     }
     final segments = await repo.segments(meetingId);
-    final groups = discovery.voiceprintGroups(segments, label);
+    final groups = discovery.voiceprintGroups(segments, label, sample: sample);
     if (groups.isEmpty) return assignWithoutVoiceprint();
     final List<ExtractedVoiceprint> samples;
     try {

@@ -38,7 +38,7 @@ class DetectedSpeakersCard extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            'نام هر صدا را بنویسید تا در جلسه‌های بعد خودکار شناخته شود.',
+            'هر نمونه را جدا نام‌گذاری کنید تا در جلسه‌های بعد خودکار شناخته شود.',
             style: theme.textTheme.bodySmall,
           ),
           const SizedBox(height: 4),
@@ -47,7 +47,7 @@ class DetectedSpeakersCard extends ConsumerWidget {
             _DetectedTile(
               speaker: detected[i],
               samples: unnamedSpeakerSampleLines(segments, detected[i].label),
-              onName: () => _name(context, ref, detected[i]),
+              onName: (sample) => _name(context, ref, detected[i], sample),
             ),
           ],
         ],
@@ -59,11 +59,13 @@ class DetectedSpeakersCard extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref,
     DetectedSpeaker speaker,
+    SpeakerSample? sample,
   ) async {
     final people = ref.read(peopleProvider).value ?? const <Person>[];
     final result = await showDialog<_NameResult>(
       context: context,
-      builder: (context) => _NameDialog(speaker: speaker, people: people),
+      builder: (context) =>
+          _NameDialog(speaker: speaker, sample: sample, people: people),
     );
     if (result == null || !context.mounted) return;
     final name = result.person?.name ?? result.newName ?? '';
@@ -71,6 +73,7 @@ class DetectedSpeakersCard extends ConsumerWidget {
         .read(meetingActionsProvider(meetingId))
         .nameDetectedSpeaker(
           label: speaker.label,
+          sample: sample,
           name: name,
           visibility: PersonVisibility.private,
           consentGiven: true,
@@ -78,13 +81,14 @@ class DetectedSpeakersCard extends ConsumerWidget {
           addVoiceprints: result.addVoiceprints,
         );
     if (!context.mounted) return;
+    final scope = sample == null ? 'خط‌های ${speaker.label}' : 'همین نمونه';
     SsToastHost.show(context, switch (status) {
       NameSpeakerStatus.done when result.person != null =>
-        'خط‌های ${speaker.label} به «$name» نسبت داده شد',
+        '$scope به «$name» نسبت داده شد',
       NameSpeakerStatus.done =>
-        '«$name» به افراد اضافه شد و خط‌هایش نام‌گذاری شد',
+        '«$name» به افراد اضافه شد و $scope نام‌گذاری شد',
       NameSpeakerStatus.assignedWithoutVoiceprint =>
-        'خط‌های ${speaker.label} به «$name» نسبت داده شد؛ ردصدا اضافه نشد (گفتار کافی نبود). بعداً از صفحهٔ فرد می‌توانید ردصدا اضافه کنید.',
+        '$scope به «$name» نسبت داده شد؛ ردصدا اضافه نشد (گفتار کافی نبود). بعداً از صفحهٔ فرد می‌توانید ردصدا اضافه کنید.',
       NameSpeakerStatus.needsModels =>
         'مدل «تشخیص گوینده» نصب نیست؛ از بخش «مدل‌ها» دانلودش کنید.',
       NameSpeakerStatus.tooShort =>
@@ -108,7 +112,7 @@ class _DetectedTile extends StatefulWidget {
 
   final DetectedSpeaker speaker;
   final List<SpeakerSample> samples;
-  final VoidCallback onName;
+  final ValueChanged<SpeakerSample?> onName;
 
   @override
   State<_DetectedTile> createState() => _DetectedTileState();
@@ -170,11 +174,14 @@ class _DetectedTileState extends State<_DetectedTile> {
                 ),
               ),
               TextButton(
-                onPressed: widget.onName,
+                onPressed: () =>
+                    widget.onName(samples.isEmpty ? null : samples[_selected]),
                 style: TextButton.styleFrom(
                   visualDensity: VisualDensity.compact,
                 ),
-                child: const Text('نام‌گذاری'),
+                child: Text(
+                  samples.length > 1 ? 'نام‌گذاری نمونه' : 'نام‌گذاری',
+                ),
               ),
             ],
           ),
@@ -203,15 +210,17 @@ class _DetectedTileState extends State<_DetectedTile> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             SizedBox(
-              width: 36,
-              height: 36,
+              width: 32,
+              height: 32,
               child: IconButton.filled(
                 tooltip: playing ? 'توقف' : 'پخش نمونه',
                 padding: EdgeInsets.zero,
                 style: IconButton.styleFrom(
                   backgroundColor: SsColors.of(context).primary,
                   foregroundColor: SsColors.of(context).canvas,
-                  shape: const RoundedRectangleBorder(),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
                 ),
                 icon: Icon(playing ? Icons.pause : Icons.play_arrow, size: 22),
                 onPressed: _toggle,
@@ -222,13 +231,23 @@ class _DetectedTileState extends State<_DetectedTile> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    sample.text.isEmpty ? '—' : sample.text,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyMedium,
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: SsColors.of(context).selected,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      sample.text.isEmpty ? '—' : sample.text,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyMedium,
+                    ),
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 8),
                   // Reserved while idle so the row does not jump on play.
                   ValueListenableBuilder<double?>(
                     valueListenable: playingSpanProgress,
@@ -247,6 +266,15 @@ class _DetectedTileState extends State<_DetectedTile> {
                     const SizedBox(height: 6),
                     Row(
                       children: [
+                        Padding(
+                          padding: const EdgeInsetsDirectional.only(end: 6),
+                          child: Text(
+                            'نمونه:',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: SsColors.of(context).neutral,
+                            ),
+                          ),
+                        ),
                         for (
                           var i = 0;
                           samples.length > 1 && i < samples.length;
@@ -344,10 +372,11 @@ class _NameResult {
 }
 
 class _NameDialog extends StatefulWidget {
-  const _NameDialog({required this.speaker, required this.people});
+  const _NameDialog({required this.speaker, required this.people, this.sample});
 
   final DetectedSpeaker speaker;
   final List<Person> people;
+  final SpeakerSample? sample;
 
   @override
   State<_NameDialog> createState() => _NameDialogState();
@@ -379,11 +408,20 @@ class _NameDialogState extends State<_NameDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                '«${widget.speaker.sampleText}»',
+                '«${widget.sample?.text ?? widget.speaker.sampleText}»',
                 maxLines: 3,
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.bodySmall,
               ),
+              if (widget.sample != null) ...[
+                const SizedBox(height: 6),
+                Text(
+                  'فقط همین نمونه به این فرد نسبت داده می‌شود؛ بقیهٔ نمونه‌ها و خط‌های ${widget.speaker.label} دست‌نخورده می‌مانند.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: SsColors.of(context).neutral,
+                  ),
+                ),
+              ],
               if (widget.people.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 DropdownMenu<Person>(
@@ -425,7 +463,9 @@ class _NameDialogState extends State<_NameDialog> {
                   value: _addVoice,
                   onChanged: (v) => setState(() => _addVoice = v ?? true),
                   title: Text(
-                    'ردصدای این گوینده هم به «${picked.name}» اضافه شود تا بهتر شناخته شود.',
+                    widget.sample == null
+                        ? 'ردصدای این گوینده هم به «${picked.name}» اضافه شود تا بهتر شناخته شود.'
+                        : 'ردصدای همین نمونه هم به «${picked.name}» اضافه شود تا بهتر شناخته شود.',
                     style: const TextStyle(fontSize: 13),
                   ),
                 ),

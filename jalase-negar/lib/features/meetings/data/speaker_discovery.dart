@@ -68,7 +68,21 @@ List<List<List<int>>> voiceprintGroups(
   String label, {
   int targetMs = 8000,
   int maxGroups = 3,
+  SpeakerSample? sample,
 }) {
+  // A specific sample is named on its own: its voiceprint must come from that
+  // sample only, never from the other lines that happen to share the label.
+  if (sample != null) {
+    if (sample.overlap ||
+        sample.endMs - sample.startMs < kMinDetectedSpeechMs) {
+      return const [];
+    }
+    return [
+      [
+        [sample.startMs, sample.endMs],
+      ],
+    ];
+  }
   final spans = [
     for (final s in segments)
       if (_isNumberedUnknown(s) &&
@@ -100,12 +114,28 @@ List<List<List<int>>> voiceprintGroups(
   ];
 }
 
-/// Gives every line of [label] to [choice].
+/// Gives [label] to [choice].
+///
+/// With [sample], only that one line is assigned; the rest of the label is
+/// left alone because samples of one label are often different people.
+/// Without it, every line of [label] is assigned (the old behaviour).
 List<Segment> nameDetectedSpeaker(
   List<Segment> segments,
   String label,
-  SpeakerChoice choice,
-) {
+  SpeakerChoice choice, {
+  SpeakerSample? sample,
+}) {
+  if (sample != null) {
+    final index = segments.indexWhere(
+      (s) =>
+          _isNumberedUnknown(s) &&
+          s.speaker == label &&
+          s.channel == sample.channel &&
+          s.startMs == sample.startMs,
+    );
+    if (index < 0) return segments;
+    return assignSpeaker(segments, index, choice, allWithSameLabel: false);
+  }
   final index = segments.indexWhere(
     (s) => !s.overlap && _isNumberedUnknown(s) && s.speaker == label,
   );
@@ -123,12 +153,14 @@ class SpeakerSample {
     required this.endMs,
     required this.text,
     required this.overlap,
+    this.channel = 0,
   });
 
   final int startMs;
   final int endMs;
   final String text;
   final bool overlap;
+  final int channel;
 }
 
 /// Lines of the unnamed voice [label] worth listening to, longest first.
@@ -151,6 +183,7 @@ List<SpeakerSample> unnamedSpeakerSampleLines(
             endMs: s.endMs.clamp(s.startMs, s.startMs + kMaxSamplePlayMs),
             text: s.text.trim(),
             overlap: overlap,
+            channel: s.channel,
           ),
     ]..sort((a, b) => (b.endMs - b.startMs).compareTo(a.endMs - a.startMs));
     return spans;
