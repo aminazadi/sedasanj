@@ -174,8 +174,9 @@ class _DetectedTileState extends State<_DetectedTile> {
                 ),
               ),
               TextButton(
-                onPressed: () =>
-                    widget.onName(samples.isEmpty ? null : samples[_selected]),
+                onPressed: () => widget.onName(
+                  samples.length == 1 ? null : samples[_selected],
+                ),
                 style: TextButton.styleFrom(
                   visualDensity: VisualDensity.compact,
                 ),
