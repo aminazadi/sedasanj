@@ -17,6 +17,7 @@ scripts/build-jalase-negar-release.sh android  # فقط اندروید
 | `JalaseNegar-bazaar-v<نسخه>.apk` | کافه‌بازار | ندارد |
 | `JalaseNegar-myket-v<نسخه>.apk` | مایکت | ندارد |
 
+- **پیش از انتشار، همیشه خروجی را بررسی کنید:** `scripts/check-jalase-negar-android-release.sh jalase-negar/dist/<نسخه>/*.apk`. این اسکریپت بررسی می‌کند هر activity/service/receiver/provider که `AndroidManifest.xml` با نام اعلام می‌کند در dex هم وجود دارد. علت وجودش یک کرش واقعی است: در `1.1.9+18` و اولین بیلد `1.1.10+19`، jar قدیمی و کش‌شدهٔ `share_plus` در `build/share_plus` کلاس `ShareFileProvider` را نداشت، ولی manifest آن را اعلام می‌کرد، و برنامه پیش از اجرای کد Dart با `ClassNotFoundException` در `ActivityThread.installProvider` بسته می‌شد. امضا، manifest، مجوزها و تراز همه سالم به‌نظر می‌رسیدند؛ فقط dex کم بود. اگر تغییر وابستگی یا ارتقای افزونه داشتید، قبل از بیلد `build/` را پاک کنید.
 - امضا از `~/.sedasanj-secrets/jalase-negar/key.properties` (یا مسیر `JALASE_KEY_PROPERTIES`) خوانده می‌شود. بدون آن، بیلد منتشرشدنی نیست و اسکریپت متوقف می‌شود. کلید و رمز را در گیت یا چت نگذارید.
 - هر سه نسخه `applicationId` و گواهی امضای یکسان دارند. پس از بیلد، نبودن مجوز نصب بسته در نسخه‌های فروشگاهی را بررسی کنید: `aapt2 dump permissions <apk> | grep INSTALL_PACKAGES` باید خالی باشد.
 - ⚠ نیاز به تأیید در پنل فروشگاه: پذیرش APK با کلید امضای خودمان و سقف حجم/معماری. نسخه فقط `arm64-v8a` است (مدل شنوا).
