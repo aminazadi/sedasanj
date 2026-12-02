@@ -807,6 +807,57 @@ function AppDownload() {
   }
   useEffect(load, []);
   const phoneRef = useRef<HTMLDivElement | null>(null);
+  // The handset is laid out at the app's real size and then scaled as one
+  // picture, so on a laptop the whole phone fits under the sticky header in
+  // one view and everything inside it — type, icons, dock — keeps its ratio.
+  // `--ph-scale` is the room left divided by the frame's real height;
+  // `--ph-natural-h` lets the frame give back the height the transform frees
+  // (a transform does not change layout), so the pickup row stays right under
+  // it. Below the two-column breakpoint the phone is left at 1:1.
+  useEffect(() => {
+    const deck = phoneRef.current;
+    const phone = deck?.closest<HTMLElement>(".site-app-phone");
+    if (!deck || !phone) return;
+    const fit = () => {
+      if (!window.matchMedia("(min-width: 861px)").matches) {
+        phone.style.setProperty("--ph-scale", "1");
+        phone.style.setProperty("--ph-natural-h", "0px");
+        return;
+      }
+      // offsetHeight ignores the transform, so this never feeds itself.
+      const natural = phone.offsetHeight;
+      if (!natural) return;
+      const headerH = document.querySelector<HTMLElement>(".site-header")?.getBoundingClientRect().height ?? 0;
+      const section = phone.closest<HTMLElement>(".site-app");
+      const pickup = document.querySelector<HTMLElement>(".site-app-pickup");
+      if (!section) return;
+      // Everything the section spends besides the handset itself, measured
+      // around it rather than assumed: the space above the phone (section
+      // padding, and any centring the copy column forces), the space below the
+      // pickup row, the row's own gap and its height. All of these keep their
+      // size while the handset scales, because the transform is cancelled by
+      // the negative margin, so this cannot feed back into the next fit.
+      const phoneBox = phone.getBoundingClientRect();
+      const sectionBox = section.getBoundingClientRect();
+      const pickupBox = pickup?.getBoundingClientRect();
+      const above = phoneBox.top - sectionBox.top;
+      const below = pickupBox
+        ? sectionBox.bottom - pickupBox.bottom + (pickupBox.top - phoneBox.bottom) + pickupBox.height
+        : sectionBox.bottom - phoneBox.bottom;
+      // The visible height; a phone's sliding toolbar should not change it.
+      const viewport = window.visualViewport?.height ?? window.innerHeight;
+      // The sticky header sits over the top of that view.
+      const room = viewport - headerH - above - below;
+      const scale = Math.min(1, Math.max(0.55, room / natural));
+      phone.style.setProperty("--ph-scale", scale.toFixed(4));
+      phone.style.setProperty("--ph-natural-h", `${natural}px`);
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(phone);
+    window.addEventListener("resize", fit);
+    return () => { observer.disconnect(); window.removeEventListener("resize", fit); };
+  }, []);
   // The deck only runs while the handset is on screen; scrolling away freezes
   // it, so the animation never competes with the rest of the page.
   const [phoneInView, setPhoneInView] = useState(false);

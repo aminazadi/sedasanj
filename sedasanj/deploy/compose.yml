@@ -121,7 +121,7 @@ x-api-build: &api-build
   target: base
   network: ${BUILD_NETWORK:-host}
   args:
-    PIP_INDEX_URL: ${PIP_INDEX_URL:-https://mirror.novin.cloud/artifactory/api/pypi/pypi/simple/}
+    PIP_INDEX_URL: ${PIP_INDEX_URL:-https://package-mirror.liara.ir/repository/pypi/simple/}
     PIP_FALLBACK_INDEX_URLS: ${PIP_FALLBACK_INDEX_URLS:-https://mirrors.aliyun.com/pypi/simple/ https://mirrors.ustc.edu.cn/pypi/simple/ https://mirrors.tuna.tsinghua.edu.cn/pypi/web/simple/}
     APT_DEBIAN_MIRRORS: ${APT_DEBIAN_MIRRORS:-}
     APT_DEBIAN_SECURITY_MIRRORS: ${APT_DEBIAN_SECURITY_MIRRORS:-}
@@ -328,11 +328,11 @@ services:
       target: emotion
       network: ${BUILD_NETWORK:-host}
       args:
-        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://mirror.novin.cloud/artifactory/api/pypi/pypi/simple/}
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://package-mirror.liara.ir/repository/pypi/simple/}
         PIP_FALLBACK_INDEX_URLS: ${PIP_FALLBACK_INDEX_URLS:-https://mirrors.aliyun.com/pypi/simple/ https://mirrors.ustc.edu.cn/pypi/simple/ https://mirrors.tuna.tsinghua.edu.cn/pypi/web/simple/}
         APT_DEBIAN_MIRRORS: ${APT_DEBIAN_MIRRORS:-}
         APT_DEBIAN_SECURITY_MIRRORS: ${APT_DEBIAN_SECURITY_MIRRORS:-}
-        TORCH_INDEX_URL: ${TORCH_INDEX_URL:-https://download.pytorch.org/whl/cpu}
+        TORCH_INDEX_URLS: ${TORCH_INDEX_URLS:-https://mirror.sjtu.edu.cn/pytorch-wheels/cpu/ https://download.pytorch.org/whl/cpu}
     restart: unless-stopped
     command: ["arq", "worker_emotion.main.WorkerSettings"]
     environment:

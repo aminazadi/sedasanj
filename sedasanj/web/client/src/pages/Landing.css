@@ -817,7 +817,7 @@
 .ph-check { display: grid; place-items: center; flex: none; width: calc(var(--dp) * 18); height: calc(var(--dp) * 18); border: calc(var(--dp) * 2) solid var(--site-border); }
 .ph-check:has(svg) { border-color: var(--site-primary); background: var(--site-primary); color: var(--site-canvas); }
 .ph-check svg { width: calc(var(--dp) * 14); height: calc(var(--dp) * 14); }
-.ph-check-row > span:nth-child(2) { flex: 1; min-width: 0; }
+.ph-check-row > span:first-child { flex: 1; min-width: 0; }
 .ph-check-row b { display: block; font-size: calc(var(--dp) * 14); font-weight: 500; line-height: 1.5; color: var(--site-text); }
 .ph-check-row small { display: block; font-size: calc(var(--dp) * 12); line-height: 1.6; color: var(--site-muted); }
 /* SsDiamondButton(pulse: true) around the mic glyph. In the app `pulse`
@@ -1071,6 +1071,22 @@
 @media (min-width: 861px) {
   .site-app-grid { grid-template-columns: minmax(0, 1fr) auto; gap: 48px; }
   .site-app-visual { order: 0; padding-inline: 32px; }
+}
+
+/* A 396px handset is 844px tall, taller than a laptop viewport, so the visitor
+   could never see the whole app at once. Rather than re-laying the frame out
+   at a smaller width (which would change the shell's own geometry), the phone
+   is scaled as one picture: `AppDownload` measures the room left under the
+   sticky header and writes `--ph-scale`, and every inner element is written in
+   `--dp`, so they scale together and the app keeps its real ratios. The
+   column's height is then pulled back by the same amount the transform frees
+   (a transform does not change layout), leaving only the pickup row's own gap
+   between the scaled phone and the row — the row itself stays unscaled, so
+   its 13px label keeps its size. */
+.marketing-site .site-app-phone {
+  transform: scale(var(--ph-scale, 1));
+  transform-origin: top center;
+  margin-block-end: calc(var(--ph-natural-h, 0px) * (var(--ph-scale, 1) - 1));
 }
 
 .site-app-copy .site-app-pitch { max-width: 36em; margin-top: 22px; font-size: 17px; line-height: 2.2; color: var(--site-muted); text-wrap: pretty; }

@@ -1,6 +1,6 @@
 FROM pytorch/pytorch:2.7.1-cuda12.6-cudnn9-devel
 
-ARG PIP_INDEX_URL=https://mirror.novin.cloud/artifactory/api/pypi/pypi/simple/
+ARG PIP_INDEX_URL=https://package-mirror.liara.ir/repository/pypi/simple/
 ARG PIP_EXTRA_INDEX_URL=
 ARG PIP_DEFAULT_TIMEOUT=600
 ARG PIP_FALLBACK_INDEX_URLS="https://mirrors.aliyun.com/pypi/simple/ https://mirrors.tuna.tsinghua.edu.cn/pypi/web/simple/"

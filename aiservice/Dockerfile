@@ -1,11 +1,14 @@
 # syntax=docker/dockerfile:1.7
 FROM python:3.11-slim-bookworm AS python-builder
 
-ARG PIP_INDEX_URL=https://mirror.novin.cloud/artifactory/api/pypi/pypi/simple/
+ARG PIP_INDEX_URL=https://package-mirror.liara.ir/repository/pypi/simple/
 ARG PIP_EXTRA_INDEX_URL=
 ARG PIP_DEFAULT_TIMEOUT=600
 ARG PIP_FALLBACK_INDEX_URLS="https://mirrors.aliyun.com/pypi/simple/ https://mirrors.tuna.tsinghua.edu.cn/pypi/web/simple/"
-ARG TORCH_INDEX_URL=https://download.pytorch.org/whl/cpu
+# The CPU-only torch build is published only by PyTorch's index and its mirrors; no general PyPI
+# mirror carries it. Mirrors are tried in order because a Chinese mirror reaching an Iranian
+# network is slower and drops long transfers more often.
+ARG TORCH_INDEX_URLS="https://mirror.sjtu.edu.cn/pytorch-wheels/cpu/ https://download.pytorch.org/whl/cpu"
 ARG TARGETARCH
 ARG APT_DEBIAN_MIRRORS=
 ARG APT_DEBIAN_SECURITY_MIRRORS=
@@ -28,9 +31,21 @@ RUN --mount=type=cache,target=/root/.cache/pip \
          export CMAKE_ARGS="-DGGML_NATIVE=OFF"; \
        fi \
     && mkdir -p /tmp/torch-wheel \
-    && /opt/venv/bin/python -m pip download --no-deps --only-binary=:all: \
-       --retries 15 --timeout "${PIP_DEFAULT_TIMEOUT}" --dest /tmp/torch-wheel \
-       --index-url "${TORCH_INDEX_URL}" torch==2.7.1+cpu \
+    && torch_downloaded=0 \
+    && for index in ${TORCH_INDEX_URLS}; do \
+         if /opt/venv/bin/python -m pip download --no-deps --only-binary=:all: \
+              --retries 15 --timeout "${PIP_DEFAULT_TIMEOUT}" --dest /tmp/torch-wheel \
+              --index-url "${index}" "torch==2.7.1+cpu"; then \
+           torch_downloaded=1; \
+           break; \
+         fi; \
+         echo "PyTorch index failed: ${index}" >&2; \
+         rm -rf /tmp/torch-wheel && mkdir -p /tmp/torch-wheel; \
+       done \
+    && if [ "${torch_downloaded}" -ne 1 ]; then \
+         echo "SS-DEP-0001: PyTorch wheel download failed on all configured indexes. Check connectivity and set TORCH_INDEX_URLS in .env to reachable CPU-wheel mirrors, then rebuild." >&2; \
+         exit 1; \
+       fi \
     && /opt/venv/bin/python -m pip install \
        --retries 15 --timeout "${PIP_DEFAULT_TIMEOUT}" /tmp/torch-wheel/torch-*.whl \
     && rm -rf /tmp/torch-wheel \

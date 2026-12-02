@@ -219,8 +219,12 @@ VOICE_SENTIMENT_MIN_SECONDS=1
 VOICE_SENTIMENT_MAX_WINDOWS=720
 VOICE_SENTIMENT_TIMEOUT_SECONDS=900
 MAX_CONCURRENT_EMOTION_JOBS=1
-TORCH_INDEX_URL=https://download.pytorch.org/whl/cpu
+TORCH_INDEX_URLS="https://mirror.sjtu.edu.cn/pytorch-wheels/cpu/ https://download.pytorch.org/whl/cpu"
 ```
+
+wheel سبک `+cpu` پایتورچ فقط روی index رسمی PyTorch و آینه‌های آن هست و هیچ mirror عمومی
+PyPI آن را ندارد. `TORCH_INDEX_URLS` فهرستی مرتب است و build اولین آینه‌ای را که wheel را
+بدهد انتخاب می‌کند؛ اگر هیچ‌کدام پاسخ ندهند، ساخت با `SS-DEP-0001` متوقف می‌شود.
 
 revision پیش‌فرض به نسخۀ اصلاح‌شدۀ رسمی مدل pin شده است. تغییر مدل یا revision ابتدا باید روی
 نمونه‌های تماس فارسی ارزیابی شود. مجوز وزن‌های FunASR الزام انتساب منبع و حفظ نام مدل را دارد؛

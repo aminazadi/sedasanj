@@ -16,20 +16,26 @@ docker compose up -d --build
 استقرار، مدل‌های موجود در volume قدیمی به‌صورت خودکار به این مسیر منتقل می‌شوند. مسیر میزبان
 با `ASR_MODELS_DIR` قابل تغییر است.
 
-برای شبکه‌هایی که دسترسی به PyPI محدود است، build به‌صورت پیش‌فرض از mirror رایگان
-نوین‌کلاد در ایران استفاده می‌کند. منبع از `.env` قابل تغییر است:
+برای شبکه‌هایی که دسترسی به PyPI محدود است، build به‌صورت پیش‌فرض از mirror ایرانی
+لیارا استفاده می‌کند. منبع از `.env` قابل تغییر است:
 
 ```env
-PIP_INDEX_URL=https://mirror.novin.cloud/artifactory/api/pypi/pypi/simple/
+PIP_INDEX_URL=https://package-mirror.liara.ir/repository/pypi/simple/
 PIP_FALLBACK_INDEX_URLS="https://mirrors.aliyun.com/pypi/simple/ https://mirrors.tuna.tsinghua.edu.cn/pypi/web/simple/"
 PIP_DEFAULT_TIMEOUT=600
-TORCH_INDEX_URL=https://download.pytorch.org/whl/cpu
+TORCH_INDEX_URLS="https://mirror.sjtu.edu.cn/pytorch-wheels/cpu/ https://download.pytorch.org/whl/cpu"
 ```
 
 بعد از تغییر mirror، `docker compose build --no-cache` را اجرا کنید. مقدار
 `PIP_EXTRA_INDEX_URL` عمداً خالی است تا pip مجدداً سراغ PyPI محدودشده نرود.
 اگر mirror اصلی فایل بسته‌ای را نداشته باشد، نصب تمام وابستگی‌ها با آینه‌های جایگزین
-به ترتیب تکرار می‌شود. فقط wheel اصلی PyTorch از `TORCH_INDEX_URL` دریافت می‌شود.
+به ترتیب تکرار می‌شود.
+
+wheel سبک `+cpu` پایتورچ فقط روی index رسمی PyTorch و آینه‌های آن منتشر می‌شود و هیچ
+mirror عمومی PyPI آن را ندارد؛ نسخهٔ معمولی PyPI روی Linux حدود ۲ گیگابایت بستهٔ
+بی‌استفادهٔ NVIDIA را هم می‌آورد. به همین دلیل `TORCH_INDEX_URLS` فهرستی مرتب است و
+build اولین mirrorی را که wheel را بدهد انتخاب می‌کند. اگر هیچ‌کدام پاسخ ندهند، ساخت با
+`SS-DEP-0001` متوقف می‌شود.
 
 نسخه `sherpa-onnx` روی `1.12.39` ثابت شده است؛ این نسخه برای Python 3.11 و Linux
 x86_64/ARM64 wheel آماده دارد و روی mirror نیز موجود است.
