@@ -78,6 +78,20 @@
     "variants": []
   },
   {
+    "path": "sedasanj/web/client/src/assets/meeting-recording.webp",
+    "width": 1920,
+    "height": 1360,
+    "bytes": 65550,
+    "originalBytes": 65550,
+    "variants": [
+      {
+        "path": "sedasanj/web/client/src/assets/meeting-recording-480w.webp",
+        "width": 480,
+        "bytes": 13794
+      }
+    ]
+  },
+  {
     "path": "sedasanj/web/client/src/assets/manager-office-line-art.webp",
     "width": 1200,
     "height": 720,

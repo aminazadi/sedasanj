@@ -544,64 +544,80 @@
 .site-app-note { margin-top: 16px; color: var(--site-muted); font-size: 12px; }
 .site-app-visual { display: grid; place-items: center; }
 /* Galaxy S24 Ultra: a flat slab with square corners, a hairline rail with the
-   keys on the start edge, a thin black bezel and the panel inside it. The
-   body is the phone's real 79.0 × 162.3 mm, so the slab is as tall and as
-   narrow as a handset rather than a generic 9:19.5 rectangle. The rail and
-   bezel together are kept to a few pixels: the picture is about the app, and
-   a wide frame only steals width from the screen. */
-.marketing-site .site-app-phone { position: relative; width: min(100%, 448px); aspect-ratio: 79 / 162.3; padding: 3px; border-radius: 0 !important; background: linear-gradient(150deg, #3c4046 0%, #141618 18%, #26292d 46%, #0e1012 72%, #34373c 100%); border: 1px solid #5a5e64; box-shadow: 0 30px 55px -24px rgb(18 20 20 / .6), 0 0 0 1px rgb(255 255 255 / .16) inset !important; }
+   keys on the start edge, a thin black bezel and the panel inside it. The rail
+   and bezel together are kept to a few pixels — the picture is about the app,
+   and a wide frame only steals width from the screen. The body's height comes
+   from the panel, which alone carries a real aspect ratio. */
+.marketing-site .site-app-phone { position: relative; width: 448px; max-width: 100%; padding: 3px; border-radius: 0 !important; background: linear-gradient(150deg, #3c4046 0%, #141618 18%, #26292d 46%, #0e1012 72%, #34373c 100%); border: 1px solid #5a5e64; box-shadow: 0 30px 55px -24px rgb(18 20 20 / .6), 0 0 0 1px rgb(255 255 255 / .16) inset !important; }
 /* The black bezel between rail and panel: the Ultra's display sits inside a
-   black glass border, and without it the phone reads as a printed picture. */
-.marketing-site .site-app-bezel { position: relative; height: 100%; padding: 2px; border-radius: 0 !important; background: #0a0b0c; }
+   black glass border, and without it the phone reads as a printed picture.
+   It is also the query container: the screen is 100% of its content box, so
+   `100cqw` inside the panel is exactly one screen width. */
+.marketing-site .site-app-bezel { position: relative; width: 100%; padding: 2px; border-radius: 0 !important; background: #0a0b0c; container-type: inline-size; }
 .marketing-site .phone-btn { position: absolute; width: 3px; border-radius: 0 !important; background: linear-gradient(90deg, #22252a, #4a4e54); }
 .marketing-site .phone-btn-power { inset-inline-start: -2px; top: 33%; height: 70px; }
 .marketing-site .phone-btn-vol { inset-inline-start: -2px; top: 18%; height: 56px; }
-/* The display: a black glass inset with square corners — the Ultra's panel is
-   famously square, and the whole frame is square to match it. */
-.marketing-site .site-app-screen { border-radius: 0 !important; position: relative; height: 100%; display: flex; flex-direction: column; padding: 8px 12px 6px; background: var(--site-canvas); color: var(--site-text); overflow: hidden; font-size: 11px; line-height: 1.7; box-shadow: none !important; }
-/* SsAppBar with its dotted band, as on the recording page: back arrow,
-   «ضبط جلسه», the live timer pill and the help button. */
-.rec-appbar { position: relative; display: flex; align-items: center; gap: 6px; height: 45px; margin-inline: -12px; padding-inline: 10px; border-bottom: 1px solid var(--site-border); background-color: var(--site-canvas); background-image: radial-gradient(circle, rgb(var(--color-neutral-rgb) / 12%) .6px, transparent .7px); background-size: 7px 7px; }
+/* The display: square corners, and the *panel's* aspect ratio — 384 × 832 dp,
+   which is what a 1440 × 3120 handset at 3.75× density actually is. Sizing the
+   screen (not the body) by that ratio is what keeps the app's vertical
+   proportions honest. `--dp` is one app dp: every inner measurement below is
+   written in dp and so scales with the frame. The padding is the recording
+   page's own LTRB(0, 0, 0, 12) while a recording is live. */
+.marketing-site .site-app-screen { --dp: calc(100cqw / 384); border-radius: 0 !important; position: relative; width: 100%; aspect-ratio: 384 / 832; display: flex; flex-direction: column; padding: 0; background: var(--site-canvas); color: var(--site-text); overflow: hidden; font-size: calc(var(--dp) * 15); line-height: 1.7; box-shadow: none !important; }
+/* SsAppBar with its dotted band, as on the recording page: the standard 16dp
+   edge gap, back arrow, «ضبط جلسه» at 17dp, then the live timer pill and the
+   help button. The bar is Material's 56dp. */
+.rec-appbar { position: relative; display: flex; flex: none; align-items: center; gap: calc(var(--dp) * 2); height: calc(var(--dp) * 56); padding-inline: calc(var(--dp) * 16); border-bottom: 1px solid var(--site-border); background-color: var(--site-canvas); background-image: radial-gradient(circle, rgb(var(--color-neutral-rgb) / 12%) calc(var(--dp) * .6), transparent calc(var(--dp) * .7)); background-size: calc(var(--dp) * 7) calc(var(--dp) * 7); }
 .rec-appbar > svg, .rec-appbar-back { flex: none; }
-.rec-appbar-back { display: grid; place-items: center; width: 24px; height: 24px; color: var(--site-text); }
-.rec-appbar-title { flex: 1; font-size: 16px; font-weight: 500; line-height: 1; color: var(--site-text); }
-.rec-appbar-actions { display: flex; flex: none; align-items: center; gap: 6px; color: var(--site-text); }
-.rec-timer { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border: 1px solid var(--site-border); border-radius: 999px !important; background: rgb(var(--color-canvas-rgb) / .72); color: var(--site-muted); font-size: 12px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; font-feature-settings: "tnum"; }
-.rec-timer i { display: block; width: 6px; height: 6px; border-radius: 50% !important; background: var(--color-neutral); }
+.rec-appbar-back { display: grid; place-items: center; width: calc(var(--dp) * 24); height: calc(var(--dp) * 24); color: var(--site-text); }
+.rec-appbar-back svg { width: calc(var(--dp) * 24); height: calc(var(--dp) * 24); }
+.rec-appbar-title { flex: 1; font-size: calc(var(--dp) * 17); font-weight: 500; line-height: 1; color: var(--site-text); }
+.rec-appbar-actions { display: flex; flex: none; align-items: center; gap: calc(var(--dp) * 4); color: var(--site-text); }
+/* _HeaderTimer: a 999-radius pill in `canvas` at 72% with a `line` border,
+   a 7dp live dot and 12dp tabular digits. */
+.rec-timer { display: inline-flex; align-items: center; gap: calc(var(--dp) * 6); padding: calc(var(--dp) * 5) calc(var(--dp) * 10); border: 1px solid var(--site-border); border-radius: 999px !important; background: rgb(var(--color-canvas-rgb) / .72); color: var(--site-muted); font-size: calc(var(--dp) * 12); font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; font-feature-settings: "tnum"; }
+.rec-timer i { display: block; width: calc(var(--dp) * 7); height: calc(var(--dp) * 7); border-radius: 50% !important; background: var(--color-neutral); }
 .rec-timer.is-live { color: var(--site-text); }
-.rec-timer.is-live i { background: var(--color-danger); box-shadow: 0 0 0 2px rgb(var(--color-danger-rgb) / .35) !important; animation: rec-pulse 1.2s ease-in-out infinite alternate; }
+.rec-timer.is-live i { background: var(--color-danger); box-shadow: 0 0 0 calc(var(--dp) * 2) rgb(var(--color-danger-rgb) / .35) !important; animation: rec-pulse 1.2s ease-in-out infinite alternate; }
+.rec-appbar-actions > svg { width: calc(var(--dp) * 24); height: calc(var(--dp) * 24); }
 @keyframes rec-pulse { from { opacity: .35; } to { opacity: 1; } }
 /* LiveVoiceStage: the drifting aurora wash, the voice orb and the newest
-   sentence. */
-.rec-stage { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; margin-inline: -12px; padding: 10px 14px 2px; overflow: hidden; background: linear-gradient(to bottom, var(--site-canvas), rgb(var(--color-selected-rgb) / .55), var(--site-canvas)); }
+   sentence. The app pads this 20dp a side and gives the orb
+   `min(width × 0.86, 300)`, which on a 384dp handset is 330 → capped at 300;
+   the orb is close to the whole width and only the caption sits under it. */
+.rec-stage { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; overflow: hidden; padding-inline: calc(var(--dp) * 20); background: linear-gradient(to bottom, var(--site-canvas), rgb(var(--color-selected-rgb) / .55), var(--site-canvas)); }
 .rec-stage::before, .rec-stage::after { content: ""; position: absolute; border-radius: 50% !important; pointer-events: none; }
 .rec-stage::before { inset-block-start: -18%; inset-inline-start: -22%; width: 78%; aspect-ratio: 1; background: radial-gradient(circle, rgb(var(--color-primary-rgb) / .16), transparent 70%); }
 .rec-stage::after { inset-block-end: 4%; inset-inline-end: -24%; width: 84%; aspect-ratio: 1; background: radial-gradient(circle, rgb(var(--color-accent-rgb) / .22), transparent 72%); }
-/* VoiceOrb in the app is about two-fifths of the stage; at this frame it was
-   filling it. The bars keep the painter's 55/100/100/55 weights, and all four
-   breathe — each on its own period, so the group never pulses in lockstep. */
-.marketing-site .rec-orb { position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 10px; width: 146px; height: 118px; }
-.marketing-site .rec-orb i { display: block; width: 24px; height: 55%; border-radius: 12px !important; background: var(--site-primary); animation: rec-eq 1.5s ease-in-out infinite alternate; }
-.marketing-site .rec-orb i:nth-child(1) { height: 55%; animation-duration: 1.7s; animation-delay: -0.6s; }
-.marketing-site .rec-orb i:nth-child(2) { height: 88%; animation-duration: 1.15s; animation-delay: -0.2s; }
-.marketing-site .rec-orb i:nth-child(3) { height: 82%; animation-duration: 1.4s; animation-delay: -0.9s; animation-direction: alternate-reverse; }
-.marketing-site .rec-orb i:nth-child(4) { height: 55%; animation-duration: 1.9s; animation-delay: -0.35s; animation-direction: alternate-reverse; }
-@keyframes rec-eq { from { transform: scaleY(.62); } to { transform: scaleY(1.06); } }
-/* The one sentence on the stage: `Name: text`, revealed char by char. */
-.rec-caption { position: relative; z-index: 1; min-height: 48px; display: flex; align-items: center; padding: 0 4px; }
-.rec-caption p { margin: 0; font-size: 13px; line-height: 1.9; text-align: center; color: var(--site-text); }
-.rec-speaker { color: var(--site-primary); font-weight: 700; margin-inline-end: 4px; }
-/* Four equal columns; the rotated square stays well inside its column so the
-   four controls keep an even air gap. */
-.rec-controls { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; padding: 12px 0 18px; }
-.rec-controls > div { display: grid; justify-items: center; gap: 9px; min-width: 0; }
-.rec-controls small { font-size: 9.5px; font-weight: 600; color: var(--site-text); line-height: 1.3; white-space: nowrap; }
-/* SsDiamondButton: a 45° square with an 11px radius — so the diamond's points
-   are soft — and a fixed green/red gradient, the same in both themes. Its
-   border is the theme's `primary` (`SsDiamondButton`, ss_widgets.dart), so
-   the outline diamonds follow the panel's palette. */
-.marketing-site .rec-diamond { display: grid; place-items: center; width: 26px; height: 26px; transform: rotate(45deg); border: 1.5px solid var(--site-primary); border-radius: 8px !important; }
-.marketing-site .rec-diamond svg { transform: rotate(-45deg); }
+/* VoiceOrb: the painter's own geometry — four bars, each 0.115 of the orb's
+   short side wide with a 0.06 gap, the longest at 0.70 of it, weights
+   55/100/100/55 and 0.20 as the shortest a bar can get. Written in dp so it
+   keeps those ratios at any frame size; all four breathe on their own
+   periods, so the group never pulses in lockstep. */
+.marketing-site .rec-orb { position: relative; z-index: 1; flex: none; display: flex; align-items: center; justify-content: center; gap: calc(var(--dp) * 17.76); width: calc(var(--dp) * 296); height: calc(var(--dp) * 296); }
+.marketing-site .rec-orb i { display: block; width: calc(var(--dp) * 34.04); height: 70%; border-radius: calc(var(--dp) * 17.02) !important; background: var(--site-primary); animation: rec-eq 1.5s ease-in-out infinite alternate; }
+.marketing-site .rec-orb i:nth-child(1) { height: 44.8%; animation-duration: 1.7s; animation-delay: -0.6s; }
+.marketing-site .rec-orb i:nth-child(2) { height: 70%; animation-duration: 1.15s; animation-delay: -0.2s; }
+.marketing-site .rec-orb i:nth-child(3) { height: 70%; animation-duration: 1.4s; animation-delay: -0.9s; animation-direction: alternate-reverse; }
+.marketing-site .rec-orb i:nth-child(4) { height: 44.8%; animation-duration: 1.9s; animation-delay: -0.35s; animation-direction: alternate-reverse; }
+@keyframes rec-eq { from { transform: scaleY(.6); } to { transform: scaleY(1); } }
+/* The one sentence on the stage: `Name: text`, body 15dp at 1.9 line height,
+   in the 88dp band the app reserves under the orb — lifted by 10% of the orb
+   (LiveVoiceStage's Transform.translate) so it tucks close beneath the bars. */
+.rec-caption { position: relative; z-index: 1; flex: none; height: calc(var(--dp) * 88); margin-block-start: calc(var(--dp) * -25.6); display: flex; align-items: center; justify-content: center; padding-inline: calc(var(--dp) * 4); }
+.rec-caption p { margin: 0; font-size: calc(var(--dp) * 15); line-height: 1.9; text-align: center; color: var(--site-text); }
+.rec-speaker { color: var(--site-primary); font-weight: 700; margin-inline-end: calc(var(--dp) * 4); }
+/* The app reserves a flat 132dp for the control row, centred in it; four equal
+   columns give each diamond its quarter, so the four keep an even air gap at
+   any width. */
+.rec-controls { display: grid; flex: none; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; align-items: center; height: calc(var(--dp) * 132); padding-inline: calc(var(--dp) * 16); }
+.rec-controls > div { display: grid; justify-items: center; gap: calc(var(--dp) * 8); min-width: 0; }
+.rec-controls small { font-size: calc(var(--dp) * 10.5); font-weight: 600; color: var(--site-text); line-height: 1.3; white-space: nowrap; }
+/* SsDiamondButton at `half: 27`: the rotated square's side is 27 × √2 = 38.2dp,
+   with a 12dp corner radius; its glyph is 0.8 × half = 21.6dp. The border is
+   the theme's `primary` and the fill a fixed brand gradient, as in the app. */
+.marketing-site .rec-diamond { display: grid; place-items: center; width: calc(var(--dp) * 38.2); height: calc(var(--dp) * 38.2); transform: rotate(45deg); border: calc(var(--dp) * 1.5) solid var(--site-primary); border-radius: calc(var(--dp) * 12) !important; }
+.marketing-site .rec-diamond svg { transform: rotate(-45deg); width: calc(var(--dp) * 21.6); height: calc(var(--dp) * 21.6); }
 .marketing-site .rec-diamond-outline { background: var(--site-canvas); color: var(--site-primary); }
 /* The red diamond keeps its fixed gradient — the app's `danger` button sheen
    is theme-independent — but its border is `SsColors.danger`, which lifts to
@@ -612,8 +628,170 @@
    the two happen to share their brand tokens, but the app's dark set is what
    the screenshot has to match, not whatever the site is doing around it.
    Light values here; the night rules further down swap in `SsColors.dark`. */
-.marketing-site .site-app-phone, .marketing-site .site-app-phone * { --site-canvas: #f2f0ef; --site-text: #334155; --site-muted: #898989; --site-border: rgb(178 172 136 / .5); --site-primary: #4b6e48; --site-danger: #be123c; --color-canvas-rgb: 242 240 239; --color-neutral-rgb: 137 137 137; --color-primary-rgb: 75 110 72; --color-accent-rgb: 178 172 136; --color-selected-rgb: 231 236 221; --color-danger: #be123c; --color-danger-rgb: 190 18 60; }
-@media (prefers-reduced-motion: reduce) { .marketing-site .rec-orb i, .rec-timer.is-live i { animation: none; } }
+.marketing-site .site-app-phone, .marketing-site .site-app-phone * { --site-canvas: #f2f0ef; --site-text: #334155; --site-muted: #898989; --site-border: rgb(178 172 136 / .5); --site-primary: #4b6e48; --site-primary-dark: #3e5c3b; --site-selected: #e7ecdd; --site-ink-logo: #101113; --site-danger: #be123c; --color-canvas-rgb: 242 240 239; --color-neutral-rgb: 137 137 137; --color-primary-rgb: 75 110 72; --color-primary-dark-rgb: 62 92 59; --color-accent-rgb: 178 172 136; --color-selected-rgb: 231 236 221; --color-ink-rgb: 51 65 85; --color-danger: #be123c; --color-danger-rgb: 190 18 60; }
+@media (prefers-reduced-motion: reduce) { .marketing-site .rec-orb i, .rec-timer.is-live i, .ph-record::before, .ph-start-btn::before, .ph-start-btn::after, .ph-screen { animation: none; } }
+
+/* ── The four-screen deck ────────────────────────────────────────────────
+   The mockup walks the shell the way the app is used: meetings list, record
+   setup, live stage, saved meeting. Each screen is laid out in the same dp
+   units as its Dart source, inside the panel's `--dp`. */
+.marketing-site .ph-deck { position: relative; }
+.ph-screen { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; animation: ph-screen-in .5s ease both; }
+@keyframes ph-screen-in { from { opacity: 0; transform: translateY(calc(var(--dp) * 6)); } to { opacity: 1; transform: none; } }
+
+/* Shell app bar (shell_screen.dart): the drawer button, the 104dp wordmark,
+   then search and filter. `_AppBarArt` puts the office line art at half
+   opacity behind a canvas gradient that thins out toward the end edge. */
+.ph-appbar { position: relative; flex: none; display: flex; align-items: center; height: calc(var(--dp) * 56); padding-inline: calc(var(--dp) * 16); border-bottom: 1px solid var(--site-border); background-color: var(--site-canvas); background-image: radial-gradient(circle, rgb(var(--color-neutral-rgb) / 12%) calc(var(--dp) * .6), transparent calc(var(--dp) * .7)); background-size: calc(var(--dp) * 7) calc(var(--dp) * 7); color: var(--site-ink-logo); }
+/* `_AppBarArt`: the office line art at half opacity, mirrored and multiplied
+   with the canvas so it tints with the theme, then a canvas gradient from
+   the start edge that leaves only a hint of it at the end edge. */
+.ph-appbar::before { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .5; background: var(--site-canvas) url("../assets/manager-office-line-art-768w.webp") right 45% / cover no-repeat; background-blend-mode: multiply; transform: scaleX(-1); }
+.ph-appbar::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(to left, rgb(var(--color-canvas-rgb) / .1), rgb(var(--color-canvas-rgb) / .85) 60%, var(--site-canvas)); }
+.ph-appbar > * { position: relative; z-index: 1; }
+.ph-appbar-leading { display: grid; place-items: center; flex: none; width: calc(var(--dp) * 24); height: calc(var(--dp) * 24); margin-inline-end: calc(var(--dp) * 8); color: var(--site-text); }
+.ph-appbar-leading svg, .ph-appbar-actions svg { width: calc(var(--dp) * 24); height: calc(var(--dp) * 24); }
+/* `SsBrandLogo(width: 104, color: ssBrandLogoColor)`: near-black wordmark in
+   light mode, near-white in dark. The wrapper's 1.85:1 ratio lets a wide
+   partial mark sit at the bar's centre line. */
+.ph-brand { display: block; flex: none; width: calc(var(--dp) * 104); color: var(--site-ink-logo); }
+.ph-appbar-actions { display: flex; align-items: center; gap: calc(var(--dp) * 4); margin-inline-start: auto; padding-inline-end: calc(var(--dp) * 2); color: var(--site-text); }
+
+/* The meetings list: 12dp gutters, the credit strip, then cards 10dp apart. */
+.ph-list { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: calc(var(--dp) * 10); padding: calc(var(--dp) * 10) calc(var(--dp) * 12) calc(var(--dp) * 4); overflow: hidden; }
+/* The list runs on behind the bar (`extendBody: true`), so its last card is
+   cut by the notch rather than stopping short of it. */
+.ph-home .ph-list { margin-block-end: calc(var(--dp) * -132); mask-image: linear-gradient(to bottom, #000 calc(100% - var(--dp) * 150), transparent calc(100% - var(--dp) * 20)); }
+/* _GroupHeaderDelegate: a 38dp band holding the date pill — labelLarge in
+   primaryDark on canvas, a 50% neutral border, 12dp × 4dp of its own padding. */
+.ph-group { display: flex; flex: none; align-items: center; justify-content: center; height: calc(var(--dp) * 38); padding-inline: calc(var(--dp) * 16); }
+.ph-group span { padding: calc(var(--dp) * 4) calc(var(--dp) * 12); border: 1px solid rgb(var(--color-neutral-rgb) / .5); border-radius: 999px !important; background: var(--site-canvas); color: var(--site-primary-dark); font-size: calc(var(--dp) * 14); font-weight: 600; line-height: 1.4; }
+.ph-strip { display: flex; flex: none; align-items: center; gap: calc(var(--dp) * 8); padding: calc(var(--dp) * 9) calc(var(--dp) * 8) calc(var(--dp) * 9) calc(var(--dp) * 12); border: 1px solid rgb(var(--color-primary-rgb) / .35); background: rgb(var(--color-primary-rgb) / .06); color: var(--site-primary); }
+.ph-strip svg { flex: none; width: calc(var(--dp) * 18); height: calc(var(--dp) * 18); }
+.ph-strip b { flex: 1; font-size: calc(var(--dp) * 14); font-weight: 600; }
+.ph-strip small { font-size: calc(var(--dp) * 12); }
+.ph-strip i { font-style: normal; font-size: calc(var(--dp) * 18); line-height: 1; }
+/* SsCard(elevated): canvas, a `line` border and an ink shadow at 6%. */
+.ph-card { display: flex; flex: none; flex-direction: column; padding: calc(var(--dp) * 12) calc(var(--dp) * 4) calc(var(--dp) * 14) calc(var(--dp) * 16); border: 1px solid var(--site-border); background: var(--site-canvas); box-shadow: 0 calc(var(--dp) * 4) calc(var(--dp) * 14) rgb(var(--color-ink-rgb) / .06) !important; }
+/* _MeetingTile: titleMedium w700 on one line, the overflow menu at the end. */
+.ph-card-head { display: flex; align-items: center; gap: calc(var(--dp) * 8); }
+.ph-card-head b { flex: 1; overflow: hidden; font-size: calc(var(--dp) * 15); font-weight: 700; line-height: 1.4; white-space: nowrap; text-overflow: ellipsis; color: var(--site-text); }
+.ph-card-head svg { flex: none; width: calc(var(--dp) * 20); height: calc(var(--dp) * 20); margin-inline-end: calc(var(--dp) * 4); color: var(--site-muted); }
+/* _Meta (calendar icon + jalali day · clock, bodySmall) and _DurationChip
+   (selected fill, timer icon, labelSmall in primaryDark). */
+.ph-card-meta { display: flex; align-items: center; gap: calc(var(--dp) * 8); padding-inline-end: calc(var(--dp) * 12); margin-block-start: calc(var(--dp) * 3); }
+.ph-card-meta > span:first-child { flex: 1; min-width: 0; display: flex; align-items: center; gap: calc(var(--dp) * 5); overflow: hidden; font-size: calc(var(--dp) * 12); line-height: 1.7; white-space: nowrap; text-overflow: ellipsis; color: var(--site-muted); }
+.ph-card-meta svg { flex: none; width: calc(var(--dp) * 14); height: calc(var(--dp) * 14); }
+.ph-chip { display: inline-flex; flex: none; align-items: center; gap: calc(var(--dp) * 4); padding: calc(var(--dp) * 2) calc(var(--dp) * 9); background: var(--site-selected); color: var(--site-primary-dark); font-size: calc(var(--dp) * 11); font-weight: 500; line-height: 1.4; }
+.ph-chip svg { width: calc(var(--dp) * 13); height: calc(var(--dp) * 13); color: var(--site-primary); }
+/* The transcript preview: 13dp at 1.65, ink at 80%, clipped to two lines. */
+.ph-card-preview { margin: calc(var(--dp) * 10) calc(var(--dp) * 12) 0 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: calc(var(--dp) * 13); line-height: 1.65; color: rgb(var(--color-ink-rgb) / .8); }
+
+/* The brand bar (_SsBottomBar): 132dp tall — 60dp of lifted notch and the
+   72dp bar — with the silhouette painted by an inline SVG so the V under the
+   diamond keeps the painter's filleted corners at every width. */
+.ph-navbar { position: relative; flex: none; height: calc(var(--dp) * 132); }
+/* `_BarPainter` lifts the shape off the page with the theme's primaryDark at
+   55% — alone the drop shadow shows the bar's notch over the content. */
+.ph-navbar-shape { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.ph-navbar-shape path { fill: var(--site-canvas); stroke: var(--site-border); stroke-width: 1; stroke-linejoin: round; vector-effect: non-scaling-stroke; filter: drop-shadow(0 0 calc(var(--dp) * 5) rgb(var(--color-primary-dark-rgb) / .55)); }
+/* `_slotWidth` 108 next to a 4dp start gap; the tabs share the rest evenly. */
+.ph-navbar-row { position: absolute; inset-inline: 0; bottom: 0; height: calc(var(--dp) * 72); display: flex; align-items: stretch; padding-inline: calc(var(--dp) * 4) calc(var(--dp) * 12); }
+.ph-navbar-slot { flex: none; width: calc(var(--dp) * 108); }
+.ph-nav-tab { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(var(--dp) * 3); padding-block: calc(var(--dp) * 6); color: var(--site-muted); }
+.ph-nav-tab.is-selected { color: var(--site-primary); }
+.ph-nav-glyph { width: calc(var(--dp) * 26); height: calc(var(--dp) * 26); }
+.ph-nav-tab small { font-size: calc(var(--dp) * 12); line-height: 1.2; font-weight: 400; }
+.ph-nav-tab.is-selected small { font-weight: 600; }
+/* The record diamond: 38 half-diagonal (53.74dp square), 24dp down from the
+   bar's top edge, a fixed red gradient, the dot texture, and a ring that
+   swells out once every 2.4s. */
+/* Centre at the painter's own `centerY` — lift 60 − 0.4 × 38 + drop 16 =
+   60.8dp — inside the notch's vertex at 318dp. */
+.ph-record { position: absolute; top: calc(var(--dp) * 22.8); left: calc(var(--dp) * 280); width: calc(var(--dp) * 76); height: calc(var(--dp) * 76); display: grid; place-items: center; }
+.ph-record::before { content: ""; position: absolute; width: calc(var(--dp) * 53.74); height: calc(var(--dp) * 53.74); border-radius: calc(var(--dp) * 12) !important; border: calc(var(--dp) * 1.5) solid rgb(var(--color-danger-rgb) / .35); transform: rotate(45deg); animation: ph-record-ring 2.4s cubic-bezier(.22,.9,.3,1) infinite; }
+.ph-record-fill { position: relative; display: grid; place-items: center; width: calc(var(--dp) * 53.74); height: calc(var(--dp) * 53.74); transform: rotate(45deg); border: calc(var(--dp) * 1.5) solid var(--site-danger); border-radius: calc(var(--dp) * 12) !important; background-color: var(--site-danger); background-image: radial-gradient(circle, rgb(255 255 255 / 22%) calc(var(--dp) * .5), transparent calc(var(--dp) * .6)), linear-gradient(to bottom right, #e5484d, var(--site-danger) 55%, #8f0e2e); background-size: calc(var(--dp) * 6) calc(var(--dp) * 6), 100% 100%; box-shadow: 0 calc(var(--dp) * 5) calc(var(--dp) * 14) rgb(190 18 60 / .4) !important; }
+.ph-record-mic { width: calc(var(--dp) * 30); height: calc(var(--dp) * 30); transform: rotate(-45deg); color: #fff; }
+@keyframes ph-record-ring { from { opacity: .9; transform: rotate(45deg) scale(.94); } to { opacity: 0; transform: rotate(45deg) scale(1.22); } }
+
+/* Recording, before the mic: `_RecordingPreview` centres the 270dp-wide
+   illustration over the instructions and the two-step card, with the big
+   start diamond in the same 132dp control band as the live page. */
+.ph-setup { padding: 0 calc(var(--dp) * 16) calc(var(--dp) * 12); }
+.ph-setup-body { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; }
+.ph-illustration { display: block; width: 100%; max-width: calc(var(--dp) * 270); aspect-ratio: 480 / 340; margin-block-end: calc(var(--dp) * 20); }
+.ph-setup-hint { margin: 0; font-size: calc(var(--dp) * 12); line-height: 1.7; text-align: center; color: var(--site-muted); }
+/* _SetupSteps: one elevated card, two rows split by the app's `line`. */
+.ph-steps { width: 100%; margin-block-start: calc(var(--dp) * 14); border: 1px solid var(--site-border); background: var(--site-canvas); box-shadow: 0 calc(var(--dp) * 4) calc(var(--dp) * 14) rgb(var(--color-ink-rgb) / .06) !important; }
+.ph-step { display: flex; align-items: center; gap: calc(var(--dp) * 4); padding: calc(var(--dp) * 12) calc(var(--dp) * 14); }
+.ph-step > span { flex: 1; min-width: 0; }
+.ph-step b { display: block; font-size: calc(var(--dp) * 14); font-weight: 600; line-height: 1.6; color: var(--site-text); }
+.ph-step small { display: block; margin-block-start: calc(var(--dp) * 2); overflow: hidden; font-size: calc(var(--dp) * 12); line-height: 1.7; white-space: nowrap; text-overflow: ellipsis; color: var(--site-muted); }
+.ph-step i { flex: none; font-style: normal; font-size: calc(var(--dp) * 22); line-height: 1; color: var(--site-muted); }
+.ph-step-line { display: block; height: 1px; margin-inline: calc(var(--dp) * 16); background: var(--site-border); }
+.ph-start { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(var(--dp) * 8); height: calc(var(--dp) * 132); }
+.ph-start small { font-size: calc(var(--dp) * 10.5); font-weight: 600; color: var(--site-text); line-height: 1.3; }
+/* SsDiamondButton(pulse: true) around the same mic glyph: the button's
+   `0.9 × side` circle breathes a soft primary glow behind the diamond, and a
+   thin ring swells out with it — the green twin of the record button. */
+.ph-start-btn { position: relative; display: grid; place-items: center; }
+.ph-start-btn::before { content: ""; position: absolute; width: calc(var(--dp) * 48.4); height: calc(var(--dp) * 48.4); border-radius: 50% !important; box-shadow: 0 0 calc(var(--dp) * 24) rgb(var(--color-primary-rgb) / .4) !important; animation: ph-start-glow 2.4s ease-in-out infinite; }
+.ph-start-btn::after { content: ""; position: absolute; width: calc(var(--dp) * 53.74); height: calc(var(--dp) * 53.74); border-radius: calc(var(--dp) * 12) !important; border: calc(var(--dp) * 1.5) solid rgb(var(--color-primary-rgb) / .35); transform: rotate(45deg); animation: ph-start-ring 2.4s cubic-bezier(.22,.9,.3,1) infinite; }
+.ph-start-mic { width: calc(var(--dp) * 30.4); height: calc(var(--dp) * 30.4); color: #fff; }
+@keyframes ph-start-glow { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
+@keyframes ph-start-ring { from { opacity: .9; transform: rotate(45deg) scale(.94); } to { opacity: 0; transform: rotate(45deg) scale(1.22); } }
+
+/* SsDiamondButton: `half` is the half-diagonal, so the square's side is
+   half × √2 (27 → 38.2dp, 38 → 53.7dp) and it turns 45° to read as a
+   diamond. The glyph faces the viewer again inside it. */
+.ph-diamond { display: grid; place-items: center; width: calc(var(--dp) * var(--d) * 1.4142); height: calc(var(--dp) * var(--d) * 1.4142); transform: rotate(45deg); border: calc(var(--dp) * 1.5) solid var(--site-primary); border-radius: calc(var(--dp) * 12) !important; }
+.ph-diamond > * { transform: rotate(-45deg); }
+.ph-diamond svg { width: calc(var(--dp) * var(--d) * .8); height: calc(var(--dp) * var(--d) * .8); }
+.ph-diamond-outline { background: var(--site-canvas); color: var(--site-primary); }
+.ph-diamond-stop { border-color: var(--site-danger); color: #fff; background: linear-gradient(to bottom right, #e5484d, var(--site-danger) 55%, #8f0e2e); box-shadow: 0 calc(var(--dp) * 3) calc(var(--dp) * 8) rgb(var(--color-danger-rgb) / .4) !important; }
+.ph-diamond-green { border-color: var(--site-primary); color: #fff; background: linear-gradient(to bottom right, #5a8a56, var(--site-primary) 55%, #34502f); box-shadow: 0 calc(var(--dp) * 5) calc(var(--dp) * 14) rgb(var(--color-primary-rgb) / .35) !important; }
+
+/* The saved meeting: the title bar, Material's 72dp icon-and-label tab strip
+   with its 2dp indicator, then the transcript editor filling the body. */
+.ph-detail-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ph-tabs { position: relative; flex: none; display: flex; align-items: stretch; height: calc(var(--dp) * 72); border-bottom: 1px solid var(--site-border); background: var(--site-canvas); }
+/* TabAlignment.fill: every tab takes a quarter of the bar, label at 14dp
+   under a 24dp icon with Material's 2dp gap. */
+.ph-tab { position: relative; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(var(--dp) * 2); padding-inline: calc(var(--dp) * 2); color: var(--site-muted); }
+.ph-tab.is-active { color: var(--site-primary); }
+.ph-tab svg { width: calc(var(--dp) * 24); height: calc(var(--dp) * 24); }
+.ph-tab small { font-size: calc(var(--dp) * 14); line-height: 1.2; font-weight: 400; white-space: nowrap; }
+.ph-tab.is-active small { font-weight: 500; }
+.ph-tab-bar { position: absolute; inset-inline: 0; bottom: -1px; height: calc(var(--dp) * 2); background: var(--site-primary); }
+.ph-detail-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+/* TranscriptEditor's toolbar: `selected` at half strength, 20dp glyphs in
+   compact icon buttons. */
+.ph-toolbar { flex: none; display: flex; align-items: center; padding-inline: calc(var(--dp) * 4); background: rgb(var(--color-selected-rgb) / .5); }
+.ph-tool { display: grid; place-items: center; width: calc(var(--dp) * 38); height: calc(var(--dp) * 38); color: var(--site-text); }
+.ph-tool svg { width: calc(var(--dp) * 20); height: calc(var(--dp) * 20); }
+/* The text itself: 12dp padding, bodyMedium at 1.9, paragraphs separated by
+   their own line break — the app's TextField sets height 1.9 for exactly
+   this reading rhythm. */
+.ph-text { flex: 1; min-height: 0; overflow: hidden; padding: calc(var(--dp) * 12); font-size: calc(var(--dp) * 14); line-height: 1.9; color: var(--site-text); }
+.ph-text p { margin: 0; }
+/* The editor status row (words · sections, position / total, save state),
+   then AudioWaveformPlayer: a 38dp play square, 84 peak bars and the menu. */
+.ph-statusrow { display: flex; align-items: center; gap: calc(var(--dp) * 6); padding: calc(var(--dp) * 4) calc(var(--dp) * 16) calc(var(--dp) * 8); font-size: calc(var(--dp) * 12); line-height: 1.7; color: var(--site-muted); }
+.ph-statusrow > span:first-child { flex: 1; }
+.ph-statusrow > span:nth-child(2) { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ph-saved { display: inline-flex; flex: 1; align-items: center; justify-content: flex-end; gap: calc(var(--dp) * 4); }
+.ph-saved svg { width: calc(var(--dp) * 14); height: calc(var(--dp) * 14); }
+.ph-player { flex: none; padding: calc(var(--dp) * 4) calc(var(--dp) * 16) 0; border-top: 1px solid var(--site-border); background: var(--site-canvas); }
+.ph-player-row { display: flex; align-items: center; gap: calc(var(--dp) * 8); height: calc(var(--dp) * 46); }
+.ph-play { display: grid; place-items: center; flex: none; width: calc(var(--dp) * 38); height: calc(var(--dp) * 38); background: var(--site-primary); color: var(--site-canvas); }
+.ph-play svg { width: calc(var(--dp) * 21); height: calc(var(--dp) * 21); }
+/* The bars: each slot is (width − 2) clamped to 4dp, the peak scaled inside
+   the 38dp height, played bars in `primary` and the rest in accent at 50%. */
+.ph-wave { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: calc(var(--dp) * .4); height: calc(var(--dp) * 38); background: linear-gradient(to bottom, transparent calc(50% - .5px), rgb(var(--color-accent-rgb) / .28) calc(50% - .5px), rgb(var(--color-accent-rgb) / .28) calc(50% + .5px), transparent calc(50% + .5px)); }
+.ph-wave i { display: block; flex: 1; max-width: calc(var(--dp) * 3); min-height: calc(var(--dp) * 3); background: rgb(var(--color-accent-rgb) / .5); }
+.ph-wave i:nth-child(-n+4) { background: var(--site-primary); }
+.ph-more { display: grid; place-items: center; flex: none; width: calc(var(--dp) * 40); height: calc(var(--dp) * 38); color: var(--site-muted); }
+.ph-more svg { width: calc(var(--dp) * 20); height: calc(var(--dp) * 20); }
 
 /* Night theme: the phone itself turns white — a white titanium rail, black
    bezel — instead of the black slab dissolving into the page, and the panel
@@ -622,11 +800,11 @@
    so the screenshot and the running app agree token for token. */
 :root[data-theme="dark"] .marketing-site .site-app-phone { background: linear-gradient(150deg, #ffffff 0%, #dfe3e7 20%, #f6f7f8 48%, #d7dbdf 76%, #ffffff 100%); border-color: #c9ced3; box-shadow: 0 30px 55px -24px rgb(0 0 0 / .58), 0 0 0 1px rgb(0 0 0 / .07) inset !important; }
 :root[data-theme="dark"] .marketing-site .phone-btn { background: linear-gradient(90deg, #cdd2d7, #eef0f2); }
-:root[data-theme="dark"] .marketing-site .site-app-phone * { --site-canvas: #1a1917; --site-text: #edebe6; --site-muted: #a6a6a6; --site-border: rgb(201 194 154 / .5); --site-primary: #5fa05a; --site-danger: #ff6b85; --color-canvas-rgb: 26 25 23; --color-neutral-rgb: 166 166 166; --color-primary-rgb: 95 160 90; --color-accent-rgb: 201 194 154; --color-selected-rgb: 34 48 39; --color-danger: #ff6b85; --color-danger-rgb: 255 107 133; }
+:root[data-theme="dark"] .marketing-site .site-app-phone * { --site-canvas: #1a1917; --site-text: #edebe6; --site-muted: #a6a6a6; --site-border: rgb(201 194 154 / .5); --site-primary: #5fa05a; --site-primary-dark: #bfe2b9; --site-selected: #223027; --site-ink-logo: #fff; --site-danger: #ff6b85; --color-canvas-rgb: 26 25 23; --color-neutral-rgb: 166 166 166; --color-primary-rgb: 95 160 90; --color-primary-dark-rgb: 191 226 185; --color-accent-rgb: 201 194 154; --color-selected-rgb: 34 48 39; --color-ink-rgb: 237 235 230; --color-danger: #ff6b85; --color-danger-rgb: 255 107 133; }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .marketing-site .site-app-phone { background: linear-gradient(150deg, #ffffff 0%, #dfe3e7 20%, #f6f7f8 48%, #d7dbdf 76%, #ffffff 100%); border-color: #c9ced3; box-shadow: 0 30px 55px -24px rgb(0 0 0 / .58), 0 0 0 1px rgb(0 0 0 / .07) inset !important; }
   :root:not([data-theme="light"]) .marketing-site .phone-btn { background: linear-gradient(90deg, #cdd2d7, #eef0f2); }
-  :root:not([data-theme="light"]) .marketing-site .site-app-phone * { --site-canvas: #1a1917; --site-text: #edebe6; --site-muted: #a6a6a6; --site-border: rgb(201 194 154 / .5); --site-primary: #5fa05a; --site-danger: #ff6b85; --color-canvas-rgb: 26 25 23; --color-neutral-rgb: 166 166 166; --color-primary-rgb: 95 160 90; --color-accent-rgb: 201 194 154; --color-selected-rgb: 34 48 39; --color-danger: #ff6b85; --color-danger-rgb: 255 107 133; }
+  :root:not([data-theme="light"]) .marketing-site .site-app-phone * { --site-canvas: #1a1917; --site-text: #edebe6; --site-muted: #a6a6a6; --site-border: rgb(201 194 154 / .5); --site-primary: #5fa05a; --site-primary-dark: #bfe2b9; --site-selected: #223027; --site-ink-logo: #fff; --site-danger: #ff6b85; --color-canvas-rgb: 26 25 23; --color-neutral-rgb: 166 166 166; --color-primary-rgb: 95 160 90; --color-primary-dark-rgb: 191 226 185; --color-accent-rgb: 201 194 154; --color-selected-rgb: 34 48 39; --color-ink-rgb: 237 235 230; --color-danger: #ff6b85; --color-danger-rgb: 255 107 133; }
 }
 
 @media (max-width: 860px) {
@@ -638,16 +816,19 @@
   .site-app-actions { justify-content: center; }
   .site-app-note { text-align: center; }
 }
-.marketing-site .phone-camera { position: absolute; top: 15px; left: 50%; width: 8px; height: 8px; margin-left: -4px; border-radius: 50% !important; background: #0c0e0d; box-shadow: 0 0 0 1.5px #1c201d !important; z-index: 2; }
-.phone-status { display: flex; justify-content: space-between; align-items: center; height: 26px; padding-inline: 6px; font-size: 10px; font-weight: 600; direction: ltr; }
-.phone-status > div { display: flex; align-items: center; gap: 4px; }
+/* The system status row is the handset's, not the app's: its size is One UI's
+   own bar and the punch-hole, so it scales with `--dp` too rather than sitting
+   at fixed pixels that outgrow the panel. */
+.marketing-site .phone-camera { position: absolute; top: calc(var(--dp) * 14); left: 50%; width: calc(var(--dp) * 8); height: calc(var(--dp) * 8); margin-left: calc(var(--dp) * -4); border-radius: 50% !important; background: #0c0e0d; box-shadow: 0 0 0 calc(var(--dp) * 1.5) #1c201d !important; z-index: 2; }
+.phone-status { display: flex; flex: none; justify-content: space-between; align-items: center; height: calc(var(--dp) * 28); padding-inline: calc(var(--dp) * 10); font-size: calc(var(--dp) * 11); font-weight: 600; direction: ltr; }
+.phone-status > div { display: flex; align-items: center; gap: calc(var(--dp) * 4); }
+.phone-status svg { width: calc(var(--dp) * 14); height: calc(var(--dp) * 14); }
 /* The status row, battery and gesture handle are the panel's `ink`, so they
    follow the app palette instead of staying a fixed light grey. */
-.marketing-site .phone-status b { position: relative; display: block; width: 18px; height: 9px; border: 1px solid var(--site-text); border-radius: 3px !important; padding: 1px; }
-.marketing-site .phone-status b i { display: block; width: 70%; height: 100%; background: var(--site-text); border-radius: 1px !important; }
+.marketing-site .phone-status b { position: relative; display: block; width: calc(var(--dp) * 20); height: calc(var(--dp) * 10); border: 1px solid var(--site-text); border-radius: calc(var(--dp) * 3) !important; padding: calc(var(--dp) * 1); }
+.marketing-site .phone-status b i { display: block; width: 70%; height: 100%; background: var(--site-text); border-radius: calc(var(--dp) * 1) !important; }
 /* One UI's gesture handle, not an iOS bar: short, thin and inset. */
-.marketing-site .phone-home { position: absolute; bottom: 8px; left: 50%; width: 64px; height: 3px; margin-left: -32px; border-radius: 3px !important; background: var(--site-text); opacity: .45; }
-.marketing-site .rec-controls { padding-bottom: 14px; }
+.marketing-site .phone-home { position: absolute; bottom: calc(var(--dp) * 8); left: 50%; width: calc(var(--dp) * 70); height: calc(var(--dp) * 3); margin-left: calc(var(--dp) * -35); border-radius: calc(var(--dp) * 2) !important; background: var(--site-text); opacity: .45; }
 .site-app-copy .site-hero-title { text-align: start; }
 .site-app-features { list-style: none; margin: 24px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 10px 22px; }
 .site-app-features li { display: inline-flex; align-items: center; gap: 8px; color: var(--site-primary); font-size: 14px; font-weight: 600; }

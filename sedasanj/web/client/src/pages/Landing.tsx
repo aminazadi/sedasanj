@@ -9,6 +9,8 @@ import heroBackdrop from "../assets/hero-office.webp";
 import integrationBanner from "../assets/telephony-integration-banner-desktop.webp";
 import integrationBannerMobile from "../assets/telephony-integration-banner-mobile.webp";
 import awarenessArt from "../assets/operator-awareness.svg";
+import meetingRecordingArt from "../assets/meeting-recording.webp";
+import { BrandLogo } from "../components/BrandLogo";
 import ucGov from "../assets/usecases/gov.webp";
 import ucFinance from "../assets/usecases/finance.webp";
 import ucHealth from "../assets/usecases/health.webp";
@@ -242,9 +244,9 @@ function RecTimer({ running }: { running: boolean }) {
 // A fuller, realistic snippet of an actual meeting being transcribed, with a
 // few sample attendees so the speaker-separation feature shows too (the
 // first two lines are the ones the real live-transcript panel is tested
-// with). The app keeps only the newest sentence on the stage, so each line is
-// kept short on purpose: a long one would wrap to three lines and crowd the
-// orb.
+// with). The app keeps only the newest sentence on the stage; the longer
+// ones here are the kind of sentence a real meeting produces, and the 88dp
+// caption band is sized for them.
 const REC_LINES: { speaker: string; text: string }[] = [
   { speaker: "امیر رضایی", text: "خب شروع می‌کنیم" },
   { speaker: "سارا احمدی", text: "سلام، در خدمتم" },
@@ -254,9 +256,262 @@ const REC_LINES: { speaker: string; text: string }[] = [
   { speaker: "نیما کریمی", text: "رشد خوبی داشتیم" },
   { speaker: "سارا احمدی", text: "چند درصد رشد؟" },
   { speaker: "نیما کریمی", text: "نزدیک هجده درصد" },
+  {
+    speaker: "سارا احمدی",
+    text: "این رشد بیشتر از پیش‌بینی اول فصل است و اگر همین روند تا پایان سال ادامه داشته باشد، هدف سالانه را زودتر از موعد محقق می‌کنیم.",
+  },
   { speaker: "امیر رضایی", text: "عالیه، تبریک می‌گم" },
   { speaker: "امیر رضایی", text: "بریم سراغ فصل بعد" },
 ];
+
+// The app's own placeholder waveform (AudioWaveformPlayer's `_emptyWaveform`):
+// 84 peak bars between 0.18 and 0.79, so the frozen picture matches a screen
+// captured before the real peaks were computed.
+const PH_WAVE = Array.from({ length: 84 }, (_, i) => 0.18 + ((i * 17) % 11) / 18);
+
+/** The four screens the mockup walks through, in the order the app is used. */
+const PH_SCREENS = ["home", "setup", "live", "detail"] as const;
+type PhScreen = (typeof PH_SCREENS)[number];
+
+// Sample meetings for the home list: a title, the Jalali day and clock, the
+// recording length and the two-line transcript preview the list shows.
+const PH_MEETINGS = [
+  {
+    title: "جلسهٔ هفتگی تیم محصول",
+    day: "۲ آذر ۱۴۰۴",
+    time: "۱۰:۳۰",
+    duration: "۴۸:۱۲",
+    preview:
+      "دستور جلسهٔ امروز سه بخش دارد: بررسی نتیجهٔ آزمون نسخهٔ آزمایشی، جمع‌بندی بازخورد کاربران دربارهٔ گزارش هفتگی، و تصمیم دربارهٔ زمان انتشار نسخهٔ بعدی که به نظر می‌رسد تا پایان همین هفته آماده شود.",
+  },
+  {
+    title: "هماهنگی با تیم فروش دربارهٔ قرارداد",
+    day: "۱ آذر ۱۴۰۴",
+    time: "۱۶:۰۰",
+    duration: "۳۲:۴۰",
+    preview:
+      "مشتری می‌خواهد پیش از امضای قرارداد، فهرست کامل قابلیت‌ها و محدودیت‌های نسخهٔ سازمانی را ببیند؛ پیشنهاد شد یک جلسهٔ کوتاه هفتهٔ آینده با حضور کارشناس فنی برگزار شود.",
+  },
+  {
+    title: "بازبینی عملکرد تیم پشتیبانی",
+    day: "۱ آذر ۱۴۰۴",
+    time: "۰۹:۱۵",
+    duration: "۲۱:۰۸",
+    preview:
+      "میانگین زمان پاسخ‌گویی به تماس‌ها نسبت به ماه گذشته حدود دو دقیقه کمتر شده و بیشتر شکایت‌ها هم دربارهٔ مراحل نصب اولیه بوده است.",
+  },
+];
+
+// The meeting the detail screen shows, and its saved transcript: a realistic
+// full-page body, long enough to fill the tab and scroll the way the editor
+// does, instead of a two-line placeholder.
+const PH_TRANSCRIPT =
+  "خب شروع می‌کنیم؛ دستور جلسهٔ امروز سه بخش دارد: بررسی نتیجهٔ آزمون نسخهٔ آزمایشی، جمع‌بندی بازخورد کاربران دربارهٔ گزارش هفتگی، و تصمیم دربارهٔ زمان انتشار نسخهٔ بعدی.\n" +
+  "نتیجهٔ آزمون خوب بود؛ نرخ خطای رونویسی در جلسه‌های چهار نفره به کمتر از شش درصد رسیده و زمان پردازش هر ساعت صدا هم حدود یک‌سوم کوتاه‌تر شده است.\n" +
+  "چند کاربر گفته‌اند گزارش هفتگی برای جلسه‌های کوتاه زیادی مفصل است؛ پیشنهاد می‌کنم برای جلسه‌های زیر بیست دقیقه یک قالب خلاصه‌تر بسازیم و بقیهٔ بخش‌ها را اختیاری کنیم.\n" +
+  "من با این پیشنهاد موافقم، ولی بهتر است اول با دو سه مشتری صحبت کنیم و ببینیم کدام بخش‌ها را واقعاً استفاده می‌کنند؛ اگر کسی از بخش «ریسک‌ها» استفاده نمی‌کند، نگه داشتنش فقط گزارش را شلوغ می‌کند.\n" +
+  "یک نکتهٔ دیگر هم دربارهٔ متن جلسه هست: ویرایش دستی الان بعد از هر تغییر دوباره به سرور فرستاده می‌شود و اگر اینترنت قطع باشد، تغییرات تا وصل شدن دوباره در صف می‌مانند.\n" +
+  "خروجی صوتی را هم بررسی کردیم؛ کیفیت فایل ذخیره‌شده روی گوشی همان کیفیت ضبط است و فقط حجم آن برای ارسال با شبکهٔ ضعیف زیاد است، پس فشرده‌سازی را به مرحلهٔ ارسال منتقل می‌کنیم.\n" +
+  "دربارهٔ زمان انتشار، تیم فنی می‌گوید تا چهارشنبه تست نهایی تمام می‌شود و اگر مشکلی پیش نیاید، نسخهٔ جدید را آخر هفته منتشر می‌کنیم.\n" +
+  "جلسهٔ بعدی هفتهٔ آینده در همین ساعت برگزار می‌شود و تا آن موقع هر کس نتیجهٔ بررسی بخش خودش را در همین گزارش بنویسد تا وقت جلسه صرف خواندن جزئیات نشود.";
+
+/** One screen of the mockup; all four share the handset's status row. */
+function PhStatus() {
+  return <div className="phone-status"><span dir="ltr">{faDigits("9:41")}</span><div><svg viewBox="0 0 24 24" fill="currentColor"><path d="M2 20h3V15H2zM7 20h3V11H7zM12 20h3V7h-3zM17 20h3V3h-3z"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M2 9a15 15 0 0 1 20 0M5.5 13a10 10 0 0 1 13 0M9 17a5 5 0 0 1 6 0"/></svg><b><i/></b></div></div>;
+}
+
+// The coin-shaped diamond control: `SsDiamondButton`. `half` is the diamond's
+// half-diagonal, so the visible square's side is half × √2 (38.2dp at half 27,
+// 53.7dp at the 38 of a primary action) and its corner radius is 12dp.
+function PhDiamond({ half, variant, children }: { half: number; variant: "outline" | "stop" | "red" | "green"; children?: React.ReactNode }) {
+  return <span className={`ph-diamond ph-diamond-${variant}`} style={{ "--d": half } as CSSProperties}>{children}</span>;
+}
+
+// The hand-drawn mic shared by the record diamond and the recording screen's
+// start button (`SsMicGlyph`): the capsule, its cradle and the stand.
+function PhMic({ className = "" }: { className?: string }) {
+  return <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="8.8" y="2.8" width="6.4" height="11.4" rx="3.2"/><path d="M18.75 11.81a6.8 6.8 0 0 1-13.5 0"/><path d="M12 17.8V21M8.6 21h6.8"/></svg>;
+}
+
+/**
+ * The bottom bar's silhouette (`_BarPainter`): a flat top edge that dips into a
+ * V under the raised record diamond. `lift` is where the bar's top edge sits,
+ * `half` the V's half-width (the diamond's own 38 plus the 16dp drop), and the
+ * corners are filleted, so the port is the painter's rounded polyline rather
+ * than a plain triangle.
+ */
+function phBarPath(lift: number, half: number, radius: number, width: number, cx: number) {
+  const points: Array<[number, number]> = [[0, lift], [cx - half, lift], [cx, lift + half], [cx + half, lift], [width, lift]];
+  const f = (n: number) => n.toFixed(2);
+  let d = `M${f(points[0][0])} ${f(points[0][1])}`;
+  for (let i = 1; i < points.length - 1; i++) {
+    const prev = points[i - 1], corner = points[i], next = points[i + 1];
+    const toPrev = Math.hypot(prev[0] - corner[0], prev[1] - corner[1]);
+    const toNext = Math.hypot(next[0] - corner[0], next[1] - corner[1]);
+    const r = Math.min(radius, toPrev / 2, toNext / 2);
+    const start = [corner[0] + ((prev[0] - corner[0]) / toPrev) * r, corner[1] + ((prev[1] - corner[1]) / toPrev) * r];
+    const end = [corner[0] + ((next[0] - corner[0]) / toNext) * r, corner[1] + ((next[1] - corner[1]) / toNext) * r];
+    d += ` L${f(start[0])} ${f(start[1])} Q${f(corner[0])} ${f(corner[1])} ${f(end[0])} ${f(end[1])}`;
+  }
+  const last = points[points.length - 1];
+  return `${d} L${f(last[0])} ${f(last[1])} L${f(width)} 132 L0 132 Z`;
+}
+const PH_BAR = phBarPath(60, 54, 12, 384, 318);
+
+/** The hand-drawn navigation glyphs of `_GlyphPainter`, on its 24 grid. */
+function PhGlyph({ kind, className = "" }: { kind: "sessions" | "people" | "settings" | "account"; className?: string }) {
+  const line = { fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round" } as const;
+  if (kind === "sessions") {
+    return <svg className={className} viewBox="0 0 24 24" {...line} strokeWidth={2.4}>{[6, 11, 17, 11, 6].map((h, i) => <path key={i} d={`M${4 + i * 4} ${12 - h / 2}V${12 + h / 2}`}/>)}</svg>;
+  }
+  if (kind === "people") {
+    return <svg className={className} viewBox="0 0 24 24" {...line}><circle cx="10" cy="8" r="3.4"/><path d="M3.5 20Q3.5 13.5 10 13.5T16.5 20"/><path d="M18.6 6.4a2.7 2.7 0 0 1 0 4.4M18.2 13.9q2.3.7 2.3 5.1"/></svg>;
+  }
+  if (kind === "settings") {
+    return <svg className={className} viewBox="0 0 24 24" {...line}>{[[6.5, 15], [12, 8.5], [17.5, 16]].map(([y, kx]) => <g key={y}><path d={`M4 ${y}H${kx - 2.7}M${kx + 2.7} ${y}H20`}/><circle cx={kx} cy={y} r="2.2"/></g>)}</svg>;
+  }
+  return <svg className={className} viewBox="0 0 24 24" {...line}><circle cx="12" cy="12" r="8.6"/><circle cx="12" cy="9.4" r="2.7"/><path d="M7.4 17.6Q7.6 13.6 12 13.6T16.6 17.6"/></svg>;
+}
+
+/**
+ * The shell's bottom bar: canvas surface, the V notch cut for the record
+ * diamond, then the four tabs. Sizes are the widget's own constants — a 72dp
+ * bar lifted 60dp, a 108dp slot for the diamond, 26dp glyphs and a 12dp label.
+ */
+function PhNavBar() {
+  const tabs: Array<["sessions" | "people" | "settings" | "account", string]> = [["sessions", "جلسات"], ["people", "افراد"], ["settings", "تنظیمات"], ["account", "حساب"]];
+  return <div className="ph-navbar">
+    <svg className="ph-navbar-shape" viewBox="0 0 384 132" preserveAspectRatio="none" aria-hidden="true"><path d={PH_BAR}/></svg>
+    {/* The diamond sits in the bar's right-hand slot, raised, with the app's
+        fixed red gradient, its dot texture and the white mic glyph. */}
+    <span className="ph-record" aria-hidden="true"><span className="ph-record-fill"><PhMic className="ph-record-mic"/></span></span>
+    <div className="ph-navbar-row">
+      <span className="ph-navbar-slot"/>
+      {tabs.map(([kind, label], i) => <span key={kind} className={`ph-nav-tab${i === 0 ? " is-selected" : ""}`}><PhGlyph kind={kind} className="ph-nav-glyph"/><small>{label}</small></span>)}
+    </div>
+  </div>;
+}
+
+/** One meeting card of the home list (`_MeetingTile`). */
+function PhMeetingCard({ item }: { item: (typeof PH_MEETINGS)[number] }) {
+  return <div className="ph-card">
+    <div className="ph-card-head"><b>{item.title}</b><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg></div>
+    <div className="ph-card-meta"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><rect x="4" y="5.5" width="16" height="15"/><path d="M4 10h16M8.5 3v4M15.5 3v4"/></svg>{item.day} · {item.time}</span><span className="ph-chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2.5h6"/></svg>{item.duration}</span></div>
+    <p className="ph-card-preview">{item.preview}</p>
+  </div>;
+}
+
+/**
+ * Home: the meetings tab, with the shell header and the notched bottom bar.
+ * The list is the top of long content: a fourth group shows the newest
+ * meeting first, and the page runs on past the fold the way the app's list
+ * does, behind the bar.
+ */
+function PhHome() {
+  return <div className="ph-screen ph-home">
+    <div className="ph-appbar">
+      <span className="ph-appbar-leading"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></span>
+      <BrandLogo className="ph-brand" color="currentColor"/>
+      <span className="ph-appbar-actions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 6h16l-6 7v6l-4 2v-8Z"/></svg></span>
+    </div>
+    <div className="ph-list">
+      {/* _CreditStrip: remaining plan hours, with a way into the plans page. */}
+      <div className="ph-strip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round"><path d="M13 2 4 14h6l-1 8 9-12h-6Z"/></svg><b>۱۲ ساعت اعتبار</b><small>مدیریت</small><i>‹</i></div>
+      {/* The first group needs no header in the app: the list opens 10dp in,
+          and later groups carry their own 38dp pill. */}
+      {PH_MEETINGS.map((item) => <PhMeetingCard key={item.title} item={item}/>)}
+      <span className="ph-group"><span>این هفته</span></span>
+      <PhMeetingCard item={PH_MEETINGS[0]}/>
+      <PhMeetingCard item={PH_MEETINGS[2]}/>
+    </div>
+    <PhNavBar/>
+  </div>;
+}
+
+/** Recording, before the mic opens: illustration, instructions, the two setup steps. */
+function PhSetup() {
+  return <div className="ph-screen ph-setup">
+    <div className="rec-appbar">
+      <span className="rec-appbar-back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></span>
+      <span className="rec-appbar-title">ضبط جلسه</span>
+      <span className="rec-appbar-actions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.5 2.3c-.7.35-1.1.9-1.1 1.7v.4"/><path d="M12 17.2h.01"/></svg></span>
+    </div>
+    <div className="ph-setup-body">
+      <img className="ph-illustration" src={meetingRecordingArt} srcSet={srcSetFor(meetingRecordingArt)} sizes="(max-width: 860px) 250px, 310px" alt="" aria-hidden="true"/>
+      <p className="ph-setup-hint">قبل از شروع جلسه لطفا موارد زیر را مشخص کنید</p>
+      <div className="ph-steps">
+        <div className="ph-step"><span><b>حاضران جلسه</b><small>۳ نفر: سارا احمدی، نیما کریمی، امیر رضایی</small></span><i>›</i></div>
+        <span className="ph-step-line"/>
+        <div className="ph-step"><span><b>نوع خروجی درخواستی</b><small>صورت جلسه عمومی</small></span><i>›</i></div>
+      </div>
+    </div>
+    <div className="ph-start"><span className="ph-start-btn"><PhDiamond half={38} variant="green"><PhMic className="ph-start-mic"/></PhDiamond></span><small>شروع ضبط</small></div>
+  </div>;
+}
+
+/** Recording, live: the app bar timer, the orb, the newest sentence, the controls. */
+function PhLive({ running }: { running: boolean }) {
+  return <div className="ph-screen ph-live">
+    <div className="rec-appbar">
+      <span className="rec-appbar-back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></span>
+      <span className="rec-appbar-title">ضبط جلسه</span>
+      <span className="rec-appbar-actions"><RecTimer running={running}/><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.5 2.3c-.7.35-1.1.9-1.1 1.7v.4"/><path d="M12 17.2h.01"/></svg></span>
+    </div>
+    <div className="rec-stage">
+      <div className={`rec-orb${running ? " is-live" : ""}`} aria-hidden="true"><i/><i/><i/><i/></div>
+      <RecTranscript start={running}/>
+    </div>
+    <div className="rec-controls">
+      <div><PhDiamond half={27} variant="outline"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="8" r="3.2"/><path d="M5.5 19.5c1.4-3.2 4-4.8 6.5-4.8s5.1 1.6 6.5 4.8"/></svg></PhDiamond><small>صاحب سخن</small></div>
+      <div><PhDiamond half={27} variant="outline"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Z"/><path d="M19 11a7 7 0 0 1-14 0M12 18v3"/></svg></PhDiamond><small>سکوت</small></div>
+      <div><PhDiamond half={27} variant="outline"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg></PhDiamond><small>توقف موقت</small></div>
+      <div><PhDiamond half={27} variant="stop"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h12v12H6z"/></svg></PhDiamond><small>پایان و ذخیره</small></div>
+    </div>
+  </div>;
+}
+
+/**
+ * The saved meeting: app bar with the title, the four tabs, the transcript
+ * editor with its long text, and the fixed waveform player at the bottom.
+ */
+function PhDetail() {
+  const tabs: Array<["notes" | "voice" | "people" | "spark", string]> = [["notes", "متن جلسه"], ["voice", "گوینده‌ها"], ["people", "حاضران"], ["spark", "خروجی"]];
+  const glyph: Record<string, React.ReactNode> = {
+    notes: <><rect x="5" y="3" width="14" height="18"/><path d="M9 8h6M9 12h6M9 16h4"/></>,
+    voice: <><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Z"/><path d="M19 11a7 7 0 0 1-14 0M12 18v3"/></>,
+    people: <><circle cx="9" cy="8" r="3"/><path d="M3.5 19q0-5 5.5-5t5.5 5"/><path d="M16 5.5a3 3 0 0 1 0 5M17.5 14q3 .8 3 5"/></>,
+    spark: <><path d="m12 3 1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6Z"/><path d="M5 16.5 5.8 18.7 8 19.5l-2.2.8L5 22.5l-.8-2.2L2 19.5l2.2-.8Z"/></>,
+  };
+  return <div className="ph-screen ph-detail">
+    <div className="rec-appbar">
+      <span className="rec-appbar-back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg></span>
+      <span className="rec-appbar-title ph-detail-title">جلسهٔ هفتگی تیم محصول</span>
+      <span className="rec-appbar-actions"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg></span>
+    </div>
+    {/* TabBar with `TabAlignment.fill`: each tab centres its icon and label on
+        one quarter of the strip; the active one's 2dp primary bar sits on the
+        strip's own bottom border. */}
+    <div className="ph-tabs">
+      {tabs.map(([kind, label], i) => <span key={kind} className={`ph-tab${i === 0 ? " is-active" : ""}`}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{glyph[kind]}</svg><small>{label}</small>{i === 0 && <i className="ph-tab-bar"/>}</span>)}
+    </div>
+    <div className="ph-detail-body">
+      {/* TranscriptEditor's tool strip, then the text: body 14dp at 1.9 line
+          height, the way the app's editor sets it. */}
+      <div className="ph-toolbar">
+        {["copy", "share", "undo", "redo", "find", "tidy"].map((tool) => <span key={tool} className="ph-tool" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{tool === "copy" ? <><rect x="9" y="9" width="12" height="12"/><path d="M5 15V5h10"/></> : tool === "share" ? <><path d="M12 15V3"/><path d="m8 7 4-4 4 4"/><path d="M5 12v8h14v-8"/></> : tool === "undo" ? <><path d="M4 9h11a5 5 0 0 1 0 10h-4"/><path d="m8 5-4 4 4 4"/></> : tool === "redo" ? <><path d="M20 9H9a5 5 0 0 0 0 10h4"/><path d="m16 5 4 4-4 4"/></> : tool === "find" ? <><path d="M14 4h6v6M20 4l-7 7"/><circle cx="9" cy="15" r="5"/><path d="m13 19 3 3"/></> : <><path d="m12 3 1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6Z"/><path d="M18 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8Z"/></>}</svg></span>)}
+      </div>
+      <div className="ph-text">{PH_TRANSCRIPT.split("\n").map((line, i) => <p key={i}>{line}</p>)}</div>
+    </div>
+    <div className="ph-player">
+      <div className="ph-statusrow"><span>۱۴۲ کلمه · ۸ بخش</span><span dir="ltr">{faDigits("00:00")} / {faDigits("48:12")}</span><span className="ph-saved"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12 4 4L19 6"/></svg>ذخیره شد</span></div>
+      <div className="ph-player-row">
+        <span className="ph-play"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l12-7.5-12-7.5Z"/></svg></span>
+        <span className="ph-wave" aria-hidden="true">{PH_WAVE.map((peak, i) => <i key={i} style={{ height: `${(peak * 100).toFixed(1)}%`, "--i": i } as CSSProperties}/>)}</span>
+        <span className="ph-more"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg></span>
+      </div>
+    </div>
+  </div>;
+}
 
 function RecTranscript({ start }: { start: boolean }) {
   const [autoplay] = useState(() => typeof window === "undefined" || !window.matchMedia("(prefers-reduced-motion: reduce)").matches);
@@ -308,16 +563,27 @@ function AppDownload() {
   }
   useEffect(load, []);
   const phoneRef = useRef<HTMLDivElement | null>(null);
+  // The deck only runs while the handset is on screen; scrolling away freezes
+  // it, so the animation never competes with the rest of the page.
   const [phoneInView, setPhoneInView] = useState(false);
   useEffect(() => {
     const node = phoneRef.current;
-    if (!node || phoneInView || typeof IntersectionObserver === "undefined") { setPhoneInView(true); return; }
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting) { setPhoneInView(true); observer.disconnect(); }
-    }, { threshold: 0.4 });
+    if (!node || typeof IntersectionObserver === "undefined") { setPhoneInView(true); return; }
+    const observer = new IntersectionObserver(([entry]) => setPhoneInView(entry.isIntersecting), { threshold: 0.25 });
     observer.observe(node);
     return () => observer.disconnect();
-  }, [phoneInView]);
+  }, []);
+  // The four screens walk by themselves, in the order the app is used. Each
+  // stays up long enough to be read: the home list and the saved meeting need
+  // the most, the live stage gets the time its transcript takes to type out.
+  const [screen, setScreen] = useState<PhScreen>("home");
+  useEffect(() => {
+    if (!phoneInView) return;
+    const dwell: Record<PhScreen, number> = { home: 6000, setup: 5000, live: 11000, detail: 10000 };
+    const next = PH_SCREENS[(PH_SCREENS.indexOf(screen) + 1) % PH_SCREENS.length];
+    const id = window.setTimeout(() => setScreen(next), dwell[screen]);
+    return () => window.clearTimeout(id);
+  }, [phoneInView, screen]);
   const fileCount = data ? FILE_LABELS.filter(([key]) => data[key]).length : 0;
   const storeCount = data ? Object.keys(data.stores).length : 0;
   // Only the Android file and nothing else: skip the dialog and start the download directly.
@@ -325,7 +591,7 @@ function AppDownload() {
   const hasAny = fileCount + storeCount > 0;
   return <section className="site-hero site-app" id="app"><div className="site-container site-split site-app-grid">
     <div className="site-app-copy">
-      <h2 className="site-hero-title site-hero-title-flow">راحت‌تر و هر زمان<br/><span className="site-hero-title-accent">صورت‌جلسه‌ای حرفه‌ای</span> داشته باشید</h2>
+      <h2 className="site-hero-title site-hero-title-flow">راحت‌تر و هر زمان <span className="site-hero-title-accent">خروجی حرفه‌ای از جلسات</span> داشته باشید</h2>
       <p className="site-app-pitch">با جلسه‌نگار <strong>جلسه‌های حضوری را ضبط کنید</strong>، <em>متن فارسی</em> گفت‌وگو با انتساب دقیق به اعضای جلسه را دریافت کنید و آن را به <em>پنل سازمان</em> بفرستید.</p>
       <div className="site-actions">
         {state === "ready" && data && directOnly && <a className="site-button" href={data.android!.download_path} download><Icon name="download" size={18}/>دانلود جلسه‌نگار</a>}
@@ -337,37 +603,23 @@ function AppDownload() {
       </div>
     </div>
     {dialogOpen && data && <DownloadDialog data={data} onClose={() => setDialogOpen(false)}/>}
-    <div className="site-app-visual" role="img" aria-label="صفحهٔ ضبط جلسه در اپ جلسه‌نگار؛ دایرهٔ صدا، آخرین جملهٔ نوشته‌شده و دکمه‌های صاحب سخن، سکوت، توقف موقت و پایان و ذخیره">
+    <div className="site-app-visual" role="img" aria-label="نمونهٔ کامل اپ جلسه‌نگار: فهرست جلسه‌ها، آماده‌سازی ضبط، ضبط زنده با متن هم‌زمان و صفحهٔ جزئیات جلسه با متن و پخش‌کنندهٔ صدا">
       <div className="site-app-phone" aria-hidden="true">
         <span className="phone-btn phone-btn-power"/><span className="phone-btn phone-btn-vol"/>
         {/* The frame's matte rail and the black bezel around the panel; the
             screen inside it is what the observer watches for scrolling. */}
         <div className="site-app-bezel">
-          <div className="site-app-screen" ref={phoneRef}>
+          <div className={`site-app-screen ph-deck ph-deck-${screen}`} ref={phoneRef}>
             {/* Galaxy S24 Ultra: a flat 6.8" panel, centre punch-hole, no bezel
                 cutouts, so only the hole and the status row are drawn. */}
-            <div className="phone-status"><span dir="ltr">{faDigits("9:41")}</span><div><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M2 20h3V15H2zM7 20h3V11H7zM12 20h3V7h-3zM17 20h3V3h-3z"/></svg><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M2 9a15 15 0 0 1 20 0M5.5 13a10 10 0 0 1 13 0M9 17a5 5 0 0 1 6 0"/></svg><b><i/></b></div></div>
+            <PhStatus/>
             <span className="phone-camera"/>
-            {/* SsAppBar (recording_screen.dart): back arrow, «ضبط جلسه», then the
-                live timer pill and the page-help button, over the bar's dotted
-                band. As in the app, the aurora never reaches behind it. */}
-            <div className="rec-appbar">
-              <span className="rec-appbar-back"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></span>
-              <span className="rec-appbar-title">ضبط جلسه</span>
-              <span className="rec-appbar-actions"><RecTimer running={phoneInView}/><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.5 2.3c-.7.35-1.1.9-1.1 1.7v.4"/><path d="M12 17.2h.01"/></svg></span>
-            </div>
-            {/* LiveVoiceStage: aurora wash, the VoiceOrb (four rounded equaliser
-                bars, no disc) and only the newest sentence, revealed char by char. */}
-            <div className="rec-stage">
-              <div className={`rec-orb${phoneInView ? " is-live" : ""}`} aria-hidden="true"><i/><i/><i/><i/></div>
-              <RecTranscript start={phoneInView}/>
-            </div>
-            <div className="rec-controls">
-              <div><span className="rec-diamond rec-diamond-outline"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="8" r="3.2"/><path d="M5.5 19.5c1.4-3.2 4-4.8 6.5-4.8s5.1 1.6 6.5 4.8"/></svg></span><small>صاحب سخن</small></div>
-              <div><span className="rec-diamond rec-diamond-outline"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Z"/><path d="M19 11a7 7 0 0 1-14 0M12 18v3"/></svg></span><small>سکوت</small></div>
-              <div><span className="rec-diamond rec-diamond-outline"><svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg></span><small>توقف موقت</small></div>
-              <div><span className="rec-diamond rec-diamond-stop"><svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M6 6h12v12H6z"/></svg></span><small>پایان و ذخیره</small></div>
-            </div>
+            {/* Each screen renders in place of the previous one; the deck's
+                own class drives the cross-fade and the per-screen delays. */}
+            {screen === "home" && <PhHome/>}
+            {screen === "setup" && <PhSetup/>}
+            {screen === "live" && <PhLive running={phoneInView}/>}
+            {screen === "detail" && <PhDetail/>}
             <span className="phone-home"/>
           </div>
         </div>

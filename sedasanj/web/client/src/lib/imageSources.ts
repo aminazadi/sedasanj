@@ -48,6 +48,8 @@ import image15_480 from "../assets/sedasanj-refined-master-480w.webp";
 import original16 from "../assets/telephony-integration-banner-desktop.webp";
 import image16_480 from "../assets/telephony-integration-banner-desktop-480w.webp";
 import image16_768 from "../assets/telephony-integration-banner-desktop-768w.webp";
+import original17 from "../assets/meeting-recording.webp";
+import image17_480 from "../assets/meeting-recording-480w.webp";
 
 const sources = new Map<string, Array<[string, number]>>([
   [original0, [[image0_480, 480], [image0_768, 768], [original0, 1620]]],
@@ -66,6 +68,7 @@ const sources = new Map<string, Array<[string, number]>>([
   [original14, [[image14_480, 480], [image14_768, 768], [original14, 1000]]],
   [original15, [[image15_480, 480], [original15, 1040]]],
   [original16, [[image16_480, 480], [image16_768, 768], [original16, 1600]]],
+  [original17, [[image17_480, 480], [original17, 1920]]],
 ]);
 
 export function srcSetFor(src: string): string | undefined {
