@@ -686,6 +686,34 @@ select {
   animation: assistant-thinking-shimmer 1.8s ease-in-out infinite;
 }
 
+/* The three dots are the status itself, so they sit after the sentence as
+   squares rather than as typed "..." — the text carries the shimmer, and the
+   dots must not be clipped by the text gradient. They stay in the inline flow
+   at the end of the label, so a wrapped phase still ends with them. */
+.assistant-thinking-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-inline-start: 6px;
+  vertical-align: middle;
+}
+
+.assistant-thinking-dots i {
+  display: block;
+  width: 4px;
+  height: 4px;
+  background: var(--color-primary);
+  animation: assistant-thinking-dot 1.2s ease-in-out infinite;
+}
+
+.assistant-thinking-dots i:nth-child(2) { animation-delay: 0.18s; }
+.assistant-thinking-dots i:nth-child(3) { animation-delay: 0.36s; }
+
+@keyframes assistant-thinking-dot {
+  0%, 70%, 100% { opacity: 0.25; transform: translateY(0); }
+  35% { opacity: 1; transform: translateY(-2px); }
+}
+
 .assistant-message-bubble::before {
   position: absolute;
   bottom: 0.65rem;
@@ -718,6 +746,12 @@ select {
   .assistant-thinking-text {
     animation: none;
     background-position: 50% 0;
+  }
+
+  .assistant-thinking-dots i {
+    animation: none;
+    opacity: 1;
+    transform: none;
   }
 
   .assistant-conversation-processing span {

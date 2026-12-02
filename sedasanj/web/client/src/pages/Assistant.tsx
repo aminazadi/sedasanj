@@ -179,11 +179,17 @@ function assistantErrorMessage(error: unknown): string {
   return message || "خطایی در دستیار رخ داد.";
 }
 
-export function TypingIndicator({ label = "در حال فکر کردن و دریافت نتیجه ..." }: { label?: string }) {
+/** What the row shows before the server sends its first phase: the moment a
+ *  message is sent, not a claim that the model is already thinking about it.
+ *  The sentence is one unit, so the three dots stay at its end, not after the
+ *  four-square mark that now leads the row. */
+export const DEFAULT_TYPING_LABEL = "در حال بررسی درخواست";
+
+export function TypingIndicator({ label = DEFAULT_TYPING_LABEL }: { label?: string }) {
   return (
-    <div className="flex h-8 items-center gap-2" role="status" aria-live="polite">
+    <div className="flex min-h-8 items-center gap-2" role="status" aria-live="polite">
       <ConversationProcessingIndicator active />
-      <span className="assistant-thinking-text">{label}</span>
+      <span className="assistant-thinking-text">{label}<b className="assistant-thinking-dots" aria-hidden="true"><i /><i /><i /></b></span>
     </div>
   );
 }

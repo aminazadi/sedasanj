@@ -31,7 +31,7 @@ import ThemeToggleButton from "../components/ThemeToggleButton";
 import AssistantMark from "../components/AssistantMark";
 import ConversationBubble from "../components/ConversationBubble";
 import { AssistantCharts } from "../components/AssistantCharts";
-import { CallSources, TypingIndicator } from "./Assistant";
+import { CallSources, DEFAULT_TYPING_LABEL, TypingIndicator } from "./Assistant";
 import FileTypeIcon from "../components/FileTypeIcon";
 import type { AssistantCallSource, AssistantChart } from "../types";
 
@@ -1009,11 +1009,13 @@ type DemoTurn =
   | { side: "assistant"; kind: "table"; text: string }
   | { side: "assistant"; kind: "file"; text: string; fileName: string };
 
+// The dots are drawn after the label (`TypingIndicator`), so the labels
+// themselves carry no trailing punctuation.
 const TYPING_LABELS: Record<"text" | "chart" | "table" | "file", string> = {
-  text: "در حال فکر کردن و دریافت نتیجه ...",
-  chart: "در حال آماده‌سازی نمودار...",
-  table: "در حال بررسی تماس‌ها...",
-  file: "در حال تولید فایل...",
+  text: DEFAULT_TYPING_LABEL,
+  chart: "در حال آماده‌سازی نمودار",
+  table: "در حال بررسی تماس‌ها",
+  file: "در حال تولید فایل",
 };
 
 const ASSISTANT_DEMO: DemoTurn[] = [
