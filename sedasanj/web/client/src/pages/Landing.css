@@ -548,7 +548,7 @@
    and bezel together are kept to a few pixels — the picture is about the app,
    and a wide frame only steals width from the screen. The body's height comes
    from the panel, which alone carries a real aspect ratio. */
-.marketing-site .site-app-phone { position: relative; width: 448px; max-width: 100%; padding: 3px; border-radius: 0 !important; background: linear-gradient(150deg, #3c4046 0%, #141618 18%, #26292d 46%, #0e1012 72%, #34373c 100%); border: 1px solid #5a5e64; box-shadow: 0 30px 55px -24px rgb(18 20 20 / .6), 0 0 0 1px rgb(255 255 255 / .16) inset !important; }
+.marketing-site .site-app-phone { position: relative; width: 396px; max-width: 100%; padding: 3px; border-radius: 0 !important; background: linear-gradient(150deg, #3c4046 0%, #141618 18%, #26292d 46%, #0e1012 72%, #34373c 100%); border: 1px solid #5a5e64; box-shadow: 0 30px 55px -24px rgb(18 20 20 / .6), 0 0 0 1px rgb(255 255 255 / .16) inset !important; }
 /* The black bezel between rail and panel: the Ultra's display sits inside a
    black glass border, and without it the phone reads as a printed picture.
    It is also the query container: the screen is 100% of its content box, so
