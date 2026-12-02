@@ -242,26 +242,37 @@ function RecTimer({ running }: { running: boolean }) {
 }
 
 // A fuller, realistic snippet of an actual meeting being transcribed, with a
-// few sample attendees so the speaker-separation feature shows too (the
-// first two lines are the ones the real live-transcript panel is tested
-// with). The app keeps only the newest sentence on the stage; the longer
-// ones here are the kind of sentence a real meeting produces, and the 88dp
-// caption band is sized for them.
+// few sample attendees so the speaker-separation feature shows too. Real
+// speech is mostly long sentences, so the loop is weighted that way: five of
+// the nine lines fill the caption band. `_TypedCaption` caps at three lines
+// (`maxLines: 3`) and the stage's 88dp band is exactly 3 × 15dp × 1.9, so
+// every long line here is kept under that — the picture shows what the app
+// really renders, not a sentence it would clip.
 const REC_LINES: { speaker: string; text: string }[] = [
   { speaker: "امیر رضایی", text: "خب شروع می‌کنیم" },
   { speaker: "سارا احمدی", text: "سلام، در خدمتم" },
-  { speaker: "نیما کریمی", text: "بله، آماده‌ام" },
-  { speaker: "امیر رضایی", text: "بریم سراغ گزارش فصل" },
-  { speaker: "نیما کریمی", text: "درآمد فصل رو می‌گم" },
-  { speaker: "نیما کریمی", text: "رشد خوبی داشتیم" },
-  { speaker: "سارا احمدی", text: "چند درصد رشد؟" },
-  { speaker: "نیما کریمی", text: "نزدیک هجده درصد" },
+  { speaker: "نیما کریمی", text: "بریم سراغ گزارش فصل" },
   {
     speaker: "سارا احمدی",
     text: "این رشد بیشتر از پیش‌بینی اول فصل است و اگر همین روند تا پایان سال ادامه داشته باشد، هدف سالانه را زودتر از موعد محقق می‌کنیم.",
   },
-  { speaker: "امیر رضایی", text: "عالیه، تبریک می‌گم" },
-  { speaker: "امیر رضایی", text: "بریم سراغ فصل بعد" },
+  { speaker: "نیما کریمی", text: "نزدیک هجده درصد" },
+  {
+    speaker: "امیر رضایی",
+    text: "چند کاربر گفته‌اند گزارش هفتگی برای جلسه‌های کوتاه زیادی مفصل است؛ پیشنهاد می‌کنم برای جلسه‌های زیر بیست دقیقه یک قالب خلاصه‌تر بسازیم.",
+  },
+  {
+    speaker: "سارا احمدی",
+    text: "ویرایش دستی متن بعد از هر تغییر به سرور فرستاده می‌شود و اگر اینترنت قطع باشد، تغییرات تا وصل شدن دوباره در صف می‌مانند.",
+  },
+  {
+    speaker: "نیما کریمی",
+    text: "کیفیت فایل ذخیره‌شده روی گوشی همان کیفیت ضبط است و فقط حجمش برای ارسال با شبکهٔ ضعیف زیاد است، پس فشرده‌سازی به مرحلهٔ ارسال منتقل می‌شود.",
+  },
+  {
+    speaker: "امیر رضایی",
+    text: "دربارهٔ زمان انتشار، تیم فنی می‌گوید تا چهارشنبه تست نهایی تمام می‌شود و اگر مشکلی پیش نیاید، نسخهٔ جدید آخر هفته منتشر می‌شود.",
+  },
 ];
 
 // The app's own placeholder waveform (AudioWaveformPlayer's `_emptyWaveform`):
@@ -269,9 +280,16 @@ const REC_LINES: { speaker: string; text: string }[] = [
 // captured before the real peaks were computed.
 const PH_WAVE = Array.from({ length: 84 }, (_, i) => 0.18 + ((i * 17) % 11) / 18);
 
-/** The four screens the mockup walks through, in the order the app is used. */
+/** The four screens the deck walks through, in the order the app is used. */
 const PH_SCREENS = ["home", "setup", "live", "detail"] as const;
+/** How long each screen stays up by itself; the pickup ring is filled over the
+ *  same time, so the ring is the screen's own progress, not a decoration. */
+const PH_DWELL: Record<PhScreen, number> = { home: 6000, setup: 5000, live: 11000, detail: 10000 };
 type PhScreen = (typeof PH_SCREENS)[number];
+/** The shell's four tabs (`_SsBottomBar`): the app bar and body follow them. */
+type PhTab = "sessions" | "people" | "settings" | "account";
+/** The saved meeting's four tabs, in the app's own order. */
+type PhDetailTab = "notes" | "speakers" | "attendees" | "output";
 
 // Sample meetings for the home list: a title, the Jalali day and clock, the
 // recording length and the two-line transcript preview the list shows.
@@ -300,20 +318,55 @@ const PH_MEETINGS = [
     preview:
       "میانگین زمان پاسخ‌گویی به تماس‌ها نسبت به ماه گذشته حدود دو دقیقه کمتر شده و بیشتر شکایت‌ها هم دربارهٔ مراحل نصب اولیه بوده است.",
   },
+  {
+    title: "بررسی نسخهٔ جدید با تیم فنی",
+    day: "۲۸ آبان ۱۴۰۴",
+    time: "۱۱:۴۵",
+    duration: "۵۶:۰۳",
+    preview:
+      "تست نهایی روی سه گوشی مختلف انجام شد؛ تنها مشکل باقی‌مانده مصرف باتری در ضبط‌های بیشتر از یک ساعت است که پیش از انتشار برطرف می‌شود.",
+  },
+  {
+    title: "گفت‌وگو با مشتری دربارهٔ بازخوردها",
+    day: "۲۷ آبان ۱۴۰۴",
+    time: "۱۴:۲۰",
+    duration: "۱۸:۳۷",
+    preview:
+      "کاربران از دقت متن راضی بودند ولی خواستار خروجی کوتاه‌تر برای جلسه‌های روزانه شدند؛ قرار شد قالب خلاصه به نسخهٔ بعدی اضافه شود.",
+  },
 ];
 
-// The meeting the detail screen shows, and its saved transcript: a realistic
-// full-page body, long enough to fill the tab and scroll the way the editor
-// does, instead of a two-line placeholder.
-const PH_TRANSCRIPT =
-  "خب شروع می‌کنیم؛ دستور جلسهٔ امروز سه بخش دارد: بررسی نتیجهٔ آزمون نسخهٔ آزمایشی، جمع‌بندی بازخورد کاربران دربارهٔ گزارش هفتگی، و تصمیم دربارهٔ زمان انتشار نسخهٔ بعدی.\n" +
-  "نتیجهٔ آزمون خوب بود؛ نرخ خطای رونویسی در جلسه‌های چهار نفره به کمتر از شش درصد رسیده و زمان پردازش هر ساعت صدا هم حدود یک‌سوم کوتاه‌تر شده است.\n" +
-  "چند کاربر گفته‌اند گزارش هفتگی برای جلسه‌های کوتاه زیادی مفصل است؛ پیشنهاد می‌کنم برای جلسه‌های زیر بیست دقیقه یک قالب خلاصه‌تر بسازیم و بقیهٔ بخش‌ها را اختیاری کنیم.\n" +
-  "من با این پیشنهاد موافقم، ولی بهتر است اول با دو سه مشتری صحبت کنیم و ببینیم کدام بخش‌ها را واقعاً استفاده می‌کنند؛ اگر کسی از بخش «ریسک‌ها» استفاده نمی‌کند، نگه داشتنش فقط گزارش را شلوغ می‌کند.\n" +
-  "یک نکتهٔ دیگر هم دربارهٔ متن جلسه هست: ویرایش دستی الان بعد از هر تغییر دوباره به سرور فرستاده می‌شود و اگر اینترنت قطع باشد، تغییرات تا وصل شدن دوباره در صف می‌مانند.\n" +
-  "خروجی صوتی را هم بررسی کردیم؛ کیفیت فایل ذخیره‌شده روی گوشی همان کیفیت ضبط است و فقط حجم آن برای ارسال با شبکهٔ ضعیف زیاد است، پس فشرده‌سازی را به مرحلهٔ ارسال منتقل می‌کنیم.\n" +
-  "دربارهٔ زمان انتشار، تیم فنی می‌گوید تا چهارشنبه تست نهایی تمام می‌شود و اگر مشکلی پیش نیاید، نسخهٔ جدید را آخر هفته منتشر می‌کنیم.\n" +
-  "جلسهٔ بعدی هفتهٔ آینده در همین ساعت برگزار می‌شود و تا آن موقع هر کس نتیجهٔ بررسی بخش خودش را در همین گزارش بنویسد تا وقت جلسه صرف خواندن جزئیات نشود.";
+// Attendees of the saved meeting (the «حاضران» tab): the name and how much
+// each one spoke, which is what `_AttendeesTab` badges.
+const PH_ATTENDEES = [
+  { name: "امیر رضایی", lines: 46, spoken: "۱۸:۴۰" },
+  { name: "سارا احمدی", lines: 52, spoken: "۲۱:۰۵" },
+  { name: "نیما کریمی", lines: 38, spoken: "۸:۲۷" },
+];
+
+// «افراد و صدا»: the people whose voices the app can pick out, with the
+// voiceprints that back each one (`_PersonTile`'s badges).
+const PH_PEOPLE = [
+  { name: "سارا احمدی", samples: 5, note: "اشتراکی با سازمان", tone: "neutral" },
+  { name: "نیما کریمی", samples: 3, note: "", tone: "" },
+  { name: "امیر رضایی", samples: 2, note: "همکار (فقط‌خواندنی)", tone: "neutral" },
+  { name: "رها موسوی", samples: 0, note: "", tone: "warning" },
+] as const;
+
+// The saved transcript: a realistic full-page body, long enough to fill the tab
+// and scroll the way the editor does. Each paragraph is the segment the app
+// stores — a speaker, then what they said — so the editor shows the same
+// `نام: متن` pattern the app writes.
+const PH_TRANSCRIPT: Array<[string, string]> = [
+  ["امیر رضایی", "خب شروع می‌کنیم؛ دستور جلسهٔ امروز سه بخش دارد: بررسی نتیجهٔ آزمون نسخهٔ آزمایشی، جمع‌بندی بازخورد کاربران دربارهٔ گزارش هفتگی، و تصمیم دربارهٔ زمان انتشار نسخهٔ بعدی."],
+  ["امیر رضایی", "نتیجهٔ آزمون خوب بود؛ نرخ خطای رونویسی در جلسه‌های چهار نفره به کمتر از شش درصد رسیده و زمان پردازش هر ساعت صدا هم حدود یک‌سوم کوتاه‌تر شده است."],
+  ["سارا احمدی", "چند کاربر گفته‌اند گزارش هفتگی برای جلسه‌های کوتاه زیادی مفصل است؛ پیشنهاد می‌کنم برای جلسه‌های زیر بیست دقیقه یک قالب خلاصه‌تر بسازیم و بقیهٔ بخش‌ها را اختیاری کنیم."],
+  ["نیما کریمی", "من با این پیشنهاد موافقم، ولی بهتر است اول با دو سه مشتری صحبت کنیم و ببینیم کدام بخش‌ها را واقعاً استفاده می‌کنند؛ اگر کسی از بخش «ریسک‌ها» استفاده نمی‌کند، نگه داشتنش فقط گزارش را شلوغ می‌کند."],
+  ["سارا احمدی", "یک نکتهٔ دیگر هم دربارهٔ متن جلسه هست: ویرایش دستی الان بعد از هر تغییر دوباره به سرور فرستاده می‌شود و اگر اینترنت قطع باشد، تغییرات تا وصل شدن دوباره در صف می‌مانند."],
+  ["امیر رضایی", "خروجی صوتی را هم بررسی کردیم؛ کیفیت فایل ذخیره‌شده روی گوشی همان کیفیت ضبط است و فقط حجم آن برای ارسال با شبکهٔ ضعیف زیاد است، پس فشرده‌سازی را به مرحلهٔ ارسال منتقل می‌کنیم."],
+  ["نیما کریمی", "دربارهٔ زمان انتشار، تیم فنی می‌گوید تا چهارشنبه تست نهایی تمام می‌شود و اگر مشکلی پیش نیاید، نسخهٔ جدید را آخر هفته منتشر می‌کنیم."],
+  ["سارا احمدی", "جلسهٔ بعدی هفتهٔ آینده در همین ساعت برگزار می‌شود و تا آن موقع هر کس نتیجهٔ بررسی بخش خودش را در همین گزارش بنویسد تا وقت جلسه صرف خواندن جزئیات نشود."],
+];
 
 /** One screen of the mockup; all four share the handset's status row. */
 function PhStatus() {
@@ -325,6 +378,27 @@ function PhStatus() {
 // 53.7dp at the 38 of a primary action) and its corner radius is 12dp.
 function PhDiamond({ half, variant, children }: { half: number; variant: "outline" | "stop" | "red" | "green"; children?: React.ReactNode }) {
   return <span className={`ph-diamond ph-diamond-${variant}`} style={{ "--d": half } as CSSProperties}>{children}</span>;
+}
+
+/**
+ * Material's `Icons.chevron_right`. In the app that icon carries
+ * `matchTextDirection: true`, so an RTL page mirrors it: it points **left**
+ * and is what the app means by "forward" (meetings_screen.dart:650 spells
+ * that out). Drawn as an SVG rather than typed as `‹`, because the bidi
+ * algorithm mirrors the U+2039 glyph inside RTL text and the character would
+ * flip back to the wrong way — a vector never re-mirrors.
+ */
+function PhChevron({ className = "", size }: { className?: string; size?: number }) {
+  return <svg className={className} viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>;
+}
+
+// The app bar's back button (`SsAppBar` → Flutter's BackButton →
+// `Icons.arrow_back`). Also `matchTextDirection: true`, so in RTL it points
+// **right**, toward the page's start edge. Every screen of the deck shares
+// it — the saved meeting's own app bar included, which in the app is the same
+// `SsAppBar` and therefore the same arrow.
+function PhBack() {
+  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>;
 }
 
 // The hand-drawn mic shared by the record diamond and the recording screen's
@@ -378,61 +452,156 @@ function PhGlyph({ kind, className = "" }: { kind: "sessions" | "people" | "sett
  * diamond, then the four tabs. Sizes are the widget's own constants — a 72dp
  * bar lifted 60dp, a 108dp slot for the diamond, 26dp glyphs and a 12dp label.
  */
-function PhNavBar() {
-  const tabs: Array<["sessions" | "people" | "settings" | "account", string]> = [["sessions", "جلسات"], ["people", "افراد"], ["settings", "تنظیمات"], ["account", "حساب"]];
+function PhNavBar({ selected = "sessions", onSelect, onRecord }: { selected?: PhTab; onSelect?: (tab: PhTab) => void; onRecord?: () => void }) {
+  const tabs: Array<[PhTab, string]> = [["sessions", "جلسات"], ["people", "افراد"], ["settings", "تنظیمات"], ["account", "حساب"]];
   return <div className="ph-navbar">
     <svg className="ph-navbar-shape" viewBox="0 0 384 132" preserveAspectRatio="none" aria-hidden="true"><path d={PH_BAR}/></svg>
     {/* The diamond sits in the bar's right-hand slot, raised, with the app's
-        fixed red gradient, its dot texture and the white mic glyph. */}
-    <span className="ph-record" aria-hidden="true"><span className="ph-record-fill"><PhMic className="ph-record-mic"/></span></span>
+        fixed red gradient, its dot texture and the white mic glyph. It is the
+        bar's own new-record action, so it opens the recording setup. */}
+    <button type="button" className="ph-record" onClick={onRecord} aria-label="ضبط جلسهٔ جدید"><span className="ph-record-fill"><PhMic className="ph-record-mic"/></span></button>
     <div className="ph-navbar-row">
       <span className="ph-navbar-slot"/>
-      {tabs.map(([kind, label], i) => <span key={kind} className={`ph-nav-tab${i === 0 ? " is-selected" : ""}`}><PhGlyph kind={kind} className="ph-nav-glyph"/><small>{label}</small></span>)}
+      {tabs.map(([kind, label]) => <button key={kind} type="button" className={`ph-nav-tab${kind === selected ? " is-selected" : ""}`} onClick={onSelect ? () => onSelect(kind) : undefined} aria-current={kind === selected ? "page" : undefined}><PhGlyph kind={kind} className="ph-nav-glyph"/><small>{label}</small></button>)}
     </div>
-  </div>;
-}
-
-/** One meeting card of the home list (`_MeetingTile`). */
-function PhMeetingCard({ item }: { item: (typeof PH_MEETINGS)[number] }) {
-  return <div className="ph-card">
-    <div className="ph-card-head"><b>{item.title}</b><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg></div>
-    <div className="ph-card-meta"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><rect x="4" y="5.5" width="16" height="15"/><path d="M4 10h16M8.5 3v4M15.5 3v4"/></svg>{item.day} · {item.time}</span><span className="ph-chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2.5h6"/></svg>{item.duration}</span></div>
-    <p className="ph-card-preview">{item.preview}</p>
   </div>;
 }
 
 /**
- * Home: the meetings tab, with the shell header and the notched bottom bar.
- * The list is the top of long content: a fourth group shows the newest
- * meeting first, and the page runs on past the fold the way the app's list
- * does, behind the bar.
+ * One meeting card of the home list (`_MeetingTile`): the title with its
+ * overflow menu, one meta row (calendar + Jalali day and clock, then the
+ * duration chip at the end), and the two-line preview. The card's own padding
+ * is LTRB(16, 12, 4, 14) — a tighter end so the menu button and the chip sit
+ * closer to the edge — and everything under the title row ends 12dp in, which
+ * is what keeps the rows aligned with each other.
  */
-function PhHome() {
-  return <div className="ph-screen ph-home">
-    <div className="ph-appbar">
-      <span className="ph-appbar-leading"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></span>
-      <BrandLogo className="ph-brand" color="currentColor"/>
-      <span className="ph-appbar-actions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 6h16l-6 7v6l-4 2v-8Z"/></svg></span>
-    </div>
-    <div className="ph-list">
-      {/* _CreditStrip: remaining plan hours, with a way into the plans page. */}
-      <div className="ph-strip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round"><path d="M13 2 4 14h6l-1 8 9-12h-6Z"/></svg><b>۱۲ ساعت اعتبار</b><small>مدیریت</small><i>‹</i></div>
-      {/* The first group needs no header in the app: the list opens 10dp in,
-          and later groups carry their own 38dp pill. */}
-      {PH_MEETINGS.map((item) => <PhMeetingCard key={item.title} item={item}/>)}
-      <span className="ph-group"><span>این هفته</span></span>
-      <PhMeetingCard item={PH_MEETINGS[0]}/>
-      <PhMeetingCard item={PH_MEETINGS[2]}/>
-    </div>
-    <PhNavBar/>
+function PhMeetingCard({ item, onOpen }: { item: (typeof PH_MEETINGS)[number]; onOpen?: () => void }) {
+  return <div className="ph-card">
+    <div className="ph-card-head"><b>{item.title}</b><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg></div>
+    <div className="ph-card-meta"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><rect x="4" y="5.5" width="16" height="15"/><path d="M4 10h16M8.5 3v4M15.5 3v4"/></svg>{item.day} · {item.time}</span><span className="ph-chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2.5h6"/></svg>{item.duration}</span></div>
+    <p className="ph-card-preview">{item.preview}</p>
+    {onOpen && <button type="button" className="ph-card-open" aria-label={`باز کردن ${item.title}`} onClick={onOpen}/>}
   </div>;
 }
 
-/** Recording, before the mic opens: illustration, instructions, the two setup steps. */
-function PhSetup() {
+/** The shell app bar at the top of every tab: the drawer button, then either
+ *  the 104dp wordmark (meetings) or the tab's own title, with that tab's
+ *  actions at the end. */
+function PhShellBar({ tab }: { tab: PhTab }) {
+  const title: Record<PhTab, string | null> = { sessions: null, people: "افراد و صدا", settings: "تنظیمات", account: "حساب من" };
+  return <div className="ph-appbar">
+    <span className="ph-appbar-leading"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></span>
+    {title[tab] ? <span className="ph-appbar-title">{title[tab]}</span> : <BrandLogo className="ph-brand" color="currentColor"/>}
+    <span className="ph-appbar-actions">
+      {tab === "sessions" && <><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 6h16l-6 7v6l-4 2v-8Z"/></svg></>}
+      {tab === "people" && <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="10" cy="9" r="3.6"/><path d="M3.5 20q0-5.6 6.5-5.6t6.5 5.6"/><path d="M19 6v6M16 9h6"/></svg>}
+      {tab === "account" && <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>}
+    </span>
+  </div>;
+}
+
+/**
+ * The meetings tab: the credit strip, then the list. The first group needs no
+ * header in the app (the list opens 10dp in and later groups carry their own
+ * 38dp pill), and the list runs on past the fold behind the bar, exactly like
+ * the real one.
+ */
+function PhHome({ onOpenMeeting }: { onOpenMeeting?: () => void }) {
+  return <div className="ph-screen ph-home">
+    <PhShellBar tab="sessions"/>
+    <div className="ph-list">
+      {/* _CreditStrip: remaining plan hours, with a way into the plans page.
+          The chevron is the app's `Icons.chevron_right`, which mirrors to
+          point left in RTL — the same direction as every other "forward". */}
+      <div className="ph-strip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round"><path d="M13 2 4 14h6l-1 8 9-12h-6Z"/></svg><b>۱۲ ساعت اعتبار</b><small>مدیریت</small><PhChevron className="ph-strip-chevron"/></div>
+      {PH_MEETINGS.slice(0, 3).map((item) => <PhMeetingCard key={item.title} item={item} onOpen={onOpenMeeting}/>)}
+      <span className="ph-group"><span>این هفته</span></span>
+      <PhMeetingCard item={PH_MEETINGS[3]} onOpen={onOpenMeeting}/>
+      <PhMeetingCard item={PH_MEETINGS[4]} onOpen={onOpenMeeting}/>
+    </div>
+  </div>;
+}
+
+/** «افراد و صدا»: the people cards, each with its chevron and voiceprint
+ *  badge (`_PersonTile`). */
+function PhPeople() {
+  return <div className="ph-screen ph-people">
+    <PhShellBar tab="people"/>
+    <div className="ph-scroll">
+      {PH_PEOPLE.map((person) => <div key={person.name} className="ph-person">
+        <div className="ph-person-head"><b>{person.name}</b><PhChevron className="ph-person-chevron"/></div>
+        <div className="ph-person-badges">
+          <span className={`ph-badge${person.samples === 0 ? " is-warning" : ""}`}>{person.samples === 0 ? "بدون ردصدا" : `${faDigits(String(person.samples))} نمونه صدا`}</span>
+          {person.note && <span className="ph-badge is-neutral">{person.note}</span>}
+        </div>
+      </div>)}
+    </div>
+  </div>;
+}
+
+/** «تنظیمات»: the scrollable tab strip, then the switch cards. */
+function PhSettings() {
+  const settingsTabs = ["ضبط جلسات", "اتصال به سازمان", "مدل‌ها", "نسخه اپ"];
+  const switches: Array<[string, string, boolean]> = [
+    ["ارسال جلسه", "پس از پایان ضبط، متن برای ساخت صورت‌جلسه به صداسنج ارسال می‌شود.", true],
+    ["نوشتن نام گوینده در متن", "هنگام ضبط، نام هر گوینده کنار متن می‌آید.", true],
+    ["نوشتن خنده، گریه و صداهای دیگر در متن", "صداهایی مثل [خنده] و [گریه] بین دو قلاب در متن می‌آیند.", false],
+  ];
+  return <div className="ph-screen ph-settings">
+    <PhShellBar tab="settings"/>
+    <div className="ph-subtabs">{settingsTabs.map((label, i) => <span key={label} className={i === 0 ? "is-active" : ""}>{label}{i === 0 && <i className="ph-tab-bar"/>}</span>)}</div>
+    <div className="ph-scroll">
+      {switches.map(([title, body, on]) => <div key={title} className="ph-switch-card">
+        <div className="ph-switch-head"><b>{title}</b><span className={`ph-switch${on ? " is-on" : ""}`} aria-hidden="true"><i/></span></div>
+        <p>{body}</p>
+      </div>)}
+    </div>
+  </div>;
+}
+
+/** «حساب من»: the identity card, the balance, then the links. */
+function PhAccount() {
+  const links: Array<[string, string]> = [["اعتبار اضافه", "بسته‌های خریداری‌شده و تاریخ انقضا"], ["کتابخانهٔ اسناد", "همهٔ سندهای ساخته‌شده"], ["تاریخچهٔ مصرف", "ساعت پردازش هر روز"], ["دستگاه‌های واردشده", "گوشی‌های واردشده به این حساب"]];
+  return <div className="ph-screen ph-account">
+    <PhShellBar tab="account"/>
+    <div className="ph-scroll">
+      <div className="ph-identity">
+        <span className="ph-avatar">س</span>
+        <span className="ph-identity-name"><b>سارا احمدی</b><small dir="ltr">{faDigits("0912 345 6789")}</small></span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-3-3L5 17v3Z"/><path d="m14 6 3 3"/></svg>
+      </div>
+      <div className="ph-balance">
+        <div className="ph-balance-head"><b>پلن برنزی</b><span className="ph-badge">فعال</span></div>
+        <div className="ph-balance-number"><b>۱۲</b><small>ساعت باقی‌مانده</small></div>
+      </div>
+      {links.map(([title, sub]) => <div key={title} className="ph-link">
+        <span className="ph-link-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 6h16v13H4z"/><path d="M4 10h16M9 6V4M15 6V4"/></svg></span>
+        <span><b>{title}</b><small>{sub}</small></span>
+        <PhChevron/>
+      </div>)}
+    </div>
+  </div>;
+}
+
+type PhSetupSheet = "attendees" | "type";
+
+/** One row of the pre-recording card: title, subtitle, the app's chevron. */
+function PhStep({ title, sub, onClick }: { title: string; sub: string; onClick?: () => void }) {
+  return <button type="button" className="ph-step" onClick={onClick}>
+    <span><b>{title}</b><small>{sub}</small></span>
+    <PhChevron className="ph-step-chevron"/>
+  </button>;
+}
+
+/** Recording, before the mic opens: illustration, instructions, the two setup
+ *  rows — each opening the picker sheet the app shows — and the pulsing start
+ *  diamond, which in the app is `SsDiamondButton(pulse: true)` and therefore
+ *  **red**, not green. */
+function PhSetup({ onBack, onStart, sheet, onSheet }: { onBack?: () => void; onStart?: () => void; sheet: PhSetupSheet | null; onSheet: (sheet: PhSetupSheet | null) => void }) {
+  const type = sheet === "type";
   return <div className="ph-screen ph-setup">
     <div className="rec-appbar">
-      <span className="rec-appbar-back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></span>
+      <button type="button" className="rec-appbar-back" onClick={onBack} aria-label="بازگشت"><PhBack/></button>
       <span className="rec-appbar-title">ضبط جلسه</span>
       <span className="rec-appbar-actions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.5 2.3c-.7.35-1.1.9-1.1 1.7v.4"/><path d="M12 17.2h.01"/></svg></span>
     </div>
@@ -440,20 +609,43 @@ function PhSetup() {
       <img className="ph-illustration" src={meetingRecordingArt} srcSet={srcSetFor(meetingRecordingArt)} sizes="(max-width: 860px) 250px, 310px" alt="" aria-hidden="true"/>
       <p className="ph-setup-hint">قبل از شروع جلسه لطفا موارد زیر را مشخص کنید</p>
       <div className="ph-steps">
-        <div className="ph-step"><span><b>حاضران جلسه</b><small>۳ نفر: سارا احمدی، نیما کریمی، امیر رضایی</small></span><i>›</i></div>
+        <PhStep title="حاضران جلسه" sub="۳ نفر: سارا احمدی، نیما کریمی، امیر رضایی" onClick={() => onSheet("attendees")}/>
         <span className="ph-step-line"/>
-        <div className="ph-step"><span><b>نوع خروجی درخواستی</b><small>صورت جلسه عمومی</small></span><i>›</i></div>
+        <PhStep title="نوع خروجی درخواستی" sub="صورت جلسه عمومی" onClick={() => onSheet("type")}/>
       </div>
     </div>
-    <div className="ph-start"><span className="ph-start-btn"><PhDiamond half={38} variant="green"><PhMic className="ph-start-mic"/></PhDiamond></span><small>شروع ضبط</small></div>
+    <div className="ph-start"><button type="button" className="ph-start-btn" onClick={onStart} aria-label="شروع ضبط"><PhDiamond half={38} variant="red"><PhMic className="ph-start-mic"/></PhDiamond></button><small>شروع ضبط</small></div>
+    {sheet && <div className="ph-sheet-wrap">
+      <button type="button" className="ph-sheet-scrim" onClick={() => onSheet(null)} aria-label="بستن"/>
+      <div className="ph-sheet" role="dialog" aria-modal="true" aria-label={type ? "نوع جلسه" : "حاضران جلسه"}>
+        <span className="ph-sheet-grip" aria-hidden="true"/>
+        <div className="ph-sheet-head">
+          <b>{type ? "نوع جلسه" : "حاضران جلسه"}</b>
+          {!type && <span className="ph-sheet-action"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="10" cy="8" r="3.4"/><path d="M3.5 19q0-5 6.5-5t6.5 5"/><path d="M19 6v6M16 9h6"/></svg>افزودن فرد جدید</span>}
+        </div>
+        <div className="ph-sheet-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><span>{type ? "جستجوی نوع جلسه" : "جستجوی نام"}</span></div>
+        <div className="ph-sheet-body">
+          {type
+            ? [["صورت جلسه عمومی", "صورت‌جلسه‌ی کامل این جلسه؛ همیشه در دسترس است.", true], ["خلاصهٔ مدیریتی", "خلاصهٔ کوتاه تصمیم‌ها و اقدام‌ها برای مدیران.", false], ["صورت جلسهٔ فروش", "قالب مخصوص جلسه‌های فروش با فیلدهای مشتری و مبلغ.", false]].map(([title, desc, on]) => <div key={String(title)} className={`ph-type-card${on ? " is-selected" : ""}`}>
+                <span><b>{title as string}</b><small>{desc as string}</small></span>
+                <span className="ph-radio" aria-hidden="true">{on && <i/>}</span>
+              </div>)
+            : PH_PEOPLE.map((person) => <div key={person.name} className="ph-check-row">
+                <span><b>{person.name}</b>{person.samples === 0 && <small>نمونهٔ صدا ثبت نشده</small>}</span>
+                <span className="ph-check" aria-hidden="true">{person.samples > 0 && <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg>}</span>
+              </div>)}
+        </div>
+        <div className="ph-sheet-footer"><b>{type ? "تأیید" : "تأیید (۳ نفر)"}</b></div>
+      </div>
+    </div>}
   </div>;
 }
 
 /** Recording, live: the app bar timer, the orb, the newest sentence, the controls. */
-function PhLive({ running }: { running: boolean }) {
+function PhLive({ running, onBack, onStop }: { running: boolean; onBack?: () => void; onStop?: () => void }) {
   return <div className="ph-screen ph-live">
     <div className="rec-appbar">
-      <span className="rec-appbar-back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></span>
+      <button type="button" className="rec-appbar-back" onClick={onBack} aria-label="بازگشت"><PhBack/></button>
       <span className="rec-appbar-title">ضبط جلسه</span>
       <span className="rec-appbar-actions"><RecTimer running={running}/><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.5 2.3c-.7.35-1.1.9-1.1 1.7v.4"/><path d="M12 17.2h.01"/></svg></span>
     </div>
@@ -465,26 +657,48 @@ function PhLive({ running }: { running: boolean }) {
       <div><PhDiamond half={27} variant="outline"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="8" r="3.2"/><path d="M5.5 19.5c1.4-3.2 4-4.8 6.5-4.8s5.1 1.6 6.5 4.8"/></svg></PhDiamond><small>صاحب سخن</small></div>
       <div><PhDiamond half={27} variant="outline"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Z"/><path d="M19 11a7 7 0 0 1-14 0M12 18v3"/></svg></PhDiamond><small>سکوت</small></div>
       <div><PhDiamond half={27} variant="outline"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg></PhDiamond><small>توقف موقت</small></div>
-      <div><PhDiamond half={27} variant="stop"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h12v12H6z"/></svg></PhDiamond><small>پایان و ذخیره</small></div>
+      <div><button type="button" className="ph-ctl" onClick={onStop} aria-label="پایان و ذخیره"><PhDiamond half={27} variant="stop"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h12v12H6z"/></svg></PhDiamond></button><small>پایان و ذخیره</small></div>
     </div>
   </div>;
 }
 
+/** «گفت‌وگو» inside the speakers tab: `SpeakerLinesCard` — each line is its
+ *  speaker label in primary followed by the sentence, grouped so consecutive
+ *  lines by one person share a single label. */
+function PhSpeakerLines() {
+  const groups: Array<[string, string[]]> = [
+    ["امیر رضایی", ["خب شروع می‌کنیم؛ دستور جلسهٔ امروز سه بخش دارد."]],
+    ["سارا احمدی", ["نتیجهٔ آزمون نسخهٔ آزمایشی خوب بود؛", "نرخ خطا در جلسه‌های چهار نفره به کمتر از شش درصد رسیده."]],
+    ["نیما کریمی", ["زمان پردازش هر ساعت صدا هم حدود یک‌سوم کوتاه‌تر شده است."]],
+    ["امیر رضایی", ["پس بریم سراغ گزارش هفتگی و قالب خلاصه‌تر."]],
+  ];
+  return <div className="ph-speaker-card">
+    <div className="ph-card-title"><b>گفت‌وگو</b></div>
+    {groups.map(([name, lines], gi) => <div key={gi} className="ph-speaker-group">
+      <small>{name}</small>
+      {lines.map((line, li) => <p key={li}>{line}</p>)}
+    </div>)}
+  </div>;
+}
+
 /**
- * The saved meeting: app bar with the title, the four tabs, the transcript
- * editor with its long text, and the fixed waveform player at the bottom.
+ * The saved meeting: app bar with the title, the four tabs, then the tab the
+ * visitor picks — the transcript editor with its long text, the speakers and
+ * their labelled lines, the attendees with how much each spoke, or the output
+ * with its own two-tab document view. The waveform player stays at the bottom
+ * on the transcript tab, as `bottomNavigationBar` does in the app.
  */
-function PhDetail() {
-  const tabs: Array<["notes" | "voice" | "people" | "spark", string]> = [["notes", "متن جلسه"], ["voice", "گوینده‌ها"], ["people", "حاضران"], ["spark", "خروجی"]];
-  const glyph: Record<string, React.ReactNode> = {
+function PhDetail({ tab, onTab, onBack }: { tab: PhDetailTab; onTab: (tab: PhDetailTab) => void; onBack?: () => void }) {
+  const tabs: Array<[PhDetailTab, string]> = [["notes", "متن جلسه"], ["speakers", "گوینده‌ها"], ["attendees", "حاضران"], ["output", "خروجی"]];
+  const glyph: Record<PhDetailTab, React.ReactNode> = {
     notes: <><rect x="5" y="3" width="14" height="18"/><path d="M9 8h6M9 12h6M9 16h4"/></>,
-    voice: <><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Z"/><path d="M19 11a7 7 0 0 1-14 0M12 18v3"/></>,
-    people: <><circle cx="9" cy="8" r="3"/><path d="M3.5 19q0-5 5.5-5t5.5 5"/><path d="M16 5.5a3 3 0 0 1 0 5M17.5 14q3 .8 3 5"/></>,
-    spark: <><path d="m12 3 1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6Z"/><path d="M5 16.5 5.8 18.7 8 19.5l-2.2.8L5 22.5l-.8-2.2L2 19.5l2.2-.8Z"/></>,
+    speakers: <><circle cx="12" cy="8" r="3.2"/><path d="M5.5 19.5c1.4-3.2 4-4.8 6.5-4.8s5.1 1.6 6.5 4.8"/><path d="M19 6.5a3 3 0 0 1 0 4"/></>,
+    attendees: <><circle cx="9" cy="8" r="3"/><path d="M3.5 19q0-5 5.5-5t5.5 5"/><path d="M16 5.5a3 3 0 0 1 0 5M17.5 14q3 .8 3 5"/></>,
+    output: <><path d="m12 3 1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6Z"/><path d="M5 16.5 5.8 18.7 8 19.5l-2.2.8L5 22.5l-.8-2.2L2 19.5l2.2-.8Z"/></>,
   };
   return <div className="ph-screen ph-detail">
     <div className="rec-appbar">
-      <span className="rec-appbar-back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg></span>
+      <button type="button" className="rec-appbar-back" onClick={onBack} aria-label="بازگشت"><PhBack/></button>
       <span className="rec-appbar-title ph-detail-title">جلسهٔ هفتگی تیم محصول</span>
       <span className="rec-appbar-actions"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg></span>
     </div>
@@ -492,24 +706,54 @@ function PhDetail() {
         one quarter of the strip; the active one's 2dp primary bar sits on the
         strip's own bottom border. */}
     <div className="ph-tabs">
-      {tabs.map(([kind, label], i) => <span key={kind} className={`ph-tab${i === 0 ? " is-active" : ""}`}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{glyph[kind]}</svg><small>{label}</small>{i === 0 && <i className="ph-tab-bar"/>}</span>)}
+      {tabs.map(([kind, label]) => <button key={kind} type="button" className={`ph-tab${kind === tab ? " is-active" : ""}`} onClick={() => onTab(kind)} aria-current={kind === tab ? "page" : undefined}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{glyph[kind]}</svg><small>{label}</small>{kind === tab && <i className="ph-tab-bar"/>}</button>)}
     </div>
     <div className="ph-detail-body">
-      {/* TranscriptEditor's tool strip, then the text: body 14dp at 1.9 line
-          height, the way the app's editor sets it. */}
-      <div className="ph-toolbar">
-        {["copy", "share", "undo", "redo", "find", "tidy"].map((tool) => <span key={tool} className="ph-tool" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{tool === "copy" ? <><rect x="9" y="9" width="12" height="12"/><path d="M5 15V5h10"/></> : tool === "share" ? <><path d="M12 15V3"/><path d="m8 7 4-4 4 4"/><path d="M5 12v8h14v-8"/></> : tool === "undo" ? <><path d="M4 9h11a5 5 0 0 1 0 10h-4"/><path d="m8 5-4 4 4 4"/></> : tool === "redo" ? <><path d="M20 9H9a5 5 0 0 0 0 10h4"/><path d="m16 5 4 4-4 4"/></> : tool === "find" ? <><path d="M14 4h6v6M20 4l-7 7"/><circle cx="9" cy="15" r="5"/><path d="m13 19 3 3"/></> : <><path d="m12 3 1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6Z"/><path d="M18 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8Z"/></>}</svg></span>)}
-      </div>
-      <div className="ph-text">{PH_TRANSCRIPT.split("\n").map((line, i) => <p key={i}>{line}</p>)}</div>
+      {tab === "notes" && <>
+        {/* TranscriptEditor's tool strip, then the text: body 14dp at 1.9 line
+            height, the way the app's editor sets it. */}
+        <div className="ph-toolbar">
+          {["copy", "share", "undo", "redo", "find", "tidy"].map((tool) => <span key={tool} className="ph-tool" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{tool === "copy" ? <><rect x="9" y="9" width="12" height="12"/><path d="M5 15V5h10"/></> : tool === "share" ? <><path d="M12 15V3"/><path d="m8 7 4-4 4 4"/><path d="M5 12v8h14v-8"/></> : tool === "undo" ? <><path d="M4 9h11a5 5 0 0 1 0 10h-4"/><path d="m8 5-4 4 4 4"/></> : tool === "redo" ? <><path d="M20 9H9a5 5 0 0 0 0 10h4"/><path d="m16 5 4 4-4 4"/></> : tool === "find" ? <><path d="M14 4h6v6M20 4l-7 7"/><circle cx="9" cy="15" r="5"/><path d="m13 19 3 3"/></> : <><path d="m12 3 1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6Z"/><path d="M18 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8Z"/></>}</svg></span>)}
+        </div>
+        <div className="ph-text">{PH_TRANSCRIPT.map(([name, text], i) => <p key={i}><b className="ph-text-speaker">{name}:</b> {text}</p>)}</div>
+      </>}
+      {tab === "speakers" && <div className="ph-scroll">
+        <div className="ph-naming-card">
+          <b>نام‌گذاری صداهای ناشناس</b>
+          <p>هر نمونه را جدا نام‌گذاری کنید تا در جلسه‌های بعد خودکار شناخته شود.</p>
+          <div className="ph-naming-row"><span><small>گوینده ۳ · ۴۲ ثانیه</small><em>«می‌گم گزارش رو…»</em></span><b>نام‌گذاری</b></div>
+        </div>
+        <PhSpeakerLines/>
+      </div>}
+      {tab === "attendees" && <div className="ph-scroll">
+        {PH_ATTENDEES.map((person) => <div key={person.name} className="ph-attendee">
+          <span><b>{person.name}</b><span className="ph-person-badges"><span className="ph-badge">{faDigits(String(person.lines))} خط</span><span className="ph-badge is-neutral">مدت صحبت {person.spoken}</span></span></span>
+          <PhChevron className="ph-attendee-chevron"/>
+        </div>)}
+      </div>}
+      {tab === "output" && <div className="ph-output">
+        <div className="ph-output-tabs"><span className="is-active">صورت‌جلسه<i className="ph-tab-bar"/></span><span>سایر اسناد</span></div>
+        <div className="ph-doc">
+          <div className="ph-doc-band"><b>صورت‌جلسهٔ جلسهٔ هفتگی تیم محصول</b><span className="ph-doc-actions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="9" width="12" height="12"/><path d="M5 15V5h10"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg></span></div>
+          <div className="ph-doc-body">
+            <b>خلاصه</b>
+            <p>جلسه با مرور نتیجهٔ آزمون نسخهٔ آزمایشی آغاز شد؛ نرخ خطای رونویسی به کمتر از شش درصد رسیده و تصمیم گرفته شد برای جلسه‌های کوتاه قالب خلاصه‌تر ساخته شود.</p>
+            <b>تصمیم‌ها</b>
+            <ul><li>انتشار نسخهٔ جدید آخر هفته، پس از تست نهایی</li><li>ساخت قالب خلاصه برای جلسه‌های زیر بیست دقیقه</li></ul>
+            <b>اقدام‌ها</b>
+            <p>هر عضو نتیجهٔ بررسی بخش خودش را تا جلسهٔ بعد در همین گزارش می‌نویسد.</p>
+          </div>
+        </div>
+      </div>}
     </div>
-    <div className="ph-player">
+    {tab === "notes" && <div className="ph-player">
       <div className="ph-statusrow"><span>۱۴۲ کلمه · ۸ بخش</span><span dir="ltr">{faDigits("00:00")} / {faDigits("48:12")}</span><span className="ph-saved"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12 4 4L19 6"/></svg>ذخیره شد</span></div>
       <div className="ph-player-row">
         <span className="ph-play"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l12-7.5-12-7.5Z"/></svg></span>
         <span className="ph-wave" aria-hidden="true">{PH_WAVE.map((peak, i) => <i key={i} style={{ height: `${(peak * 100).toFixed(1)}%`, "--i": i } as CSSProperties}/>)}</span>
         <span className="ph-more"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg></span>
       </div>
-    </div>
+    </div>}
   </div>;
 }
 
@@ -576,14 +820,49 @@ function AppDownload() {
   // The four screens walk by themselves, in the order the app is used. Each
   // stays up long enough to be read: the home list and the saved meeting need
   // the most, the live stage gets the time its transcript takes to type out.
+  // The pickup ring under the handset is driven by exactly these same
+  // numbers, so its fill always shows how long this screen has left.
   const [screen, setScreen] = useState<PhScreen>("home");
+  const [tab, setTab] = useState<PhTab>("sessions");
+  const [detailTab, setDetailTab] = useState<PhDetailTab>("notes");
+  // Picked up: the deck stops walking. From here on the visitor drives — the
+  // bottom tabs, the record button's two nearby screens, the meeting card,
+  // the saved meeting's four tabs and its back button all respond.
+  const [pickedUp, setPickedUp] = useState(false);
+  // The setup screen's picker sheet («حاضران» / «نوع جلسه»), open one at a time.
+  const [setupSheet, setSetupSheet] = useState<PhSetupSheet | null>(null);
   useEffect(() => {
-    if (!phoneInView) return;
-    const dwell: Record<PhScreen, number> = { home: 6000, setup: 5000, live: 11000, detail: 10000 };
+    if (!phoneInView || pickedUp) return;
     const next = PH_SCREENS[(PH_SCREENS.indexOf(screen) + 1) % PH_SCREENS.length];
-    const id = window.setTimeout(() => setScreen(next), dwell[screen]);
+    const id = window.setTimeout(() => setScreen(next), PH_DWELL[screen]);
     return () => window.clearTimeout(id);
-  }, [phoneInView, screen]);
+  }, [phoneInView, pickedUp, screen]);
+  /** Hand control to the visitor, starting from the shell's meetings tab. */
+  function pickUp() {
+    setPickedUp(true);
+    setScreen("home");
+    setTab("sessions");
+    setSetupSheet(null);
+    setDetailTab("notes");
+  }
+  /** Give it back to the deck, which resumes where it was left. */
+  function resumeAuto() {
+    setPickedUp(false);
+    setScreen("home");
+    setTab("sessions");
+    setSetupSheet(null);
+    setDetailTab("notes");
+  }
+  /** Choose a shell tab; the recording flow belongs to the meetings tab. */
+  function pickTab(next: PhTab) {
+    setTab(next);
+    setScreen("home");
+  }
+  function openScreen(next: PhScreen) { setScreen(next); }
+  // The title of whatever the handset is showing, for the pickup row's words.
+  const screenTitle = screen === "home"
+    ? ({ sessions: "جلسه‌های من", people: "افراد و صدا", settings: "تنظیمات", account: "حساب من" } as Record<PhTab, string>)[tab]
+    : ({ setup: "ضبط جلسهٔ جدید", live: "ضبط جلسه", detail: "جلسهٔ هفتگی تیم محصول" } as Record<Exclude<PhScreen, "home">, string>)[screen];
   const fileCount = data ? FILE_LABELS.filter(([key]) => data[key]).length : 0;
   const storeCount = data ? Object.keys(data.stores).length : 0;
   // Only the Android file and nothing else: skip the dialog and start the download directly.
@@ -603,8 +882,12 @@ function AppDownload() {
       </div>
     </div>
     {dialogOpen && data && <DownloadDialog data={data} onClose={() => setDialogOpen(false)}/>}
-    <div className="site-app-visual" role="img" aria-label="نمونهٔ کامل اپ جلسه‌نگار: فهرست جلسه‌ها، آماده‌سازی ضبط، ضبط زنده با متن هم‌زمان و صفحهٔ جزئیات جلسه با متن و پخش‌کنندهٔ صدا">
-      <div className="site-app-phone" aria-hidden="true">
+    {/* Until it is picked up the handset is a picture (one `img` role for a
+        screen reader); once picked up it becomes the prototype, so every
+        control inside is a real button again and the wrapper stops claiming
+        to be an image. */}
+    <div className="site-app-visual" {...(pickedUp ? { role: "group", "aria-label": "پیش‌نمایش تعاملی برنامهٔ جلسه‌نگار" } : { role: "img", "aria-label": "نمونهٔ کامل اپ جلسه‌نگار: فهرست جلسه‌ها، افراد و صدا، تنظیمات، حساب، آماده‌سازی ضبط، ضبط زنده با متن هم‌زمان و صفحهٔ جزئیات جلسه با متن و پخش‌کنندهٔ صدا" })}>
+      <div className="site-app-phone" aria-hidden={pickedUp ? undefined : true}>
         <span className="phone-btn phone-btn-power"/><span className="phone-btn phone-btn-vol"/>
         {/* The frame's matte rail and the black bezel around the panel; the
             screen inside it is what the observer watches for scrolling. */}
@@ -615,14 +898,39 @@ function AppDownload() {
             <PhStatus/>
             <span className="phone-camera"/>
             {/* Each screen renders in place of the previous one; the deck's
-                own class drives the cross-fade and the per-screen delays. */}
-            {screen === "home" && <PhHome/>}
-            {screen === "setup" && <PhSetup/>}
-            {screen === "live" && <PhLive running={phoneInView}/>}
-            {screen === "detail" && <PhDetail/>}
+                own class drives the cross-fade. */}
+            {screen === "home" && <>{tab === "sessions" && <PhHome onOpenMeeting={() => openScreen("detail")}/>}{tab === "people" && <PhPeople/>}{tab === "settings" && <PhSettings/>}{tab === "account" && <PhAccount/>}</>}
+            {screen === "setup" && <PhSetup sheet={setupSheet} onSheet={setSetupSheet} onBack={() => { setSetupSheet(null); openScreen("home"); }} onStart={() => { setSetupSheet(null); openScreen("live"); }}/>}
+            {screen === "live" && <PhLive running={phoneInView || pickedUp} onBack={() => openScreen("setup")} onStop={() => openScreen("detail")}/>}
+            {screen === "detail" && <PhDetail tab={detailTab} onTab={setDetailTab} onBack={() => openScreen("home")}/>}
+            {screen === "home" && <PhNavBar selected={tab} onSelect={pickTab} onRecord={() => openScreen("setup")}/>}
             <span className="phone-home"/>
           </div>
         </div>
+      </div>
+      {/* The control under the handset: play/pause on one row with the words
+          that say where you are. While the deck walks by itself the icon is a
+          pause and the words are the title of the page on show; the ring fills
+          over that page's own dwell. Take it over — hover, focus or tap — and
+          it becomes a play beside «تلفن در اختیار شماست», ready to hand the
+          walk back. */}
+      <div className="site-app-pickup">
+        <button type="button" className={`ph-pickup${pickedUp ? " is-paused" : ""}`} onClick={pickedUp ? resumeAuto : pickUp} onPointerEnter={pickedUp ? undefined : pickUp} onFocus={pickedUp ? undefined : pickUp} aria-label={pickedUp ? "ادامهٔ نمایش خودکار" : "توقف نمایش خودکار و به دست گرفتن گوشی"} aria-pressed={pickedUp}>
+          <span className="ph-pickup-dial">
+            {pickedUp
+              ? <svg className="ph-pickup-ring is-idle" viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="19"/></svg>
+              : <svg className="ph-pickup-ring" viewBox="0 0 44 44" aria-hidden="true" key={screen} style={{ "--dwell": `${PH_DWELL[screen]}ms` } as CSSProperties}>
+                  <circle cx="22" cy="22" r="19"/>
+                  <circle cx="22" cy="22" r="19" className="ph-pickup-fill"/>
+                </svg>}
+            <span className="ph-pickup-icon">
+              {pickedUp
+                ? <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.2v13.6L19 12z"/></svg>
+                : <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5h3.4v14H7zM13.6 5H17v14h-3.4z"/></svg>}
+            </span>
+          </span>
+          <span className="ph-pickup-label">{pickedUp ? "تلفن در اختیار شماست" : screenTitle}</span>
+        </button>
       </div>
     </div>
   </div></section>;
