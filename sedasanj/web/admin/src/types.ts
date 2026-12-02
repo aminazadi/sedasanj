@@ -144,6 +144,9 @@ export interface PlatformSettings {
   audio_enhancement_models: AudioProcessingModel[];
   mono_diarization_enabled: boolean;
   diarization_model: string;
+  diarization_provider: "aiservice" | "ninerouter_direct" | "bifrost_direct";
+  ninerouter_diarization_model: string;
+  bifrost_diarization_model: string;
   turn_min_seconds: number;
   turn_padding_seconds: number;
   turn_merge_gap_ms: number;

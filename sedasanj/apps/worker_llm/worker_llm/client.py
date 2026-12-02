@@ -631,7 +631,27 @@ class VoiceSanjChatClient(LlmClient):
             status = await self.task_status(task_id)
             state = status.get("status")
             if state == "succeeded":
-                content, tokens = await self.task_result(task_id)
+                try:
+                    content, tokens = await self.task_result(task_id)
+                except ProviderError as exc:
+                    budget = int(body["max_tokens"])
+                    if exc.stop_reason in {"length", "content_filter"} and budget < (
+                        TRUNCATION_RETRY_CAP
+                    ):
+                        # Same rule as the synchronous route: a cut answer is a budget
+                        # problem, so ask once more with twice the room under a new task.
+                        llm_truncated_total.labels(cap="low").inc()
+                        body["max_tokens"] = min(budget * 2, TRUNCATION_RETRY_CAP)
+                        identity = json.dumps(body, ensure_ascii=False, sort_keys=True)
+                        key = (
+                            "cbi-chat-"
+                            + hashlib.sha256(
+                                f"{self._request_namespace}:{identity}".encode()
+                            ).hexdigest()
+                        )
+                        task_id = await self.submit_task(body, idempotency_key=key)
+                        continue
+                    raise
                 if tokens:
                     llm_tokens_per_second.observe(tokens / max(time.perf_counter() - started, 1e-6))
                 return content
@@ -851,7 +871,30 @@ class VoiceSanjChatClient(LlmClient):
             if isinstance(choices, list) and choices and isinstance(choices[0], dict)
             else None
         )
+        # The durable route is where the analysis steps land, and it answers 200 with
+        # ``finish_reason=length`` when the model hit its output cap. Without this check the
+        # cut answer was stored as a successful step and the analysis silently kept half a
+        # plan; every caller (``complete``, ``poll_analysis_step``) now sees the same error
+        # the synchronous route raises, with whatever text did arrive kept on ``partial``.
+        finish_reason = (
+            choices[0].get("finish_reason")
+            if isinstance(choices, list) and choices and isinstance(choices[0], dict)
+            else None
+        )
         content = message.get("content") if isinstance(message, dict) else None
+        if finish_reason in {"length", "content_filter"}:
+            llm_truncated_total.labels(cap="exhausted").inc()
+            # A wider re-ask is the caller's decision (``complete`` doubles the budget once);
+            # the step itself must not be retried unchanged, because the same prompt and the
+            # same cap produce the same cut again.
+            raise ProviderError(
+                "llm_provider_response",
+                "پاسخ سرویس هوش مصنوعی به سقف طول خروجی رسید و کامل نشد؛ "
+                "سقف توکن خروجی را در تنظیمات مدل افزایش دهید.",
+                retryable=False,
+                stop_reason=str(finish_reason),
+                partial=content if isinstance(content, str) else "",
+            )
         if not isinstance(content, str) or not content.strip():
             raise ProviderError("llm_provider_empty", "سرویس هوش مصنوعی پاسخ متنی برنگرداند.")
         usage = result.get("usage")

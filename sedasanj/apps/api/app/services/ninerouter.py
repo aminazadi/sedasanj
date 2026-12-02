@@ -10,6 +10,7 @@ import asyncio
 import json
 from typing import Any
 
+from app.metrics import llm_truncated_total
 from app.services.ai_gateways import (
     BIFROST,
     MINIMUM_SAFE_VERSION,
@@ -43,6 +44,13 @@ __all__ = [
 ]
 
 
+# A `finish_reason=length` answer is a budget problem, not a wrong request: ask once more
+# with twice the room, and stop at this ceiling. The shared gateways are part of the
+# correction path, so this rule has to live here too — without it one cut JSON answer failed
+# the whole model and, with a single configured model, ended as «همه مدل‌های تصحیح متن ناموفق».
+TRUNCATION_RETRY_CAP = 4096
+
+
 async def retry_json_chat(
     client: GatewayClient,
     *,
@@ -55,24 +63,33 @@ async def retry_json_chat(
 
     A provider or model that does not support the schema must never break the flow: when the
     schema request is rejected, the call is repeated once with plain ``json_object`` mode.
+    An answer cut at the output cap is retried wider before it counts as a failure.
     """
     json_object: dict[str, Any] = {"type": "json_object"}
+    budget = max_tokens
     body: dict[str, Any] = {
         "model": model,
         "messages": messages,
         "temperature": 0,
-        "max_tokens": max_tokens,
+        "max_tokens": budget,
         "response_format": response_format or json_object,
     }
     last_error: Exception | None = None
     for attempt in range(2):
         try:
             payload = await client.chat(body)
-        except ProviderError:
-            if body["response_format"] is json_object:
+        except ProviderError as exc:
+            if exc.stop_reason in {"length", "content_filter"} and budget < TRUNCATION_RETRY_CAP:
+                # The widened retry keeps the repair attempt: it is a re-ask, not a new step.
+                budget = min(budget * 2, TRUNCATION_RETRY_CAP)
+                body["max_tokens"] = budget
+                llm_truncated_total.labels(cap="low").inc()
+                payload = await client.chat(body)
+            elif body["response_format"] is json_object:
                 raise
-            body["response_format"] = json_object
-            payload = await client.chat(body)
+            else:
+                body["response_format"] = json_object
+                payload = await client.chat(body)
         content = payload["choices"][0].get("message", {}).get("content")
         try:
             parsed = json.loads(str(content))

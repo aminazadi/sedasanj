@@ -1552,6 +1552,7 @@ async def update_platform_settings(
         "ninerouter_assistant_model",
         "ninerouter_decision_model",
         "ninerouter_embedding_model",
+        "ninerouter_diarization_model",
         "ninerouter_direct_asr_prompt",
         "ninerouter_direct_analysis_prompt",
         "ninerouter_direct_assistant_prompt",
@@ -1564,6 +1565,7 @@ async def update_platform_settings(
         "bifrost_meeting_model",
         "bifrost_decision_model",
         "bifrost_embedding_model",
+        "bifrost_diarization_model",
         *CHAIN_KEYS,
     }
     for key, value in changes.items():
@@ -1626,6 +1628,7 @@ async def update_platform_settings(
         "embedding_provider": "embedding_model",
         "coach_provider": "coach_model",
         "meeting_provider": "meeting_model",
+        "diarization_provider": "diarization_model",
     }
     gateway_credentials = {
         "ninerouter_direct": ("ninerouter", "9Router"),
@@ -2163,6 +2166,10 @@ _KIND_BY_CAPABILITY: dict[str, str] = {
     "meeting": "chat",
     "decision": "chat",
     "embedding": "embedding",
+    # Speaker diarization has no gateway catalogue kind of its own yet: both gateways
+    # expose diarization models on their general chat catalog, so the route check asks
+    # there and the model id is verified like any other gateway model.
+    "diarization": "chat",
 }
 _ROUTE_CHECK_CAPABILITIES: tuple[str, ...] = (
     "asr",
@@ -2173,6 +2180,7 @@ _ROUTE_CHECK_CAPABILITIES: tuple[str, ...] = (
     "meeting",
     "decision",
     "embedding",
+    "diarization",
 )
 
 

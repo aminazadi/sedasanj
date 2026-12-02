@@ -737,6 +737,7 @@ async def diarize_org_meeting_audio(
     assert principal.tenant_id is not None
     async with session_scope(principal.tenant_id) as session:
         await _visible_meeting(session, meeting_id, principal)
+    runtime = await diarization_proxy.resolve_runtime()
     async with diarization_proxy.spooled_upload(file, prefix=f"diarize-{meeting_id}-") as path:
         return await diarization_proxy.post_audio(
             meeting_id=meeting_id,
@@ -744,6 +745,7 @@ async def diarize_org_meeting_audio(
             filename=diarization_upload_name(meeting_id),
             num_speakers=num_speakers,
             status_prefix=_org_diarization_prefix(meeting_id),
+            runtime=runtime,
         )
 
 
@@ -757,10 +759,12 @@ async def diarize_org_meeting_task(
     assert principal.tenant_id is not None
     async with session_scope(principal.tenant_id) as session:
         await _visible_meeting(session, meeting_id, principal)
+    runtime = await diarization_proxy.resolve_runtime()
     return await diarization_proxy.task_payload(
         meeting_id=meeting_id,
         task_id=task_id,
         status_prefix=_org_diarization_prefix(meeting_id),
+        runtime=runtime,
     )
 
 

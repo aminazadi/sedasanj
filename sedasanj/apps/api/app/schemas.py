@@ -1417,6 +1417,7 @@ class SettingsUpdate(BaseModel):
     audio_max_gain_db: float | None = Field(default=None, ge=0.0, le=40.0)
     mono_diarization_enabled: bool | None = None
     diarization_model: str | None = Field(default=None, min_length=1, max_length=100)
+    diarization_provider: AI_PROVIDER | None = None
     turn_min_seconds: float | None = Field(default=None, ge=0.1, le=3.0)
     turn_padding_seconds: float | None = Field(default=None, ge=0.0, le=1.0)
     turn_merge_gap_ms: int | None = Field(default=None, ge=0, le=5000)
@@ -1493,6 +1494,7 @@ class SettingsUpdate(BaseModel):
     ninerouter_correction_models: list[str] | None = Field(default=None, max_length=5)
     ninerouter_decision_model: str | None = Field(default=None, max_length=200)
     ninerouter_embedding_model: str | None = Field(default=None, max_length=200)
+    ninerouter_diarization_model: str | None = Field(default=None, max_length=200)
     ninerouter_direct_asr_prompt: str | None = Field(default=None, max_length=20_000)
     ninerouter_direct_analysis_prompt: str | None = Field(default=None, max_length=20_000)
     ninerouter_direct_assistant_prompt: str | None = Field(default=None, max_length=20_000)
@@ -1524,6 +1526,7 @@ class SettingsUpdate(BaseModel):
     bifrost_meeting_model: str | None = Field(default=None, max_length=200)
     bifrost_decision_model: str | None = Field(default=None, max_length=200)
     bifrost_embedding_model: str | None = Field(default=None, max_length=200)
+    bifrost_diarization_model: str | None = Field(default=None, max_length=200)
 
 
 class KnowledgeRetryRequest(BaseModel):

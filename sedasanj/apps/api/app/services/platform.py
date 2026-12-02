@@ -53,6 +53,9 @@ OVERRIDE_KEYS = (
     "audio_max_gain_db",
     "mono_diarization_enabled",
     "diarization_model",
+    "diarization_provider",
+    "bifrost_diarization_model",
+    "ninerouter_diarization_model",
     "turn_min_seconds",
     "turn_padding_seconds",
     "turn_merge_gap_ms",
@@ -471,6 +474,9 @@ async def effective_models(session: AsyncSession) -> dict[str, str]:
         "analysis_concurrency": str(settings.analysis_concurrency),
         "mono_diarization_enabled": str(settings.mono_diarization_enabled).lower(),
         "diarization_model": settings.diarization_model,
+        "diarization_provider": "aiservice",
+        "bifrost_diarization_model": "",
+        "ninerouter_diarization_model": "",
         "turn_min_seconds": str(settings.turn_min_seconds),
         "turn_padding_seconds": str(settings.turn_padding_seconds),
         "turn_merge_gap_ms": str(settings.turn_merge_gap_ms),
@@ -665,6 +671,9 @@ async def settings_public_view(session: AsyncSession) -> dict[str, object]:
         "analysis_concurrency": int(values["analysis_concurrency"]),
         "mono_diarization_enabled": _as_bool(values["mono_diarization_enabled"]),
         "diarization_model": values["diarization_model"],
+        "diarization_provider": values["diarization_provider"],
+        "bifrost_diarization_model": values["bifrost_diarization_model"],
+        "ninerouter_diarization_model": values["ninerouter_diarization_model"],
         "turn_min_seconds": float(values["turn_min_seconds"]),
         "turn_padding_seconds": float(values["turn_padding_seconds"]),
         "turn_merge_gap_ms": int(values["turn_merge_gap_ms"]),
@@ -814,6 +823,7 @@ async def resolve_provider_settings(
             "analysis_concurrency": int(overrides["analysis_concurrency"]),
             "mono_diarization_enabled": _as_bool(overrides["mono_diarization_enabled"]),
             "diarization_model": overrides["diarization_model"],
+            "diarization_provider": overrides["diarization_provider"],
             "turn_min_seconds": float(overrides["turn_min_seconds"]),
             "turn_padding_seconds": float(overrides["turn_padding_seconds"]),
             "turn_merge_gap_ms": int(overrides["turn_merge_gap_ms"]),
@@ -885,6 +895,9 @@ async def resolve_provider_settings(
         "meeting": f"{prefix}_meeting_model",
         "decision": f"{prefix}_decision_model",
         "embedding": f"{prefix}_embedding_model",
+        # Speaker diarization runs on a gateway only where the operator has chosen a
+        # model for it; the local aiservice bundle stays the default.
+        "diarization": f"{prefix}_diarization_model",
     }.get(capability)
     direct_model = (overrides.get(model_key, "") if model_key else "").strip()
     if model_key and not direct_model:
@@ -931,6 +944,21 @@ async def resolve_provider_settings(
                 "whisper_model": direct_model,
                 "asr_provider_base_url": direct_base,
                 "asr_provider_api_key": direct_key,
+            }
+        )
+    if capability == "diarization":
+        updates.update(
+            {
+                "diarization_provider": provider,
+                "diarization_model": direct_model or runtime.diarization_model,
+                "ninerouter_base_url": (
+                    direct_base if gateway is NINE_ROUTER else runtime.ninerouter_base_url
+                ),
+                "bifrost_base_url": (
+                    direct_base if gateway is BIFROST else runtime.bifrost_base_url
+                ),
+                f"{prefix}_base_url": direct_base,
+                f"{prefix}_api_key": direct_key,
             }
         )
     if capability == "decision":

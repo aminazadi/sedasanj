@@ -155,6 +155,39 @@ def test_validation_errors_do_not_echo_submitted_values() -> None:
     assert "age" in response.json()["error"]["message"]
 
 
+class _SpanBody(BaseModel):
+    """Module level: the test file's postponed annotations cannot resolve a local class."""
+
+    t_end_ms: int
+
+
+def test_validation_errors_speak_persian_and_name_the_field() -> None:
+    """Pydantic's English wording used to reach the admin panel inside a Persian screen."""
+    import httpx
+    from fastapi import FastAPI
+
+    from app.errors import install_error_handlers
+
+    app = FastAPI()
+    install_error_handlers(app)
+
+    @app.post("/x")
+    async def x(body: _SpanBody) -> dict[str, bool]:  # pragma: no cover - never reached
+        return {"ok": True}
+
+    async def call() -> httpx.Response:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://t") as client:
+            return await client.post("/x", json={"t_end_ms": "not-a-number"})
+
+    import asyncio
+
+    message = asyncio.run(call()).json()["error"]["message"]
+    assert message.startswith("t_end_ms: ")
+    assert "Input should be" not in message
+    assert "باید عدد صحیح باشد" in message
+
+
 def test_client_errors_are_not_retryable_but_server_errors_are() -> None:
     import asyncio
 
@@ -277,13 +310,9 @@ def test_module_diagnostics_limits_by_installation_not_host_uuid(monkeypatch) ->
     monkeypatch.setattr(module_updates, "control_session_scope", fake_scope)
     monkeypatch.setattr(module_updates.ratelimit, "enforce", fake_enforce)
 
-    payload = ModuleDiagnosticIn(
-        host_uuid="host-" + uuid4().hex, module_version="1.0.0", ok=True
-    )
+    payload = ModuleDiagnosticIn(host_uuid="host-" + uuid4().hex, module_version="1.0.0", ok=True)
     asyncio.run(
-        module_updates.ingest_module_diagnostics(
-            payload, SimpleNamespace(tenant_id=tenant_id)
-        )
+        module_updates.ingest_module_diagnostics(payload, SimpleNamespace(tenant_id=tenant_id))
     )
 
     assert captured == [f"module-diag:{tenant_id}:{installation_id}"]

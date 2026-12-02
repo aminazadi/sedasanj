@@ -117,6 +117,10 @@ class Settings(BaseSettings):
     audio_max_gain_db: float = Field(default=30.0, ge=0.0, le=40.0)
     mono_diarization_enabled: bool = False
     diarization_model: str = "sherpa-diarization-2speaker"
+    # Runtime carrier only — set from admin Settings via resolve_provider_settings. The admin
+    # chooses where speaker diarization runs; ``diarization_proxy`` sends the audio to that
+    # provider instead of always calling the local aiservice queue.
+    diarization_provider: AI_PROVIDER = "aiservice"
     turn_min_seconds: float = Field(default=0.3, ge=0.1, le=3.0)
     turn_padding_seconds: float = Field(default=0.2, ge=0.0, le=1.0)
     turn_merge_gap_ms: int = Field(default=1200, ge=0, le=5000)

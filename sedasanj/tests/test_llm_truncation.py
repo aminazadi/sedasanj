@@ -210,6 +210,84 @@ async def test_the_synchronous_gateway_also_retries_a_cap() -> None:
     assert budgets == [256, 512]
 
 
+def _durable_client(budgets: list[int], *, finish_reasons: list[str | None]) -> VoiceSanjChatClient:
+    """A durable chat client whose provider caps the answer on the first task only.
+
+    ``finish_reasons`` is consumed one entry per result fetch: a ``length`` entry answers the
+    task as succeeded with a cut body (the production shape), ``None`` answers a full body.
+    """
+    state = {"task": 0, "seen": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/v1/chat/tasks":
+            state["task"] += 1
+            budgets.append(json.loads(request.content)["max_tokens"])
+            return httpx.Response(202, json={"task_id": f"task-{state['task']}"})
+        if path.startswith("/v1/tasks/") and path.endswith("/result"):
+            index = state["seen"]
+            reason = finish_reasons[index] if index < len(finish_reasons) else finish_reasons[-1]
+            state["seen"] += 1
+            return httpx.Response(
+                200,
+                json={
+                    "model": "m",
+                    "usage": {"completion_tokens": 3},
+                    "choices": [
+                        {
+                            "finish_reason": reason or "stop",
+                            "message": {
+                                "content": "پاسخ ناقص" if reason == "length" else "پاسخ کامل"
+                            },
+                        }
+                    ],
+                },
+            )
+        return httpx.Response(200, json={"status": "succeeded"})
+
+    settings = Settings(environment="development").model_copy(
+        update={
+            "llm_client": "voicesanj",
+            "voicesanj_base_url": "https://aiservice.test",
+            "voicesanj_api_key": "arbitrary-test-key",
+            "aiservice_chat_path": "/v1/chat/tasks",
+            "llm_max_tokens": 256,
+            "voicesanj_poll_interval_seconds": 0.01,
+        }
+    )
+    client = VoiceSanjChatClient(settings, purpose="analysis")
+    client._client = httpx.AsyncClient(  # type: ignore[assignment]
+        transport=httpx.MockTransport(handler)  # type: ignore[arg-type]
+    )
+    client._record_usage = AsyncMock()  # type: ignore[attr-defined]
+    return client
+
+
+@pytest.mark.asyncio
+async def test_a_truncated_durable_task_is_resubmitted_with_more_room() -> None:
+    """A durable task that answers ``finish_reason=length`` used to pass as a success."""
+    budgets: list[int] = []
+    client = _durable_client(budgets, finish_reasons=["length", None])
+    try:
+        assert await client.complete("system", "user") == "پاسخ کامل"
+    finally:
+        await client.close()
+    assert budgets == [256, 512]
+
+
+@pytest.mark.asyncio
+async def test_a_durable_task_cut_at_the_ceiling_fails_with_the_rule() -> None:
+    client = _durable_client([], finish_reasons=["length", "length", "length", "length"])
+    try:
+        with pytest.raises(ProviderError) as raised:
+            await client.complete("system", "user")
+    finally:
+        await client.close()
+    assert raised.value.stop_reason == "length"
+    assert raised.value.partial == "پاسخ ناقص"
+    assert "سقف توکن خروجی" in raised.value.detail
+
+
 def test_a_long_waiter_outlives_every_policy() -> None:
     """The reconciler's grace window has to cover the longest wait any policy writes.
 

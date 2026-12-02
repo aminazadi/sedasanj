@@ -242,13 +242,51 @@ def _request_id(request: Request) -> str:
     return str(getattr(request.state, "request_id", "-"))
 
 
+# Pydantic's default messages are English implementation wording ("Input should be greater
+# than or equal to 0"), which the admin panel showed verbatim inside a Persian screen. Only
+# the field path and the rule matter to the caller; the offending value is never shown.
+_VALIDATION_REASONS: tuple[tuple[str, str], ...] = (
+    ("field required", "الزامی است"),
+    ("missing", "الزامی است"),
+    ("greater than or equal to", "باید بزرگ‌تر یا مساوی مقدار مجاز باشد"),
+    ("less than or equal to", "باید کوچک‌تر یا مساوی مقدار مجاز باشد"),
+    ("greater than", "باید بزرگ‌تر از مقدار مجاز باشد"),
+    ("less than", "باید کوچک‌تر از مقدار مجاز باشد"),
+    ("at least", "کوتاه‌تر از حد مجاز است"),
+    ("at most", "بلندتر از حد مجاز است"),
+    ("should match pattern", "قالب درستی ندارد"),
+    ("valid integer", "باید عدد صحیح باشد"),
+    ("valid string", "باید متن باشد"),
+    ("valid uuid", "شناسهٔ معتبر نیست"),
+    ("valid datetime", "تاریخ و ساعت معتبر نیست"),
+    ("valid boolean", "باید بله یا خیر باشد"),
+    ("valid list", "باید فهرست باشد"),
+    ("valid dict", "باید شیء باشد"),
+    ("valid number", "باید عدد باشد"),
+    ("is not a valid", "مقدار معتبر نیست"),
+    ("value is not a valid", "مقدار معتبر نیست"),
+    ("one of", "از مقدارهای مجاز نیست"),
+    ("too short", "کوتاه‌تر از حد مجاز است"),
+    ("too long", "بلندتر از حد مجاز است"),
+    ("unable to parse", "قابل خواندن نیست"),
+)
+
+
+def _validation_reason(message: str) -> str:
+    lowered = message.lower()
+    for marker, reason in _VALIDATION_REASONS:
+        if marker in lowered:
+            return reason
+    return "مقدار درستی ندارد"
+
+
 def _validation_message(exc: RequestValidationError) -> str:
     """Field names and reasons only: submitted values (which can be secrets) are never echoed."""
     parts = []
     for item in exc.errors()[:10]:
         location = ".".join(str(p) for p in item.get("loc", ()) if p not in ("body", "query"))
-        parts.append(f"{location or 'request'}: {item.get('msg', 'invalid')}")
-    return "; ".join(parts) or "invalid request"
+        parts.append(f"{location or 'request'}: {_validation_reason(str(item.get('msg', '')))}")
+    return "؛ ".join(parts) or "درخواست معتبر نیست"
 
 
 def install_error_handlers(app: FastAPI) -> None:

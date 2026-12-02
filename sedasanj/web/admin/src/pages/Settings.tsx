@@ -204,7 +204,15 @@ const routeCheckLabels: Record<string, string> = {
   meeting: "صورت‌جلسه",
   decision: "تصمیم‌گیری",
   embedding: "Embedding",
+  diarization: "تشخیص گویندگان",
 };
+
+// The three provider destinations every model-backed capability can run on.
+const PROVIDER_OPTIONS: Array<[PlatformSettings["analysis_provider"], string]> = [
+  ["aiservice", "AISERVICE"],
+  ["ninerouter_direct", "9Router مستقیم"],
+  ["bifrost_direct", "Bifrost مستقیم"],
+];
 
 // Capabilities that support a primary provider plus fallbacks (embedding is excluded:
 // vectors from two models are not comparable).
@@ -411,6 +419,15 @@ export default function Settings() {
     () => models.filter((model) => model.kind === "embedding"),
     [models],
   );
+  // AISERVICE ships the diarization bundle as its own catalogue kind. Older builds reported
+  // it as "llm", so anything whose id names diarization is accepted too.
+  const diarizationModels = useMemo(
+    () =>
+      models.filter(
+        (model) => model.kind === "diarization" || /diariz|speaker/i.test(model.id),
+      ),
+    [models],
+  );
   // Silero-VAD spans can be decoded by sherpa (Shenava) and faster-whisper models only.
   const sileroAsrModels = useMemo(
     () => asrModels.filter((model) => model.architecture !== null && SILERO_ARCHITECTURES.has(model.architecture)),
@@ -518,6 +535,10 @@ export default function Settings() {
           bifrost_assistant_model: settings.bifrost_assistant_model,
           bifrost_decision_model: settings.bifrost_decision_model,
           bifrost_embedding_model: settings.bifrost_embedding_model,
+          diarization_provider: settings.diarization_provider,
+          diarization_model: settings.diarization_model,
+          ninerouter_diarization_model: settings.ninerouter_diarization_model,
+          bifrost_diarization_model: settings.bifrost_diarization_model,
         });
         if (settings.embedding_model.trim()) {
           body.embedding_model = settings.embedding_model;
@@ -826,9 +847,70 @@ export default function Settings() {
         <ModelPriorityList id="call-asr-fallback-models" label="مدل‌های جایگزین تبدیل صدای تماس"
           value={settings.call_asr_fallback_models} models={asrModels} min={0} max={4}
           onChange={(call_asr_fallback_models) => setSettings({ ...settings, call_asr_fallback_models })} />
-        <div><label className="label">مسیر اجرای ASR</label><select className="input" value={settings.asr_ai_provider} onChange={(event) => setSettings({ ...settings, asr_ai_provider: event.target.value as PlatformSettings["asr_ai_provider"] })}><option value="aiservice">AISERVICE</option><option value="ninerouter_direct">9Router مستقیم</option><option value="bifrost_direct">Bifrost مستقیم</option></select></div>
-        {isDirectProvider(settings.asr_ai_provider) ? <><ModelSelect id="direct-asr-model" label="مدل مستقیم ASR" value={directValue(settings.asr_ai_provider, settings.bifrost_asr_model, settings.ninerouter_asr_model, settings.asr_model)} models={directModels(settings.asr_ai_provider, bifrostAsrModels, nineRouterAsrModels, asrModels)} sourceLabel={directLabel(settings.asr_ai_provider)} onChange={(value) => setSettings({ ...settings, ...directPatch(settings.asr_ai_provider, "bifrost_asr_model", "ninerouter_asr_model", "asr_model", value) })} /><div><label className="label">پرامپت مستقیم ASR</label><textarea className="input min-h-32" value={settings.ninerouter_direct_asr_prompt} onChange={(event) => setSettings({ ...settings, ninerouter_direct_asr_prompt: event.target.value })} /></div></> : null}
-        <div className="flex items-center justify-between gap-3"><span className="text-xs text-slate-500" dir="ltr">/v1/audio/transcriptions</span><span className="text-xs text-slate-500">مسیر ثابت AISERVICE؛ با انتخاب «9Router مستقیم» فایل مستقیماً به 9Router می‌رود.</span></div>
+        <div>
+          <label className="label" htmlFor="asr-provider">مسیر اجرای ASR</label>
+          <select id="asr-provider" className="input" value={settings.asr_ai_provider}
+            onChange={(event) => setSettings({ ...settings, asr_ai_provider: event.target.value as PlatformSettings["asr_ai_provider"] })}>
+            {PROVIDER_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </div>
+        <ModelSelect
+          id="asr-model"
+          label={isDirectProvider(settings.asr_ai_provider) ? "مدل تبدیل صوت روی این پروایدر" : "مدل پیاده‌سازی صوت (ASR)"}
+          value={directValue(settings.asr_ai_provider, settings.bifrost_asr_model, settings.ninerouter_asr_model, settings.asr_model)}
+          models={directModels(settings.asr_ai_provider, bifrostAsrModels, nineRouterAsrModels, asrModels)}
+          sourceLabel={directLabel(settings.asr_ai_provider)}
+          onChange={(value) => setSettings({ ...settings, ...directPatch(settings.asr_ai_provider, "bifrost_asr_model", "ninerouter_asr_model", "asr_model", value) })}
+        />
+        {isDirectProvider(settings.asr_ai_provider) ? (
+          <div><label className="label">پرامپت مستقیم ASR</label><textarea className="input min-h-32" value={settings.ninerouter_direct_asr_prompt} onChange={(event) => setSettings({ ...settings, ninerouter_direct_asr_prompt: event.target.value })} /></div>
+        ) : null}
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-xs text-slate-500" dir="ltr">/v1/audio/transcriptions</span>
+          <span className="text-xs text-slate-500">
+            {isDirectProvider(settings.asr_ai_provider)
+              ? `فایل مستقیماً به ${directLabel(settings.asr_ai_provider)} می‌رود.`
+              : "روی سرویس هوش مصنوعی (AISERVICE) اجرا می‌شود."}
+          </span>
+        </div>
+      </section>
+
+      <section className={`${activeTab === "models" ? "" : "hidden"} space-y-4 rounded-2xl border border-slate-200 bg-slate-50 p-4`}>
+        <div>
+          <h2 className="font-bold text-slate-900">تشخیص گویندگان</h2>
+          <p className="mt-1 text-xs leading-6 text-slate-500">
+            تحلیل گویندگان صداسنج و بخش «تحلیل گویندگان» اپ جلسه‌نگار هر دو از این یک تنظیم استفاده می‌کنند؛
+            هر سه مسیر AISERVICE، 9Router مستقیم و Bifrost مستقیم پشتیبانی می‌شود.
+          </p>
+        </div>
+        <div>
+          <label className="label" htmlFor="diarization-provider">مسیر اجرای تشخیص گویندگان</label>
+          <select id="diarization-provider" className="input" value={settings.diarization_provider}
+            onChange={(event) => setSettings({ ...settings, diarization_provider: event.target.value as PlatformSettings["diarization_provider"] })}>
+            {PROVIDER_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </div>
+        <ModelSelect
+          id="diarization-model"
+          label={isDirectProvider(settings.diarization_provider) ? "مدل تشخیص گوینده روی این پروایدر" : "مدل تشخیص گوینده"}
+          value={directValue(settings.diarization_provider, settings.bifrost_diarization_model, settings.ninerouter_diarization_model, settings.diarization_model)}
+          models={directModels(settings.diarization_provider, bifrostLlmModels, nineRouterLlmModels, diarizationModels)}
+          sourceLabel={directLabel(settings.diarization_provider)}
+          onChange={(value) => setSettings({ ...settings, ...directPatch(settings.diarization_provider, "bifrost_diarization_model", "ninerouter_diarization_model", "diarization_model", value) })}
+        />
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-xs text-slate-500" dir="ltr">/v1/audio/diarize</span>
+          <span className="text-xs text-slate-500">
+            {isDirectProvider(settings.diarization_provider)
+              ? `صوت مستقیماً به ${directLabel(settings.diarization_provider)} می‌رود.`
+              : "روی سرویس هوش مصنوعی (AISERVICE) اجرا می‌شود."}
+          </span>
+        </div>
+        {isDirectProvider(settings.diarization_provider) && !directValue(settings.diarization_provider, settings.bifrost_diarization_model, settings.ninerouter_diarization_model, settings.diarization_model).trim() ? (
+          <p className="text-xs font-medium text-rose-700">
+            تا زمانی که مدل این مسیر انتخاب نشود، درخواست تشخیص گوینده با خطا متوقف می‌شود.
+          </p>
+        ) : null}
       </section>
 
       <div className={activeTab === "connection" ? "" : "hidden"}>
@@ -1023,8 +1105,7 @@ export default function Settings() {
             <div><h3 className="font-bold text-slate-900">تفکیک نوبت‌ها</h3><p className="mt-1 text-xs leading-6 text-slate-500">برای مدل‌های بدون زمان‌بندی از VAD و برای صوت تک‌کاناله از تفکیک دو گوینده استفاده می‌شود.</p></div>
             <ToggleSwitch checked={settings.mono_diarization_enabled} onChange={(mono_diarization_enabled) => setSettings({ ...settings, mono_diarization_enabled })} label="تفکیک mono" />
           </div>
-          <div className="mt-4 grid gap-4 md:grid-cols-4">
-            <div><label className="label">مدل تفکیک گوینده</label><input className="input" dir="ltr" value={settings.diarization_model} onChange={(event) => setSettings({ ...settings, diarization_model: event.target.value })} /></div>
+          <div className="mt-4 grid gap-4 md:grid-cols-3">
             <div><label className="label">حداقل نوبت (ثانیه)</label><input className="input" type="number" min="0.1" max="3" step="0.1" value={settings.turn_min_seconds} onChange={(event) => setSettings({ ...settings, turn_min_seconds: Number(event.target.value) })} /></div>
             <div><label className="label">حاشیه نوبت (ثانیه)</label><input className="input" type="number" min="0" max="1" step="0.05" value={settings.turn_padding_seconds} onChange={(event) => setSettings({ ...settings, turn_padding_seconds: Number(event.target.value) })} /></div>
             <div><label className="label">فاصله ادغام (میلی‌ثانیه)</label><input className="input" type="number" min="0" max="5000" step="100" value={settings.turn_merge_gap_ms} onChange={(event) => setSettings({ ...settings, turn_merge_gap_ms: Number(event.target.value) })} /></div>
@@ -1226,17 +1307,6 @@ export default function Settings() {
           );
         })}
       </section>
-
-      <div className={activeTab === "models" ? "" : "hidden"}>
-        <label className="label">مسیر تحلیل مکالمات</label><select className="input mb-2" value={settings.analysis_provider} onChange={(event) => setSettings({ ...settings, analysis_provider: event.target.value as PlatformSettings["analysis_provider"] })}><option value="aiservice">AISERVICE</option><option value="ninerouter_direct">9Router مستقیم</option><option value="bifrost_direct">Bifrost مستقیم</option></select>
-        <ModelSelect
-          id="asr-model"
-          label="مدل پیاده‌سازی صوت (ASR)"
-          value={settings.asr_model}
-          models={asrModels}
-          onChange={(asr_model) => setSettings({ ...settings, asr_model })}
-        />
-      </div>
 
       <div className={activeTab === "models" ? "" : "hidden"}>
         <ModelSelect

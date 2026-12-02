@@ -346,9 +346,7 @@ class GatewayClient:
         response = await self._request("POST", "/v1/chat/completions", kind="llm", json=body)
         payload = response_json(response)
         if not isinstance(payload, dict):
-            raise ProviderError(
-                f"{self._flavor.provider}_response", "پاسخ سرویس JSON معتبر نیست."
-            )
+            raise ProviderError(f"{self._flavor.provider}_response", "پاسخ سرویس JSON معتبر نیست.")
         chat_message(payload)
         await record_usage(
             payload.get("usage"),
@@ -416,6 +414,40 @@ class GatewayClient:
             feature="asr",
             audio_seconds=float(duration) if isinstance(duration, int | float) else None,
         )
+        return payload
+
+    async def diarize(
+        self,
+        path: Path,
+        *,
+        model: str,
+        num_speakers: int | None = None,
+    ) -> dict[str, Any]:
+        """Submit one WAV to the gateway's diarization contract and return its task.
+
+        Both gateways forward the request to an OpenAI-compatible provider, so the shape is
+        ``POST /v1/audio/diarize`` with ``model`` and an optional ``num_speakers`` hint. The
+        answer is normalized to the same ``{task_id|status, status_url|result_url, segments}``
+        contract that ``aiservice`` uses, so the platform proxy stays provider-agnostic.
+        """
+        self.check_model(model)
+        form: dict[str, str] = {"model": model}
+        if num_speakers is not None:
+            form["num_speakers"] = str(num_speakers)
+        response = await self._request(
+            "POST",
+            "/v1/audio/diarize",
+            kind="diarize",
+            files={"file": (path.name, path.read_bytes(), "audio/wav")},
+            data=form,
+        )
+        payload = _json_or_text(response)
+        inspect_payload(payload, kind="diarize")
+        if not isinstance(payload, dict):
+            raise ProviderError(
+                f"{self._flavor.provider}_response",
+                f"پاسخ تشخیص گویندهٔ {self._flavor.label} نامعتبر است.",
+            )
         return payload
 
 

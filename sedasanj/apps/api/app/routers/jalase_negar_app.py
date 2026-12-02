@@ -485,10 +485,11 @@ async def diarize_my_meeting(
     principal: MeetingsKeyDep,
     num_speakers: Annotated[int | None, Query(ge=1, le=10)] = None,
 ) -> dict[str, object]:
-    """Send a personal meeting's audio to the free server-side diarizer (aiservice)."""
+    """Send a personal meeting's audio to the configured server-side diarizer."""
     tenant_id, user_id = await _personal(principal)
     async with session_scope(tenant_id) as session:
         await _owned_meeting(session, tenant_id, user_id, meeting_id)
+    runtime = await diarization_proxy.resolve_runtime()
 
     async with assembled_meeting_audio_file(tenant_id, meeting_id) as (path, filename):
         return await diarization_proxy.post_audio(
@@ -497,6 +498,7 @@ async def diarize_my_meeting(
             filename=filename,
             num_speakers=num_speakers,
             status_prefix=_diarization_status_prefix(meeting_id),
+            runtime=runtime,
         )
 
 
@@ -511,6 +513,7 @@ async def diarize_my_meeting_audio(
     tenant_id, user_id = await _personal(principal)
     async with session_scope(tenant_id) as session:
         await _owned_meeting(session, tenant_id, user_id, meeting_id)
+    runtime = await diarization_proxy.resolve_runtime()
 
     async with diarization_proxy.spooled_upload(file, prefix=f"diarize-{meeting_id}-") as path:
         return await diarization_proxy.post_audio(
@@ -519,6 +522,7 @@ async def diarize_my_meeting_audio(
             filename=diarization_upload_name(meeting_id),
             num_speakers=num_speakers,
             status_prefix=_diarization_status_prefix(meeting_id),
+            runtime=runtime,
         )
 
 
@@ -532,10 +536,12 @@ async def diarize_my_meeting_task(
     tenant_id, user_id = await _personal(principal)
     async with session_scope(tenant_id) as session:
         await _owned_meeting(session, tenant_id, user_id, meeting_id)
+    runtime = await diarization_proxy.resolve_runtime()
     return await diarization_proxy.task_payload(
         meeting_id=meeting_id,
         task_id=task_id,
         status_prefix=_diarization_status_prefix(meeting_id),
+        runtime=runtime,
     )
 
 
