@@ -875,24 +875,31 @@
 /* The segment's speaker, `primary` and bold, the way `TranscriptEditor`
    names each paragraph. */
 .ph-text-speaker { font-weight: 700; color: var(--site-primary); }
-/* The editor status row (words · sections, position / total, save state),
-   then AudioWaveformPlayer: a 38dp play square, 84 peak bars and the menu. */
-.ph-statusrow { display: flex; align-items: center; gap: calc(var(--dp) * 6); padding: calc(var(--dp) * 4) calc(var(--dp) * 16) calc(var(--dp) * 8); font-size: calc(var(--dp) * 12); line-height: 1.7; color: var(--site-muted); }
-.ph-statusrow > span:first-child { flex: 1; }
-.ph-statusrow > span:nth-child(2) { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.ph-saved { display: inline-flex; flex: 1; align-items: center; justify-content: flex-end; gap: calc(var(--dp) * 4); }
+/* `AudioWaveformPlayer` as the app stacks it: the editor's status row, then
+   the wave (56dp), an 8dp gap, and the 44dp control row — play, position /
+   total, mute, speed, share. The row is RTL like the app; the wave paint is
+   LTR because its bars fill from the left. */
+.ph-statusrow { display: flex; align-items: center; gap: calc(var(--dp) * 8); padding: calc(var(--dp) * 4) calc(var(--dp) * 16) calc(var(--dp) * 8); font-size: calc(var(--dp) * 12); line-height: 1.7; color: var(--site-muted); }
+.ph-words { flex: 1; white-space: nowrap; }
+.ph-times { flex: none; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ph-saved { display: inline-flex; flex: none; align-items: center; gap: calc(var(--dp) * 4); white-space: nowrap; }
 .ph-saved svg { width: calc(var(--dp) * 14); height: calc(var(--dp) * 14); }
-.ph-player { flex: none; padding: calc(var(--dp) * 4) calc(var(--dp) * 16) 0; border-top: 1px solid var(--site-border); background: var(--site-canvas); }
-.ph-player-row { display: flex; align-items: center; gap: calc(var(--dp) * 8); height: calc(var(--dp) * 46); }
+/* AudioWaveformPlayer: 8 dp above and below a 38 dp row, 16 dp at each end,
+   on the canvas with a top rule. */
+.ph-player { display: flex; flex: none; align-items: center; gap: calc(var(--dp) * 8); padding: calc(var(--dp) * 8) calc(var(--dp) * 16); border-top: 1px solid var(--site-border); background: var(--site-canvas); }
+/* The waveform painter: 84 slots across the width, each bar (slot − 2dp)
+   clamped to 1..4dp, (peak × (38 − 6)) dp tall but never under 3dp, centred on
+   the row's midline over a faint accent line, with a 2dp primary cursor. */
+.ph-wave { position: relative; display: flex; flex: 1; min-width: 0; align-items: center; gap: calc(var(--dp) * 2); height: calc(var(--dp) * 38); direction: ltr; }
+.ph-wave::before { content: ""; position: absolute; inset-inline: 0; top: 50%; height: 1px; background: rgb(var(--color-accent-rgb) / .28); }
+.ph-wave i { position: relative; display: block; flex: 1; min-width: calc(var(--dp) * 1); max-width: calc(var(--dp) * 4); height: calc(var(--dp) * 32 * var(--peak)); min-height: calc(var(--dp) * 3); background: rgb(var(--color-accent-rgb) / .5); }
+.ph-wave-cursor { position: absolute; inset-block: calc(var(--dp) * 2); inset-inline-start: 0; width: calc(var(--dp) * 2); background: var(--site-primary); }
+/* `IconButton.filled`: a square 38dp primary button with no radius. */
 .ph-play { display: grid; place-items: center; flex: none; width: calc(var(--dp) * 38); height: calc(var(--dp) * 38); background: var(--site-primary); color: var(--site-canvas); }
 .ph-play svg { width: calc(var(--dp) * 21); height: calc(var(--dp) * 21); }
-/* The bars: each slot is (width − 2) clamped to 4dp, the peak scaled inside
-   the 38dp height, played bars in `primary` and the rest in accent at 50%. */
-.ph-wave { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: calc(var(--dp) * .4); height: calc(var(--dp) * 38); background: linear-gradient(to bottom, transparent calc(50% - .5px), rgb(var(--color-accent-rgb) / .28) calc(50% - .5px), rgb(var(--color-accent-rgb) / .28) calc(50% + .5px), transparent calc(50% + .5px)); }
-.ph-wave i { display: block; flex: 1; max-width: calc(var(--dp) * 3); min-height: calc(var(--dp) * 3); background: rgb(var(--color-accent-rgb) / .5); }
-.ph-wave i:nth-child(-n+4) { background: var(--site-primary); }
-.ph-more { display: grid; place-items: center; flex: none; width: calc(var(--dp) * 40); height: calc(var(--dp) * 38); color: var(--site-muted); }
-.ph-more svg { width: calc(var(--dp) * 20); height: calc(var(--dp) * 20); }
+/* The ⋮ menu: a 40 × 38 box with a 20dp neutral glyph. */
+.ph-menu { display: grid; place-items: center; flex: none; width: calc(var(--dp) * 40); height: calc(var(--dp) * 38); color: var(--site-muted); }
+.ph-menu svg { width: calc(var(--dp) * 20); height: calc(var(--dp) * 20); }
 
 /* ── The other shell tabs ────────────────────────────────────────────────
    «افراد و صدا», «تنظیمات» and «حساب من» follow the app's own list rhythm:

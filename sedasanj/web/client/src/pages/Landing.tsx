@@ -746,14 +746,22 @@ function PhDetail({ tab, onTab, onBack }: { tab: PhDetailTab; onTab: (tab: PhDet
         </div>
       </div>}
     </div>
-    {tab === "notes" && <div className="ph-player">
-      <div className="ph-statusrow"><span>۱۴۲ کلمه · ۸ بخش</span><span dir="ltr">{faDigits("00:00")} / {faDigits("48:12")}</span><span className="ph-saved"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12 4 4L19 6"/></svg>ذخیره شد</span></div>
-      <div className="ph-player-row">
-        <span className="ph-play"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l12-7.5-12-7.5Z"/></svg></span>
-        <span className="ph-wave" aria-hidden="true">{PH_WAVE.map((peak, i) => <i key={i} style={{ height: `${(peak * 100).toFixed(1)}%`, "--i": i } as CSSProperties}/>)}</span>
-        <span className="ph-more"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg></span>
+    {tab === "notes" && <>
+      {/* `_transcriptStatus` in the app: the editor hands the detail screen the
+          word/line count, the player's own position / total (LTR, tabular) and
+          the save state, and it floats just above the player. */}
+      <div className="ph-statusrow"><span className="ph-words">۱۴۲ کلمه · ۸ بخش</span><span className="ph-times" dir="ltr">{faDigits("00:00")} / {faDigits("48:12")}</span><span className="ph-saved"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12 4 4L19 6"/></svg>ذخیره شد</span></div>
+      {/* AudioWaveformPlayer (`audio_waveform_player.dart`): one 38 dp row —
+          the filled play button, the tappable wave, then the ⋮ menu that holds
+          the speed and the share item. The waveform painter centres bars of
+          `(slot - 2).clamp(1, 4)` on the row's midline, `(peak * (h - 6))`
+          tall, over a faint accent line, with a primary cursor at the head. */}
+      <div className="ph-player">
+        <span className="ph-play" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l12-7.5-12-7.5Z"/></svg></span>
+        <div className="ph-wave" aria-hidden="true">{PH_WAVE.map((peak, i) => <i key={i} style={{ "--peak": peak } as CSSProperties}/>)}<span className="ph-wave-cursor"/></div>
+        <span className="ph-menu" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg></span>
       </div>
-    </div>}
+    </>}
   </div>;
 }
 
