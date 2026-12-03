@@ -144,6 +144,24 @@ export async function request<T>(
   return (await response.json()) as T;
 }
 
+/** Download a binary/text attachment with the same auth and refresh flow as `request`. */
+export async function requestBlob(
+  path: string,
+  options: { retry?: boolean; signal?: AbortSignal } = {},
+): Promise<{ blob: Blob; filename: string | null }> {
+  const headers: Record<string, string> = { ...TRANSPORT_HEADERS };
+  const access = tokens.access();
+  if (access) headers.Authorization = `Bearer ${access}`;
+  const response = await fetch(path, { headers, signal: options.signal });
+  if (response.status === 401 && options.retry !== false && (await refreshSession())) {
+    return requestBlob(path, { retry: false, signal: options.signal });
+  }
+  if (!response.ok) throw await parseError(response);
+  const disposition = response.headers.get("content-disposition") ?? "";
+  const match = /filename="?([^";]+)"?/.exec(disposition);
+  return { blob: await response.blob(), filename: match?.[1] ?? null };
+}
+
 export const fmt = {
   digits: toPersianDigits,
   latinDigits: toLatinDigits,

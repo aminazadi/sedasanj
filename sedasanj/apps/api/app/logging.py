@@ -13,6 +13,25 @@ tenant_id_var: contextvars.ContextVar[str | None] = contextvars.ContextVar(
 call_id_var: contextvars.ContextVar[str | None] = contextvars.ContextVar("call_id", default=None)
 
 
+class _SkipSelfAccessFilter(logging.Filter):
+    """Keep the log console's own polling out of the API access log.
+
+    Without this, every refresh of `/logs` writes another `GET /v1/admin/logs/query` line, which
+    then appears in the console itself and hides the traffic the operator is trying to inspect.
+    """
+
+    _PATHS = ("/v1/admin/logs",)
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if record.name != "uvicorn.access":
+            return True
+        try:
+            message = record.getMessage()
+        except Exception:  # noqa: BLE001 - a malformed record must not break logging
+            return True
+        return not any(path in message for path in self._PATHS)
+
+
 class JsonFormatter(logging.Formatter):
     def __init__(self, service: str) -> None:
         super().__init__()
@@ -39,6 +58,7 @@ class JsonFormatter(logging.Formatter):
 def configure_logging(service: str, level: str = "INFO") -> None:
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(JsonFormatter(service))
+    handler.addFilter(_SkipSelfAccessFilter())
     root = logging.getLogger()
     root.handlers = [handler]
     root.setLevel(level.upper())

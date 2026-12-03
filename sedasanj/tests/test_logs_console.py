@@ -8,6 +8,7 @@ running deployment, not here.
 from __future__ import annotations
 
 import importlib.util
+import logging
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import ModuleType
@@ -16,6 +17,7 @@ import pytest
 
 from app.config import Settings
 from app.errors import ERROR_STATUS, ApiError
+from app.logging import _SkipSelfAccessFilter
 from app.routers import admin_logs
 from app.services import logs_console
 from app.services.logs_console import LogsUnavailable
@@ -195,4 +197,97 @@ def test_every_console_code_has_a_help_row(migration: ModuleType) -> None:
 
 def test_console_routes_are_mounted_under_admin() -> None:
     paths = {route.path for route in admin_logs.router.routes}
-    assert paths == {"/v1/admin/logs/meta", "/v1/admin/logs/query", "/v1/admin/logs/diagnostics"}
+    assert paths == {
+        "/v1/admin/logs/meta",
+        "/v1/admin/logs/query",
+        "/v1/admin/logs/export",
+        "/v1/admin/logs/diagnostics",
+    }
+
+
+def test_console_access_lines_are_skipped_by_the_logger() -> None:
+    skip = _SkipSelfAccessFilter()
+
+    def access(message: str, name: str = "uvicorn.access") -> logging.LogRecord:
+        return logging.LogRecord(
+            name=name,
+            level=logging.INFO,
+            pathname=__file__,
+            lineno=1,
+            msg=message,
+            args=(),
+            exc_info=None,
+        )
+
+    assert not skip.filter(access("GET /v1/admin/logs/query?source=platform HTTP/1.1"))
+    assert not skip.filter(access("GET /v1/admin/logs/export HTTP/1.1"))
+    assert skip.filter(access("GET /v1/admin/users HTTP/1.1"))
+    # An application log line that merely names the path is still useful and must be kept.
+    assert skip.filter(access("console route failed", name="app.routers.admin_logs"))
+
+
+def test_normalize_streams_drops_the_console_own_requests() -> None:
+    payload = {
+        "data": {
+            "result": [
+                {
+                    "stream": {"container": "cbi-api-1", "service": "api", "level": "info"},
+                    "values": [
+                        [
+                            "1700000000000000000",
+                            '{"level":"info","message":"GET /v1/admin/logs/query"}',
+                        ],
+                        [
+                            "1700000000000000001",
+                            '{"level":"info","message":"GET /v1/admin/users"}',
+                        ],
+                    ],
+                }
+            ]
+        }
+    }
+    items = logs_console.normalize_streams(payload)
+    assert [item["message"] for item in items] == ["GET /v1/admin/users"]
+
+
+def test_item_to_text_has_a_full_timestamp_and_level() -> None:
+    item = logs_console.normalize_line(
+        timestamp_ns=1_700_000_000_000_000_000,
+        line='{"level":"error","service":"worker","message":"boom","call_id":"c1"}',
+        container="cbi-worker-llm-1",
+    )
+    text = logs_console.item_to_text(item)
+    assert text.startswith("2023-11-14T")
+    assert "ERROR" in text
+    assert "cbi-worker-llm-1/worker" in text
+    assert "call_id=c1" in text
+
+
+@pytest.mark.asyncio
+async def test_export_text_has_a_header_and_a_dated_filename(
+    monkeypatch: pytest.MonkeyPatch, settings: Settings
+) -> None:
+    item = logs_console.normalize_line(
+        timestamp_ns=1_700_000_000_000_000_000,
+        line='{"level":"info","message":"exported line"}',
+        container="cbi-api-1",
+    )
+
+    async def fake_query(*_args: object, **_kwargs: object) -> dict:
+        return {"items": [item], "truncated": False}
+
+    monkeypatch.setattr(logs_console, "query_loki", fake_query)
+    now = datetime.now(UTC)
+    result = await logs_console.export_logs(
+        None,  # type: ignore[arg-type]
+        settings,
+        source="platform",
+        start=now - timedelta(minutes=15),
+        end=now,
+    )
+    assert result["filename"].startswith("sedasanj-logs-")
+    assert result["filename"].endswith(".txt")
+    assert "# generated_at:" in result["text"]
+    assert "# window_start:" in result["text"]
+    assert "exported line" in result["text"]
+    assert result["count"] == 1

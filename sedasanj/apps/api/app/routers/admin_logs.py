@@ -141,6 +141,45 @@ async def logs_query(
         _raise(exc)
 
 
+@router.get("/export")
+async def logs_export(
+    staff: SuperAdminDep,
+    session: StaffSession,
+    source: Annotated[LogSource, Query()] = "platform",
+    container: Annotated[list[str] | None, Query()] = None,
+    level: Annotated[list[str] | None, Query()] = None,
+    q: Annotated[str | None, Query(max_length=500)] = None,
+    minutes: Annotated[int, Query(ge=1, le=1440)] = 15,
+    start: Annotated[str | None, Query()] = None,
+    end: Annotated[str | None, Query()] = None,
+) -> Response:
+    """Download a complete, timestamped `.txt` export of the selected window."""
+
+    settings = get_settings()
+    try:
+        start_at, end_at = _window(settings, minutes=minutes, start=start, end=end)
+        payload = await logs_console.export_logs(
+            session,
+            settings,
+            source=source,
+            containers=container or (),
+            levels=level or (),
+            search=q,
+            start=start_at,
+            end=end_at,
+        )
+    except LogsUnavailable as exc:
+        _raise(exc)
+    return Response(
+        content=payload["text"],
+        media_type="text/plain; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="{payload["filename"]}"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
 @router.get("/diagnostics")
 async def logs_diagnostics(
     response: Response,

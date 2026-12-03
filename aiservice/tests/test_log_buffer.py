@@ -1,8 +1,8 @@
 import logging
 import unittest
 
+from asr_service.api.routers.logs import _levels, export_logs, list_logs
 from asr_service.infrastructure.log_buffer import RingBufferHandler, record_to_item
-from asr_service.api.routers.logs import _levels, list_logs
 
 
 def _record(
@@ -63,6 +63,15 @@ class RingBufferTests(unittest.TestCase):
         self.assertEqual(buffer.retained, 0)
         self.assertEqual(buffer.meta()["total_seen"], 1)
 
+    def test_skips_the_console_own_access_lines(self) -> None:
+        buffer = RingBufferHandler(capacity=10)
+        buffer.emit(_record('GET /api/logs?limit=500 HTTP/1.1', name="uvicorn.access"))
+        buffer.emit(_record("GET /admin/logs HTTP/1.1", name="uvicorn.access"))
+        self.assertEqual(buffer.retained, 0)
+        # A normal application record that happens to mention the path is still kept.
+        buffer.emit(_record("reading /api/logs failed"))
+        self.assertEqual(buffer.retained, 1)
+
 
 class LogsEndpointTests(unittest.TestCase):
     def test_parses_level_lists(self) -> None:
@@ -80,6 +89,20 @@ class LogsEndpointTests(unittest.TestCase):
         self.assertEqual(payload["count"], 1)
         self.assertEqual(payload["items"][0]["message"], "endpoint smoke")
         self.assertIn("capacity", payload["meta"])
+
+    def test_export_returns_a_dated_text_attachment(self) -> None:
+        from asr_service.infrastructure import log_buffer
+
+        buffer = log_buffer.handler()
+        buffer.clear()
+        buffer.emit(_record("export smoke"))
+        response = export_logs(level=None, q="export", limit=50)
+        body = bytes(response.body).decode("utf-8")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("text/plain", response.headers["content-type"])
+        self.assertIn(".txt", response.headers["content-disposition"])
+        self.assertIn("# generated_at:", body)
+        self.assertIn("export smoke", body)
 
 
 if __name__ == "__main__":

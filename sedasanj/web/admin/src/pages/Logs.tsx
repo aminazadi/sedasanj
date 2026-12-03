@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { fmt, request } from "../api";
+import { fmt, request, requestBlob } from "../api";
 import { ErrorBox } from "../components/Widgets";
 
 type LogItem = {
@@ -73,12 +73,12 @@ const LEVEL_LABELS: Record<string, string> = {
   error: "خطا",
   fatal: "بحرانی",
 };
-const LEVEL_STYLES: Record<string, string> = {
-  debug: "bg-slate-100 text-slate-600",
-  info: "bg-sky-100 text-sky-700",
-  warn: "bg-amber-100 text-amber-800",
-  error: "bg-rose-100 text-rose-700",
-  fatal: "bg-rose-700 text-white",
+const LEVEL_TEXT: Record<string, string> = {
+  debug: "text-slate-500",
+  info: "text-sky-400",
+  warn: "text-amber-300",
+  error: "text-rose-400",
+  fatal: "rounded bg-rose-600 px-1 text-white",
 };
 const SOURCE_LABELS: Record<string, string> = {
   platform: "کانتینرهای صداسنج (Loki)",
@@ -100,15 +100,47 @@ function levelOf(item: LogItem): string {
   return item.level || "info";
 }
 
+/** A shell-friendly local timestamp with milliseconds and Latin digits. */
+function shellTime(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  const pad = (part: number, width = 2) => String(part).padStart(width, "0");
+  return (
+    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ` +
+    `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.` +
+    `${pad(date.getMilliseconds(), 3)}`
+  );
+}
+
 function toText(items: LogItem[]): string {
   return items
     .map((item) => {
-      const fields = Object.entries(item.fields ?? {});
-      const suffix = fields.length ? ` | ${fields.map(([key, value]) => `${key}=${value}`).join(" ")}` : "";
-      const exception = item.fields?.exception ? `\n${item.fields.exception}` : "";
-      return `${item.ts} [${levelOf(item).toUpperCase()}] ${item.container}/${item.service}: ${item.message}${suffix}${exception}`;
+      const fields = Object.entries(item.fields ?? {}).filter(([key]) => key !== "exception");
+      const extra = fields.length ? `\n    ${fields.map(([key, value]) => `${key}=${value}`).join("  ")}` : "";
+      const exception = item.fields?.exception
+        ? `\n${String(item.fields.exception).split("\n").map((line) => `    ${line}`).join("\n")}`
+        : "";
+      return `${shellTime(item.ts)}  ${levelOf(item).toUpperCase().padEnd(5)}  ${item.container}/${item.service}  ${item.message}${extra}${exception}`;
     })
-    .join("\n");
+    .join("\n\n");
+}
+
+const CONTAINER_COLORS = [
+  "text-emerald-300",
+  "text-violet-300",
+  "text-cyan-300",
+  "text-orange-300",
+  "text-pink-300",
+  "text-lime-300",
+  "text-teal-300",
+];
+
+function containerColor(name: string): string {
+  let hash = 0;
+  for (let index = 0; index < name.length; index += 1) {
+    hash = (hash * 31 + name.charCodeAt(index)) | 0;
+  }
+  return CONTAINER_COLORS[Math.abs(hash) % CONTAINER_COLORS.length];
 }
 
 function copyText(text: string, label: string, onDone: (message: string) => void) {
@@ -157,16 +189,18 @@ export default function Logs() {
   const [lastPayload, setLastPayload] = useState<LogPayload | null>(null);
   const [diagnostics, setDiagnostics] = useState<Diagnostics | null>(null);
   const [diagnosing, setDiagnosing] = useState(false);
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [exporting, setExporting] = useState(false);
   const [refreshToken, setRefreshToken] = useState(0);
   const seen = useRef<Set<string>>(new Set());
+  const termRef = useRef<HTMLDivElement | null>(null);
+  const stickToBottom = useRef(true);
 
   useEffect(() => {
     // A different source or container is a different log stream; do not mix old lines into it.
     seen.current = new Set();
     setRecords([]);
     setLastPayload(null);
-    setExpanded(new Set());
+    stickToBottom.current = true;
   }, [container, source]);
 
   useEffect(() => {
@@ -269,6 +303,18 @@ export default function Logs() {
 
   const rendered = visible.slice(-MAX_RENDERED_LINES);
 
+  useEffect(() => {
+    const node = termRef.current;
+    if (!node || paused || !stickToBottom.current) return;
+    node.scrollTop = node.scrollHeight;
+  }, [paused, rendered.length]);
+
+  const onTerminalScroll = () => {
+    const node = termRef.current;
+    if (!node) return;
+    stickToBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80;
+  };
+
   const counts = useMemo(() => {
     const output: Record<string, number> = { debug: 0, info: 0, warn: 0, error: 0, fatal: 0 };
     for (const item of records) output[levelOf(item)] = (output[levelOf(item)] ?? 0) + 1;
@@ -280,19 +326,44 @@ export default function Logs() {
     seen.current = new Set();
     setRecords([]);
     setLastPayload(null);
-    setExpanded(new Set());
     setNotice("بافر مرورگر پاک شد.");
   };
 
-  const download = () => {
-    const blob = new Blob([toText(visible)], { type: "text/plain;charset=utf-8" });
+  const saveBlob = (blob: Blob, filename: string) => {
     const link = document.createElement("a");
     link.href = URL.createObjectURL(blob);
-    link.download = `sedasanj-logs-${new Date().toISOString().replace(/[:.]/g, "-")}.log`;
+    link.download = filename;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
     window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  };
+
+  const download = () => {
+    saveBlob(
+      new Blob([toText(visible)], { type: "text/plain;charset=utf-8" }),
+      `sedasanj-logs-${new Date().toISOString().replace(/[:.]/g, "-")}.txt`,
+    );
+  };
+
+  const exportFull = async () => {
+    const params = new URLSearchParams({ source, minutes: String(minutes) });
+    if (container) params.set("container", container);
+    if (debouncedQuery) params.set("q", debouncedQuery);
+    for (const level of levelsKey ? levelsKey.split(",") : []) params.append("level", level);
+    setExporting(true);
+    try {
+      const { blob, filename } = await requestBlob(`/v1/admin/logs/export?${params.toString()}`);
+      saveBlob(
+        blob,
+        filename ?? `sedasanj-logs-${new Date().toISOString().replace(/[:.]/g, "-")}.txt`,
+      );
+      setNotice("فایل خروجی کامل ساخته شد.");
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setExporting(false);
+    }
   };
 
   const runDiagnostics = async () => {
@@ -315,15 +386,6 @@ export default function Logs() {
       const next = new Set(current);
       if (next.has(level)) next.delete(level);
       else next.add(level);
-      return next;
-    });
-  };
-
-  const toggleRow = (key: string) => {
-    setExpanded((current) => {
-      const next = new Set(current);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
       return next;
     });
   };
@@ -433,7 +495,10 @@ export default function Logs() {
         <div className="flex flex-wrap gap-2">
           <button type="button" className="btn min-h-[38px]" onClick={() => copyText(toText(records), "همه خطوط", setNotice)}>کپی همه</button>
           <button type="button" className="btn min-h-[38px]" onClick={() => copyText(toText(visible), "خطوط نمایش‌داده‌شده", setNotice)}>کپی نمایش</button>
-          <button type="button" className="btn min-h-[38px]" onClick={download}>دانلود <span dir="ltr">.log</span></button>
+          <button type="button" className="btn min-h-[38px]" onClick={download}>دانلود نمایش <span dir="ltr">(.txt)</span></button>
+          <button type="button" className="btn min-h-[38px]" disabled={exporting} onClick={() => void exportFull()}>
+            {exporting ? "در حال ساخت فایل…" : "خروجی کامل (.txt)"}
+          </button>
           <button type="button" className="btn min-h-[38px]" onClick={clearBrowser}>پاک‌کردن مرورگر</button>
           {meta?.aiservice.console_url ? (
             <a className="btn min-h-[38px]" href={meta.aiservice.console_url} target="_blank" rel="noreferrer">صفحه لاگ سرویس هوش مصنوعی</a>
@@ -503,44 +568,74 @@ export default function Logs() {
         </div>
       ) : null}
 
-      <div className="card overflow-hidden p-0">
-        <div className="max-h-[calc(100vh-330px)] min-h-[280px] overflow-auto">
+      <div className="overflow-hidden rounded-xl border border-slate-800 bg-[#0b1120] shadow-sm">
+        <div className="flex flex-wrap items-center gap-3 border-b border-white/10 bg-[#111827] px-3 py-2 text-[11px] text-slate-400">
+          <span className="flex items-center gap-1.5" aria-hidden>
+            <i className="h-2.5 w-2.5 rounded-full bg-rose-400/80" />
+            <i className="h-2.5 w-2.5 rounded-full bg-amber-300/80" />
+            <i className="h-2.5 w-2.5 rounded-full bg-emerald-400/80" />
+          </span>
+          <span dir="ltr" className="truncate font-mono text-slate-300">
+            tail -f {container || SOURCE_LABELS[source] || source}
+          </span>
+          <span className="ms-auto flex items-center gap-3">
+            <span>{fmt.int(visible.length)} خط</span>
+            <span className={paused ? "text-amber-300" : "text-emerald-400"}>
+              {paused ? "متوقف" : loading ? "در حال دریافت…" : "زنده"}
+            </span>
+          </span>
+        </div>
+        <div
+          ref={termRef}
+          onScroll={onTerminalScroll}
+          dir="ltr"
+          className="max-h-[calc(100vh-330px)] min-h-[300px] overflow-auto py-1 font-mono text-[11.5px] leading-5"
+        >
           {rendered.length === 0 ? (
-            <p className="p-8 text-center text-sm text-slate-500">خطی با این فیلترها دریافت نشده است.</p>
+            <div className="px-4 py-8 text-slate-500">
+              <span className="text-emerald-400">$</span> tail -f {container || "all containers"} — خطی با این فیلترها دریافت نشد.
+            </div>
           ) : (
-            <table className="table text-xs">
-              <thead className="sticky top-0 bg-white">
-                <tr><th>زمان</th><th>سطح</th><th>کانتینر / سرویس</th><th>پیام</th></tr>
-              </thead>
-              <tbody>
-                {rendered.map((item) => {
-                  const key = recordKey(item);
-                  const open = expanded.has(key);
-                  const extra = [item.fields?.exception, Object.entries(item.fields ?? {}).filter(([name]) => name !== "exception").map(([name, value]) => `${name}=${value}`).join("  ")].filter(Boolean).join("\n\n");
-                  return (
-                    <tr key={key} className={open ? "bg-slate-50" : undefined}>
-                      <td className="whitespace-nowrap text-[11px] text-slate-500"><span dir="ltr">{fmt.dateTime(item.ts)}</span></td>
-                      <td><span className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${LEVEL_STYLES[levelOf(item)] ?? LEVEL_STYLES.info}`}>{levelOf(item)}</span></td>
-                      <td className="max-w-[14rem] truncate font-mono text-[11px]" dir="ltr" title={`${item.container}/${item.service}`}>{item.container}/{item.service}</td>
-                      <td className="max-w-0">
-                        <button type="button" className={`block w-full whitespace-pre-wrap text-left font-mono text-[11px] ${extra ? "cursor-pointer" : "cursor-default"}`} dir="ltr" onClick={extra ? () => toggleRow(key) : undefined}>
-                          {item.message}
-                        </button>
-                        {open && extra ? (
-                          <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded bg-slate-100 p-2 text-[11px]" dir="ltr">{extra}</pre>
-                        ) : null}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+            rendered.map((item) => {
+              const key = recordKey(item);
+              const level = levelOf(item);
+              const fields = Object.entries(item.fields ?? {}).filter(([name]) => name !== "exception");
+              const exception = item.fields?.exception;
+              return (
+                <div key={key} className="px-3 py-[2px] hover:bg-white/5">
+                  <div className="flex items-start gap-2 whitespace-pre-wrap break-words">
+                    <span className="shrink-0 text-slate-500">{shellTime(item.ts)}</span>
+                    <span className={`w-12 shrink-0 font-bold ${LEVEL_TEXT[level] ?? LEVEL_TEXT.info}`}>
+                      {level.toUpperCase()}
+                    </span>
+                    <span
+                      className={`max-w-[15rem] shrink-0 truncate ${containerColor(item.container)}`}
+                      title={`${item.container}/${item.service}`}
+                    >
+                      {item.container || "-"}
+                    </span>
+                    <span className="min-w-0 text-slate-200">{item.message}</span>
+                  </div>
+                  {fields.length ? (
+                    <div className="whitespace-pre-wrap break-words pl-24 text-slate-500">
+                      {fields.map(([name, value]) => `${name}=${value}`).join("  ")}
+                    </div>
+                  ) : null}
+                  {exception ? (
+                    <pre className="m-0 whitespace-pre-wrap break-words border-l-2 border-rose-900/70 pl-4 text-rose-300/80">
+                      {String(exception)}
+                    </pre>
+                  ) : null}
+                </div>
+              );
+            })
           )}
         </div>
       </div>
       <p className="text-xs text-slate-500">
         فقط {fmt.int(MAX_RENDERED_LINES)} خط آخر رندر می‌شود و حداکثر {fmt.int(MAX_BROWSER_LINES)} خط در حافظه مرورگر می‌ماند؛
-        خطوط قدیمی‌تر خودکار حذف می‌شوند. پاک‌کردن مرورگر فقط بافر همین تب را خالی می‌کند.
+        خطوط قدیمی‌تر خودکار حذف می‌شوند. «خروجی کامل» همان بازه و فیلترها را با تاریخ و زمان کامل از سرور
+        می‌گیرد و به‌صورت فایل <span dir="ltr">.txt</span> ذخیره می‌کند. درخواست‌های خود کنسول در لاگ ثبت نمی‌شوند.
       </p>
     </div>
   );

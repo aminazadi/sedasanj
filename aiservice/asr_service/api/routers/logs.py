@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from datetime import datetime, timezone
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 
 from asr_service.infrastructure.log_buffer import handler
 
@@ -36,6 +37,57 @@ def _levels(value: str | None) -> list[str]:
         if level and level not in levels:
             levels.append(level)
     return levels
+
+
+def _item_text(item: dict[str, Any]) -> str:
+    """One buffered record as a shell-style text block with its full timestamp."""
+
+    logger = str(item.get("logger") or "asr_service")
+    level = str(item.get("level") or "info").upper()
+    lines = [f"{item.get('ts') or ''}  {level:<5}  {logger}  {item.get('message') or ''}"]
+    fields = item.get("fields") or {}
+    extra = "  ".join(
+        f"{key}={value}" for key, value in fields.items() if key not in {"logger", "exception"}
+    )
+    if extra:
+        lines.append(f"    {extra}")
+    exception = item.get("exception")
+    if exception:
+        lines.extend(f"    {line}" for line in str(exception).splitlines())
+    return "\n".join(lines)
+
+
+@router.get("/logs/export")
+def export_logs(
+    level: Annotated[str | None, Query(description="Comma-separated levels")] = None,
+    q: Annotated[str | None, Query(max_length=500)] = None,
+    limit: Annotated[int, Query(ge=1, le=50000)] = 5000,
+) -> Response:
+    """Download the whole buffered window as a timestamped `.txt` file."""
+
+    buffer = handler()
+    items = buffer.snapshot(levels=_levels(level), query=q, limit=limit)
+    generated = datetime.now(timezone.utc)
+    header = [
+        "# AI service log export",
+        f"# generated_at: {generated.isoformat()}",
+        f"# lines: {len(items)}",
+        f"# retained: {buffer.retained}",
+        f"# capacity: {buffer.capacity}",
+        f"# levels: {level or 'all'}",
+        f"# search: {q or '-'}",
+    ]
+    body = "\n\n".join(_item_text(item) for item in items)
+    text = "\n".join(header) + "\n\n" + (f"{body}\n" if body else "")
+    filename = f"aiservice-logs-{generated:%Y%m%d-%H%M%S}.txt"
+    return Response(
+        content=text,
+        media_type="text/plain; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 @router.get("/logs")

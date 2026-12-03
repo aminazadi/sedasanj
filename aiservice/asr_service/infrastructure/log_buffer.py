@@ -16,13 +16,19 @@ import re
 import threading
 import traceback
 from collections import Counter, deque
+from collections.abc import Iterable
 from datetime import datetime, timezone
-from typing import Any, Deque, Iterable
+from typing import Any
 
 _DEFAULT_CAPACITY = 4000
 _MAX_MESSAGE = 4000
 _MAX_FIELD = 400
 _MAX_FIELDS = 12
+
+# The console polls `/api/logs` on every refresh. Recording those access lines would fill the
+# buffer with the console's own traffic, so they are skipped before they reach the deque.
+_SELF_LOG_MARKERS = ("/api/logs", "/admin/logs")
+_SELF_LOG_LOGGERS = frozenset({"uvicorn.access"})
 
 _SECRET_PATTERNS = (
     re.compile(r"(?i)(authorization\s*[:=]\s*bearer\s+)[^\s,;]+"),
@@ -116,7 +122,7 @@ class RingBufferHandler(logging.Handler):
     def __init__(self, capacity: int | None = None) -> None:
         super().__init__(logging.DEBUG)
         self.capacity = capacity or _capacity()
-        self._records: Deque[dict[str, Any]] = deque(maxlen=self.capacity)
+        self._records: deque[dict[str, Any]] = deque(maxlen=self.capacity)
         self._lock = threading.Lock()
         self._total = 0
         self._dropped = 0
@@ -124,6 +130,13 @@ class RingBufferHandler(logging.Handler):
     def emit(self, record: logging.LogRecord) -> None:
         if getattr(record, "_ring_buffered", False):
             return
+        if record.name in _SELF_LOG_LOGGERS:
+            try:
+                message = record.getMessage()
+            except Exception:  # noqa: BLE001 - a malformed record must not break logging
+                message = ""
+            if any(marker in message for marker in _SELF_LOG_MARKERS):
+                return
         record._ring_buffered = True
         try:
             item = record_to_item(record)

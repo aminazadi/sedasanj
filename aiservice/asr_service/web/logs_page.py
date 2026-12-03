@@ -46,23 +46,25 @@ button,input,select{font:inherit}button{cursor:pointer}
 .meter{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:11px}
 .meter .bar{width:110px;height:7px;border-radius:99px;background:#ece9f7;overflow:hidden}
 .meter .bar i{display:block;height:100%;background:var(--p)}
-.logs{max-height:calc(100vh - 320px);min-height:260px;overflow:auto;border-top:1px solid var(--line)}
-.row{display:grid;grid-template-columns:150px 74px 170px minmax(0,1fr);gap:10px;padding:7px 12px;border-bottom:1px solid #f1effa;font-size:12.5px;align-items:start}
-.row:hover{background:#faf9ff}.row .time{font-family:var(--mono);direction:ltr;color:var(--muted);font-size:11px;white-space:nowrap}
-.row .logger{font-family:var(--mono);direction:ltr;color:#5b5578;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.row .msg{font-family:var(--mono);direction:ltr;text-align:left;white-space:pre-wrap;word-break:break-word;color:#2a2542}
-.badge{display:inline-block;border-radius:6px;padding:1px 7px;font-size:10px;font-weight:800;text-transform:uppercase;font-family:var(--mono);direction:ltr}
-.badge.debug{background:#f1f0f8;color:#6f6a86}.badge.info{background:#eaf2ff;color:#2b5fa8}.badge.warn{background:#fff4dd;color:#9a6b12}
-.badge.error{background:#fdeaea;color:#b32626}.badge.fatal{background:#b32626;color:#fff}
-.row.open{background:#fbfaff}.extra{margin-top:6px;padding:8px;border-radius:8px;background:#f5f3fd;font-family:var(--mono);direction:ltr;text-align:left;white-space:pre-wrap;word-break:break-word;font-size:11px;color:#3a3458;max-height:320px;overflow:auto}
-.empty{padding:40px 16px;text-align:center;color:var(--muted)}
+.logs{max-height:calc(100vh - 320px);min-height:280px;overflow:auto;background:#0b1120;border-top:1px solid #1e293b;color:#cbd5e1}
+.line{display:grid;grid-template-columns:158px 56px 190px minmax(0,1fr);gap:10px;padding:4px 12px;font-size:12px;align-items:start;line-height:1.75}
+.line:hover{background:#ffffff0a}
+.line .time{font-family:var(--mono);direction:ltr;color:#64748b;font-size:11px;white-space:nowrap}
+.line .lvl{font-family:var(--mono);direction:ltr;font-weight:800;font-size:10.5px;letter-spacing:.3px;text-transform:uppercase}
+.lvl.debug{color:#64748b}.lvl.info{color:#38bdf8}.lvl.warn{color:#fbbf24}.lvl.error{color:#fb7185}
+.lvl.fatal{color:#fff;background:#be123c;border-radius:4px;padding:0 5px;justify-self:start}
+.line .logger{font-family:var(--mono);direction:ltr;color:#7dd3fc;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px}
+.line .msg{font-family:var(--mono);direction:ltr;text-align:left;white-space:pre-wrap;word-break:break-word;color:#e2e8f0;font-size:11.5px;min-width:0}
+.line .extra{margin-top:2px;font-family:var(--mono);direction:ltr;text-align:left;white-space:pre-wrap;word-break:break-word;font-size:10.5px;color:#94a3b8}
+.line .exc{margin:4px 0 0;padding:0 0 0 12px;border-left:2px solid #7f1d1d;font-family:var(--mono);direction:ltr;text-align:left;white-space:pre-wrap;word-break:break-word;font-size:10.5px;color:#fda4af}
+.empty{padding:40px 16px;text-align:center;color:var(--muted)}.logs .empty{color:#64748b;font-family:var(--mono)}
 .notice{display:none;margin-bottom:12px;padding:10px 14px;border-radius:12px;background:#fff4dd;border:1px solid #eed9a8;color:#7a5510;font-size:13px}
 .notice.show{display:block}.notice.error{background:#fdeaea;border-color:#f1c9c9;color:#8f1d1d}
 .modal{position:fixed;inset:0;background:#17152bd1;display:none;place-items:center;z-index:50;padding:20px}.modal.show{display:grid}
 .modal .card{width:min(440px,100%);background:#fff;border-radius:18px;padding:22px}.modal h2{margin:0 0 6px}.modal p{color:var(--muted);margin:0 0 14px}
 .modal input{width:100%;min-height:42px;border:1px solid var(--line);border-radius:10px;padding:8px 12px;direction:ltr;font-family:var(--mono)}
 .footer-note{color:var(--muted);font-size:11px;margin-top:10px}
-@media(max-width:1050px){.app{grid-template-columns:1fr}.sidebar{position:static;width:auto;height:auto}.nav{grid-template-columns:repeat(2,1fr)}.main{grid-column:1}.stats{grid-template-columns:repeat(2,1fr)}.row{grid-template-columns:120px 64px minmax(0,1fr)}.row .logger{display:none}}
+@media(max-width:1050px){.app{grid-template-columns:1fr}.sidebar{position:static;width:auto;height:auto}.nav{grid-template-columns:repeat(2,1fr)}.main{grid-column:1}.stats{grid-template-columns:repeat(2,1fr)}.line{grid-template-columns:128px 52px minmax(0,1fr)}.line .logger{display:none}}
 </style>
 </head>
 <body>
@@ -119,7 +121,8 @@ button,input,select{font:inherit}button{cursor:pointer}
       <span style="flex:1"></span>
       <button class="btn sm" onclick="copyAll()">کپی همه</button>
       <button class="btn sm" onclick="copyVisible()">کپی نمایش</button>
-      <button class="btn sm" onclick="download()">دانلود .log</button>
+      <button class="btn sm" onclick="download()">دانلود نمایش (.txt)</button>
+      <button class="btn sm" onclick="exportServer()">خروجی کامل (.txt)</button>
       <button class="btn sm" onclick="clearBrowser()">پاک‌کردن مرورگر</button>
       <button class="btn sm danger" onclick="clearServer()">پاک‌کردن بافر سرویس</button>
     </section>
@@ -207,34 +210,34 @@ function visibleRecords(){
 }
 
 function render(){
+  const box=$('logs');
+  const stick=box.scrollHeight-box.scrollTop-box.clientHeight<60;
   const list=visibleRecords();
   const shown=list.slice(-1000);
   rendered=shown;
-  if(!shown.length){$('logs').innerHTML='<div class="empty">خطی با این فیلترها پیدا نشد.</div>';updateStats();return}
-  const html=shown.map((item,index)=>{
+  if(!shown.length){box.innerHTML='<div class="empty">$ tail -f — خطی با این فیلترها پیدا نشد.</div>';updateStats();return}
+  const html=shown.map(item=>{
     const level=esc(item.level||'info');
-    const extra=[];
-    if(item.exception)extra.push(String(item.exception));
     const fields=item.fields||{};
-    const keys=Object.keys(fields);
-    if(keys.length)extra.push(keys.map(k=>`${k}=${fields[k]}`).join('  '));
-    const toggle=extra.length?` onclick="toggleRow(${index})" style="cursor:pointer"`:'';
-    return `<div class="row" data-row="${index}"><span class="time">${esc(fmtTime(item.ts))}</span>`+
-      `<span><span class="badge ${level}">${level}</span></span>`+
+    const keys=Object.keys(fields).filter(key=>key!=='logger'&&key!=='exception');
+    const extra=keys.length?`<div class="extra">${esc(keys.map(key=>`${key}=${fields[key]}`).join('  '))}</div>`:'';
+    const exc=item.exception?`<pre class="exc">${esc(item.exception)}</pre>`:'';
+    return `<div class="line"><span class="time">${esc(fmtTime(item.ts))}</span>`+
+      `<span class="lvl ${level}">${level}</span>`+
       `<span class="logger">${esc(item.logger||'')}</span>`+
-      `<div class="msg"${toggle}>${esc(item.message||'')}<div class="extra" id="extra${index}" style="display:none">${esc(extra.join('\n\n'))}</div></div></div>`;
+      `<div class="msg">${esc(item.message||'')}${extra}${exc}</div></div>`;
   }).join('');
-  $('logs').innerHTML=html+(list.length>shown.length?`<div class="empty">${fa(list.length-shown.length)} خط قدیمی‌تر نمایش داده نشده است؛ برای دیدن آن‌ها بافر مرورگر را پاک نکنید و فیلتر را محدودتر کنید.</div>`:'');
+  box.innerHTML=html+(list.length>shown.length?`<div class="empty">${fa(list.length-shown.length)} خط قدیمی‌تر نمایش داده نشده است؛ برای دیدن آن‌ها بافر مرورگر را پاک نکنید و فیلتر را محدودتر کنید.</div>`:'');
+  if(stick)box.scrollTop=box.scrollHeight;
   updateStats();
 }
-
-function toggleRow(index){const node=$('extra'+index);if(node)node.style.display=node.style.display==='none'?'block':'none'}
 
 function fmtTime(value){
   if(!value)return '';
   const date=new Date(value);
   if(Number.isNaN(date.getTime()))return String(value);
-  return new Intl.DateTimeFormat('fa-IR',{hour:'2-digit',minute:'2-digit',second:'2-digit',month:'2-digit',day:'2-digit'}).format(date);
+  const pad=(n,w=2)=>String(n).padStart(w,'0');
+  return `${date.getFullYear()}-${pad(date.getMonth()+1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(date.getMilliseconds(),3)}`;
 }
 
 function updateStats(){
@@ -271,11 +274,29 @@ function fallbackCopy(text,done){const area=document.createElement('textarea');a
 function asText(items){return items.map(item=>`${item.ts} [${String(item.level).toUpperCase()}] ${item.logger}: ${item.message}${item.exception?'\n'+item.exception:''}`).join('\n')}
 function copyAll(){copyText(asText(records),'همه خطوط')}
 function copyVisible(){copyText(asText(visibleRecords()),'خطوط نمایش‌داده‌شده')}
+function saveBlob(blob,name){
+  const link=document.createElement('a');link.href=URL.createObjectURL(blob);
+  link.download=name;document.body.appendChild(link);link.click();document.body.removeChild(link);
+  setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+}
 function download(){
   const blob=new Blob([asText(visibleRecords())],{type:'text/plain;charset=utf-8'});
-  const link=document.createElement('a');link.href=URL.createObjectURL(blob);
-  link.download='aiservice-logs-'+new Date().toISOString().replace(/[:.]/g,'-')+'.log';
-  document.body.appendChild(link);link.click();document.body.removeChild(link);setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+  saveBlob(blob,'aiservice-logs-'+new Date().toISOString().replace(/[:.]/g,'-')+'.txt');
+}
+async function exportServer(){
+  if(!key){openKey();return}
+  const query=new URLSearchParams();
+  if(levels.size<5&&levels.size>0)query.set('level',[...levels].join(','));
+  const search=$('search').value.trim();if(search)query.set('q',search);
+  try{
+    const response=await fetch('/api/logs/export?'+query.toString(),{headers:{Authorization:'Bearer '+key}});
+    if(response.status===401){stopLive();sessionStorage.removeItem('asr_admin_key');key='';openKey();throw new Error('کلید مدیریت معتبر نیست؛ دوباره وارد کنید.')}
+    if(!response.ok)throw new Error('ساخت فایل خروجی ناموفق بود (HTTP '+response.status+').');
+    const disposition=response.headers.get('content-disposition')||'';
+    const match=/filename="?([^";]+)"?/.exec(disposition);
+    saveBlob(await response.blob(),match?match[1]:'aiservice-logs.txt');
+    notify('فایل خروجی کامل ساخته شد.');
+  }catch(error){notify(error.message,true)}
 }
 
 function clearBrowser(){

@@ -61,6 +61,11 @@ DOCUMENT_STUCK_SECONDS = 15 * 60
 OUTBOX_STUCK_SECONDS = 5 * 60
 SILENT_CONTAINER_SECONDS = 30 * 60
 
+# The console polls itself. Those access lines must never become log entries: they add noise on
+# every refresh and make the page look like traffic. They are dropped at the source (API and AI
+# service access loggers) and again here for lines already stored in Loki or a remote buffer.
+SELF_LOG_MARKERS = ("/v1/admin/logs", "/api/logs", "/admin/logs")
+
 _LEVELS = {
     "trace": "debug",
     "debug": "debug",
@@ -261,6 +266,33 @@ def normalize_line(
     }
 
 
+def is_self_log(item: dict[str, Any]) -> bool:
+    """True for an access line produced by this console's own API calls."""
+
+    haystack = f"{item.get('raw') or ''} {item.get('message') or ''}"
+    return any(marker in haystack for marker in SELF_LOG_MARKERS)
+
+
+def item_to_text(item: dict[str, Any]) -> str:
+    """One console item as a shell-style text block (timestamp, level, container, message)."""
+
+    stamp = str(item.get("ts") or "")
+    level = str(item.get("level") or "info").upper()
+    container = str(item.get("container") or "-")
+    service = str(item.get("service") or "-")
+    message = str(item.get("message") or "")
+    lines = [f"{stamp}  {level:<5}  {container}/{service}  {message}"]
+    fields = item.get("fields")
+    if isinstance(fields, dict):
+        extra = "  ".join(f"{key}={value}" for key, value in fields.items() if key != "exception")
+        if extra:
+            lines.append(f"    {extra}")
+        exception = fields.get("exception")
+        if exception:
+            lines.extend(f"    {line}" for line in str(exception).splitlines())
+    return "\n".join(lines)
+
+
 def _loki_url(settings: Settings) -> str:
     base = (settings.loki_url or "").strip().rstrip("/")
     if not base:
@@ -337,6 +369,8 @@ def normalize_streams(payload: dict[str, Any]) -> list[dict[str, Any]]:
                 service_label=str(labels.get("service") or ""),
                 level_label=str(labels.get("level") or ""),
             )
+            if is_self_log(item):
+                continue
             key = (item["ts_ns"], item["container"], item["raw"])
             if key in seen:
                 continue
@@ -384,6 +418,65 @@ async def query_loki(
         "start": start.isoformat(),
         "end": end.isoformat(),
         "truncated": len(items) >= capped,
+    }
+
+
+async def export_logs(
+    session: AsyncSession,
+    settings: Settings,
+    *,
+    source: LogSource,
+    containers: Iterable[str] = (),
+    levels: Iterable[str] = (),
+    search: str | None = None,
+    start: datetime,
+    end: datetime,
+) -> dict[str, Any]:
+    """A full, timestamped plain-text export of one window, suitable for attaching to a ticket."""
+
+    containers = tuple(containers)
+    levels = tuple(levels)
+    limit = settings.logs_max_lines
+    if source == "aiservice":
+        payload = await fetch_aiservice_logs(session, levels=levels, search=search, limit=limit)
+    else:
+        payload = await query_loki(
+            settings,
+            source=source,
+            containers=containers,
+            levels=levels,
+            search=search,
+            start=start,
+            end=end,
+            limit=limit,
+            direction="forward",
+        )
+    items = payload["items"]
+    truncated = bool(payload.get("truncated"))
+    generated = datetime.now(UTC)
+    header = [
+        "# SedaSanj log export",
+        f"# generated_at: {generated.isoformat()}",
+        f"# source: {source}",
+        f"# window_start: {start.isoformat()}",
+        f"# window_end: {end.isoformat()}",
+        f"# containers: {', '.join(containers) or 'all'}",
+        f"# levels: {', '.join(levels) or 'all'}",
+        f"# search: {search or '-'}",
+        f"# lines: {len(items)}",
+    ]
+    if truncated:
+        header.append(
+            "# note: the server line limit was reached; narrow the window for a complete capture."
+        )
+    body = "\n\n".join(item_to_text(item) for item in items)
+    text = "\n".join(header) + "\n\n" + (f"{body}\n" if body else "")
+    stamp = end.astimezone(UTC).strftime("%Y%m%d-%H%M%S")
+    return {
+        "filename": f"sedasanj-logs-{stamp}.txt",
+        "text": text,
+        "count": len(items),
+        "truncated": truncated,
     }
 
 
@@ -533,19 +626,20 @@ def _normalize_aiservice_items(payload: object) -> list[dict[str, Any]]:
             value = entry.get(key)
             if value:
                 fields[key] = _truncate(str(value), _MAX_FIELD)
-        items.append(
-            {
-                "ts": parsed.isoformat(),
-                "ts_ns": str(ns(parsed)),
-                "level": level,
-                "container": "aiservice",
-                "service": str(entry.get("logger") or "aiservice"),
-                "stream": "app",
-                "message": _truncate(message, _MAX_MESSAGE),
-                "raw": _truncate(message, _MAX_MESSAGE),
-                "fields": fields,
-            }
-        )
+        item = {
+            "ts": parsed.isoformat(),
+            "ts_ns": str(ns(parsed)),
+            "level": level,
+            "container": "aiservice",
+            "service": str(entry.get("logger") or "aiservice"),
+            "stream": "app",
+            "message": _truncate(message, _MAX_MESSAGE),
+            "raw": _truncate(message, _MAX_MESSAGE),
+            "fields": fields,
+        }
+        if is_self_log(item):
+            continue
+        items.append(item)
     items.sort(key=lambda item: int(item["ts_ns"]))
     return items
 
