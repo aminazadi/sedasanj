@@ -1541,7 +1541,7 @@ class TaskManager:
             elif task["kind"] == "text":
                 with (nullcontext() if admitted_slot else inference_slot()):
                     if uses_ninerouter("llm", run["model_id"]):
-                        messages, options = process_messages(args.get("text"), args["operation"], args["style"], args.get("segments"), args.get("prompt"))
+                        messages, options = process_messages(args.get("text"), args["operation"], args["style"], args.get("segments"), args.get("prompt"), args.get("max_tokens"))
                         completion = NineRouterClient(provider).chat(run["model_id"], messages, options)
                         content = completion["choices"][0].get("message", {}).get("content", "")
                         result = {"model": completion.get("model") or run["model_id"], "operation": args["operation"], **process_response(content, args["operation"], args["style"], args.get("segments")), "finish_reason": completion["choices"][0].get("finish_reason"), "usage": completion.get("usage")}

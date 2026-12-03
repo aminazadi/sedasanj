@@ -72,6 +72,8 @@ export interface Job {
   run_after: string;
   error_code: string | null;
   error_detail: string | null;
+  tenant_status: string | null;
+  queued_age_hours: number | null;
 }
 
 export interface Package {
@@ -112,6 +114,7 @@ export interface PlatformSettings {
   llm_model: string;
   chat_model: string;
   prompt_version: string;
+  prompt_versions: string[];
   extract_prompt: string;
   assistant_instructions: string;
   public_assistant_instructions: string;
@@ -173,7 +176,12 @@ export interface PlatformSettings {
   correction_max_uncertain_ratio: number;
   correction_timeout_seconds: number;
   correction_max_retries: number;
-  correction_failure_policy: "stop";
+  correction_failure_policy: "stop" | "continue_with_source";
+  llm_max_tokens: number;
+  voice_sentiment_enabled: boolean;
+  voice_sentiment_model: string;
+  voice_sentiment_timeout_seconds: number;
+  voice_sentiment_max_concurrent_jobs: number;
   asr_ai_provider: "aiservice" | "ninerouter_direct" | "bifrost_direct";
   analysis_provider: "aiservice" | "ninerouter_direct" | "bifrost_direct";
   assistant_provider: "aiservice" | "ninerouter_direct" | "bifrost_direct";

@@ -180,20 +180,53 @@ const ERROR_CODES: Record<string, string> = {
     "پارامترهای درخواست تحلیل متن با قرارداد VoiceSanj سازگار نیستند.",
   llm_provider_timeout:
     "پاسخ سرویس تحلیل متن در زمان مقرر آماده نشد و دوباره تلاش می‌شود.",
-  llm_provider_first_token_timeout:
-    "سرویس تحلیل متن در مهلت مقرر تولید پاسخ را شروع نکرد و دوباره تلاش می‌شود.",
-  llm_provider_stream_timeout:
-    "جریان پاسخ سرویس تحلیل متن پس از شروع متوقف شد و دوباره تلاش می‌شود.",
   llm_provider_unavailable:
     "ارتباط با سرویس تحلیل متن موقتاً برقرار نشد و دوباره تلاش می‌شود.",
+  llm_provider_network:
+    "ارتباط شبکه یا DNS با سرویس تحلیل متن برقرار نشد؛ کار دوباره تلاش می‌شود.",
+  llm_provider_redirect:
+    "آدرس پایه سرویس تحلیل متن در تنظیمات مدل پنل ادمین بررسی کنید.",
+  llm_provider_response: "پاسخ مدل تحلیل متن نامعتبر یا ناقص بود.",
+  llm_provider_empty: "سرویس هوش مصنوعی پاسخ متنی برنگرداند.",
+  llm_provider_stream_interrupted:
+    "جریان پاسخ مدل تحلیل متن قطع شد؛ کار دوباره تلاش می‌شود.",
+  llm_provider_task_failed:
+    "پردازش در سرویس تحلیل متن با خطا متوقف شد؛ کار دوباره تلاش می‌شود.",
+  llm_timeout:
+    "زمان پردازش سرویس تحلیل متن بیش از حد مجاز شد؛ کار دوباره تلاش می‌شود.",
+  asr_provider_timeout:
+    "پاسخ سرویس پیاده‌سازی گفتار در زمان مقرر آماده نشد؛ کار دوباره تلاش می‌شود.",
+  asr_provider_network:
+    "ارتباط شبکه یا DNS با سرویس پیاده‌سازی گفتار برقرار نشد؛ کار دوباره تلاش می‌شود.",
+  asr_provider_redirect:
+    "آدرس پایه سرویس پیاده‌سازی گفتار در تنظیمات مدل پنل ادمین بررسی کنید.",
+  asr_timeout:
+    "زمان پردازش سرویس پیاده‌سازی گفتار بیش از حد مجاز شد؛ کار دوباره تلاش می‌شود.",
+  asr_no_speech: "در این فایل گفتاری شناسایی نشد؛ احتمالاً فایل بی‌کلام است.",
   asr_empty_transcript:
     "پیاده‌سازی گفتار متنی برنگرداند. فایل صوتی و وضعیت سرویس VoiceSanj را بررسی کنید.",
   asr_failed: "خطا در پیاده‌سازی گفتار",
   asr_preprocessing_failed:
     "حذف نویز یا بهبود کیفیت صوت ناموفق بود. تنظیمات پیش‌پردازش را بررسی کنید.",
+  emotion_failed: "خطا در تحلیل لحن صدا.",
+  emotion_timeout:
+    "زمان پردازش تحلیل لحن بیش از حد مجاز شد؛ کار دوباره تلاش می‌شود.",
+  emotion_provider_timeout:
+    "پاسخ سرویس تحلیل لحن در زمان مقرر آماده نشد؛ کار دوباره تلاش می‌شود.",
+  emotion_no_windows:
+    "در متن پیاده‌سازی این تماس بازهٔ گفتار قابل تحلیلی برای لحن وجود ندارد؛ تحلیل لحن انجام نشد.",
+  correction_provider_failed: "همه مدل‌های تصحیح متن ناموفق بودند.",
+  processing_timeout:
+    "مهلت مجاز پردازش این تماس تمام شد؛ کار را از صفحهٔ کارها دوباره اجرا کنید.",
+  job_call_state_mismatch:
+    "وضعیت تماس دیگر این کار را نمی‌پذیرد؛ کار بسته شد. در صورت نیاز با «اجرای مجدد» دوباره در صف بگذارید.",
+  job_superseded: "کار جدیدتری برای این تماس ثبت شد و این کار بسته شد.",
+  job_cancelled: "این کار لغو شد.",
   llm_failed: "خطا در تحلیل متن",
   notify_failed: "خطا در اطلاع‌رسانی",
 };
+
+const UNKNOWN_JOB_ERROR = "خطای پردازش کار در سرویس هوش مصنوعی؛ جزئیات فنی برای عیب‌یابی:";
 
 export function formatJobError(code: string | null, detail: string | null): string {
   if (!code && !detail) return "—";
@@ -208,8 +241,10 @@ export function formatJobError(code: string | null, detail: string | null): stri
     return ERROR_CODES[code];
   }
   if (detail && /[\u0600-\u06FF]/.test(detail)) return detail;
-  if (detail) return detail;
-  return code ?? "—";
+  // Unknown code with a non-Persian detail (e.g. a raw exception string): wrap it in a
+  // Persian frame instead of showing bare English to the operator.
+  if (detail) return `${UNKNOWN_JOB_ERROR} ${detail}`;
+  return code ? `${UNKNOWN_JOB_ERROR} ${code}` : "—";
 }
 
 /** Multipart upload with progress; fetch cannot report upload progress for large zips. */

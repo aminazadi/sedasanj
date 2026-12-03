@@ -54,6 +54,7 @@ from app.schemas import (
     AuditEventOut,
     BifrostConnectionInput,
     JobOut,
+    JobsRequeueBulk,
     KnowledgeRetryRequest,
     LoginRequest,
     LoginStep,
@@ -1116,7 +1117,13 @@ async def list_jobs(
 ) -> dict[str, Any]:
     jobs: list[Job] = []
     total = 0
-    for tenant_id in await routable_tenant_ids():
+    tenant_ids = await routable_tenant_ids()
+    # Suspended tenants never dispatch, so the UI must show why their rows idle.
+    tenant_rows = (
+        await session.execute(select(Tenant.id, Tenant.status).where(Tenant.id.in_(tenant_ids)))
+    ).all()
+    tenant_status: dict[UUID, str] = {row[0]: row[1] for row in tenant_rows}
+    for tenant_id in tenant_ids:
         async with session_scope(tenant_id) as tenant_session:
             stmt = select(Job).where(Job.tenant_id == tenant_id)
             if job_status:
@@ -1137,8 +1144,16 @@ async def list_jobs(
             )
     jobs.sort(key=lambda row: row.created_at, reverse=True)
     page_rows = jobs[offset : offset + limit]
+    now = datetime.now(UTC)
+    items: list[JobOut] = []
+    for row in page_rows:
+        item = JobOut.model_validate(row)
+        item.tenant_status = tenant_status.get(row.tenant_id)
+        if row.queued_at is not None:
+            item.queued_age_hours = max(0, int((now - row.queued_at).total_seconds() // 3600))
+        items.append(item)
     return {
-        "items": [JobOut.model_validate(row) for row in page_rows],
+        "items": items,
         "total": total,
         "next_cursor": str(offset + limit) if offset + len(page_rows) < total else None,
     }
@@ -1217,17 +1232,14 @@ async def reconcile_now(staff: SuperAdminDep) -> dict[str, int]:
     return {"requeued": requeued}
 
 
-@router.post("/jobs/{job_id}/requeue", status_code=status.HTTP_202_ACCEPTED)
-async def requeue_job(job_id: UUID, request: Request, staff: StaffDep) -> dict[str, str]:
-    """Reset a job and re-enqueue it only after the DB commit (§6 / ingest pattern)."""
-    kind: str
-    call_id: UUID
-    run_id: UUID | None = None
+async def _requeue_one(
+    job_id: UUID, tenant_id: UUID, staff: StaffDep, request: Request | None
+) -> UUID:
+    """Reset one job and stage its outbox row inside the tenant session.
 
-    resolved_tenant_id = await resolve_tenant_for_job(job_id)
-    if resolved_tenant_id is None:
-        raise ApiError("not_found", "job not found")
-    async with session_scope(resolved_tenant_id) as session:
+    Returns the outbox id so the caller can dispatch after the DB commit (§6 / ingest pattern).
+    """
+    async with session_scope(tenant_id) as session:
         job = await session.get(Job, job_id)
         if job is None:
             raise ApiError("not_found", "job not found")
@@ -1273,10 +1285,11 @@ async def requeue_job(job_id: UUID, request: Request, staff: StaffDep) -> dict[s
             tenant_id=job.tenant_id,
             action="job.requeue",
             payload={"job_id": str(job_id), "kind": job.kind, "call_id": str(job.call_id)},
-            ip=client_ip(request),
+            ip=client_ip(request) if request is not None else None,
         )
 
-        kind, call_id, tenant_id = job.kind, job.call_id, job.tenant_id
+        kind, call_id = job.kind, job.call_id
+        run_id: UUID | None = None
         correction_run_id: UUID | None = None
         reanalysis = False
         previous_status: str | None = None
@@ -1288,21 +1301,33 @@ async def requeue_job(job_id: UUID, request: Request, staff: StaffDep) -> dict[s
             reanalysis = result.get("_reanalysis") is True
             previous_status = result.get("_previous_status")
         if kind == "correction":
-            correction_run_id = await session.scalar(
-                select(TranscriptRevision.id)
+            revision = await session.scalar(
+                select(TranscriptRevision)
                 .where(
                     TranscriptRevision.call_id == call_id,
                     TranscriptRevision.tenant_id == tenant_id,
-                    TranscriptRevision.status.in_(("queued", "running", "validating")),
+                    TranscriptRevision.status.in_(("queued", "running", "validating", "failed")),
                 )
                 .order_by(TranscriptRevision.created_at.desc())
                 .limit(1)
             )
-            if correction_run_id is None:
+            if revision is None:
                 raise ApiError(
                     "invalid_request",
                     "نسخه تصحیح متن برای این کار پیدا نشد؛ از صفحه تماس پردازش مجدد را بزنید.",
                 )
+            if revision.status == "failed":
+                # Reopen a failed revision so the worker can retry it.
+                revision.status = "queued"
+                revision.provider_task_id = None
+                revision.provider_submitted_at = None
+                revision.metrics = {
+                    **(revision.metrics or {}),
+                    "text_model_index": 0,
+                    "text_model_failures": [],
+                }
+                await session.flush()
+            correction_run_id = revision.id
         await processing_events.record(
             session,
             tenant_id=tenant_id,
@@ -1312,7 +1337,7 @@ async def requeue_job(job_id: UUID, request: Request, staff: StaffDep) -> dict[s
             message="کار توسط مدیر دوباره در صف قرار گرفت",
             step_key=f"{job.id}:queued:0",
         )
-        outbox_id = await outbox.stage_job(
+        return await outbox.stage_job(
             session,
             job_id=job.id,
             tenant_id=tenant_id,
@@ -1325,6 +1350,14 @@ async def requeue_job(job_id: UUID, request: Request, staff: StaffDep) -> dict[s
             event="call.complete" if kind == "notify" else None,
         )
 
+
+@router.post("/jobs/{job_id}/requeue", status_code=status.HTTP_202_ACCEPTED)
+async def requeue_job(job_id: UUID, request: Request, staff: StaffDep) -> dict[str, str]:
+    """Reset a job and re-enqueue it only after the DB commit (§6 / ingest pattern)."""
+    resolved_tenant_id = await resolve_tenant_for_job(job_id)
+    if resolved_tenant_id is None:
+        raise ApiError("not_found", "job not found")
+    outbox_id = await _requeue_one(job_id, resolved_tenant_id, staff, request)
     try:
         await outbox.dispatch_one(outbox_id)
     except Exception:
@@ -1333,6 +1366,114 @@ async def requeue_job(job_id: UUID, request: Request, staff: StaffDep) -> dict[s
             extra={"extra_fields": {"job_id": str(job_id)}},
         )
     return {"status": "queued", "job_id": str(job_id)}
+
+
+@router.post("/jobs/requeue-bulk", status_code=status.HTTP_202_ACCEPTED)
+async def requeue_jobs_bulk(
+    payload: JobsRequeueBulk,
+    request: Request,
+    staff: SuperAdminDep,
+    session: StaffSession,
+) -> dict[str, Any]:
+    """Requeue many stuck jobs at once.
+
+    Jobs of suspended tenants are matched and reported but never requeued:
+    their outbox rows are never dispatched, so requeueing them would be a no-op
+    that only hides the real fix (reactivating the tenant).
+    """
+    if payload.kind is not None and payload.kind not in QUEUE_BY_KIND:
+        raise ApiError("invalid_request", f"unknown job kind {payload.kind}")
+    tenant_ids = await routable_tenant_ids()
+    if payload.tenant_id is not None:
+        if payload.tenant_id not in tenant_ids:
+            raise ApiError("not_found", "tenant not found")
+        tenant_ids = [payload.tenant_id]
+    tenant_rows = (
+        await session.execute(select(Tenant.id, Tenant.status).where(Tenant.id.in_(tenant_ids)))
+    ).all()
+    tenant_status: dict[UUID, str] = {row[0]: row[1] for row in tenant_rows}
+
+    matched = 0
+    requeued: list[str] = []
+    skipped: list[dict[str, str]] = []
+    errors: list[dict[str, str]] = []
+    outbox_ids: list[UUID] = []
+    remaining = payload.limit
+    for tenant_id in tenant_ids:
+        if remaining <= 0:
+            break
+        async with session_scope(tenant_id) as tenant_session:
+            stmt = select(Job.id).where(
+                Job.tenant_id == tenant_id,
+                Job.status == payload.status,
+            )
+            if payload.kind is not None:
+                stmt = stmt.where(Job.kind == payload.kind)
+            job_ids = (
+                (await tenant_session.execute(stmt.order_by(Job.queued_at.asc()).limit(remaining)))
+                .scalars()
+                .all()
+            )
+        matched += len(job_ids)
+        remaining -= len(job_ids)
+        if tenant_status.get(tenant_id) != "active":
+            for job_id in job_ids:
+                skipped.append(
+                    {
+                        "job_id": str(job_id),
+                        "reason": "تنانت غیرفعال است؛ ابتدا وضعیت تنانت را فعال کنید.",
+                    }
+                )
+            continue
+        for job_id in job_ids:
+            try:
+                outbox_ids.append(await _requeue_one(job_id, tenant_id, staff, request))
+                requeued.append(str(job_id))
+            except ApiError as exc:
+                skipped.append({"job_id": str(job_id), "reason": exc.message})
+            except Exception:
+                logger.exception(
+                    "bulk requeue failed to prepare job",
+                    extra={"extra_fields": {"job_id": str(job_id)}},
+                )
+                errors.append(
+                    {"job_id": str(job_id), "reason": "آماده‌سازی مجدد این کار ناموفق بود."}
+                )
+
+    dispatched = 0
+    for outbox_id in outbox_ids:
+        try:
+            await outbox.dispatch_one(outbox_id)
+            dispatched += 1
+        except Exception:
+            logger.exception(
+                "immediate bulk requeue dispatch failed; durable dispatcher will retry",
+                extra={"extra_fields": {"outbox_id": str(outbox_id)}},
+            )
+    await audit.record(
+        session,
+        actor_type="staff",
+        actor_id=staff.id,
+        tenant_id=None,
+        action="job.requeue_bulk",
+        payload={
+            "status": payload.status,
+            "kind": payload.kind,
+            "tenant_id": str(payload.tenant_id) if payload.tenant_id else None,
+            "matched": matched,
+            "requeued": len(requeued),
+            "skipped": len(skipped),
+            "errors": len(errors),
+        },
+        ip=client_ip(request),
+    )
+    return {
+        "matched": matched,
+        "requeued": requeued,
+        "skipped": skipped,
+        "errors": errors,
+        "dispatched": dispatched,
+    }
 
 
 async def _ensure_analysis_run(session: AsyncSession, tenant_id: UUID, call_id: UUID) -> UUID:
@@ -1700,6 +1841,7 @@ async def update_platform_settings(
         "asr_base_url",
         "embedding_base_url",
         "ninerouter_base_url",
+        "bifrost_base_url",
     ):
         if url_key not in changes:
             continue
@@ -1732,11 +1874,14 @@ async def update_platform_settings(
         "correction_audio_models",
         "correction_text_models",
         "ninerouter_correction_models",
+        "bifrost_correction_models",
     ):
         if key not in changes:
             continue
         normalized = [str(item).strip() for item in changes[key] if str(item).strip()]
-        if key == "ninerouter_correction_models" and not normalized:
+        if key in {"ninerouter_correction_models", "bifrost_correction_models"} and not normalized:
+            # Direct-gateway correction lists may be blank; resolve_provider_settings
+            # then falls back to the shared correction_* model lists.
             changes[key] = []
             continue
         if not normalized or len(normalized) != len(set(normalized)):
@@ -1755,7 +1900,7 @@ async def update_platform_settings(
     if changes.get("call_asr_model") and re.search(r"\s", changes["call_asr_model"]):
         raise ApiError(
             "call_asr_settings_invalid",
-            "مدل تبدیل صدای تماس را از فهرست AISERVICE انتخاب کنید (شناسه نباید فاصله داشته باشد).",
+            "شناسه مدل تبدیل صدای تماس (از فهرست AISERVICE یا مدل سفارشی) نباید فاصله داشته باشد.",
         )
     denoiser_model = changes.get("audio_denoiser_model")
     if denoiser_model is not None and denoiser_model not in DENOISER_MODELS:

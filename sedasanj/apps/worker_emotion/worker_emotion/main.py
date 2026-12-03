@@ -24,7 +24,7 @@ from app.sentiment import merge_sentiment_profile
 from app.services import outbox, pipeline, processing_events, progress, queue
 from app.services.audio import resample_to_16k, split_channels
 from app.services.platform import resolve_provider_settings
-from app.services.provider_errors import classify_failure
+from app.services.provider_errors import ProviderError, classify_failure
 from app.services.storage import get_storage
 from app.services.transcript_corrections import create_revision
 from worker_emotion.engine import TARGET_LABELS, Emotion2VecEngine, EmotionPrediction
@@ -93,6 +93,17 @@ def build_audio_windows(
                 cursor += max_window_ms
         windows.extend(_evenly_limit(channel_windows, max_windows))
     return sorted(windows, key=lambda item: (item.channel, item.t_start_ms, item.t_end_ms))
+
+
+def ensure_sentiment_windows(windows: list[AudioWindow]) -> None:
+    """Fail fast, terminally: an empty window set cannot be fixed by a retry."""
+    if not windows:
+        raise ProviderError(
+            "emotion_no_windows",
+            "در متن پیاده‌سازی این تماس بازهٔ گفتار قابل تحلیلی برای لحن وجود ندارد؛ "
+            "تحلیل لحن انجام نشد و پردازش با تحلیل متن ادامه می‌یابد.",
+            retryable=False,
+        )
 
 
 def write_wav_window(source: Path, target: Path, window: AudioWindow) -> None:
@@ -316,34 +327,70 @@ async def analyze_voice_sentiment(ctx: dict[str, Any], payload: dict[str, Any]) 
         if job is None:
             return "skipped"
         await pipeline.supersede_older_queued_jobs(session, keep=job)
-        call = await session.get(Call, call_id)
-        if call is None or call.audio_id is None:
-            raise RuntimeError("call has no audio object")
-        audio = await session.get(AudioObject, call.audio_id)
-        if audio is None or audio.deleted_at is not None:
-            raise RuntimeError("call audio is unavailable")
-        utterances = list(
-            (
-                await session.execute(
-                    select(Utterance)
-                    .where(Utterance.call_id == call_id, Utterance.tenant_id == tenant_id)
-                    .order_by(Utterance.channel, Utterance.t_start_ms)
-                )
-            ).scalars()
-        )
-        object_key = audio.object_key
-        channels = audio.channels
-        duration_ms = audio.duration_ms
-        await pipeline.mark_job(
-            session, tenant_id=tenant_id, call_id=call_id, kind="emotion", status="running"
-        )
-        call.status = "emotion_analyzing"
-        call.error_code = None
-        values = progress.values_for_status("emotion_analyzing")
-        call.progress_pct = int(values["progress_pct"])
-        call.progress_detail = str(values["progress_detail"])
-        call.updated_at = datetime.now(UTC)
+        runtime = await resolve_provider_settings(session)
+        if not runtime.voice_sentiment_enabled:
+            # Disabled in the admin panel: finish the job without an error and let
+            # analysis continue, mirroring the runtime degrade path.
+            await pipeline.mark_job(
+                session,
+                tenant_id=tenant_id,
+                call_id=call_id,
+                kind="emotion",
+                status="succeeded",
+            )
+            await processing_events.record(
+                session,
+                tenant_id=tenant_id,
+                call_id=call_id,
+                kind="emotion",
+                level="info",
+                status="skipped",
+                message="تحلیل لحن در تنظیمات غیرفعال است؛ پردازش با تحلیل متن ادامه یافت",
+                step_key=f"{job.id}:disabled",
+            )
+        else:
+            call = await session.get(Call, call_id)
+            if call is None or call.audio_id is None:
+                raise RuntimeError("call has no audio object")
+            audio = await session.get(AudioObject, call.audio_id)
+            if audio is None or audio.deleted_at is not None:
+                raise RuntimeError("call audio is unavailable")
+            utterances = list(
+                (
+                    await session.execute(
+                        select(Utterance)
+                        .where(Utterance.call_id == call_id, Utterance.tenant_id == tenant_id)
+                        .order_by(Utterance.channel, Utterance.t_start_ms)
+                    )
+                ).scalars()
+            )
+            object_key = audio.object_key
+            channels = audio.channels
+            duration_ms = audio.duration_ms
+            await pipeline.mark_job(
+                session, tenant_id=tenant_id, call_id=call_id, kind="emotion", status="running"
+            )
+            call.status = "emotion_analyzing"
+            call.error_code = None
+            values = progress.values_for_status("emotion_analyzing")
+            call.progress_pct = int(values["progress_pct"])
+            call.progress_detail = str(values["progress_detail"])
+            call.updated_at = datetime.now(UTC)
 
+    if not runtime.voice_sentiment_enabled:
+        outbox_id = await _stage_llm(
+            tenant_id=tenant_id,
+            call_id=call_id,
+            analysis_run_id=analysis_run_id,
+            message="تحلیل لحن غیرفعال است؛ تحلیل متن در صف قرار گرفت",
+        )
+        if outbox_id is not None:
+            try:
+                await outbox.dispatch_one(outbox_id)
+            except Exception:
+                logger.exception("immediate LLM dispatch failed; durable dispatcher will retry")
+                return "emotion_disabled_enqueue_pending"
+        return "emotion_disabled"
     try:
         windows = build_audio_windows(
             utterances,
@@ -352,17 +399,27 @@ async def analyze_voice_sentiment(ctx: dict[str, Any], payload: dict[str, Any]) 
             min_window_ms=round(settings.voice_sentiment_min_seconds * 1000),
             max_windows=settings.voice_sentiment_max_windows,
         )
-        if not windows:
-            raise RuntimeError("transcript contains no usable voice sentiment windows")
+        ensure_sentiment_windows(windows)
+        model_key = f"{runtime.voice_sentiment_model}@{runtime.voice_sentiment_model_revision}"
         engine = ctx.get("engine")
-        if not isinstance(engine, Emotion2VecEngine):
-            raise RuntimeError("emotion2vec engine was not initialized")
+        if not isinstance(engine, Emotion2VecEngine) or ctx.get("engine_key") != model_key:
+            # First run after boot, or the admin changed the model in settings:
+            # rebuild the engine for the configured model (lazy, per worker process).
+            engine = Emotion2VecEngine(
+                model=runtime.voice_sentiment_model,
+                revision=runtime.voice_sentiment_model_revision,
+                hub=runtime.voice_sentiment_hub,
+                device=runtime.voice_sentiment_device,
+                cpu_threads=runtime.voice_sentiment_cpu_threads,
+            )
+            ctx["engine"] = engine
+            ctx["engine_key"] = model_key
 
         with tempfile.TemporaryDirectory(prefix="cbi-emotion-") as tmp:
             scratch = Path(tmp)
             original = scratch / "original.wav"
             original.write_bytes(await get_storage().get(object_key))
-            async with asyncio.timeout(settings.voice_sentiment_timeout_seconds):
+            async with asyncio.timeout(runtime.voice_sentiment_timeout_seconds):
                 predictions = await _run_inference(
                     engine,
                     original=original,
@@ -389,8 +446,7 @@ async def analyze_voice_sentiment(ctx: dict[str, Any], payload: dict[str, Any]) 
                     insight.sentiment_profile,
                     voice=voice.model_dump(mode="json"),
                     voice_model=(
-                        f"{settings.voice_sentiment_model}@"
-                        f"{settings.voice_sentiment_model_revision}"
+                        f"{runtime.voice_sentiment_model}@{runtime.voice_sentiment_model_revision}"
                     ),
                 )
 

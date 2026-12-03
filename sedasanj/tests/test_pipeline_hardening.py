@@ -625,3 +625,77 @@ async def test_reconciler_clamps_a_schedule_no_policy_writes(
         assert len(dispatched) >= 1
     finally:
         await _cleanup(tenant_id)
+
+
+@requires_postgres
+@pytest.mark.usefixtures("scratch")
+async def test_reconciler_job_pass_recovers_the_oldest_queued_row_first(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The job-driven sweep is oldest-first, so a large backlog cannot starve newer rows.
+
+    Both calls sit in ``failed_retryable``, a state the call-driven pass does not
+    visit, so the recovery order is the job-driven sweep's own ``queued_at`` order.
+    """
+    from sqlalchemy import select
+
+    from app import db
+    from app.models import Call, Job, JobOutbox, Tenant
+
+    dispatched: list[UUID] = []
+
+    async def dispatch_one(outbox_id: UUID, tenant_id: UUID | None = None) -> bool:
+        dispatched.append(outbox_id)
+        return True
+
+    monkeypatch.setattr(maintenance.outbox, "dispatch_one", dispatch_one)
+    now = datetime.now(UTC)
+    tenant_id = uuid4()
+    older_call, newer_call = uuid4(), uuid4()
+    older_at = now - timedelta(minutes=10)
+    newer_at = now - timedelta(minutes=3)
+    async with db.session_scope(None, staff=True) as session:
+        session.add(
+            Tenant(
+                id=tenant_id,
+                name=f"order-{uuid4().hex[:6]}",
+                price_per_minute_toman=2000,
+            )
+        )
+        await session.flush()
+        for call_id, at in ((older_call, older_at), (newer_call, newer_at)):
+            session.add(
+                Call(
+                    id=call_id,
+                    tenant_id=tenant_id,
+                    asterisk_uniqueid=f"uid-{call_id}",
+                    call_type="answered",
+                    started_at=at - timedelta(minutes=2),
+                    ended_at=at,
+                    duration_ms=120_000,
+                    status="failed_retryable",
+                    updated_at=now,
+                )
+            )
+        await session.flush()
+        older = Job(tenant_id=tenant_id, call_id=older_call, kind="llm", status="queued", attempt=0)
+        newer = Job(tenant_id=tenant_id, call_id=newer_call, kind="llm", status="queued", attempt=0)
+        session.add_all([older, newer])
+        await session.flush()
+        older.queued_at = older_at
+        newer.queued_at = newer_at
+        older_job, newer_job = older.id, newer.id
+    try:
+        assert await maintenance.reconcile_stuck_calls() >= 2
+        async with db.session_scope(None, staff=True) as session:
+            staged = (
+                await session.execute(
+                    select(JobOutbox.id, JobOutbox.job_id).where(JobOutbox.tenant_id == tenant_id)
+                )
+            ).all()
+        by_job = {job_id: outbox_id for outbox_id, job_id in staged}
+        assert set(by_job) == {older_job, newer_job}
+        assert set(by_job.values()) <= set(dispatched)
+        assert dispatched.index(by_job[older_job]) < dispatched.index(by_job[newer_job])
+    finally:
+        await _cleanup(tenant_id)

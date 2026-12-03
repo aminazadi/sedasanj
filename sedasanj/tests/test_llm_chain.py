@@ -105,7 +105,7 @@ def test_ordered_steps_resumes_at_a_pinned_provider() -> None:
         (ProviderError("invalid_request", "bad"), False),
         (ProviderError("ninerouter_model_missing", "no model", retryable=False), True),
         (ProviderError("llm_provider_response", "empty", retryable=False), True),
-        (ProviderError("llm_provider_response", "cut", stop_reason="length"), False),
+        (ProviderError("llm_provider_response", "cut", stop_reason="length"), True),
         (TimeoutError("slow"), True),
         (ConnectionError("refused"), True),
         (RuntimeError("llm json invalid after repair: …"), True),

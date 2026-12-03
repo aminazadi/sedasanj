@@ -335,6 +335,7 @@ class CorrectionClient:
             "operation": "correction",
             "style": "formal",
             "prompt": prompt,
+            "max_tokens": self._runtime.llm_max_tokens,
         }
         response = await self._client.post(
             f"{self._base}/v1/text/process",

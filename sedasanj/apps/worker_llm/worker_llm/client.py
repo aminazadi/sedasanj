@@ -27,7 +27,7 @@ PROMPT_DIR = Path(__file__).resolve().parents[1] / "prompts"
 # A `finish_reason=length` answer means the model ran out of output budget, not that the
 # request was wrong. Asking once more with twice the room is cheap; beyond this ceiling a
 # second cut is a real prompt problem and the failure stands.
-TRUNCATION_RETRY_CAP = 4096
+TRUNCATION_RETRY_CAP = 8192
 
 
 def _first_choice(response: httpx.Response) -> dict[str, Any] | None:

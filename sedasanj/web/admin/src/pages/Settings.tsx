@@ -23,10 +23,12 @@ const ASSISTANT_TOOLS: Array<[string, string]> = [
   ["search_calls", "جست‌وجوی تماس‌ها"],
   ["get_call_details", "جزئیات تماس"],
   ["search_transcripts", "جست‌وجوی متن مکالمات"],
+  ["search_knowledge", "جست‌وجوی دانش سازمانی"],
   ["get_call_analysis", "تحلیل تماس"],
   ["get_call_analytics", "آمار تماس‌ها"],
   ["get_operator_performance", "عملکرد اپراتورها"],
   ["visualize_statistics", "نمودارهای آماری"],
+  ["export_data", "خروجی گرفتن داده‌ها"],
 ];
 // AISERVICE architectures that can decode Silero-VAD speech spans.
 const SILERO_ARCHITECTURES = new Set(["nemoCtc", "transducer", "fasterWhisper"]);
@@ -67,6 +69,8 @@ function modelOptionLabel(model: ProviderModel): string {
   return bits.join(" — ");
 }
 
+const CUSTOM_MODEL_OPTION = "__custom__";
+
 function ModelSelect({
   id,
   label,
@@ -84,30 +88,62 @@ function ModelSelect({
   required?: boolean;
   sourceLabel?: string;
 }) {
+  const [customMode, setCustomMode] = useState(false);
   const selected = models.find((model) => model.id === value);
-  const missing = Boolean(value) && !selected;
+  const custom = Boolean(value) && !selected;
+  const invalid = custom && /\s/.test(value);
   return (
     <div>
       <label className="label" htmlFor={id}>{label}</label>
-      <select
-        id={id}
-        className="input"
-        dir="ltr"
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        required={required}
-      >
-        <option value="">انتخاب مدل از {sourceLabel}</option>
-        {missing ? <option value={value}>{value} — در فهرست {sourceLabel} نیست</option> : null}
-        {models.map((model) => (
-          <option key={`${model.kind}:${model.id}`} value={model.id}>
-            {modelOptionLabel(model)}
-          </option>
-        ))}
-      </select>
-      {missing ? (
+      {customMode ? (
+        <div className="flex items-center gap-2">
+          <input
+            id={id}
+            className="input"
+            dir="ltr"
+            value={value}
+            maxLength={200}
+            placeholder="شناسه مدل (model-id)"
+            onChange={(event) => onChange(event.target.value.trim())}
+            required={required}
+          />
+          <button type="button" className="btn-ghost shrink-0" onClick={() => setCustomMode(false)}>
+            انتخاب از فهرست
+          </button>
+        </div>
+      ) : (
+        <select
+          id={id}
+          className="input"
+          dir="ltr"
+          value={value}
+          onChange={(event) => {
+            const next = event.target.value;
+            if (next === CUSTOM_MODEL_OPTION) {
+              setCustomMode(true);
+              return;
+            }
+            onChange(next);
+          }}
+          required={required}
+        >
+          <option value="">انتخاب مدل از {sourceLabel}</option>
+          {custom ? <option value={value}>مدل سفارشی: {value}</option> : null}
+          <option value={CUSTOM_MODEL_OPTION}>مدل سفارشی… (شناسه دستی)</option>
+          {models.map((model) => (
+            <option key={`${model.kind}:${model.id}`} value={model.id}>
+              {modelOptionLabel(model)}
+            </option>
+          ))}
+        </select>
+      )}
+      {invalid ? (
         <p className="mt-1 text-xs font-medium text-rose-700">
-          مدل ذخیره‌شده در فهرست فعلی {sourceLabel} وجود ندارد؛ یک مدل معتبر انتخاب کنید.
+          شناسه مدل سفارشی نباید فاصله داشته باشد.
+        </p>
+      ) : custom ? (
+        <p className="mt-1 text-xs font-medium text-amber-700">
+          مدل سفارشی در کاتالوگ {sourceLabel} نیست؛ پس از ذخیره با «بررسی مسیر» صحت آن را بسنجید.
         </p>
       ) : selected?.available === false ? (
         <p className="mt-1 text-xs font-medium text-amber-700">
@@ -137,13 +173,21 @@ function ModelPriorityList({
   models: ProviderModel[];
   onChange: (value: string[]) => void;
 }) {
+  const [customId, setCustomId] = useState("");
   const available = models.filter((model) => !value.includes(model.id));
+  const customInvalid = Boolean(customId) && /\s/.test(customId);
   function move(index: number, offset: number) {
     const target = index + offset;
     if (target < 0 || target >= value.length) return;
     const next = [...value];
     [next[index], next[target]] = [next[target], next[index]];
     onChange(next);
+  }
+  function addCustom() {
+    const modelId = customId.trim();
+    if (!modelId || customInvalid || value.includes(modelId) || value.length >= max) return;
+    onChange([...value, modelId]);
+    setCustomId("");
   }
   return (
     <div className="space-y-2">
@@ -163,6 +207,28 @@ function ModelPriorityList({
         <option value="">افزودن مدل fallback</option>
         {available.map((model) => <option key={model.id} value={model.id}>{modelOptionLabel(model)}</option>)}
       </select>
+      <div className="flex items-center gap-2">
+        <input
+          className="input"
+          dir="ltr"
+          value={customId}
+          maxLength={200}
+          placeholder="شناسه مدل سفارشی (model-id)"
+          onChange={(event) => setCustomId(event.target.value.trim())}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              addCustom();
+            }
+          }}
+        />
+        <button type="button" className="btn-ghost shrink-0" disabled={value.length >= max || !customId || customInvalid || value.includes(customId)} onClick={addCustom}>
+          افزودن مدل سفارشی
+        </button>
+      </div>
+      {customInvalid ? (
+        <p className="text-xs font-medium text-rose-700">شناسه مدل سفارشی نباید فاصله داشته باشد.</p>
+      ) : null}
     </div>
   );
 }
@@ -428,6 +494,12 @@ export default function Settings() {
       ),
     [models],
   );
+  // Voice-sentiment models are usually absent from the AISERVICE catalogue (they load from
+  // the HF hub), so the picker relies on the custom-model entry as well.
+  const emotionModels = useMemo(
+    () => models.filter((model) => model.kind === "emotion" || /emotion2vec/i.test(model.id)),
+    [models],
+  );
   // Silero-VAD spans can be decoded by sherpa (Shenava) and faster-whisper models only.
   const sileroAsrModels = useMemo(
     () => asrModels.filter((model) => model.architecture !== null && SILERO_ARCHITECTURES.has(model.architecture)),
@@ -539,6 +611,12 @@ export default function Settings() {
           diarization_model: settings.diarization_model,
           ninerouter_diarization_model: settings.ninerouter_diarization_model,
           bifrost_diarization_model: settings.bifrost_diarization_model,
+          llm_max_tokens: settings.llm_max_tokens,
+          analysis_concurrency: settings.analysis_concurrency,
+          voice_sentiment_enabled: settings.voice_sentiment_enabled,
+          voice_sentiment_model: settings.voice_sentiment_model,
+          voice_sentiment_timeout_seconds: settings.voice_sentiment_timeout_seconds,
+          voice_sentiment_max_concurrent_jobs: settings.voice_sentiment_max_concurrent_jobs,
         });
         if (settings.embedding_model.trim()) {
           body.embedding_model = settings.embedding_model;
@@ -553,7 +631,6 @@ export default function Settings() {
           audio_enhancement_model: settings.audio_enhancement_model,
           audio_target_loudness_lufs: settings.audio_target_loudness_lufs,
           audio_max_gain_db: settings.audio_max_gain_db,
-          analysis_concurrency: settings.analysis_concurrency,
           mono_diarization_enabled: settings.mono_diarization_enabled,
           diarization_model: settings.diarization_model,
           turn_min_seconds: settings.turn_min_seconds,
@@ -586,6 +663,7 @@ export default function Settings() {
           ninerouter_direct_correction_prompt: settings.ninerouter_direct_correction_prompt,
         });
       } else if (activeTab === "prompts") {
+        body.prompt_version = settings.prompt_version;
         body.extract_prompt = settings.extract_prompt;
         body.correction_prompt = settings.correction_prompt;
         body.assistant_instructions = settings.assistant_instructions;
@@ -1165,32 +1243,17 @@ export default function Settings() {
           <div><label className="label">تعداد تلاش</label><input className="input" type="number" min="1" max="5" value={settings.correction_max_retries} onChange={(event) => setSettings({ ...settings, correction_max_retries: Number(event.target.value) })} /></div>
         </div>
         <div>
-          <label className="label">رفتار هنگام شکست همه مدل‌ها</label>
-          <select className="input" value={settings.correction_failure_policy} disabled><option value="stop">توقف تحلیل و نیاز به بررسی؛ بدون fallback خام</option></select>
+          <label className="label" htmlFor="correction-failure-policy">رفتار هنگام شکست همه مدل‌ها</label>
+          <select id="correction-failure-policy" className="input" value={settings.correction_failure_policy} onChange={(event) => setSettings({ ...settings, correction_failure_policy: event.target.value as PlatformSettings["correction_failure_policy"] })}>
+            <option value="continue_with_source">ادامه با متن خام پیاده‌سازی (پیش‌فرض)؛ تحلیل تماس انجام می‌شود</option>
+            <option value="stop">توقف تحلیل و نیاز به بررسی؛ بدون fallback خام</option>
+          </select>
+          <p className="mt-1 text-xs leading-5 text-slate-500">
+            در حالت «ادامه با متن خام»، اگر همه مدل‌های تصحیح شکست بخورند متن اصلی به‌عنوان نسخهٔ نهایی ثبت می‌شود و تحلیل ادامه می‌یابد؛ رخداد کار نشانگر fallback را ثبت می‌کند.
+          </p>
         </div>
         <button type="button" className="btn-ghost" disabled={testingCorrection} onClick={() => void testCorrection()}>{testingCorrection ? "در حال آزمایش submit، provider و validation…" : "آزمایش واقعی مسیر تصحیح"}</button>
       </section>
-
-      <div className={activeTab === "audio" ? "" : "hidden"}>
-        <label className="label">تعداد تحلیل هم‌زمان</label>
-        <input
-          className="input"
-          type="text"
-          inputMode="numeric"
-          pattern="[0-9۰-۹]+"
-          value={fmt.digits(settings.analysis_concurrency)}
-          onChange={(event) => {
-            const value = Number(fmt.latinDigits(event.target.value));
-            if (Number.isInteger(value) && value >= 1 && value <= 3) {
-              setSettings({ ...settings, analysis_concurrency: value });
-            }
-          }}
-        />
-        <p className="mt-1 text-xs text-slate-500">
-          فقط ۱ تا ۳ مجاز است. هر ظرفیت تا پایان همه مراحل تحلیل همان تماس محفوظ می‌ماند؛
-          تماس بعدی به‌ترتیب در صف می‌ماند تا ظرفیت آزاد شود.
-        </p>
-      </div>
 
       <section className={`${activeTab === "models" ? "" : "hidden"} space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1458,13 +1521,92 @@ export default function Settings() {
         <ModelSelect id="embedding-model" label="مدل Embedding" value={directValue(settings.embedding_provider, settings.bifrost_embedding_model, settings.ninerouter_embedding_model, settings.embedding_model)} models={directModels(settings.embedding_provider, bifrostEmbeddingModels, nineRouterEmbeddingModels, embeddingModels)} sourceLabel={directLabel(settings.embedding_provider)} onChange={(value) => setSettings({ ...settings, ...directPatch(settings.embedding_provider, "bifrost_embedding_model", "ninerouter_embedding_model", "embedding_model", value) })} />
       </section>
 
+      <section className={`${activeTab === "models" ? "" : "hidden"} space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4`}>
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h2 className="font-bold text-slate-900">تحلیل احساس صدا</h2>
+            <p className="mt-1 text-xs leading-6 text-slate-500">
+              لحن گفتگو از روی بازه‌های گفتار پیاده‌سازی‌شده استخراج می‌شود. با خاموش‌کردن آن، هر تماس بدون تحلیل لحن و مستقیم به تحلیل متن می‌رود.
+            </p>
+          </div>
+          <ToggleSwitch checked={settings.voice_sentiment_enabled} onChange={(voice_sentiment_enabled) => setSettings({ ...settings, voice_sentiment_enabled })} label="فعال" labelClassName="text-sm font-medium" />
+        </div>
+        <div className="grid gap-4 md:grid-cols-3">
+          <ModelSelect id="voice-sentiment-model" label="مدل تحلیل لحن" value={settings.voice_sentiment_model} models={emotionModels} onChange={(voice_sentiment_model) => setSettings({ ...settings, voice_sentiment_model })} />
+          <div>
+            <label className="label" htmlFor="voice-sentiment-timeout">مهلت هر کار لحن (ثانیه)</label>
+            <input id="voice-sentiment-timeout" className="input" dir="ltr" type="number" min="30" max="3600" value={settings.voice_sentiment_timeout_seconds} onChange={(event) => setSettings({ ...settings, voice_sentiment_timeout_seconds: Number(event.target.value) })} />
+            <p className="mt-1 text-xs leading-5 text-slate-500">اگر کارهای لحن زیاد «خطای موقت» می‌شوند، ابتدا توان سرویس را بررسی کنید؛ افزایش این مقدار زمان انتظار را طولانی‌تر می‌کند.</p>
+          </div>
+          <div>
+            <label className="label" htmlFor="voice-sentiment-concurrency">تعداد کار لحن هم‌زمان</label>
+            <input id="voice-sentiment-concurrency" className="input" dir="ltr" type="number" min="1" max="8" value={settings.voice_sentiment_max_concurrent_jobs} onChange={(event) => setSettings({ ...settings, voice_sentiment_max_concurrent_jobs: Number(event.target.value) })} />
+            <p className="mt-1 text-xs leading-5 text-slate-500">فقط با حافظهٔ کافی بالاتر از ۱ بگذارید؛ در غیر این صورت کارها صف می‌شوند.</p>
+            <p className="mt-1 text-xs leading-5 text-amber-700">تعداد کار هم‌زمان واقعی worker از متغیر محیطی ASR_MAX_CONCURRENT_EMOTION_JOBS (پیش‌فرض ۱) خوانده می‌شود و با تغییر این فیلد به‌تنهایی عوض نمی‌شود؛ برای تغییر آن worker را با env جدید راه‌اندازی کنید. این فیلد فقط برای ثبت و نمایش است.</p>
+          </div>
+        </div>
+        <p className="text-xs leading-5 text-amber-700">
+          تغییر مدل با اولین کار بعدی اعمال می‌شود (بارگذاری تنبل). اگر مهلت انتخابی از سقف worker بیشتر شود، کار به‌صورت کنترل‌شده دوباره تلاش می‌شود؛ مقدار امن معمولاً همان ۹۰۰ ثانیه است.
+        </p>
+      </section>
+
+      <section className={`${activeTab === "models" ? "" : "hidden"} space-y-4 rounded-2xl border border-slate-200 bg-slate-50 p-4`}>
+        <div>
+          <h2 className="font-bold text-slate-900">بودجهٔ خروجی و زمان‌بندی</h2>
+          <p className="mt-1 text-xs leading-6 text-slate-500">
+            محدودیت ارسال به مدل‌های زبانی و ظرفیت تحلیل. ریشهٔ اصلی خطای «پاسخ مدل به‌دلیل محدودیت خروجی کامل نشد» همین‌جاست.
+          </p>
+        </div>
+        <div className="grid gap-4 md:grid-cols-2">
+          <div>
+            <label className="label" htmlFor="llm-max-tokens">حداکثر توکن خروجی مدل‌های زبانی</label>
+            <input id="llm-max-tokens" className="input" dir="ltr" type="number" min="256" max="8192" value={settings.llm_max_tokens} onChange={(event) => setSettings({ ...settings, llm_max_tokens: Number(event.target.value) })} />
+            <p className="mt-1 text-xs leading-5 text-slate-500">
+              اگر پاسخ مدل‌ها ناقص برمی‌گردد، این مقدار را افزایش دهید؛ ۴۰۹۶ بیشینهٔ مجاز است و زمان پاسخ را طولانی‌تر می‌کند.
+            </p>
+          </div>
+          <div>
+            <label className="label" htmlFor="analysis-concurrency">تعداد تحلیل هم‌زمان</label>
+            <input
+              id="analysis-concurrency"
+              className="input"
+              type="text"
+              inputMode="numeric"
+              pattern="[0-9۰-۹]+"
+              value={fmt.digits(settings.analysis_concurrency)}
+              onChange={(event) => {
+                const value = Number(fmt.latinDigits(event.target.value));
+                if (Number.isInteger(value) && value >= 1 && value <= 3) {
+                  setSettings({ ...settings, analysis_concurrency: value });
+                }
+              }}
+            />
+            <p className="mt-1 text-xs text-slate-500">
+              فقط ۱ تا ۳ مجاز است. هر ظرفیت تا پایان همه مراحل تحلیل همان تماس محفوظ می‌ماند؛
+              تماس بعدی به‌ترتیب در صف می‌ماند تا ظرفیت آزاد شود.
+            </p>
+          </div>
+        </div>
+      </section>
+
 
       <section className={`${activeTab === "prompts" ? "" : "hidden"} space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4`}>
         <div>
           <h2 className="font-bold text-slate-900">پرامپت اصلی تحلیل</h2>
           <p className="mt-1 text-xs leading-6 text-slate-500">
-            پرامپت فعال {settings.prompt_version} برای تحلیل‌های جدید. هر تحلیل با نسخه ذخیره‌شده خودش اجرا می‌شود.
+            هر تحلیل با نسخهٔ پرامپت ذخیره‌شده خودش اجرا می‌شود؛ نسخهٔ فعال برای تحلیل‌های جدید این‌جا انتخاب می‌شود.
           </p>
+        </div>
+        <div className="max-w-xs">
+          <label className="label" htmlFor="prompt-version">نسخهٔ پرامپت تحلیل</label>
+          {settings.prompt_versions.length ? (
+            <select id="prompt-version" className="input" dir="ltr" value={settings.prompt_version} onChange={(event) => setSettings({ ...settings, prompt_version: event.target.value })}>
+              {settings.prompt_versions.map((version) => <option key={version} value={version}>{version}</option>)}
+            </select>
+          ) : (
+            <input className="input" dir="ltr" value={settings.prompt_version} readOnly />
+          )}
+          <p className="mt-1 text-xs text-slate-500">نسخه‌ها از سرویس خوانده می‌شوند؛ نسخهٔ نامعتبر ذخیره نمی‌شود.</p>
         </div>
         <textarea
           className="input min-h-96 resize-y font-mono text-sm leading-6"

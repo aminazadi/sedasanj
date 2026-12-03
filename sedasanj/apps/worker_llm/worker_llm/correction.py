@@ -299,7 +299,21 @@ async def start_transcript_correction(_: dict[str, Any], payload: dict[str, Any]
                     if is_direct(runtime.active_ai_provider):
                         async with asyncio.timeout(runtime.correction_timeout_seconds):
                             while True:
-                                model = current_correction_model(revision)
+                                try:
+                                    model = current_correction_model(revision)
+                                except ProviderError as exc:
+                                    if runtime.correction_failure_policy != "continue_with_source":
+                                        raise
+                                    await _keep_source_text(
+                                        session,
+                                        transcript=transcript,
+                                        revision=revision,
+                                        segments=segments,
+                                        runtime=runtime,
+                                        reason=str(exc),
+                                    )
+                                    dispatch_analysis = True
+                                    break
                                 try:
                                     result = await client.complete_direct(
                                         segments,
@@ -315,7 +329,21 @@ async def start_transcript_correction(_: dict[str, Any], payload: dict[str, Any]
                                     try:
                                         advance_correction_model(revision, error=str(exc))
                                     except Exception:
-                                        raise exc from None
+                                        if (
+                                            runtime.correction_failure_policy
+                                            != "continue_with_source"
+                                        ):
+                                            raise exc from None
+                                        await _keep_source_text(
+                                            session,
+                                            transcript=transcript,
+                                            revision=revision,
+                                            segments=segments,
+                                            runtime=runtime,
+                                            reason=f"همه مدل‌های تصحیح ناموفق بودند ({exc})",
+                                        )
+                                        dispatch_analysis = True
+                                        break
                                     continue
                                 revision.provider_model = model
                                 await activate_revision(
@@ -336,14 +364,30 @@ async def start_transcript_correction(_: dict[str, Any], payload: dict[str, Any]
                                 dispatch_analysis = True
                                 break
                     else:
-                        revision.provider_task_id = await client.submit(
-                            revision,
-                            segments,
-                            _correction_prompt(runtime, revision),
-                            model=current_correction_model(revision),
-                        )
-                        revision.provider_submitted_at = datetime.now(UTC)
-                        dispatch_analysis = False
+                        try:
+                            model = current_correction_model(revision)
+                        except ProviderError as exc:
+                            if runtime.correction_failure_policy != "continue_with_source":
+                                raise
+                            await _keep_source_text(
+                                session,
+                                transcript=transcript,
+                                revision=revision,
+                                segments=segments,
+                                runtime=runtime,
+                                reason=str(exc),
+                            )
+                            dispatch_analysis = True
+                            model = None
+                        if model is not None:
+                            revision.provider_task_id = await client.submit(
+                                revision,
+                                segments,
+                                _correction_prompt(runtime, revision),
+                                model=model,
+                            )
+                            revision.provider_submitted_at = datetime.now(UTC)
+                            dispatch_analysis = False
                 finally:
                     await client.close()
         if dispatch_analysis:
@@ -524,35 +568,51 @@ async def poll_transcript_correction(_: dict[str, Any], payload: dict[str, Any])
                         )
                         return_value = ("succeeded", None)
                 elif status == "failed":
-                    model = advance_correction_model(
-                        revision,
-                        error=str(state.get("error") or state.get("error_code") or status),
-                    )
-                    revision.provider_task_id = await client.submit(
-                        revision,
-                        segments,
-                        _correction_prompt(runtime, revision),
-                        model=model,
-                    )
-                    revision.provider_submitted_at = datetime.now(UTC)
-                    job = (
-                        await session.execute(
-                            select(Job)
-                            .where(Job.call_id == call_id, Job.kind == "correction")
-                            .order_by(Job.created_at.desc(), Job.id.desc())
-                            .limit(1)
+                    error_detail = str(state.get("error") or state.get("error_code") or status)
+                    try:
+                        model = advance_correction_model(revision, error=error_detail)
+                    except Exception:
+                        if runtime.correction_failure_policy != "continue_with_source":
+                            raise
+                        logger.warning(
+                            "correction fell back to source text after provider failure",
+                            extra={"extra_fields": {"error_code": "correction_provider_failed"}},
                         )
-                    ).scalar_one()
-                    outbox_id = await outbox.stage(
-                        session,
-                        tenant_id=tenant_id,
-                        job_id=job.id,
-                        queue_name="q:llm",
-                        function_name="poll_transcript_correction",
-                        payload={**payload, "tenant_id": str(tenant_id)},
-                        available_at=datetime.now(UTC) + timedelta(seconds=3),
-                    )
-                    return_value = ("polling", outbox_id)
+                        await _keep_source_text(
+                            session,
+                            transcript=transcript,
+                            revision=revision,
+                            segments=segments,
+                            runtime=runtime,
+                            reason=error_detail,
+                        )
+                        return_value = ("succeeded", None)
+                    else:
+                        revision.provider_task_id = await client.submit(
+                            revision,
+                            segments,
+                            _correction_prompt(runtime, revision),
+                            model=model,
+                        )
+                        revision.provider_submitted_at = datetime.now(UTC)
+                        job = (
+                            await session.execute(
+                                select(Job)
+                                .where(Job.call_id == call_id, Job.kind == "correction")
+                                .order_by(Job.created_at.desc(), Job.id.desc())
+                                .limit(1)
+                            )
+                        ).scalar_one()
+                        outbox_id = await outbox.stage(
+                            session,
+                            tenant_id=tenant_id,
+                            job_id=job.id,
+                            queue_name="q:llm",
+                            function_name="poll_transcript_correction",
+                            payload={**payload, "tenant_id": str(tenant_id)},
+                            available_at=datetime.now(UTC) + timedelta(seconds=3),
+                        )
+                        return_value = ("polling", outbox_id)
                 else:
                     raise RuntimeError(str(state.get("error") or state.get("error_code") or status))
             finally:

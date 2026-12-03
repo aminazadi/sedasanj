@@ -52,6 +52,10 @@ OVERRIDE_KEYS = (
     "audio_target_loudness_lufs",
     "audio_max_gain_db",
     "mono_diarization_enabled",
+    "voice_sentiment_enabled",
+    "voice_sentiment_model",
+    "voice_sentiment_timeout_seconds",
+    "voice_sentiment_max_concurrent_jobs",
     "diarization_model",
     "diarization_provider",
     "bifrost_diarization_model",
@@ -60,6 +64,7 @@ OVERRIDE_KEYS = (
     "turn_padding_seconds",
     "turn_merge_gap_ms",
     "analysis_concurrency",
+    "llm_max_tokens",
     "decision_model",
     "decision_fallback_model",
     "decision_confidence_threshold",
@@ -472,7 +477,12 @@ async def effective_models(session: AsyncSession) -> dict[str, str]:
         "audio_target_loudness_lufs": str(settings.audio_target_loudness_lufs),
         "audio_max_gain_db": str(settings.audio_max_gain_db),
         "analysis_concurrency": str(settings.analysis_concurrency),
+        "llm_max_tokens": str(settings.llm_max_tokens),
         "mono_diarization_enabled": str(settings.mono_diarization_enabled).lower(),
+        "voice_sentiment_enabled": str(settings.voice_sentiment_enabled).lower(),
+        "voice_sentiment_model": settings.voice_sentiment_model,
+        "voice_sentiment_timeout_seconds": str(settings.voice_sentiment_timeout_seconds),
+        "voice_sentiment_max_concurrent_jobs": str(settings.max_concurrent_emotion_jobs),
         "diarization_model": settings.diarization_model,
         "diarization_provider": "aiservice",
         "bifrost_diarization_model": "",
@@ -516,7 +526,7 @@ async def effective_models(session: AsyncSession) -> dict[str, str]:
         "correction_max_uncertain_ratio": "0.25",
         "correction_timeout_seconds": "1800",
         "correction_max_retries": "3",
-        "correction_failure_policy": "stop",
+        "correction_failure_policy": "continue_with_source",
         "asr_ai_provider": "aiservice",
         "asr_chain": "",
         "analysis_provider": "aiservice",
@@ -630,6 +640,10 @@ async def effective_models(session: AsyncSession) -> dict[str, str]:
 
 async def settings_public_view(session: AsyncSession) -> dict[str, object]:
     """Settings payload safe for the admin UI (API key is never returned in full)."""
+    # Local import: worker_llm.client is heavy and importing it at module scope
+    # would pull the whole LLM client graph into every platform import.
+    from worker_llm.client import available_prompt_versions
+
     values = await effective_models(session)
     api_key = values.pop("api_key", "") or ""
     asr_api_key = values.pop("asr_api_key", "") or ""
@@ -669,7 +683,12 @@ async def settings_public_view(session: AsyncSession) -> dict[str, object]:
         "audio_target_loudness_lufs": float(values["audio_target_loudness_lufs"]),
         "audio_max_gain_db": float(values["audio_max_gain_db"]),
         "analysis_concurrency": int(values["analysis_concurrency"]),
+        "llm_max_tokens": int(values["llm_max_tokens"]),
         "mono_diarization_enabled": _as_bool(values["mono_diarization_enabled"]),
+        "voice_sentiment_enabled": _as_bool(values["voice_sentiment_enabled"]),
+        "voice_sentiment_model": values["voice_sentiment_model"],
+        "voice_sentiment_timeout_seconds": float(values["voice_sentiment_timeout_seconds"]),
+        "voice_sentiment_max_concurrent_jobs": int(values["voice_sentiment_max_concurrent_jobs"]),
         "diarization_model": values["diarization_model"],
         "diarization_provider": values["diarization_provider"],
         "bifrost_diarization_model": values["bifrost_diarization_model"],
@@ -769,6 +788,7 @@ async def settings_public_view(session: AsyncSession) -> dict[str, object]:
         "bifrost_meeting_model": values["bifrost_meeting_model"],
         "bifrost_decision_model": values["bifrost_decision_model"],
         "bifrost_embedding_model": values["bifrost_embedding_model"],
+        "prompt_versions": sorted(available_prompt_versions()),
     }
 
 
@@ -821,7 +841,15 @@ async def resolve_provider_settings(
             "audio_target_loudness_lufs": float(overrides["audio_target_loudness_lufs"]),
             "audio_max_gain_db": float(overrides["audio_max_gain_db"]),
             "analysis_concurrency": int(overrides["analysis_concurrency"]),
+            "llm_max_tokens": int(overrides["llm_max_tokens"]),
             "mono_diarization_enabled": _as_bool(overrides["mono_diarization_enabled"]),
+            "voice_sentiment_enabled": _as_bool(overrides["voice_sentiment_enabled"]),
+            "voice_sentiment_model": overrides["voice_sentiment_model"],
+            "voice_sentiment_timeout_seconds": min(
+                float(overrides["voice_sentiment_timeout_seconds"]),
+                base.voice_sentiment_timeout_seconds,
+            ),
+            "max_concurrent_emotion_jobs": int(overrides["voice_sentiment_max_concurrent_jobs"]),
             "diarization_model": overrides["diarization_model"],
             "diarization_provider": overrides["diarization_provider"],
             "turn_min_seconds": float(overrides["turn_min_seconds"]),
@@ -907,6 +935,12 @@ async def resolve_provider_settings(
             retryable=False,
         )
     direct_correction_models = _string_list(overrides[f"{prefix}_correction_models"])
+    if capability == "correction" and not direct_correction_models:
+        raise ProviderError(
+            f"{prefix}_model_missing",
+            f"برای اجرای مستقیم از {gateway.label}، انتخاب مدل تصحیح الزامی است.",
+            retryable=False,
+        )
     updates: dict[str, Any] = {
         "active_ai_provider": provider,
         "analysis_provider": overrides["analysis_provider"],

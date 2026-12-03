@@ -662,7 +662,7 @@ async def transcribe_call(ctx: dict[str, Any], payload: dict[str, Any]) -> str:
                     "_reanalysis": True,
                     "_previous_status": previous_status,
                 }
-            emotion_enabled = get_settings().voice_sentiment_enabled
+            emotion_enabled = runtime.voice_sentiment_enabled
             correction_runtime = await resolve_provider_settings(session, capability="correction")
             correction_enabled = correction_runtime.correction_enabled
             next_status = (

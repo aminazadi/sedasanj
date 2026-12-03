@@ -48,7 +48,7 @@ __all__ = [
 # with twice the room, and stop at this ceiling. The shared gateways are part of the
 # correction path, so this rule has to live here too — without it one cut JSON answer failed
 # the whole model and, with a single configured model, ended as «همه مدل‌های تصحیح متن ناموفق».
-TRUNCATION_RETRY_CAP = 4096
+TRUNCATION_RETRY_CAP = 8192
 
 
 async def retry_json_chat(

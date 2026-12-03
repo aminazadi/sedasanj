@@ -349,6 +349,12 @@ async def test_import_copies_finished_meetings_once_and_refuses_purged(
                 tenant_id=me[0], meeting_id=good.id, t_start_ms=0, t_end_ms=900, text="سلام"
             )
         )
+        # A zero-length span from an older build: the copy must clamp it, not repeat it.
+        session.add(
+            MeetingSegment(
+                tenant_id=me[0], meeting_id=good.id, t_start_ms=900, t_end_ms=900, text="پایان"
+            )
+        )
         session.add(
             MeetingSpeaker(
                 tenant_id=me[0], meeting_id=good.id, speaker_idx=1, label="سارا", total_ms=900
@@ -411,15 +417,14 @@ async def test_import_copies_finished_meetings_once_and_refuses_purged(
         copy = (
             await session.execute(select(Meeting).where(Meeting.tenant_id == org_ids[0]))
         ).scalar_one()
-        texts = (
-            (
-                await session.execute(
-                    select(MeetingSegment.text).where(MeetingSegment.meeting_id == copy.id)
-                )
+        copied_spans = (
+            await session.execute(
+                select(MeetingSegment.t_start_ms, MeetingSegment.t_end_ms, MeetingSegment.text)
+                .where(MeetingSegment.meeting_id == copy.id)
+                .order_by(MeetingSegment.t_start_ms)
             )
-            .scalars()
-            .all()
-        )
+        ).all()
+        texts = [text for _start, _end, text in copied_spans]
         markdown = (
             await session.execute(
                 select(MeetingDocumentVersion.markdown).where(
@@ -445,7 +450,10 @@ async def test_import_copies_finished_meetings_once_and_refuses_purged(
             .all()
         )
         original = await session.get(Meeting, good_id)
-    assert texts == ["سلام"] and markdown == "# متن" and original is not None
+    assert texts == ["سلام", "پایان"] and markdown == "# متن" and original is not None
+    # The zero-length source span is copied clamped (t_end_ms > t_start_ms), so the
+    # organization's copy stays acceptable to AISERVICE request schemas.
+    assert copied_spans == [(0, 900, "سلام"), (900, 901, "پایان")]
     # The organization copy keeps the minutes and the speaker labels, not just the transcript.
     assert minutes == "# صورت‌جلسه" and speakers == ["سارا"]
     admin = SimpleNamespace(tenant_id=org_ids[0], id=org_ids[1], kind="user", role="org_admin")

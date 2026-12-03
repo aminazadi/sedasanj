@@ -315,7 +315,9 @@ async def import_meetings(
                                 tenant_id=org_tenant_id,
                                 meeting_id=copy.id,
                                 t_start_ms=seg.t_start_ms,
-                                t_end_ms=seg.t_end_ms,
+                                # A zero/negative span is invalid downstream (AISERVICE
+                                # request schemas require t_end_ms > t_start_ms >= 0).
+                                t_end_ms=max(seg.t_end_ms, seg.t_start_ms + 1),
                                 speaker_idx=seg.speaker_idx,
                                 overlap=seg.overlap,
                                 speaker_confidence=seg.speaker_confidence,

@@ -177,14 +177,16 @@ def should_fallback(exc: BaseException) -> bool:
     """Decide whether the next step of the chain should be tried.
 
     Authentication, network, quota, timeout, missing model and unusable answers move on.
-    A rejected request (400/422), a truncated answer or a cancelled run does not: retrying
-    another provider would either fail the same way or waste the tenant's budget.
+    A rejected request (400/422) or a cancelled run does not: retrying another provider
+    would either fail the same way or waste the tenant's budget.
+    A truncated answer (finish_reason=length) DOES move on: a different provider may have
+    a larger output budget, and the retry-with-doubled-tokens path is not always available.
     """
     if isinstance(exc, TimeoutError):
         return True
     if isinstance(exc, ChainExhausted):
         return False
-    if getattr(exc, "stop_reason", None) in {"length", "content_filter"}:
+    if getattr(exc, "stop_reason", None) == "content_filter":
         return False
     if isinstance(exc, ProviderError):
         return exc.code not in NON_FALLBACK_CODES

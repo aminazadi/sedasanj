@@ -6,8 +6,14 @@ import pytest
 
 from app.schemas import InsightsOut
 from app.sentiment import merge_sentiment_profile
+from app.services.provider_errors import ProviderError
 from worker_emotion.engine import EmotionPrediction, parse_prediction
-from worker_emotion.main import AudioWindow, build_audio_windows, build_voice_profile
+from worker_emotion.main import (
+    AudioWindow,
+    build_audio_windows,
+    build_voice_profile,
+    ensure_sentiment_windows,
+)
 
 
 def test_emotion2vec_scores_are_mapped_to_product_labels() -> None:
@@ -62,6 +68,33 @@ def test_audio_windows_follow_speaker_turns_and_bound_long_audio() -> None:
         (8_000, 9_100),
     ]
     assert [(window.t_start_ms, window.t_end_ms) for window in agent] == [(1_200, 2_600)]
+
+
+def test_audio_windows_skip_zero_length_utterances() -> None:
+    utterances = [
+        SimpleNamespace(channel=0, t_start_ms=0, t_end_ms=0),
+        SimpleNamespace(channel=0, t_start_ms=500, t_end_ms=500),
+        SimpleNamespace(channel=1, t_start_ms=100, t_end_ms=0),
+    ]
+
+    windows = build_audio_windows(
+        utterances,  # type: ignore[arg-type]
+        duration_ms=10_000,
+        max_window_ms=4_000,
+        min_window_ms=1_000,
+        max_windows=10,
+    )
+
+    assert windows == []
+
+
+def test_empty_windows_fail_fast_with_terminal_persian_error() -> None:
+    with pytest.raises(ProviderError) as caught:
+        ensure_sentiment_windows([])
+
+    assert caught.value.code == "emotion_no_windows"
+    assert caught.value.retryable is False
+    assert "تحلیل لحن" in caught.value.detail
 
 
 def test_voice_profile_contains_real_timeline_and_party_trajectory() -> None:

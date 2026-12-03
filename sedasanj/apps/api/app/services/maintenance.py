@@ -1201,6 +1201,7 @@ async def _reconcile_tenant(
 
         # Job-driven sweep: a queued row whose call is not in a recovered status was
         # invisible to the call-driven pass (lost retranscription/notify outboxes).
+        # Oldest first, so a large backlog cannot starve newer rows within the cap.
         queued_jobs = (
             (
                 await session.execute(
@@ -1211,7 +1212,8 @@ async def _reconcile_tenant(
                         Job.kind.in_(tuple(JOB_CALL_STATES)),
                     )
                     .with_for_update(skip_locked=True)
-                    .limit(200)
+                    .order_by(Job.queued_at)
+                    .limit(500)
                 )
             )
             .scalars()

@@ -1359,6 +1359,17 @@ class JobOut(BaseModel):
     completed_at: datetime | None
     error_code: str | None
     error_detail: str | None
+    # Attached by the admin jobs list: suspended tenants never dispatch, so the
+    # operator must see why a queued row is not moving.
+    tenant_status: str | None = None
+    queued_age_hours: int | None = None
+
+
+class JobsRequeueBulk(BaseModel):
+    status: Literal["queued", "failed_retryable", "failed_terminal"] = "failed_retryable"
+    kind: str | None = None
+    tenant_id: UUID | None = None
+    limit: int = Field(default=50, ge=1, le=200)
 
 
 class AuditEventOut(BaseModel):
@@ -1416,12 +1427,17 @@ class SettingsUpdate(BaseModel):
     audio_target_loudness_lufs: float | None = Field(default=None, ge=-30.0, le=-12.0)
     audio_max_gain_db: float | None = Field(default=None, ge=0.0, le=40.0)
     mono_diarization_enabled: bool | None = None
+    voice_sentiment_enabled: bool | None = None
+    voice_sentiment_model: str | None = Field(default=None, min_length=1, max_length=200)
+    voice_sentiment_timeout_seconds: float | None = Field(default=None, ge=30.0, le=3600.0)
+    voice_sentiment_max_concurrent_jobs: int | None = Field(default=None, ge=1, le=8)
     diarization_model: str | None = Field(default=None, min_length=1, max_length=100)
     diarization_provider: AI_PROVIDER | None = None
     turn_min_seconds: float | None = Field(default=None, ge=0.1, le=3.0)
     turn_padding_seconds: float | None = Field(default=None, ge=0.0, le=1.0)
     turn_merge_gap_ms: int | None = Field(default=None, ge=0, le=5000)
     analysis_concurrency: int | None = Field(default=None, ge=1, le=3)
+    llm_max_tokens: int | None = Field(default=None, ge=256, le=8192)
     decision_model: str | None = Field(default=None, min_length=1, max_length=80)
     decision_fallback_model: str | None = Field(default=None, min_length=1, max_length=80)
     decision_confidence_threshold: float | None = Field(default=None, ge=0.0, le=1.0)
@@ -1475,7 +1491,7 @@ class SettingsUpdate(BaseModel):
     correction_max_uncertain_ratio: float | None = Field(default=None, ge=0.0, le=1.0)
     correction_timeout_seconds: int | None = Field(default=None, ge=60, le=3600)
     correction_max_retries: int | None = Field(default=None, ge=1, le=5)
-    correction_failure_policy: Literal["stop"] | None = None
+    correction_failure_policy: Literal["stop", "continue_with_source"] | None = None
     asr_ai_provider: AI_PROVIDER | None = None
     analysis_provider: AI_PROVIDER | None = None
     assistant_provider: AI_PROVIDER | None = None

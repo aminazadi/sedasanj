@@ -177,7 +177,9 @@ class Settings(BaseSettings):
     correction_max_uncertain_ratio: float = Field(default=0.25, ge=0.0, le=1.0)
     correction_timeout_seconds: int = Field(default=1800, ge=60, le=3600)
     correction_max_retries: int = Field(default=3, ge=1, le=5)
-    correction_failure_policy: Literal["stop"] = "stop"
+    # When every correction model fails, `continue_with_source` keeps the raw ASR text
+    # (all segments flagged uncertain) and lets analysis proceed instead of killing the call.
+    correction_failure_policy: Literal["stop", "continue_with_source"] = "continue_with_source"
     decision_api_key: str | None = None
     decision_model: str = "gliner2_5_multi_decide"
     decision_fallback_model: str = "laya_multilingual"
@@ -192,7 +194,7 @@ class Settings(BaseSettings):
     prompt_version: str = "extract-fa-v3"
     llm_timeout_seconds: float = 300.0
     # Supported by VoiceSanj's documented ChatCompletionRequest (1..4096).
-    llm_max_tokens: int = Field(default=1200, ge=256, le=4096)
+    llm_max_tokens: int = Field(default=1200, ge=256, le=8192)
     # Must stay below worker-llm's ARQ timeout so timeout failures pass through
     # the normal retry/failure bookkeeping instead of leaving a running row.
     analysis_timeout_seconds: float = Field(default=1500.0, ge=60.0, le=1700.0)
