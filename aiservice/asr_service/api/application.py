@@ -15,7 +15,17 @@ from .lifecycle import lifespan
 from .admission import IngressAdmissionMiddleware
 from .cors import DynamicCORSMiddleware
 from .failure_audit import RequestFailureAuditMiddleware
-from .routers import analytics, models, ninerouter, openai_compat, pages, proxy, security, tasks
+from .routers import (
+    analytics,
+    logs,
+    models,
+    ninerouter,
+    openai_compat,
+    pages,
+    proxy,
+    security,
+    tasks,
+)
 
 DESCRIPTION = """Persian speech-to-text and text-processing service.
 
@@ -147,6 +157,7 @@ def create_app():
         pages.router,
         models.router,
         analytics.router,
+        logs.router,
         proxy.router,
         ninerouter.router,
         ninerouter.proxy_router,

@@ -97,6 +97,16 @@ x-python-env: &python-env
   SALES_NOTIFICATION_EMAIL: ${SALES_NOTIFICATION_EMAIL:-}
   SUPPORT_EMAIL: ${SUPPORT_EMAIL:-}
   LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  # Admin log console. Loki is internal to this compose network; promtail already ships every
+  # container's stdout/stderr there, so the API only queries it and never mounts docker.sock.
+  LOKI_URL: ${LOKI_URL:-http://loki:3100}
+  LOGS_QUERY_TIMEOUT_SECONDS: ${LOGS_QUERY_TIMEOUT_SECONDS:-10}
+  LOGS_MAX_LINES: ${LOGS_MAX_LINES:-5000}
+  LOGS_MAX_WINDOW_HOURS: ${LOGS_MAX_WINDOW_HOURS:-168}
+  LOGS_PLATFORM_CONTAINER_REGEX: '${LOGS_PLATFORM_CONTAINER_REGEX:-cbi-.*}'
+  # Set this when the AI service runs as another compose project on the same Docker host.
+  LOGS_AISERVICE_CONTAINER_REGEX: '${LOGS_AISERVICE_CONTAINER_REGEX:-(persian-asr|aiservice|asr)-.*}'
+  AISERVICE_LOGS_TIMEOUT_SECONDS: ${AISERVICE_LOGS_TIMEOUT_SECONDS:-5}
 
 x-hardening: &hardening
   # Python services never need Linux capabilities or privilege escalation.

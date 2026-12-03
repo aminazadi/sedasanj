@@ -13,6 +13,7 @@ from asr_service.services import gpu_runtime
 from asr_service.services.task_queue import QUEUE_LIMIT, is_draining, queue_depth, queue_stats
 from asr_service.services.ingress import UploadCapacityError, ensure_spool_capacity
 from asr_service.web.dashboard import render_admin_page
+from asr_service.web.logs_page import LOGS_PAGE
 
 from ..schemas.responses import HealthResponse
 
@@ -182,6 +183,20 @@ def admin_settings():
     """Serve the network settings page."""
 
     return render_admin_page("settings")
+
+
+@router.get(
+    "/admin/logs",
+    response_class=HTMLResponse,
+    summary="Open service logs",
+    description="Serves the in-process log console for this AI service.",
+    response_description="The Persian log console HTML document.",
+    tags=["Administration UI"],
+)
+def admin_logs():
+    """Serve the standalone log console page."""
+
+    return LOGS_PAGE
 
 
 @router.get(

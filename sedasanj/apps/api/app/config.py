@@ -327,6 +327,20 @@ class Settings(BaseSettings):
     service_name: str = "api"
     log_level: str = "INFO"
 
+    # Admin log console. Loki already receives every container's stdout/stderr through the
+    # promtail `docker_sd` scrape, so the API queries it instead of mounting the Docker socket.
+    # An empty URL disables the source and the panel shows an actionable configuration hint.
+    loki_url: str = "http://loki:3100"
+    logs_query_timeout_seconds: float = Field(default=10.0, ge=1.0, le=60.0)
+    logs_max_lines: int = Field(default=5000, ge=100, le=20000)
+    logs_max_window_hours: int = Field(default=168, ge=1, le=720)
+    logs_platform_container_regex: str = "cbi-.*"
+    # The AI service may run as its own compose project on the same Docker host; when it does,
+    # promtail labels its containers too and this regex picks them up.
+    logs_aiservice_container_regex: str = "(persian-asr|aiservice|asr)-.*"
+    # The AI console keeps its own in-process buffer (remote host). These bound the proxy call.
+    aiservice_logs_timeout_seconds: float = Field(default=5.0, ge=1.0, le=30.0)
+
     @field_validator(
         "voicesanj_api_key",
         "openai_api_key",

@@ -21,6 +21,7 @@ const icons = {
   chart: <><path d="M3 3v18h18M7 16l4-5 4 3 5-7M17 7h3v3" /></>,
   tool: <><path d="M14.7 6.3a4 4 0 0 0-5-5L7.4 3.6l3 3 2.3-2.3M5.5 8.5l-3.8 3.8a2.4 2.4 0 0 0 0 3.4l6.6 6.6a2.4 2.4 0 0 0 3.4 0l3.8-3.8M14 12l6.3 6.3a2.4 2.4 0 0 1-3.4 3.4l-6.3-6.3" /></>,
   jobs: <><rect width="18" height="18" x="3" y="3" rx="2" /><path d="M9 3v18m5-13 3 4-3 4" /></>,
+  logs: <><rect width="18" height="16" x="3" y="4" rx="2" /><path d="m7 9 3 3-3 3M13 15h4" /></>,
   file: <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8ZM14 2v6h6M8 13h8M8 17h6" /></>,
   staff: <><circle cx="12" cy="8" r="4" /><path d="M5 21a7 7 0 0 1 14 0M18 5h4M20 3v4" /></>,
   upload: <><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" /></>,
@@ -91,6 +92,7 @@ const NAVIGATION: NavigationGroup[] = [
     label: "سیستم",
     items: [
       { to: "/jobs", label: "عملیات پردازش", icon: icons.jobs },
+      { to: "/logs", label: "کنسول لاگ", icon: icons.logs },
       { to: "/audit", label: "گزارش رویدادها", icon: icons.file },
       { to: "/payment-gateways", label: "درگاه‌های پرداخت", icon: icons.card },
       { to: "/commerce-settings", label: "تنظیمات تجاری", icon: icons.settings },
@@ -129,7 +131,7 @@ function Sidebar({ closeMenu }: { closeMenu?: () => void }) {
           <div className="mb-5" key={group.label}>
             <p className="mb-2 px-3 text-[11px] font-medium text-[#B2AC88]">{group.label}</p>
             <div className="space-y-1">
-              {group.items.filter((item) => (item.to !== "/jalase-negar-push" && item.to !== "/jalase-negar-intro" && item.to !== "/jalase-negar-downloads" && item.to !== "/jalase-negar-categories" && item.to !== "/jalase-negar-badges" && item.to !== "/jalase-negar-store") || session?.role === "super_admin").map((item) => (
+              {group.items.filter((item) => (item.to !== "/jalase-negar-push" && item.to !== "/jalase-negar-intro" && item.to !== "/jalase-negar-downloads" && item.to !== "/jalase-negar-categories" && item.to !== "/jalase-negar-badges" && item.to !== "/jalase-negar-store" && item.to !== "/logs") || session?.role === "super_admin").map((item) => (
                 <NavLink
                   key={item.to}
                   to={item.to}

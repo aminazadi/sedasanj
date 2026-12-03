@@ -13,6 +13,7 @@ import Staff from "./pages/Staff";
 import Subscriptions from "./pages/Subscriptions";
 import Dashboard from "./pages/Dashboard";
 import Jobs from "./pages/Jobs";
+import Logs from "./pages/Logs";
 import Login from "./pages/Login";
 import HelpArticleEditor from "./pages/HelpArticleEditor";
 import HelpArticles from "./pages/HelpArticles";
@@ -65,6 +66,7 @@ export default function App() {
         <Route path="/tenants/:tenantId" element={<TenantDetailPage />} />
         <Route path="/tenant-databases" element={<TenantDatabases />} />
         <Route path="/jobs" element={<Jobs />} />
+        <Route path="/logs" element={session.role === "super_admin" ? <Logs /> : <Navigate to="/" replace />} />
         <Route path="/packages" element={<Packages />} />
         <Route path="/token-packages" element={<TokenPackages />} />
         <Route path="/plans" element={<Plans />} />

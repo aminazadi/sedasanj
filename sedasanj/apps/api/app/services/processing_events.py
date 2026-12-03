@@ -21,12 +21,21 @@ _SECRET_PATTERNS = (
 _PHONE_PATTERN = re.compile(r"(?<!\d)(?:\+?98|0098|98|0)?9\d{9}(?!\d)")
 
 
-def sanitize_detail(value: str | None, *, limit: int = 2000) -> str | None:
+def redact_secrets(value: str | None) -> str:
+    """Strip bearer tokens, API keys, passwords and stored secrets from free text."""
+
     if not value:
-        return None
+        return ""
     sanitized = value.replace("\x00", " ")
     for pattern in _SECRET_PATTERNS:
         sanitized = pattern.sub(r"\1[REDACTED]", sanitized)
+    return sanitized
+
+
+def sanitize_detail(value: str | None, *, limit: int = 2000) -> str | None:
+    if not value:
+        return None
+    sanitized = redact_secrets(value)
     sanitized = _PHONE_PATTERN.sub("[REDACTED_PHONE]", sanitized)
     return sanitized[:limit]
 
