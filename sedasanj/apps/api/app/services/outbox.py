@@ -5,10 +5,10 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db import session_scope
+from app.db import TenantDatabaseUnavailable, session_scope
 from app.logging import request_id_var
 from app.metrics import (
     outbox_dispatch_seconds,
@@ -110,6 +110,7 @@ async def stage_job(
     correction_run_id: UUID | None = None,
     asr_revision_id: UUID | None = None,
     retranscription: bool = False,
+    defer_count: int = 0,
     available_at: datetime | None = None,
 ) -> UUID:
     queue_name, function_name, payload = payload_for_job(
@@ -125,6 +126,10 @@ async def stage_job(
         retranscription=retranscription,
     )
     payload["tenant_id"] = str(tenant_id)
+    if defer_count:
+        # Carried on the payload so the next attempt can back off further: each
+        # deferral is a new outbox row, so the row's own `attempts` cannot count them.
+        payload["defer_count"] = defer_count
     try:
         # Every worker log line and alert can then point back at the request that staged it.
         payload["request_id"] = str(UUID(request_id_var.get() or ""))
@@ -198,13 +203,21 @@ async def dispatch_one(outbox_id: UUID, tenant_id: UUID | None = None) -> bool:
             row = (await session.execute(statement)).scalar_one_or_none()
             if row is None:
                 continue
-            if row.dispatched_at is not None or row.available_at > datetime.now(UTC):
+            if row.dispatched_at is not None:
                 return False
+            now = datetime.now(UTC)
+            # A future `available_at` is a schedule, not a refusal. Handing the row to
+            # ARQ with its remaining delay keeps every retry and every "try again in
+            # 5s" deferral on its own timer; before this, such a row could only be
+            # delivered by `dispatch_tick`, so one slow dispatcher froze them all for
+            # as long as its queue was behind (observed: `delayed=86399s`).
+            defer_seconds = max((row.available_at - now).total_seconds(), 0.0)
             try:
                 await queue.enqueue_raw(
                     row.queue_name,
                     row.function_name,
                     dict(row.payload),
+                    defer_seconds=defer_seconds,
                     job_id=f"outbox:{row.id}",
                 )
             except Exception as exc:
@@ -269,36 +282,72 @@ async def dispatch_pending(*, limit: int = 100) -> int:
     delivered = 0
     for outbox_id, target_tenant_id in claimed:
         delivered += int(await dispatch_one(outbox_id, target_tenant_id))
-    pending_dates: list[datetime] = []
+    return delivered
+
+
+async def refresh_outbox_gauges() -> None:
+    """Sample the two outbox gauges with aggregate reads, never by loading rows.
+
+    `dispatch_pending` used to select the `created_at` of every undispatched row —
+    across the control database and every tenant database — on each one-second
+    tick, only to compute these gauges. At ~240k rows that made a tick O(backlog):
+    the slower the dispatcher got, the more it had to scan. `count`/`min` uses the
+    pending index instead, and the 15-second metrics tick is the right owner of a
+    dashboard sample, not the delivery loop.
+    """
+    now = datetime.now(UTC)
+    ready_ids = await _ready_tenant_ids()
+    total = 0
+    oldest: datetime | None = None
+    skipped: list[str] = []
+
     async with session_scope(None, staff=True) as session:
-        date_statement = select(JobOutbox.created_at).where(
+        statement = select(func.count(JobOutbox.id), func.min(JobOutbox.created_at)).where(
             JobOutbox.dispatched_at.is_(None),
-            JobOutbox.available_at <= datetime.now(UTC),
-            JobOutbox.tenant_id.in_(active_ids),
+            JobOutbox.available_at <= now,
+            JobOutbox.tenant_id.in_(select(Tenant.id).where(Tenant.status == "active")),
         )
         if ready_ids:
-            date_statement = date_statement.where(JobOutbox.tenant_id.not_in(ready_ids))
-        pending_dates.extend((await session.execute(date_statement)).scalars().all())
+            statement = statement.where(JobOutbox.tenant_id.not_in(ready_ids))
+        count, first_created = (await session.execute(statement)).one()
+        total += int(count or 0)
+        if first_created is not None and (oldest is None or first_created < oldest):
+            oldest = first_created
+
     for tenant_id in ready_ids:
-        async with session_scope(tenant_id) as session:
-            pending_dates.extend(
-                (
+        try:
+            async with session_scope(tenant_id) as session:
+                count, first_created = (
                     await session.execute(
-                        select(JobOutbox.created_at).where(
+                        select(func.count(JobOutbox.id), func.min(JobOutbox.created_at)).where(
                             JobOutbox.dispatched_at.is_(None),
-                            JobOutbox.available_at <= datetime.now(UTC),
+                            JobOutbox.available_at <= now,
                         )
                     )
-                )
-                .scalars()
-                .all()
+                ).one()
+        except TenantDatabaseUnavailable as exc:
+            # One tenant between migrations must not blank a fleet-wide gauge.
+            skipped.append(f"{tenant_id}={exc.reason}")
+            continue
+        except Exception:  # noqa: BLE001 - a gauge is never worth failing a job over
+            logger.exception(
+                "outbox gauge read failed",
+                extra={"extra_fields": {"tenant_id": str(tenant_id)}},
             )
-    outbox_pending.set(len(pending_dates))
-    oldest = min(pending_dates) if pending_dates else None
+            continue
+        total += int(count or 0)
+        if first_created is not None and (oldest is None or first_created < oldest):
+            oldest = first_created
+
+    if skipped:
+        logger.warning(
+            "outbox gauge skipped tenants whose database is not available",
+            extra={"extra_fields": {"tenants": ",".join(skipped)}},
+        )
+    outbox_pending.set(total)
     outbox_oldest_seconds.set(
         max((datetime.now(UTC) - oldest).total_seconds(), 0.0) if oldest else 0.0
     )
-    return delivered
 
 
 async def purge_dispatched(*, retention_days: int = 7) -> int:

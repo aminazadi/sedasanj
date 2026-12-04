@@ -82,6 +82,10 @@ async def metrics_tick(ctx: dict[str, Any]) -> str:
     try:
         await refresh_queue_depth()
         await refresh_failure_gauge()
+        # The outbox sample used to live inside the one-second delivery loop and
+        # loaded every pending row to compute it. It is an aggregate now, and it
+        # belongs to the same 15-second cadence as the queue samples.
+        await outbox.refresh_outbox_gauges()
     except Exception:  # noqa: BLE001 - a gauge is never worth failing a job over
         logger.exception("queue metrics refresh failed")
         return "failed"
@@ -107,10 +111,15 @@ class WorkerSettings:
     job_deserializer = queue.job_deserializer
     functions = [dispatch_tick, metrics_tick]
     cron_jobs = [
-        cron(dispatch_tick, second=set(range(60))),
+        # A fixed job id makes ARQ keep at most one pending tick: while a tick is
+        # queued or running, every later fire for the same id is dropped instead of
+        # piling up in `q:dispatch`. Without it, a tick slower than one second
+        # enqueues 60 jobs a minute that nobody can finish — the day-long backlog
+        # behind `delayed=86399s` in the logs.
+        cron(dispatch_tick, second=set(range(60)), job_id="cron:dispatch_tick"),
         # The gauges are read by dashboards and alerts, not by the outbox: four
         # samples a minute is plenty and a quarter of the per-tenant read load.
-        cron(metrics_tick, second={7, 22, 37, 52}),
+        cron(metrics_tick, second={7, 22, 37, 52}, job_id="cron:metrics_tick"),
     ]
     queue_name = "q:dispatch"
     on_startup = startup

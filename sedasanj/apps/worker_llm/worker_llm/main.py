@@ -111,6 +111,20 @@ def _claimable_job_statuses(*, recovery: bool) -> tuple[str, ...]:
     return ("queued", "failed_retryable")
 
 
+def deferral_delay_seconds(defer_count: int) -> int:
+    """Grow the re-check delay while a call waits for an analysis slot.
+
+    A blocked call used to re-stage itself every 5 seconds, forever: a dozen calls
+    waiting produced ~150 new outbox rows a minute and gave each one a worker pass
+    that could only defer again. 5s, 10s, 20s, then 30s keeps a freed slot
+    responsive without turning admission polling into the main workload.
+    """
+    delay = 5
+    for _ in range(max(defer_count - 1, 0)):
+        delay *= 2
+    return min(delay, 30)
+
+
 def _status_after_successful_reanalysis(previous_status: str | None) -> str:
     """Return the user-visible state after a reanalysis has produced an insight.
 
@@ -299,6 +313,7 @@ async def analyze_call(ctx: dict[str, Any], payload: dict[str, Any]) -> str:
     run_id_raw = payload.get("analysis_run_id")
     reanalysis = bool(payload.get("reanalysis", False))
     recovery = bool(payload.get("recovery", False))
+    defer_count = int(payload.get("defer_count") or 0)
     previous_status_raw = payload.get("previous_status")
     client: LlmClient | None = ctx.get("client")
     tenant_hint = UUID(str(payload["tenant_id"])) if payload.get("tenant_id") else None
@@ -350,6 +365,7 @@ async def analyze_call(ctx: dict[str, Any], payload: dict[str, Any]) -> str:
             limit=(await resolve_provider_settings(session)).analysis_concurrency,
         )
         if not has_tenant_slot or not has_global_slot:
+            next_defer_count = defer_count + 1
             deferred_outbox_id = await outbox.stage_job(
                 session,
                 job_id=queued_job.id,
@@ -360,7 +376,9 @@ async def analyze_call(ctx: dict[str, Any], payload: dict[str, Any]) -> str:
                 reanalysis=reanalysis,
                 previous_status=str(previous_status_raw) if previous_status_raw else None,
                 recovery=recovery,
-                available_at=datetime.now(UTC) + timedelta(seconds=5),
+                defer_count=next_defer_count,
+                available_at=datetime.now(UTC)
+                + timedelta(seconds=deferral_delay_seconds(next_defer_count)),
             )
         else:
             claimed = await pipeline.claim_call(

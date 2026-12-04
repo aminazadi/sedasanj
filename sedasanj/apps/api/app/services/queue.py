@@ -231,9 +231,11 @@ async def enqueue_raw(
     function_name: str,
     payload: dict[str, Any],
     *,
-    defer_seconds: int = 0,
+    defer_seconds: float = 0,
     job_id: str | None = None,
 ) -> None:
+    # Float, not int: the outbox hands over the exact remaining delay, and
+    # truncating it would deliver a row a fraction of a second before it is due.
     await get_queue().enqueue(
         queue_name,
         function_name,
