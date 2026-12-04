@@ -75,21 +75,30 @@ async def retry_json_chat(
         "response_format": response_format or json_object,
     }
     last_error: Exception | None = None
-    for attempt in range(2):
+    repaired = False
+    schema_fallback_used = False
+    while True:
         try:
             payload = await client.chat(body)
         except ProviderError as exc:
-            if exc.stop_reason in {"length", "content_filter"} and budget < TRUNCATION_RETRY_CAP:
-                # The widened retry keeps the repair attempt: it is a re-ask, not a new step.
+            if exc.stop_reason in {"length", "content_filter"}:
+                if budget >= TRUNCATION_RETRY_CAP:
+                    llm_truncated_total.labels(cap="exhausted").inc()
+                    raise
+                # A cut answer is a budget problem: widen repeatedly until the cap
+                # before giving up. One doubling was not enough for a long transcript
+                # whose JSON body needs several thousand output tokens.
                 budget = min(budget * 2, TRUNCATION_RETRY_CAP)
                 body["max_tokens"] = budget
                 llm_truncated_total.labels(cap="low").inc()
-                payload = await client.chat(body)
-            elif body["response_format"] is json_object:
+                continue
+            if schema_fallback_used or body["response_format"] is json_object:
                 raise
-            else:
-                body["response_format"] = json_object
-                payload = await client.chat(body)
+            # A provider or model that rejects the strict schema still gets one plain
+            # json_object attempt: the contract lives in the prompt as well.
+            schema_fallback_used = True
+            body["response_format"] = json_object
+            continue
         content = payload["choices"][0].get("message", {}).get("content")
         try:
             parsed = json.loads(str(content))
@@ -97,18 +106,20 @@ async def retry_json_chat(
                 return parsed
         except (TypeError, ValueError) as exc:
             last_error = exc
-        if attempt == 0:
-            body["messages"] = [
-                *messages,
-                {"role": "assistant", "content": str(content or "")},
-                {
-                    "role": "user",
-                    "content": (
-                        "خروجی قبلی JSON معتبر نبود. فقط یک شیء JSON معتبر مطابق قرارداد برگردان."
-                    ),
-                },
-            ]
-            await asyncio.sleep(0)
+        if repaired:
+            break
+        repaired = True
+        body["messages"] = [
+            *messages,
+            {"role": "assistant", "content": str(content or "")},
+            {
+                "role": "user",
+                "content": (
+                    "خروجی قبلی JSON معتبر نبود. فقط یک شیء JSON معتبر مطابق قرارداد برگردان."
+                ),
+            },
+        ]
+        await asyncio.sleep(0)
     raise ProviderError(
         "llm_provider_response",
         f"{client.flavor.label} پس از یک تلاش اصلاح، JSON معتبر برنگرداند.",

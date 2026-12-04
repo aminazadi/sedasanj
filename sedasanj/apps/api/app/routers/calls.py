@@ -76,6 +76,7 @@ from app.services import (
     audit,
     billing,
     call_export,
+    call_recovery,
     call_retranscription,
     call_scope,
     contacts,
@@ -577,18 +578,9 @@ def _trajectory(insight: CallInsight | None) -> SentimentTrajectory | None:
     return value
 
 
-def _analysis_is_active(job: Job, now: datetime) -> bool:
-    """Whether an LLM row can still run, so a manual re-analysis would duplicate it.
-
-    ``running`` always counts. ``queued``/``failed_retryable`` only count once their
-    ``run_after`` has passed: before that the row is waiting out a backoff or a provider
-    parking delay, and a re-analysis is exactly the answer a user wants in that window.
-    """
-    if job.status == "running":
-        return True
-    if job.status not in {"queued", "failed_retryable"}:
-        return False
-    return job.run_after is None or job.run_after <= now
+# The manual re-analysis endpoint and the automatic recovery sweep must agree on when a
+# row still owns the call; keep the historical name importable for callers and tests.
+_analysis_is_active = call_recovery.analysis_is_active
 
 
 async def _load_call(
@@ -1466,78 +1458,14 @@ async def reanalyze_call(call_id: UUID, request: Request, principal: OperatorDep
                 "متن تماس هنوز آماده نشده است؛ پس از اتمام تبدیل صوت به متن دوباره تلاش کنید.",
             )
 
-        # Only a row that can still run — or is running right now — makes a re-analysis a
-        # duplicate. A `failed_retryable` row is a *waiting* retry, not queue work: it sits
-        # behind `run_after` for up to the whole parking window, and counting it as active
-        # refused «تحلیل مجدد» for the very calls that needed it.
-        now = datetime.now(UTC)
-        candidates = (
-            (
-                await session.execute(
-                    select(Job)
-                    .where(
-                        Job.call_id == call.id,
-                        Job.tenant_id == tenant_id,
-                        Job.kind == "llm",
-                        Job.status.in_(("queued", "running", "failed_retryable")),
-                    )
-                    .with_for_update()
-                )
-            )
-            .scalars()
-            .all()
-        )
-        if any(_analysis_is_active(row, now) for row in candidates):
-            raise ApiError(
-                "conflict_idempotency",
-                "تحلیل این تماس همین حالا در صف است یا در حال اجراست؛ تا تمام شدن آن صبر کنید.",
-            )
-        # A backed-off retry would otherwise hold the one-active-job slot this request has
-        # to create (jobs_active_per_call_kind): close it and let this run own the call.
-        for row in candidates:
-            if row.status in {"queued", "failed_retryable"}:
-                row.status = "failed_terminal"
-                row.error_code = "job_superseded"
-                row.error_detail = "superseded by a manual re-analysis"
-                row.completed_at = now
-
-        await call_retranscription.ensure_no_active(session, call)
+        # Same rules as the automatic recovery sweep: a `failed_retryable` row is a
+        # *waiting* retry, not queue work, so it never blocks «تحلیل مجدد».
         previous_status = call.status
-        call.status = "analyzing"
-        call.error_code = None
-        analyzing = progress.values_for_status("analyzing")
-        call.progress_pct = int(analyzing["progress_pct"])
-        call.progress_detail = "در صف تحلیل مجدد"
-        call.updated_at = datetime.now(UTC)
-
-        models = await effective_models(session)
-        run = await analysis_runs.create(
+        run, _job, outbox_id = await call_recovery.queue_reanalysis(
             session,
-            tenant_id=call.tenant_id,
-            call_id=call.id,
-            status="queued",
-            result={"_reanalysis": True, "_previous_status": previous_status},
-        )
-        session.add(run)
-        job = Job(
-            tenant_id=call.tenant_id,
-            call_id=call.id,
-            kind="llm",
-            status="queued",
-            attempt=0,
-            ai_provider=models["analysis_provider"],
-        )
-        session.add(job)
-        await session.flush()
-        await processing_events.record(
-            session,
-            tenant_id=tenant_id,
-            call_id=call.id,
-            kind="llm",
-            status="queued",
-            progress_pct=int(analyzing["progress_pct"]),
-            message="تحلیل مجدد در صف پردازش قرار گرفت",
-            step_key=f"{job.id}:queued:0",
+            call=call,
+            previous_status=previous_status,
+            note="تحلیل مجدد در صف پردازش قرار گرفت",
         )
         await audit.record(
             session,
@@ -1549,16 +1477,6 @@ async def reanalyze_call(call_id: UUID, request: Request, principal: OperatorDep
             ip=client_ip(request),
         )
         run_id = run.id
-        outbox_id = await outbox.stage_job(
-            session,
-            job_id=job.id,
-            tenant_id=call.tenant_id,
-            call_id=call.id,
-            kind="llm",
-            analysis_run_id=run.id,
-            reanalysis=True,
-            previous_status=previous_status,
-        )
 
     try:
         await outbox.dispatch_one(outbox_id)

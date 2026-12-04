@@ -346,6 +346,10 @@ class Call(Base):
     error_code: Mapped[str | None] = mapped_column(Text)
     progress_pct: Mapped[int | None] = mapped_column(SmallInteger)
     progress_detail: Mapped[str | None] = mapped_column(Text)
+    recovery_attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("0")
+    )
+    last_recovery_at: Mapped[datetime | None] = mapped_column(TSTZ)
     created_at: Mapped[datetime] = mapped_column(TSTZ, server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(TSTZ, server_default=func.now(), nullable=False)
 

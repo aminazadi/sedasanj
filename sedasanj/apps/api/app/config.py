@@ -207,6 +207,11 @@ class Settings(BaseSettings):
     # Last-resort watchdog: a non-terminal call with no update for this long is
     # stopped and its hold released, so no call can sit in a processing state forever.
     call_stuck_timeout_hours: int = Field(default=72, ge=1, le=720)
+    # A call that ended in `failed_terminal` is re-driven automatically (analysis from
+    # its existing transcript, never re-billed) so no call is abandoned silently. The
+    # window keeps very old failures for the operator's own «تحلیل مجدد» action.
+    call_recovery_enabled: bool = True
+    call_recovery_window_days: int = Field(default=30, ge=1, le=365)
     llm_poll_interval_seconds: float = Field(default=2.0, ge=0.25, le=60.0)
     outbox_dispatch_interval_seconds: float = Field(default=1.0, ge=0.25, le=30.0)
     # Runtime carrier only — set from admin Settings via resolve_provider_settings.

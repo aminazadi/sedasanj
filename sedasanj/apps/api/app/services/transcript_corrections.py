@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
@@ -23,7 +24,12 @@ from app.models import (
 )
 from app.services import outbox, processing_events, progress
 from app.services.call_speakers import render_turns
-from app.services.ninerouter import direct_client, is_direct, retry_json_chat
+from app.services.ninerouter import (
+    TRUNCATION_RETRY_CAP,
+    direct_client,
+    is_direct,
+    retry_json_chat,
+)
 from app.services.organization_memory import build_context
 from app.services.provider_errors import ProviderError, classify_http, inspect_payload
 from app.services.voicesanj import VOICESANJ_USER_AGENT
@@ -252,6 +258,116 @@ def correction_response_format(segment_ids: list[str]) -> dict[str, Any]:
     }
 
 
+def correction_output_budget(runtime: Settings) -> int:
+    """Output-token room one correction request may plan for.
+
+    A correction answer repeats every segment it was sent, so it grows with the call
+    length. The global ``llm_max_tokens`` default (1200) is far below what a normal
+    call needs; a budget that small cannot ever finish and the provider cuts the JSON
+    at the cap. Corrections therefore plan for at least 4096 tokens, still bounded by
+    the same ceiling the client widens to on a truncation.
+    """
+    return min(TRUNCATION_RETRY_CAP, max(int(runtime.llm_max_tokens), 4096))
+
+
+def estimate_correction_tokens(segments: list[dict[str, Any]]) -> int:
+    """Roughly how many output tokens the corrected JSON body needs.
+
+    Persian chat text costs about one token per two characters; every segment also
+    repeats its id and keys, which dominates for short turns. The estimate only
+    decides batch boundaries — an underestimate costs one wider retry, never a
+    failed call.
+    """
+    characters = sum(len(str(segment.get("text") or "")) for segment in segments)
+    return characters // 2 + 48 * len(segments) + 64
+
+
+def _split_after(segments: list[dict[str, Any]]) -> int:
+    """Split near the character midpoint so both halves cost the same."""
+    total = sum(len(str(segment.get("text") or "")) for segment in segments)
+    running = 0
+    for index, segment in enumerate(segments[:-1], start=1):
+        running += len(str(segment.get("text") or ""))
+        if running * 2 >= total:
+            return index
+    return len(segments) // 2
+
+
+def _source_text_result(segments: list[dict[str, Any]]) -> dict[str, Any]:
+    """Keep the ASR text for segments no single request can correct."""
+    rows = [
+        {"id": segment["id"], "corrected_text": str(segment.get("text") or ""), "uncertain": True}
+        for segment in segments
+    ]
+    uncertain_items = [
+        {
+            "segment_id": segment["id"],
+            "source": str(segment.get("text") or ""),
+            "suggestion": str(segment.get("text") or ""),
+            "reason": "این بخش برای تصحیح در یک درخواست بزرگ‌تر از سقف خروجی مدل بود.",
+        }
+        for segment in segments
+    ]
+    return {
+        "segments": rows,
+        "uncertain_items": uncertain_items,
+        "finish_reason": "stop",
+        "normalized_from": "source_text",
+    }
+
+
+def _merge_results(parts: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
+        "segments": [row for part in parts for row in part.get("segments") or []],
+        "uncertain_items": [row for part in parts for row in part.get("uncertain_items") or []],
+        "finish_reason": "stop",
+    }
+
+
+AskBatch = Callable[[list[dict[str, Any]]], Awaitable[dict[str, Any]]]
+
+
+async def _split_and_complete(
+    segments: list[dict[str, Any]],
+    *,
+    budget: int,
+    ask: AskBatch,
+) -> dict[str, Any]:
+    cut = _split_after(segments)
+    left = await _complete_in_batches(segments[:cut], budget=budget, ask=ask)
+    right = await _complete_in_batches(segments[cut:], budget=budget, ask=ask)
+    return _merge_results([left, right])
+
+
+async def _complete_in_batches(
+    segments: list[dict[str, Any]],
+    *,
+    budget: int,
+    ask: AskBatch,
+) -> dict[str, Any]:
+    """Correct every segment, splitting the request when its answer cannot fit.
+
+    A long call sends more text than the model's output ceiling can repeat back as
+    JSON, and the provider cuts the answer at ``max_tokens``. Bisecting the segment
+    list keeps every request inside the budget, and a single segment that still does
+    not fit keeps its source text (flagged uncertain) instead of failing the call.
+    """
+    if not segments:
+        return {"segments": [], "uncertain_items": [], "finish_reason": "stop"}
+    if len(segments) > 1 and estimate_correction_tokens(segments) > budget:
+        return await _split_and_complete(segments, budget=budget, ask=ask)
+    try:
+        return dict(await ask(segments))
+    except ProviderError as exc:
+        if exc.stop_reason != "length":
+            raise
+        if len(segments) > 1:
+            return await _split_and_complete(segments, budget=budget, ask=ask)
+        # One segment alone is over the ceiling: publish its ASR text, flagged for
+        # review, rather than failing a call that is otherwise correctable.
+        return _source_text_result(segments)
+
+
 class CorrectionClient:
     def __init__(self, runtime: Settings) -> None:
         self._runtime = runtime
@@ -290,6 +406,25 @@ class CorrectionClient:
     ) -> dict[str, Any]:
         if self._ninerouter is None:
             raise RuntimeError("direct 9Router correction is not active")
+        budget = correction_output_budget(self._runtime)
+        result = await _complete_in_batches(
+            list(segments),
+            budget=budget,
+            ask=lambda batch: self._ask_direct(batch, prompt, model, budget),
+        )
+        result.setdefault("model", model)
+        result.setdefault("finish_reason", "stop")
+        return result
+
+    async def _ask_direct(
+        self,
+        segments: list[dict[str, Any]],
+        prompt: str,
+        model: str,
+        max_tokens: int,
+    ) -> dict[str, Any]:
+        if self._ninerouter is None:
+            raise RuntimeError("direct 9Router correction is not active")
         contract = (
             "Only return JSON with keys segments and uncertain_items. "
             "segments must contain exactly one object per source segment, in the same order, "
@@ -308,16 +443,13 @@ class CorrectionClient:
                 "content": json.dumps({"segments": segments}, ensure_ascii=False),
             },
         ]
-        result = await retry_json_chat(
+        return await retry_json_chat(
             self._ninerouter,
             model=model,
             messages=messages,
-            max_tokens=self._runtime.llm_max_tokens,
+            max_tokens=max_tokens,
             response_format=correction_response_format([str(row["id"]) for row in segments]),
         )
-        result.setdefault("model", model)
-        result.setdefault("finish_reason", "stop")
-        return result
 
     async def submit(
         self,

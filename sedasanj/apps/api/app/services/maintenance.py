@@ -55,6 +55,7 @@ from app.models import (
 from app.services import (
     audio_lifecycle,
     billing,
+    call_recovery,
     commerce,
     jalase_accounts,
     outbox,
@@ -1366,6 +1367,16 @@ async def _reconcile_tenant(
         requeued += len(lost_ids)
         for kind, value in lost.items():
             counts[kind] = counts.get(kind, 0) + value
+
+        # Terminal calls are outside every sweep above; re-drive the recoverable ones so
+        # one provider hiccup no longer parks a call until an operator finds it.
+        recovery_ids = await call_recovery.recover_terminal_calls(
+            session, tenant_id=tenant_id, now=now
+        )
+        outbox_ids.extend(recovery_ids)
+        requeued += len(recovery_ids)
+        if recovery_ids:
+            counts["recovery"] = counts.get("recovery", 0) + len(recovery_ids)
 
     for outbox_id in outbox_ids:
         try:

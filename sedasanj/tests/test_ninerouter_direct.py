@@ -191,6 +191,64 @@ async def test_json_chat_repairs_only_once() -> None:
 
 
 @pytest.mark.asyncio
+async def test_json_chat_widens_repeatedly_until_the_answer_fits() -> None:
+    """One doubling was not enough: a long correction answer needs several steps.
+
+    The first production failures were long transcript corrections cut at 2400 tokens;
+    the retry gave up there and turned a budget problem into a terminal error.
+    """
+    budgets: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        budgets.append(body["max_tokens"])
+        if body["max_tokens"] < 4800:
+            return httpx.Response(
+                200,
+                json={"choices": [{"message": {"content": ""}, "finish_reason": "length"}]},
+            )
+        return httpx.Response(200, json={"choices": [{"message": {"content": '{"ok": 1}'}}]})
+
+    client = _client(httpx.MockTransport(handler))
+    try:
+        result = await retry_json_chat(
+            client,
+            model="chat-model",
+            messages=[{"role": "user", "content": "return json"}],
+            max_tokens=1200,
+        )
+    finally:
+        await client.close()
+    assert result == {"ok": 1}
+    assert budgets == [1200, 2400, 4800]
+
+
+@pytest.mark.asyncio
+async def test_json_chat_stops_at_the_truncation_cap() -> None:
+    budgets: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        budgets.append(json.loads(request.content)["max_tokens"])
+        return httpx.Response(
+            200, json={"choices": [{"message": {"content": ""}, "finish_reason": "length"}]}
+        )
+
+    client = _client(httpx.MockTransport(handler))
+    try:
+        with pytest.raises(ProviderError) as caught:
+            await retry_json_chat(
+                client,
+                model="chat-model",
+                messages=[{"role": "user", "content": "return json"}],
+                max_tokens=4096,
+            )
+    finally:
+        await client.close()
+    assert caught.value.stop_reason == "length"
+    assert budgets == [4096, 8192]
+
+
+@pytest.mark.asyncio
 async def test_json_chat_falls_back_when_schema_is_unsupported() -> None:
     formats: list[str] = []
 
