@@ -23,6 +23,8 @@ from uuid import uuid4
 
 import pytest
 
+from app.logging import JsonFormatter
+from app.services.messenger import bots as bot_service
 from app.services.messenger import ingress
 from app.services.messenger import links as link_service
 
@@ -419,9 +421,11 @@ def test_telegram_ignores_the_query_secret() -> None:
     """The header is required where it exists; a query value is a fallback only for the others."""
     presented = ingress.presented_secret("telegram", header=None, query="correct-secret")
     assert presented is None
-    assert (
-        ingress.presented_secret("rubika", header=None, query="correct-secret") == "correct-secret"
-    )
+    for platform in ("bale", "rubika", "soroush"):
+        assert (
+            ingress.presented_secret(platform, header=None, query="correct-secret")
+            == "correct-secret"
+        )
     # And the header always wins when both arrive.
     assert (
         ingress.presented_secret("rubika", header="from-header", query="from-query")
@@ -429,14 +433,80 @@ def test_telegram_ignores_the_query_secret() -> None:
     )
 
 
+class _RecordingAdapter:
+    def __init__(self) -> None:
+        self.url: str | None = None
+        self.secret: str | None = None
+
+    async def set_webhook(self, url: str, secret: str | None) -> None:
+        self.url = url
+        self.secret = secret
+
+
+@pytest.mark.asyncio
+async def test_telegram_webhook_keeps_the_secret_out_of_the_url(monkeypatch) -> None:
+    adapter = _RecordingAdapter()
+    monkeypatch.setattr(bot_service, "adapter_for", lambda *_: adapter)
+    monkeypatch.setattr(bot_service, "unseal", lambda _: "token")
+    bot = SimpleNamespace(platform="telegram", external_id="42", token_secret="sealed")
+
+    path = await bot_service.set_webhook(bot, "https://panel.example/", "s3cr3t")
+
+    assert path == "/v1/messenger/webhook/telegram/42"
+    assert adapter.url == "https://panel.example/v1/messenger/webhook/telegram/42"
+    assert adapter.secret == "s3cr3t"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("platform", ["bale", "rubika", "soroush"])
+async def test_header_free_webhooks_carry_the_secret_in_the_url(monkeypatch, platform: str) -> None:
+    adapter = _RecordingAdapter()
+    monkeypatch.setattr(bot_service, "adapter_for", lambda *_: adapter)
+    monkeypatch.setattr(bot_service, "unseal", lambda _: "token")
+    bot = SimpleNamespace(platform=platform, external_id="42", token_secret="sealed")
+
+    path = await bot_service.set_webhook(bot, "https://panel.example/", "s3cr3t+/=")
+
+    assert path == f"/v1/messenger/webhook/{platform}/42"
+    assert adapter.url == (
+        f"https://panel.example/v1/messenger/webhook/{platform}/42?s=s3cr3t%2B%2F%3D"
+    )
+    # The platform documents no secret_token; sending one would be an unsupported field.
+    assert adapter.secret is None
+
+
 def test_the_secret_never_reaches_a_log_record(monkeypatch, caplog) -> None:
-    """`app/logging.py` records the request path, so a query secret must never be logged."""
+    """`verify_secret` must not log the compared value; access-line redaction is tested below."""
     bot = _bot()
     with caplog.at_level(logging.DEBUG):
         assert ingress.verify_secret(bot, "correct-secret") is True
         assert ingress.verify_secret(bot, "wrong-secret") is False
     assert "correct-secret" not in caplog.text
     assert "wrong-secret" not in caplog.text
+
+
+def test_an_access_log_line_redacts_the_query_secret() -> None:
+    """Uvicorn logs the full request line, including the query string used by Bale/Rubika."""
+    record = logging.LogRecord(
+        name="uvicorn.access",
+        level=logging.INFO,
+        pathname=__file__,
+        lineno=1,
+        msg='%s - "%s %s HTTP/%s" %s',
+        args=(
+            "1.2.3.4",
+            "POST",
+            "/v1/messenger/webhook/bale/1970650508?s=correct-secret",
+            "1.1",
+            401,
+        ),
+        exc_info=None,
+    )
+
+    rendered = JsonFormatter("api").format(record)
+
+    assert "correct-secret" not in rendered
+    assert "?[redacted]" in rendered
 
 
 def test_commands_are_parsed_without_burning_a_guess() -> None:

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Literal
+from urllib.parse import quote
 
 from app.config import get_settings
 from app.services.messenger.base import Capabilities, MessengerBot
@@ -33,7 +34,7 @@ class PlatformSpec:
     telegram_shaped: bool
     capabilities: Capabilities
     # Whether the platform documents a `secret_token` for the webhook. Only Telegram does; the
-    # other three are verified with the constant-time path/query secret instead.
+    # other three carry the secret in the registered URL's query string instead.
     documented_webhook_secret: bool
     # Platform-specific onboarding, shown to the tenant next to the token field.
     token_help: str
@@ -133,10 +134,30 @@ def capabilities_for(platform: str) -> Capabilities | None:
     return spec.capabilities if spec and is_enabled(platform) else None
 
 
+# Platforms that cannot send a secret header carry it in the query string instead; the ingress
+# compares it in constant time with the stored value.
+WEBHOOK_SECRET_QUERY_KEY = "s"
+
+
 def webhook_path(platform: str, bot_key: str) -> str:
     """Path the platform is told to call. `bot_key` is the platform's own bot id, so it has no
     extension and survives the web-server's dot-path rule."""
     return f"/v1/messenger/webhook/{platform}/{bot_key}"
+
+
+def webhook_url(public_base_url: str, platform: str, bot_key: str, secret: str | None) -> str:
+    """The URL handed to the platform, carrying the secret only where no header exists.
+
+    Telegram documents `secret_token`, so its secret stays in the request body and the URL stays
+    clean. Bale, Rubika and Soroush document no such field; for them the secret must ride in the
+    query string, which `ingress.presented_secret` reads. The caller keeps the secret-free path for
+    display and audit, never this URL.
+    """
+    url = f"{public_base_url.rstrip('/')}{webhook_path(platform, bot_key)}"
+    spec = get_platform(platform)
+    if secret and spec is not None and not spec.documented_webhook_secret:
+        return f"{url}?{WEBHOOK_SECRET_QUERY_KEY}={quote(secret, safe='')}"
+    return url
 
 
 class UnsupportedPlatform(Exception):

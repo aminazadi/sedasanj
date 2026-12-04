@@ -316,10 +316,12 @@ WHERE status IN ('pending','sending') GROUP BY 1,2,3 ORDER BY 4 DESC;
 
 1. تأیید کنید آدرس وبهوک همان چیزی است که «تنظیم وبهوک» ثبت کرده: `{public_base_url}/v1/messenger/webhook/{platform}/{external_id}`.
    اگر `public_base_url` عوض شده، وبهوک را دوباره تنظیم کنید.
-2. ادعای تلگرام/بله روی هدر `X-Telegram-Bot-Api-Secret-Token` است و روبیکا/سروش روی `?s=`.
+2. ادعای تلگرام روی هدر `X-Telegram-Bot-Api-Secret-Token` است و بله/روبیکا/سروش روی `?s=`.
    اگر درخواست‌ها از IP پلتفرم نیستند، مهاجم است؛ آدرس را بچرخانید (`set-webhook` راز تازه
    می‌سازد).
-3. **راز هرگز در لاگ نیست**؛ آن را با تنظیم دوبارهٔ وبهوک عوض کنید، نه با خواندن.
+3. **راز در لاگ برنامه نیست**؛ اگر nginx/Caddy روی هاست query را در access log می‌نویسد،
+   `log_format` را طوری تنظیم کنید که `$request_uri` را ثبت نکند یا `?s=` را redact کند.
+   راز را با تنظیم دوبارهٔ وبهوک عوض کنید، نه با خواندن.
 
 ### MessengerAssistantFailures
 

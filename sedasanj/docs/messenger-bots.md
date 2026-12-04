@@ -59,7 +59,7 @@ APIs.
 | Platform | Confirmed | Still ⚠ |
 |---|---|---|
 | Telegram | Bot API shape, `setWebhook` + `X-Telegram-Bot-Api-Secret-Token`, 50 MB document cap | — |
-| Bale | Telegram-compatible shape, ports 443/88 | whether it emits the secret header (fallback: `?s=`), the `sendDocument` field name |
+| Bale | Telegram-compatible shape, ports 443/88; `setWebhook` takes only `url` and sends no secret header, so the secret is carried in `?s=` | the `sendDocument` field name |
 | Rubika | native envelope, three-step upload | text cap, `requestSendFile` multipart field and size cap, how `updateBotEndpoints` carries the secret |
 | Soroush Plus | Telegram-compatible shape per the maintained `aiosplus` client | `setWebhook` and `sendDocument` with a real `splus.ir/botfather` token |
 

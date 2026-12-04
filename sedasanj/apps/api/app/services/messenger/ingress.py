@@ -64,13 +64,13 @@ from app.services.messenger.base import (
 
 logger = logging.getLogger(__name__)
 
-# Telegram documents this header for `setWebhook(secret_token=...)`. Bale is Telegram-shaped and is
-# expected to send it too; the `?s=` fallback below covers the platforms that cannot.
-# ⚠ Neither Bale's nor Soroush's header behaviour has been observed in the lab.
+# Telegram documents this header for `setWebhook(secret_token=...)`. Bale is Telegram-shaped but
+# documents no `secret_token` and sends no header; its secret rides in `?s=` like Rubika and
+# Soroush.
 SECRET_HEADER = "X-Telegram-Bot-Api-Secret-Token"
-# Platforms with no documented `secret_token` (Rubika has none at all) carry the secret in the
-# query string of the registered webhook URL, compared in constant time like the header.
-SECRET_QUERY_KEY = "s"
+# Platforms with no documented `secret_token` carry the secret in the query string of the
+# registered webhook URL, compared in constant time like the header.
+SECRET_QUERY_KEY = registry.WEBHOOK_SECRET_QUERY_KEY
 
 # A command is `/start`, `کد <code>`, `/help` or `/unlink`. The separator is permissive on purpose:
 # a phone keyboard inserts every kind of space, and a code forwarded from the panel usually brings

@@ -209,11 +209,20 @@ async def mirror_status(tenant: AsyncSession, control_bot_id: UUID, status: str)
 
 
 async def set_webhook(bot: MessengerBot, public_base_url: str, secret: str | None) -> str:
-    """Register our webhook with the platform and return the path it will call."""
+    """Register our webhook with the platform and return the secret-free path it will call.
+
+    Telegram documents `secret_token`, so the adapter sends it in the body. The other platforms do
+    not: their secret is embedded in the registered URL. Passing it to the adapter as well would
+    send an unsupported field and, worse, leave the route with nothing to compare when the platform
+    calls back without a header.
+    """
     adapter = adapter_for(bot.platform, unseal(bot.token_secret))
     path = registry.webhook_path(bot.platform, bot.external_id)
+    spec = registry.get_platform(bot.platform)
+    adapter_secret = secret if spec is not None and spec.documented_webhook_secret else None
+    url = registry.webhook_url(public_base_url, bot.platform, bot.external_id, secret)
     try:
-        await adapter.set_webhook(f"{public_base_url.rstrip('/')}{path}", secret)
+        await adapter.set_webhook(url, adapter_secret)
     except MessengerSendError as exc:
         raise ApiError(code_for(exc.reason), _token_message(exc.reason)) from exc
     return path
