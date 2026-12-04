@@ -69,6 +69,16 @@ from app.services.commerce_settings import get_commerce_settings
 logger = logging.getLogger(__name__)
 
 STUCK_AFTER = timedelta(seconds=30)
+# A delivery younger than this may still be on its way: dispatched but sitting behind
+# a deferral timer or an ARQ queue, or staged and waiting for the dispatcher's next
+# tick. Re-staging it only duplicates the delivery.
+OUTBOX_DELIVERY_GRACE = timedelta(seconds=90)
+# A staged row that has sat undispatched this long never left the database — it is
+# behind the dispatcher's backlog or was skipped by a lock. Treating it as pending
+# made the sweep skip the job forever; the job, and the admission gate behind it,
+# waited behind the whole queue (observed: an undispatched row at the head for 8 h
+# while the call sat `queued` and the gate refused every other call).
+OUTBOX_STUCK_AFTER = timedelta(minutes=10)
 # Running workers have a 30-35 minute ARQ timeout. Re-enqueueing them early creates
 # duplicate provider calls because worker claims also accept active states for recovery.
 RUNNING_STUCK_AFTER = timedelta(minutes=40)
@@ -734,19 +744,46 @@ async def _latest_job(
     ).scalar_one_or_none()
 
 
-async def _pending_outbox(session: AsyncSession, job_id: UUID) -> bool:
-    """A staged, not-yet-dispatched outbox row already owns this delivery.
-
-    The reconciler used to stage a fresh row on every pass, which burst through
-    the deliberate notify delay and grew `job_outbox` without bound.
-    """
+async def _newest_outbox(session: AsyncSession, job_id: UUID) -> JobOutbox | None:
     return (
-        await session.scalar(
-            select(JobOutbox.id)
-            .where(JobOutbox.job_id == job_id, JobOutbox.dispatched_at.is_(None))
+        await session.execute(
+            select(JobOutbox)
+            .where(JobOutbox.job_id == job_id)
+            .order_by(JobOutbox.created_at.desc(), JobOutbox.id.desc())
             .limit(1)
         )
-    ) is not None
+    ).scalar_one_or_none()
+
+
+def _outbox_in_flight(row: JobOutbox, *, now: datetime) -> bool:
+    """Whether this delivery may still reach a worker, judged by the row's age.
+
+    Dispatched recently: the queue may still defer or run it. Staged and not yet
+    dispatched but young: the dispatcher may simply be behind. Past those windows a
+    row is not in flight, whatever its flags say.
+    """
+    if row.dispatched_at is None:
+        return now - row.created_at < OUTBOX_STUCK_AFTER
+    return now - row.dispatched_at < OUTBOX_DELIVERY_GRACE
+
+
+def _defer_count(row: JobOutbox | None) -> int:
+    """The deferral backoff the job had reached, carried on its newest payload."""
+    value = (row.payload or {}).get("defer_count") if row is not None else None
+    return value if isinstance(value, int) and value > 0 else 0
+
+
+async def _pending_outbox(session: AsyncSession, job_id: UUID) -> bool:
+    """Whether a delivery already in flight owns this job (see ``_outbox_in_flight``).
+
+    Only the newest row counts; older rows are history. The previous version asked
+    whether *any* undispatched row existed, so a fossil row — staged hours before a
+    deploy and buried in a backlog — made the sweep skip the job on every pass, and
+    nothing else could unstarve it. A staged row older than the stuck window is
+    exactly the delivery the sweep must replace.
+    """
+    row = await _newest_outbox(session, job_id)
+    return row is not None and _outbox_in_flight(row, now=datetime.now(UTC))
 
 
 async def _recovery_extras(
@@ -757,6 +794,7 @@ async def _recovery_extras(
     kind: str,
     reanalysis: bool,
     previous_status: str | None,
+    outbox_row: JobOutbox | None = None,
 ) -> dict[str, object] | None:
     """Payload fields needed to re-dispatch a stuck job, or None when it cannot run."""
     extras: dict[str, object] = {
@@ -767,6 +805,11 @@ async def _recovery_extras(
         "reanalysis": reanalysis,
         "previous_status": previous_status,
         "event": None,
+        # A saturated job that reaches the sweep was already backing off. Resetting
+        # this to 0 restarted the ladder at 5 s, so every recovery undid the delay
+        # the job had earned (the backoff state lives only in the payload: each
+        # deferral is a new outbox row, not a new attempt on the same one).
+        "defer_count": _defer_count(outbox_row),
     }
     if kind == "asr":
         revision = await session.scalar(
@@ -922,6 +965,11 @@ async def _recover_call(
             .with_for_update()
         )
     ).scalar_one_or_none()
+    # Filled below, only for the paths that re-stage a delivery: the newest row then
+    # decides whether one is already in flight, and its payload carries the
+    # deferral backoff the job had reached. The early returns must not pay for it —
+    # `job_outbox.job_id` has no index, so each read is a full scan of the table.
+    newest_outbox: JobOutbox | None = None
     if job is not None:
         if job.status in {"failed_terminal", "canceled"}:
             # The stage gave up for good. Re-dispatching it here retried forever (and for
@@ -960,7 +1008,8 @@ async def _recover_call(
                 return None, bool(closed)
         # Re-check under the row lock: two overlapping sweeps must not stage two
         # deliveries for the same job.
-        if await _pending_outbox(session, job.id):
+        newest_outbox = await _newest_outbox(session, job.id)
+        if newest_outbox is not None and _outbox_in_flight(newest_outbox, now=datetime.now(UTC)):
             return None, False
         if job.status == "failed_retryable" and job.run_after is not None:
             # A backoff or provider-parking delay that has not elapsed is the retry
@@ -980,6 +1029,7 @@ async def _recover_call(
         kind=kind,
         reanalysis=reanalysis,
         previous_status=previous_status,
+        outbox_row=newest_outbox,
     )
     if extras is None:
         # Nothing to dispatch: close the row and, when the call is still processing,

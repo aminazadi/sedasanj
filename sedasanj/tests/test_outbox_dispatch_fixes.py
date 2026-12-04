@@ -30,8 +30,10 @@ class _AggResult:
 class _Session:
     def __init__(self, result: object) -> None:
         self.result = result
+        self.statements: list[object] = []
 
     async def execute(self, statement: object) -> object:
+        self.statements.append(statement)
         return self.result
 
 
@@ -75,6 +77,62 @@ async def test_a_future_row_is_enqueued_with_its_remaining_delay(monkeypatch) ->
     assert 28 <= float(seen["defer_seconds"]) <= 30  # type: ignore[arg-type]
     assert seen["job_id"] == f"outbox:{row.id}"
     assert row.dispatched_at is not None
+
+
+@pytest.mark.asyncio
+async def test_the_claim_locks_the_outbox_row_and_not_the_joined_tenant(monkeypatch) -> None:
+    """`FOR UPDATE` without `OF` also locks the tenant row `concurrency_slot_free` holds.
+
+    The admission gate locks that row while choosing the next analysis, so every
+    delivery that raced it was skipped as if already claimed (observed: the same row
+    returning False, then True, one second later).
+    """
+    from sqlalchemy.dialects import postgresql
+
+    row = _row(available_in=-1)
+    session = _Session(_RowResult(row))
+
+    @asynccontextmanager
+    async def scope(*args: object, **kwargs: object):
+        yield session
+
+    async def enqueue(*args: object, **kwargs: object) -> None:
+        pass
+
+    monkeypatch.setattr(outbox, "session_scope", scope)
+    monkeypatch.setattr(outbox.queue, "enqueue_raw", enqueue)
+
+    assert await outbox.dispatch_one(row.id, row.tenant_id) is True
+    sql = str(session.statements[0].compile(dialect=postgresql.dialect()))  # type: ignore[attr-defined]
+    assert "FOR UPDATE OF job_outbox SKIP LOCKED" in sql
+
+
+def test_a_delivery_is_in_flight_only_inside_its_age_windows() -> None:
+    """A fossil row is a delivery that never happened, not one still on its way."""
+    from app.services import maintenance
+
+    now = datetime.now(UTC)
+    cases = [
+        (None, timedelta(seconds=30), True),  # staged moments ago
+        (None, maintenance.OUTBOX_STUCK_AFTER + timedelta(minutes=1), False),
+        (timedelta(seconds=30), None, True),  # dispatched; queue may still defer it
+        (maintenance.OUTBOX_DELIVERY_GRACE + timedelta(minutes=1), None, False),
+    ]
+    for dispatched_ago, created_ago, expected in cases:
+        row = SimpleNamespace(
+            dispatched_at=None if dispatched_ago is None else now - dispatched_ago,
+            created_at=now if created_ago is None else now - created_ago,
+        )
+        assert maintenance._outbox_in_flight(row, now=now) is expected  # type: ignore[arg-type]
+
+
+def test_recovery_carries_the_deferral_backoff_from_the_newest_payload() -> None:
+    from app.services import maintenance
+
+    assert maintenance._defer_count(None) == 0
+    assert maintenance._defer_count(SimpleNamespace(payload={})) == 0
+    assert maintenance._defer_count(SimpleNamespace(payload={"defer_count": 4})) == 4
+    assert maintenance._defer_count(SimpleNamespace(payload={"defer_count": "x"})) == 0
 
 
 @pytest.mark.asyncio

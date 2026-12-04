@@ -699,3 +699,106 @@ async def test_reconciler_job_pass_recovers_the_oldest_queued_row_first(
         assert dispatched.index(by_job[older_job]) < dispatched.index(by_job[newer_job])
     finally:
         await _cleanup(tenant_id)
+
+
+@requires_postgres
+@pytest.mark.usefixtures("scratch")
+async def test_recovery_replaces_a_fossil_delivery_and_keeps_its_backoff(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A row staged hours ago is not in flight; a young one is.
+
+    The old check asked whether *any* undispatched row existed, so a fossil row made
+    the sweep skip the job forever — the exact state that froze the queue: the head
+    job's only delivery row was staged before a deploy and never sent, the sweep saw
+    it, the admission gate refused everyone else.
+    """
+    from sqlalchemy import func, select
+
+    from app import db
+    from app.models import Call, JobOutbox
+
+    async def dispatch_one(outbox_id: UUID, tenant_id: UUID | None = None) -> bool:
+        return True
+
+    monkeypatch.setattr(maintenance.outbox, "dispatch_one", dispatch_one)
+    now = datetime.now(UTC)
+    old = now - timedelta(minutes=15)
+    running_cutoff = now - maintenance.RUNNING_STUCK_AFTER
+    fossil_tenant, fossil_call, fossil_job = await _tenant_and_call(
+        status="transcribed", updated_at=old, with_job="llm", queued_at=old
+    )
+    fresh_tenant, fresh_call, fresh_job = await _tenant_and_call(
+        status="transcribed", updated_at=old, with_job="llm", queued_at=old
+    )
+    async with db.session_scope(None, staff=True) as session:
+        session.add(
+            JobOutbox(
+                tenant_id=fossil_tenant,
+                job_id=fossil_job,
+                queue_name="q:llm",
+                function_name="analyze_call",
+                payload={"defer_count": 3},
+                available_at=old,
+                created_at=old,
+            )
+        )
+        session.add(
+            JobOutbox(
+                tenant_id=fresh_tenant,
+                job_id=fresh_job,
+                queue_name="q:llm",
+                function_name="analyze_call",
+                payload={},
+                available_at=now - timedelta(seconds=30),
+                created_at=now - timedelta(seconds=30),
+            )
+        )
+    try:
+        async with db.session_scope(None, staff=True) as session:
+            call = await session.get(Call, fossil_call)
+            assert call is not None
+            staged, anomaly = await maintenance._recover_call(
+                session,
+                tenant_id=fossil_tenant,
+                call=call,
+                kind="llm",
+                reanalysis=False,
+                previous_status=None,
+                running_cutoff=running_cutoff,
+            )
+            assert staged is not None
+            assert anomaly is False
+        async with db.session_scope(None, staff=True) as session:
+            call = await session.get(Call, fresh_call)
+            assert call is not None
+            staged_young, _ = await maintenance._recover_call(
+                session,
+                tenant_id=fresh_tenant,
+                call=call,
+                kind="llm",
+                reanalysis=False,
+                previous_status=None,
+                running_cutoff=running_cutoff,
+            )
+            assert staged_young is None
+        async with db.session_scope(None, staff=True) as session:
+            newest = (
+                await session.execute(
+                    select(JobOutbox)
+                    .where(JobOutbox.job_id == fossil_job)
+                    .order_by(JobOutbox.created_at.desc(), JobOutbox.id.desc())
+                    .limit(1)
+                )
+            ).scalar_one()
+            assert newest.id == staged
+            assert newest.payload["recovery"] is True
+            # Recovery must not restart the deferral ladder at 5 s.
+            assert newest.payload["defer_count"] == 3
+            young_count = await session.scalar(
+                select(func.count(JobOutbox.id)).where(JobOutbox.job_id == fresh_job)
+            )
+            assert young_count == 1
+    finally:
+        await _cleanup(fossil_tenant)
+        await _cleanup(fresh_tenant)

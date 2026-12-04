@@ -196,7 +196,14 @@ async def dispatch_one(outbox_id: UUID, tenant_id: UUID | None = None) -> bool:
                     JobOutbox.id == outbox_id,
                     Tenant.status == "active",
                 )
-                .with_for_update(skip_locked=True)
+                # `OF job_outbox` is what makes `SKIP LOCKED` mean "this delivery is
+                # already claimed": without it Postgres locks the joined tenant row
+                # too, and every delivery for that tenant that lands while
+                # `concurrency_slot_free` holds the tenant row is silently skipped
+                # (observed: the same row returning False, then True, one second
+                # later). The tenant check above still filters; it just must not
+                # take the lock.
+                .with_for_update(skip_locked=True, of=JobOutbox)
             )
             if candidate is None and ready_ids:
                 statement = statement.where(JobOutbox.tenant_id.not_in(ready_ids))
