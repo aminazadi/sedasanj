@@ -52,7 +52,7 @@ from app.security import constant_time_equals
 from app.services import audit, outbox, queue
 from app.services.messenger import bots as bot_service
 from app.services.messenger import links as link_service
-from app.services.messenger import registry
+from app.services.messenger import onboarding, registry
 from app.services.messenger.base import (
     SEND_PLATFORM_UNSUPPORTED,
     Capabilities,
@@ -77,6 +77,18 @@ SECRET_QUERY_KEY = registry.WEBHOOK_SECRET_QUERY_KEY
 # a line break with it.
 _COMMAND_SEPARATOR = re.compile(r"[\s‌‏:،]+")
 
+# Mobile clients—and Bale in particular—wrap mixed-direction text in invisible controls. A command
+# that looks ordinary in the chat window can arrive as `‏/start`; the marks are removed before
+# anything is compared, never treated as part of the command.
+_INVISIBLE = str.maketrans(
+    "",
+    "",
+    "​‎‏؜‪‫‬‭‮⁦⁧⁨⁩﻿",
+)
+# A Persian keyboard produces Persian or Arabic-Indic digits. The pairing alphabet uses Latin
+# digits, so a code retyped on such a keyboard is otherwise rejected for the wrong reason.
+_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+
 # Codes issued by `links.issue_code` come from this alphabet and are exactly this long. Only that
 # shape is redeemed, so `/start hello there` is a start attempt with no code — answered with the
 # instructions rather than by burning a guess against the limiter.
@@ -84,20 +96,55 @@ _CODE_SHAPE = re.compile(
     rf"^[{link_service.PAIRING_ALPHABET}]{{{link_service.PAIRING_CODE_LENGTH}}}$"
 )
 
-_WELCOME = "سلام! به ربات صداسنج خوش آمدید."
+_WELCOME = (
+    "سلام، هوشیار هستم و در خدمت شما.\n"
+    "لطفاً کد اتصال خود را که در پنل صداسنج ایجاد کرده‌اید برایم بفرستید تا شما را به پنل "
+    "سازمان متصل کنم."
+)
 _HELP = (
-    "برای اتصال این گفتگو به حساب سازمانی، از پنل صداسنج کد اتصال بسازید و آن را این‌گونه "
-    "بفرستید: /start CODE\n"
+    "برای اتصال این گفتگو به حساب سازمانی، کد اتصال را از پنل صداسنج بسازید و همین‌جا بفرستید.\n"
     "برای دیدن همین راهنما: /help\n"
     "برای قطع اتصال این گفتگو: /unlink"
 )
 _PAIRING_FAILED = "کد اتصال نامعتبر یا منقضی است؛ در پنل صداسنج کد تازه بسازید و دوباره بفرستید."
-_NOT_LINKED = (
-    "این گفتگو به هیچ سازمانی متصل نیست؛ در پنل صداسنج کد اتصال بسازید و آن را این‌گونه بفرستید: "
-    "/start CODE"
-)
+_NOT_LINKED = "این گفتگو هنوز به هیچ سازمانی متصل نشده است."
+_PAIRING_ACTION = "کد اتصال را از پنل صداسنج بسازید و همین‌جا برایم بفرستید."
+_TUTORIAL_LABEL = "راهنمای اتصال:"
 _UNLINK_DONE = "اتصال این گفتگو به سازمان قطع شد."
 _PRIVATE_ONLY = "کد اتصال فقط در گفتگوی خصوصی با ربات کار می‌کند؛ ابتدا در گفتگوی خصوصی متصل شوید."
+
+
+def _with_tutorial(text: str, tutorial: str | None) -> str:
+    """Append the operator's tutorial link only when one is configured."""
+    return f"{text}\n{_TUTORIAL_LABEL} {tutorial}" if tutorial else text
+
+
+def welcome_message(tutorial: str | None = None) -> str:
+    return _with_tutorial(_WELCOME, tutorial)
+
+
+def not_linked_message(tutorial: str | None = None) -> str:
+    return _with_tutorial(f"{_NOT_LINKED}\n{_PAIRING_ACTION}", tutorial)
+
+
+def help_message(*, linked: bool, tutorial: str | None = None) -> str:
+    if linked:
+        return _with_tutorial(_HELP, tutorial)
+    return "\n\n".join([not_linked_message(tutorial), _HELP])
+
+
+def _clean(text: str) -> str:
+    """Strip invisible direction controls and map non-Latin digits to the pairing alphabet."""
+    return text.translate(_INVISIBLE).translate(_DIGITS)
+
+
+def _code_token(tokens: list[str]) -> str | None:
+    """The first token shaped like a pairing code, normalized the way redemption does."""
+    for token in tokens:
+        candidate = link_service.normalize_code(token)
+        if _CODE_SHAPE.match(candidate):
+            return candidate
+    return None
 
 
 @dataclass(frozen=True)
@@ -152,21 +199,40 @@ def verify_secret(bot: MessengerBot, presented: str | None) -> bool:
 def parse_command(text: str | None) -> tuple[str, str | None]:
     """`("/start", "ABC12345")`, `("/help", None)` … or `("", None)` for ordinary chat.
 
-    The argument of `/start` is only ever a well-shaped code, so `/start hello there` describes
-    itself as a start attempt with *no* usable code.
+    The command may sit anywhere in the message: a user who copies a code from the panel often
+    pastes it first and types `/start` after it. The argument of `/start` is only ever a
+    well-shaped code, so `/start hello there` describes itself as a start attempt with *no* usable
+    code.
     """
     if not text or not text.strip():
         return "", None
-    parts = [part for part in _COMMAND_SEPARATOR.split(text.strip()) if part]
-    head = parts[0].lower()
-    if head == "کد":
-        head = "/start"
-    if head not in {"/start", "/help", "/unlink"}:
-        return "", None
-    argument = parts[1].upper() if len(parts) > 1 else None
-    if argument is not None and not _CODE_SHAPE.match(argument):
-        argument = None
-    return head, argument
+    parts = [part for part in _COMMAND_SEPARATOR.split(_clean(text).strip()) if part]
+    # Telegram clients append `@BotName` to a command; the bot name is not part of it.
+    heads = [part.split("@", 1)[0].lower() for part in parts]
+    for command in ("/start", "/help", "/unlink"):
+        if command not in heads:
+            continue
+        index = heads.index(command)
+        if command == "/start":
+            return command, _code_token(parts[:index] + parts[index + 1 :])
+        return command, None
+    if "کد" in parts:
+        return "/start", _code_token([part for part in parts if part != "کد"])
+    return "", None
+
+
+def bare_pairing_code(text: str | None) -> str | None:
+    """A message that is *only* a pairing code.
+
+    A user told to "send the code" usually sends the code, without the `/start` prefix. Only a
+    whole message counts: an 8-digit word inside a question must never be redeemed.
+    """
+    if not text or not text.strip():
+        return None
+    parts = [part for part in _COMMAND_SEPARATOR.split(_clean(text).strip()) if part]
+    if len(parts) != 1:
+        return None
+    return _code_token(parts)
 
 
 async def find_bot(control: AsyncSession, platform: str, bot_key: str) -> MessengerBot | None:
@@ -287,7 +353,11 @@ async def _tenant_name(tenant_id: UUID) -> str | None:
 
 
 async def _start(
-    control: AsyncSession, bot: MessengerBot, update: InboundUpdate, code: str | None
+    control: AsyncSession,
+    bot: MessengerBot,
+    update: InboundUpdate,
+    code: str | None,
+    tutorial: str | None = None,
 ) -> tuple[str, _Reply, Any | None]:
     """Redeem `/start <code>` in the control transaction; the confirmation is sent after commit.
 
@@ -300,7 +370,7 @@ async def _start(
         return "ignored", _Reply(update.chat_id, _PRIVATE_ONLY), None
 
     if code is None:
-        return "ignored", _Reply(update.chat_id, _WELCOME + "\n" + _NOT_LINKED), None
+        return "ignored", _Reply(update.chat_id, welcome_message(tutorial)), None
 
     try:
         pair = await link_service.redeem(
@@ -315,7 +385,7 @@ async def _start(
         return "ignored", _Reply(update.chat_id, _PAIRING_FAILED), None
 
     name = await _tenant_name(pair.tenant_id)
-    body = _WELCOME
+    body = "سلام، هوشیار هستم و در خدمت شما."
     if name:
         body += f"\nاین گفتگو به «{name}» متصل شد."
     body += "\nاکنون سؤال‌های خود را دربارهٔ تماس‌ها و عملکرد تیم بپرسید."
@@ -366,20 +436,16 @@ async def _mirror(
 
 
 async def _unlink(
-    control: AsyncSession, bot: MessengerBot, update: InboundUpdate
+    control: AsyncSession, bot: MessengerBot, update: InboundUpdate, tutorial: str | None = None
 ) -> tuple[str, _Reply]:
     link = await link_service.find_link(
         control, platform=bot.platform, bot_id=bot.id, chat_id=update.chat_id
     )
     if link is None:
-        return "ignored", _Reply(update.chat_id, _NOT_LINKED)
+        return "ignored", _Reply(update.chat_id, not_linked_message(tutorial))
     async with session_scope(link.tenant_id) as tenant:
         await link_service.revoke(control, tenant, link.tenant_id, link.id)
     return "answered", _Reply(update.chat_id, _UNLINK_DONE)
-
-
-def _help_reply(linked: bool) -> str:
-    return _HELP if linked else _NOT_LINKED + "\n\n" + _HELP
 
 
 @dataclass(frozen=True)
@@ -397,10 +463,12 @@ async def handle_update(
     """Route one claimed update: commands now, everything else to the assistant worker."""
     command, code = parse_command(update.text)
     if command == "/start":
-        status, reply, pair = await _start(control, bot, update, code)
+        tutorial = await onboarding.tutorial_url(control)
+        status, reply, pair = await _start(control, bot, update, code, tutorial)
         await finish_update(control, ledger_id, status)
         return _Handled(IngressOutcome.accepted(status), reply, pair)
     if command == "/help":
+        tutorial = await onboarding.tutorial_url(control)
         linked = (
             await link_service.find_link(
                 control, platform=bot.platform, bot_id=bot.id, chat_id=update.chat_id
@@ -409,10 +477,12 @@ async def handle_update(
         )
         await finish_update(control, ledger_id, "answered")
         return _Handled(
-            IngressOutcome.accepted("answered"), _Reply(update.chat_id, _help_reply(linked))
+            IngressOutcome.accepted("answered"),
+            _Reply(update.chat_id, help_message(linked=linked, tutorial=tutorial)),
         )
     if command == "/unlink":
-        status, reply = await _unlink(control, bot, update)
+        tutorial = await onboarding.tutorial_url(control)
+        status, reply = await _unlink(control, bot, update, tutorial)
         await finish_update(control, ledger_id, status)
         return _Handled(IngressOutcome.accepted(status), reply)
 
@@ -420,8 +490,20 @@ async def handle_update(
         control, platform=bot.platform, bot_id=bot.id, chat_id=update.chat_id
     )
     if link is None:
+        # The panel tells the user to "send the code", so a bare code is a pairing attempt, not
+        # ordinary chat. It is redeemed through the same path as `/start <code>`.
+        bare = bare_pairing_code(update.text)
+        if bare is not None:
+            tutorial = await onboarding.tutorial_url(control)
+            status, reply, pair = await _start(control, bot, update, bare, tutorial)
+            await finish_update(control, ledger_id, status)
+            return _Handled(IngressOutcome.accepted(status), reply, pair)
+        tutorial = await onboarding.tutorial_url(control)
         await finish_update(control, ledger_id, "ignored")
-        return _Handled(IngressOutcome.accepted("ignored"), _Reply(update.chat_id, _NOT_LINKED))
+        return _Handled(
+            IngressOutcome.accepted("ignored"),
+            _Reply(update.chat_id, not_linked_message(tutorial)),
+        )
     if not (update.text or "").strip():
         # A sticker, a photo or a voice note: nothing for the assistant to read yet.
         await finish_update(control, ledger_id, "ignored")

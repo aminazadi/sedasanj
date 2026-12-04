@@ -4,20 +4,23 @@ import { request } from "../api";
 import { ErrorBox, Loading } from "../components/Widgets";
 
 /**
- * The platform-default bot for each messenger.
+ * The platform-default bot for each messenger, plus the onboarding copy every `/start` answers.
  *
  * This is the deployment-wide bot a chat can pair with when an organization runs none of its own,
  * so it is the super-admin's to deploy and only a super-admin's to edit. A tenant can never save
  * this token — `bots.register` refuses it — which is why this page exists at all.
  *
- * Two independent switches, deliberately kept apart: `enabled` says whether the platform is offered
- * at all, `configured` says whether a working bot exists behind it. A platform can be enabled with
- * no bot (the honest state right after a fresh install) and disabled with a live bot (a kill switch
+ * Three independent switches, deliberately kept apart: `available` is the build-level gate (Rubika
+ * ships off until the server enables it), `enabled` says whether the platform is offered at all,
+ * and `configured` says whether a working bot exists behind it. A platform can be enabled with no
+ * bot (the honest state right after a fresh install) and disabled with a live bot (a kill switch
  * that must not delete the token).
  */
 interface DefaultBot {
   platform: string;
   label: string;
+  available: boolean;
+  unavailable_reason?: string;
   enabled: boolean;
   configured: boolean;
   token_help: string;
@@ -29,9 +32,197 @@ interface DefaultBot {
   webhook_registered?: boolean;
 }
 
+interface Diagnosis {
+  platform: string;
+  platform_available: boolean;
+  platform_enabled: boolean;
+  bot_status: string;
+  webhook_secret_stored: boolean;
+  public_base_url: string;
+  public_base_url_set: boolean;
+  token: {
+    ok: boolean;
+    code?: string;
+    detail?: string;
+    username?: string | null;
+    external_id?: string;
+  };
+  webhook: {
+    supported: boolean;
+    ok?: boolean;
+    registered?: boolean;
+    url_matches_expected?: boolean;
+    pending_update_count?: number | null;
+    last_error_message?: string | null;
+    detail?: string;
+    code?: string;
+  };
+}
+
 function messageOf(exc: unknown): string {
   if (exc && typeof exc === "object" && "message" in exc) return String((exc as Error).message);
   return "خطای غیرمنتظره رخ داد؛ دوباره تلاش کنید.";
+}
+
+function Check({ ok, children }: { ok: boolean; children: React.ReactNode }) {
+  return (
+    <li className="flex items-start gap-2">
+      <span className={ok ? "text-emerald-600" : "text-rose-600"}>{ok ? "✓" : "✗"}</span>
+      <span>{children}</span>
+    </li>
+  );
+}
+
+function DiagnosisBox({ result }: { result: Diagnosis }) {
+  const webhook = result.webhook;
+  const pending = webhook.pending_update_count ?? 0;
+  return (
+    <div className="rounded-lg bg-slate-50 p-3 text-sm leading-7">
+      <ul className="space-y-1">
+        <Check ok={result.platform_available}>
+          {result.platform_available
+            ? "این پیام‌رسان در نسخهٔ فعلی پشتیبانی می‌شود."
+            : "این پیام‌رسان در نسخهٔ فعلی خاموش است؛ متغیر MESSENGER_RUBIKA_ENABLED را روی سرور فعال کنید."}
+        </Check>
+        <Check ok={result.platform_enabled}>
+          {result.platform_enabled
+            ? "پیام‌رسان برای سازمان‌ها فعال است."
+            : "پیام‌رسان برای سازمان‌ها فعال نیست؛ کلید «فعال برای سازمان‌ها» را روشن کنید."}
+        </Check>
+        <Check ok={result.bot_status === "active"}>
+          {result.bot_status === "active"
+            ? "ربات پیش‌فرض فعال است."
+            : "ربات پیش‌فرض غیرفعال است؛ توکن را دوباره ذخیره کنید."}
+        </Check>
+        <Check ok={result.public_base_url_set}>
+          {result.public_base_url_set
+            ? `آدرس عمومی سرور برای وبهوک: ${result.public_base_url}`
+            : "آدرس PUBLIC_BASE_URL تنظیم نشده؛ تا تنظیم نشدن آن وبهوک ثبت نمی‌شود."}
+        </Check>
+        <Check ok={result.token.ok}>
+          {result.token.ok
+            ? `توکن ربات معتبر است${result.token.username ? ` (${result.token.username})` : ""}.`
+            : `توکن ربات پذیرفته نشد؛ ${result.token.detail ?? "تنظیمات را بررسی کنید."}`}
+        </Check>
+        <Check ok={result.webhook_secret_stored}>
+          {result.webhook_secret_stored
+            ? "کلید وبهوک ثبت شده است."
+            : "وبهوک هنوز تنظیم نشده؛ دکمهٔ «تنظیم وبهوک» را بزنید."}
+        </Check>
+        {webhook.supported ? (
+          <>
+            <Check ok={Boolean(webhook.registered)}>
+              {webhook.registered
+                ? "وبهوک در پیام‌رسان ثبت شده است."
+                : "پیام‌رسان هیچ وبهوکی برای این ربات ندارد؛ دوباره «تنظیم وبهوک» را بزنید."}
+            </Check>
+            <Check ok={Boolean(webhook.url_matches_expected)}>
+              {webhook.url_matches_expected
+                ? "آدرس وبهوک با آدرس فعلی سرور یکی است."
+                : "آدرس وبهوک با آدرس فعلی سرور یکی نیست؛ وبهوک را دوباره تنظیم کنید."}
+            </Check>
+            {pending > 0 ? (
+              <Check ok={false}>
+                {`${pending} پیام در صف پیام‌رسان مانده است؛ یعنی پیام‌رسان نتوانسته به وبهوک ما برسد. دسترسی عمومی سرور و گواهی HTTPS را بررسی کنید.`}
+              </Check>
+            ) : null}
+            {webhook.last_error_message ? (
+              <Check ok={false}>{`آخرین خطای پیام‌رسان: ${webhook.last_error_message}`}</Check>
+            ) : null}
+          </>
+        ) : (
+          <li className="text-slate-600">
+            {webhook.detail ??
+              "این پیام‌رسان اطلاعات وبهوک را برنمی‌گرداند؛ دسترسی عمومی آدرس سرور را دستی بررسی کنید."}
+          </li>
+        )}
+      </ul>
+    </div>
+  );
+}
+
+function OnboardingCard() {
+  const [url, setUrl] = useState("");
+  const [loaded, setLoaded] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    request<{ tutorial_url: string | null }>("/v1/admin/messenger/onboarding")
+      .then((value) => {
+        setUrl(value.tutorial_url ?? "");
+        setLoaded(true);
+      })
+      .catch((reason) => {
+        setError(messageOf(reason));
+        setLoaded(true);
+      });
+  }, []);
+
+  async function save(next: string) {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const saved = await request<{ tutorial_url: string | null }>(
+        "/v1/admin/messenger/onboarding",
+        { method: "PUT", body: { tutorial_url: next.trim() } },
+      );
+      setUrl(saved.tutorial_url ?? "");
+      setNotice(saved.tutorial_url ? "لینک آموزش ذخیره شد." : "لینک آموزش حذف شد.");
+    } catch (exc) {
+      setError(messageOf(exc));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="panel space-y-3">
+      <div>
+        <h2 className="font-bold">پیام خوش‌آمد ربات</h2>
+        <p className="mt-1 text-xs leading-6 text-slate-500">
+          وقتی کاربری <bdi dir="ltr">/start</bdi> می‌فرستد، ربات نام «هوشیار» را معرفی می‌کند و
+          از او می‌خواهد کد اتصالش را بفرستد. اگر لینک آموزش را اینجا وارد کنید، همان لینک در
+          انتهای پیام نمایش داده می‌شود؛ اگر خالی بماند، بخش آموزش در پیام نمایش داده نمی‌شود.
+        </p>
+      </div>
+      {!loaded ? (
+        <Loading />
+      ) : (
+        <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
+          <label>
+            <span className="label">لینک آموزش اتصال (اختیاری)</span>
+            <input
+              className="input font-mono"
+              dir="ltr"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="https://example.com/help/messenger"
+              value={url}
+              disabled={busy}
+              onChange={(event) => setUrl(event.target.value)}
+            />
+          </label>
+          <div className="flex items-end gap-2">
+            <button className="btn" disabled={busy} onClick={() => void save(url)}>
+              ذخیره
+            </button>
+            <button
+              className="btn-ghost"
+              disabled={busy || !url.trim()}
+              onClick={() => void save("")}
+            >
+              حذف لینک
+            </button>
+          </div>
+        </div>
+      )}
+      {error ? <p className="text-sm text-rose-700">{error}</p> : null}
+      {notice ? <p className="text-sm text-emerald-700">{notice}</p> : null}
+    </section>
+  );
 }
 
 function PlatformCard({
@@ -46,11 +237,13 @@ function PlatformCard({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [diagnosis, setDiagnosis] = useState<Diagnosis | null>(null);
 
   async function run(action: () => Promise<DefaultBot | void>) {
     setBusy(true);
     setError(null);
     setNotice(null);
+    setDiagnosis(null);
     try {
       const next = await action();
       if (next) onChanged({ ...bot, ...next });
@@ -85,6 +278,25 @@ function PlatformCard({
     });
   }
 
+  async function diagnose() {
+    if (!bot.id) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    setDiagnosis(null);
+    try {
+      setDiagnosis(
+        await request<Diagnosis>(`/v1/admin/messenger/default-bots/${bot.id}/diagnose`, {
+          method: "POST",
+        }),
+      );
+    } catch (exc) {
+      setError(messageOf(exc));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <section className="panel space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -106,12 +318,17 @@ function PlatformCard({
           ) : null}
           <ToggleSwitch
             checked={bot.enabled}
-            disabled={busy}
+            disabled={busy || !bot.available}
             onChange={(checked) => void toggleEnabled(checked)}
             label="فعال برای سازمان‌ها"
           />
         </div>
       </div>
+      {!bot.available ? (
+        <p className="rounded-lg bg-amber-50 p-3 text-sm leading-6 text-amber-800">
+          {bot.unavailable_reason ?? "این پیام‌رسان در نسخهٔ فعلی فعال نیست."}
+        </p>
+      ) : null}
       <p className="text-xs leading-6 text-slate-500">{bot.token_help}</p>
       {bot.token_hint ? (
         <p className="text-xs text-slate-500">
@@ -122,40 +339,44 @@ function PlatformCard({
           تمام می‌شود{bot.external_id ? ` · شناسهٔ ربات: ${bot.external_id}` : ""}.
         </p>
       ) : null}
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label>
-          <span className="label">نام دلخواه (اختیاری)</span>
-          <input
-            className="input"
-            value={label}
-            maxLength={120}
-            disabled={busy}
-            placeholder={bot.bot_label || "ربات پیش‌فرض"}
-            onChange={(event) => setLabel(event.target.value)}
-          />
-        </label>
-        <label>
-          <span className="label">توکن ربات (فقط نوشتنی)</span>
-          <input
-            className="input font-mono"
-            dir="ltr"
-            autoComplete="off"
-            spellCheck={false}
-            value={token}
-            disabled={busy}
-            placeholder="توکن را از BotFather همان پیام‌رسان بگیرید"
-            onChange={(event) => setToken(event.target.value)}
-          />
-        </label>
-      </div>
+      {bot.available ? (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label>
+            <span className="label">نام دلخواه (اختیاری)</span>
+            <input
+              className="input"
+              value={label}
+              maxLength={120}
+              disabled={busy}
+              placeholder={bot.bot_label || "ربات پیش‌فرض"}
+              onChange={(event) => setLabel(event.target.value)}
+            />
+          </label>
+          <label>
+            <span className="label">توکن ربات (فقط نوشتنی)</span>
+            <input
+              className="input font-mono"
+              dir="ltr"
+              autoComplete="off"
+              spellCheck={false}
+              value={token}
+              disabled={busy}
+              placeholder="توکن را از BotFather همان پیام‌رسان بگیرید"
+              onChange={(event) => setToken(event.target.value)}
+            />
+          </label>
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center gap-2">
-        <button
-          className="btn"
-          disabled={busy || token.trim().length < 10}
-          onClick={() => void saveToken()}
-        >
-          {bot.configured ? "جایگزینی توکن" : "ذخیرهٔ توکن"}
-        </button>
+        {bot.available ? (
+          <button
+            className="btn"
+            disabled={busy || token.trim().length < 10}
+            onClick={() => void saveToken()}
+          >
+            {bot.configured ? "جایگزینی توکن" : "ذخیرهٔ توکن"}
+          </button>
+        ) : null}
         {bot.id ? (
           <button
             className="btn-ghost"
@@ -171,6 +392,11 @@ function PlatformCard({
             }
           >
             تنظیم وبهوک
+          </button>
+        ) : null}
+        {bot.id ? (
+          <button className="btn-ghost" disabled={busy} onClick={() => void diagnose()}>
+            بررسی وضعیت
           </button>
         ) : null}
         {bot.id && bot.status === "active" ? (
@@ -192,6 +418,7 @@ function PlatformCard({
           </button>
         ) : null}
       </div>
+      {diagnosis ? <DiagnosisBox result={diagnosis} /> : null}
       {error ? <p className="text-sm text-rose-700">{error}</p> : null}
       {notice ? <p className="text-sm text-emerald-700">{notice}</p> : null}
     </section>
@@ -218,10 +445,11 @@ export default function MessengerDefaultBots() {
           ربات پیش‌فرض مخصوص کل سامانه است، نه یک سازمان. سازمانی که ربات اختصاصی ندارد، گفتگو را با
           همین ربات به حساب خود متصل می‌کند. توکن رمزنگاری ذخیره می‌شود و فقط چهار کاراکتر آخر آن
           نمایش داده می‌شود. اگر پیام‌رسانی را فعال نکنید، حتی با وجود توکن، در صفحهٔ سازمان‌ها دیده
-          نمی‌شود.
+          نمی‌شود. با دکمهٔ «بررسی وضعیت» می‌توانید ببینید پیام‌رسان کدام مرحله را رد می‌کند.
         </p>
       </div>
       <ErrorBox message={error} />
+      <OnboardingCard />
       {bots.map((bot) => (
         <PlatformCard
           key={bot.platform}

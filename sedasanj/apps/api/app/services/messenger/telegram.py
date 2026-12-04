@@ -259,6 +259,19 @@ class TelegramBot:
         # Best effort: a token that is already revoked must not block disabling the bot locally.
         await self._post("deleteWebhook")
 
+    async def get_webhook_info(self) -> dict[str, Any]:
+        """`getWebhookInfo` — the platform's own view of the endpoint it will call.
+
+        This is the only way to learn *why* a registered webhook is not delivering: whether the
+        URL it holds is the current one, how many updates are waiting, and the last error it saw.
+        Telegram and Bale both answer it; Rubika has no equivalent, which is why the diagnosis
+        falls back to a manual check there.
+        """
+        outcome, result = await self._exchange("getWebhookInfo", read_seconds=15.0)
+        if not outcome.ok:
+            raise MessengerSendError(code_for(outcome.reason), outcome.detail)
+        return result or {}
+
     async def send_text(self, chat_id: str, text: str) -> SendResult:
         if len(text) > self.capabilities.max_text_chars:
             return SendResult(

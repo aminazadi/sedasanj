@@ -74,6 +74,9 @@ x-python-env: &python-env
   OUTBOX_DISPATCH_INTERVAL_SECONDS: ${OUTBOX_DISPATCH_INTERVAL_SECONDS:-1}
   SHENAVA_MODEL_PATH: /models/shenava-koochik-int8.bin
   PUBLIC_BASE_URL: https://${API_DOMAIN:?Set API_DOMAIN}
+  # Rubika's bot wire facts are unverified, so it ships off. Turning it on is a deliberate server
+  # change, not a per-tenant setting; the admin page shows the platform as locked until it is set.
+  MESSENGER_RUBIKA_ENABLED: ${MESSENGER_RUBIKA_ENABLED:-false}
   ENVIRONMENT: ${ENVIRONMENT:-production}
   CORS_ORIGINS: https://${APP_DOMAIN:?Set APP_DOMAIN},https://${ADMIN_DOMAIN:?Set ADMIN_DOMAIN}
   METRICS_TOKEN: ${METRICS_TOKEN:?Set METRICS_TOKEN}

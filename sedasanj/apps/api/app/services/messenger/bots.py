@@ -366,6 +366,100 @@ async def set_platform_enabled(control: AsyncSession, platform: str, enabled: bo
     await control.flush()
 
 
+# -------------------------------------------------------------------------------------- diagnosis
+#
+# "The proxy answers but the bot never replies" has four different causes — the platform switch,
+# the token, the webhook registration, or the network path the platform itself takes back to us.
+# A diagnosis names which one it is, using only values that are safe to show an admin: never the
+# token, never a webhook secret, and never the provider's raw body.
+
+
+def _safe_provider_text(value: object, secrets: tuple[str, ...]) -> str | None:
+    """A provider message with every secret it might echo replaced."""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    text = value.strip()[:300]
+    for secret in secrets:
+        if secret:
+            text = text.replace(secret, "***")
+    return text
+
+
+async def diagnose(
+    bot: MessengerBot,
+    *,
+    platform_enabled: bool,
+    public_base_url: str,
+) -> dict[str, Any]:
+    """A structured answer to "why doesn't the bot answer?", safe to return to the browser."""
+    token = unseal(bot.token_secret) if bot.token_secret else ""
+    adapter = registry.build_bot(bot.platform, token) if token else None
+    result: dict[str, Any] = {
+        "platform": bot.platform,
+        "platform_available": registry.is_enabled(bot.platform),
+        "platform_enabled": platform_enabled,
+        "bot_status": bot.status,
+        "webhook_secret_stored": bool(bot.webhook_secret),
+        "public_base_url": public_base_url,
+        "public_base_url_set": bool(public_base_url.strip()),
+        "token": {"ok": False, "detail": "adapter is not available for this platform"},
+        "webhook": {"supported": False},
+    }
+    if adapter is None:
+        return result
+
+    try:
+        identity = await adapter.get_me()
+    except MessengerSendError as exc:
+        result["token"] = {"ok": False, "code": code_for(exc.reason), "detail": exc.detail}
+    else:
+        result["token"] = {
+            "ok": True,
+            "external_id": identity.external_id,
+            "username": identity.username,
+        }
+
+    get_info = getattr(adapter, "get_webhook_info", None)
+    if get_info is None:
+        result["webhook"] = {
+            "supported": False,
+            "detail": (
+                "این پیام‌رسان اطلاعات وبهوک را برنمی‌گرداند؛ دسترسی عمومی آدرس "
+                "PUBLIC_BASE_URL و ثبت وبهوک را دستی بررسی کنید."
+            ),
+        }
+        return result
+
+    expected = registry.webhook_url(
+        public_base_url, bot.platform, bot.external_id, bot.webhook_secret
+    )
+    try:
+        info = await get_info()
+    except MessengerSendError as exc:
+        result["webhook"] = {
+            "supported": True,
+            "ok": False,
+            "code": code_for(exc.reason),
+            "detail": exc.detail,
+        }
+        return result
+
+    actual = info.get("url") if isinstance(info.get("url"), str) else ""
+    pending = info.get("pending_update_count")
+    result["webhook"] = {
+        "supported": True,
+        "ok": bool(actual) and actual == expected,
+        "registered": bool(actual),
+        "url_matches_expected": actual == expected,
+        "pending_update_count": pending if isinstance(pending, int) else None,
+        "last_error_message": _safe_provider_text(
+            info.get("last_error_message"), (token, bot.webhook_secret or "")
+        ),
+        "path": registry.webhook_path(bot.platform, bot.external_id),
+    }
+    return result
+
+
 def view(bot: MessengerBot) -> dict[str, Any]:
     return {
         "id": str(bot.id),

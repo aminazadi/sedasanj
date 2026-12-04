@@ -206,3 +206,65 @@ def test_proxy_error_codes_are_registered() -> None:
     assert admin_messenger.router is not None
     for code in ("messenger_proxy_invalid", "messenger_proxy_unreachable"):
         assert code in ERROR_STATUS
+
+
+@pytest.mark.asyncio
+async def test_onboarding_reads_and_writes_the_tutorial_link(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The welcome copy is deployment-wide, so it lives beside the other messenger settings."""
+    read = AsyncMock(return_value=None)
+    write = AsyncMock(return_value="https://example.com/help")
+    monkeypatch.setattr(admin_messenger.onboarding, "tutorial_url", read)
+    monkeypatch.setattr(admin_messenger.onboarding, "set_tutorial_url", write)
+    monkeypatch.setattr(admin_messenger.audit, "record", AsyncMock())
+
+    app = _app()
+    got = await _call(app, "GET", "/v1/admin/messenger/onboarding")
+    assert got.status_code == 200
+    assert got.json() == {"tutorial_url": None}
+
+    saved = await _call(
+        app,
+        "PUT",
+        "/v1/admin/messenger/onboarding",
+        json={"tutorial_url": "https://example.com/help"},
+    )
+    assert saved.status_code == 200
+    assert saved.json() == {"tutorial_url": "https://example.com/help"}
+    write.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_diagnosing_a_default_bot_never_returns_the_bot_token(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bot = SimpleNamespace(
+        id=uuid4(),
+        platform="telegram",
+        external_id="42",
+        token_secret="sealed",
+        webhook_secret="hook-secret-value",
+        status="active",
+    )
+    monkeypatch.setattr(admin_messenger.bot_service, "get_default", AsyncMock(return_value=bot))
+    monkeypatch.setattr(
+        admin_messenger.bot_service, "enabled_platforms", AsyncMock(return_value={"telegram": True})
+    )
+    monkeypatch.setattr(
+        admin_messenger.bot_service,
+        "diagnose",
+        AsyncMock(
+            return_value={
+                "platform": "telegram",
+                "token": {"ok": True},
+                "webhook": {"ok": True},
+            }
+        ),
+    )
+    monkeypatch.setattr(admin_messenger.audit, "record", AsyncMock())
+
+    response = await _call(_app(), "POST", f"/v1/admin/messenger/default-bots/{bot.id}/diagnose")
+    assert response.status_code == 200
+    assert "sealed" not in response.text
+    assert "hook-secret-value" not in response.text

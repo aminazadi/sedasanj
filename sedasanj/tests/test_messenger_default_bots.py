@@ -204,6 +204,64 @@ async def test_the_enable_flag_is_written_through_platform_settings() -> None:
     assert stored.value == "true"
 
 
+@pytest.mark.asyncio
+async def test_diagnose_names_a_disabled_platform_without_calling_it(monkeypatch) -> None:
+    """Rubika ships off; a diagnosis must say so rather than pretending the token failed."""
+    monkeypatch.setattr(bot_service.registry, "is_enabled", lambda platform: False)
+    monkeypatch.setattr(bot_service, "unseal", lambda secret: "123:token")
+    bot = SimpleNamespace(
+        platform="rubika",
+        token_secret="sealed:token",
+        webhook_secret=None,
+        external_id="9",
+        status="active",
+    )
+    result = await bot_service.diagnose(
+        bot, platform_enabled=False, public_base_url="https://api.test"
+    )
+    assert result["platform_available"] is False
+    assert result["token"]["ok"] is False
+    assert "123:token" not in repr(result)
+
+
+@pytest.mark.asyncio
+async def test_diagnose_reports_the_webhook_and_scrubs_every_secret(monkeypatch) -> None:
+    """The provider's message may echo the URL; the browser must not receive the secret or token."""
+    token = "123456:abcdefghijkl"
+    secret = "hook-s3cret"
+
+    class Adapter:
+        async def get_me(self) -> BotIdentity:
+            return _identity("42")
+
+        async def get_webhook_info(self) -> dict:
+            return {
+                "url": "https://api.test/v1/messenger/webhook/bale/42?s=hook-s3cret",
+                "pending_update_count": 7,
+                "last_error_message": f"cannot reach ?s={secret} with {token}",
+            }
+
+    monkeypatch.setattr(bot_service.registry, "build_bot", lambda platform, token: Adapter())
+    monkeypatch.setattr(bot_service, "unseal", lambda sealed: token)
+    bot = SimpleNamespace(
+        platform="bale",
+        token_secret="sealed",
+        webhook_secret=secret,
+        external_id="42",
+        status="active",
+    )
+    result = await bot_service.diagnose(
+        bot, platform_enabled=True, public_base_url="https://api.test"
+    )
+    rendered = repr(result)
+    assert secret not in rendered
+    assert token not in rendered
+    assert result["token"]["ok"] is True
+    assert result["webhook"]["ok"] is True
+    assert result["webhook"]["pending_update_count"] == 7
+    assert "***" in result["webhook"]["last_error_message"]
+
+
 def test_only_platforms_that_ship_are_offerable() -> None:
     """Eitaa stays out of the admin page: a route or a toggle for a platform with no adapter is a
     promise the code cannot keep."""

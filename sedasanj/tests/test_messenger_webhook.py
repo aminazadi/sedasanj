@@ -25,7 +25,7 @@ import pytest
 
 from app.logging import JsonFormatter
 from app.services.messenger import bots as bot_service
-from app.services.messenger import ingress
+from app.services.messenger import ingress, onboarding
 from app.services.messenger import links as link_service
 
 
@@ -53,11 +53,13 @@ class FakeControl:
     handler runs; `messenger_updates` reads answer the ledger lookup after a claim.
     """
 
-    def __init__(self, *, bot=None, link=None, claim=None, pair=None):
+    def __init__(self, *, bot=None, link=None, claim=None, pair=None, settings_row=None):
         self.bot = bot
         self.link = link
         self.claim = claim
         self.pair = pair
+        # The onboarding helper reads one `platform_settings` row by primary key.
+        self.settings_row = settings_row
         self.added: list[object] = []
         self.staged: list[dict] = []
         self.updates: list[object] = []
@@ -66,6 +68,8 @@ class FakeControl:
     async def get(self, model, key):
         if model is ingress.MessengerBot:
             return self.bot
+        if getattr(model, "__tablename__", "") == "platform_settings":
+            return self.settings_row
         return None
 
     async def execute(self, statement):
@@ -310,7 +314,8 @@ async def test_an_unlinked_chat_is_told_how_to_pair_and_never_queued(monkeypatch
     assert outcome.status == "ignored"
     assert control.staged == []
     assert len(sent) == 1
-    assert "/start" in sent[0][1]
+    assert "کد اتصال" in sent[0][1]
+    assert "هوشیار" not in sent[0][1]
 
 
 @pytest.mark.asyncio
@@ -362,6 +367,69 @@ async def test_start_in_a_group_is_refused(monkeypatch, sent) -> None:
     assert outcome.status == "ignored"
     assert redeemed == []
     assert sent and "خصوصی" in sent[0][1]
+
+
+@pytest.mark.asyncio
+async def test_start_without_a_code_greets_and_asks_for_the_code(monkeypatch, sent) -> None:
+    """The welcome is the whole instruction: say who answers, ask for the code, stop."""
+    control = FakeControl(bot=_bot(), link=None)
+    _use(monkeypatch, control)
+    outcome = await ingress.receive(
+        platform="telegram",
+        bot_key="42",
+        presented_secret="correct-secret",
+        payload=_telegram_payload("/start"),
+    )
+    assert outcome.status == "ignored"
+    text = sent[0][1]
+    assert "هوشیار" in text
+    assert "کد اتصال" in text
+    # The welcome no longer repeats the "not linked" paragraph underneath it.
+    assert "به هیچ سازمانی" not in text
+    assert "راهنمای اتصال" not in text
+
+
+@pytest.mark.asyncio
+async def test_the_tutorial_link_appears_only_when_the_admin_set_one(monkeypatch, sent) -> None:
+    row = SimpleNamespace(
+        key=onboarding.TUTORIAL_URL_KEY, value="https://example.com/help/messenger"
+    )
+    control = FakeControl(bot=_bot(), link=None, settings_row=row)
+    _use(monkeypatch, control)
+    await ingress.receive(
+        platform="telegram",
+        bot_key="42",
+        presented_secret="correct-secret",
+        payload=_telegram_payload("/start"),
+    )
+    assert "https://example.com/help/messenger" in sent[0][1]
+
+
+@pytest.mark.asyncio
+async def test_a_bare_code_from_an_unlinked_chat_is_redeemed(monkeypatch, sent) -> None:
+    """The panel says "send the code"; most users send exactly that, without `/start`."""
+    tenant_id = uuid4()
+    pair = SimpleNamespace(tenant_id=tenant_id, user_id=uuid4(), platform="telegram", bot_id=None)
+    control = FakeControl(bot=_bot(), link=None, pair=pair)
+    _use(monkeypatch, control)
+    redeemed: list[dict] = []
+
+    async def fake_redeem(session, **kwargs):
+        redeemed.append(kwargs)
+        return pair
+
+    monkeypatch.setattr(link_service, "redeem", fake_redeem)
+    monkeypatch.setattr(link_service, "find_link", _no_link)
+
+    outcome = await ingress.receive(
+        platform="telegram",
+        bot_key="42",
+        presented_secret="correct-secret",
+        payload=_telegram_payload("  abcd-efgh "),
+    )
+    assert outcome.status == "answered"
+    assert redeemed[0]["raw_code"] == "ABCDEFGH"
+    assert sent and "شرکت نمونه" in sent[0][1]
 
 
 @pytest.mark.asyncio
@@ -512,11 +580,39 @@ def test_an_access_log_line_redacts_the_query_secret() -> None:
 def test_commands_are_parsed_without_burning_a_guess() -> None:
     assert ingress.parse_command("/start ABCDEFGH") == ("/start", "ABCDEFGH")
     assert ingress.parse_command("/start\nABCDEFGH") == ("/start", "ABCDEFGH")
-    assert ingress.parse_command("/start abcd-efgh") == ("/start", None)
+    # A hyphen from a copy-paste is normalized the same way redemption normalizes it.
+    assert ingress.parse_command("/start abcd-efgh") == ("/start", "ABCDEFGH")
     assert ingress.parse_command("کد ABCDEFGH") == ("/start", "ABCDEFGH")
     assert ingress.parse_command("/HELP") == ("/help", None)
     assert ingress.parse_command("سلام") == ("", None)
     assert ingress.parse_command(None) == ("", None)
+
+
+def test_the_command_may_come_after_the_code() -> None:
+    """A user copying a code from the panel often pastes it first and types the command after."""
+    assert ingress.parse_command("ABCDEFGH /start") == ("/start", "ABCDEFGH")
+    assert ingress.parse_command("ABCDEFGH کد") == ("/start", "ABCDEFGH")
+
+
+def test_telegram_bot_suffix_and_invisible_marks_do_not_hide_the_command() -> None:
+    """Telegram sends `/start@BotName`; Bale wraps mixed-direction text in direction controls."""
+    assert ingress.parse_command("/start@SedaSanjBot ABCDEFGH") == ("/start", "ABCDEFGH")
+    assert ingress.parse_command("‏/start\nABCDEFGH") == ("/start", "ABCDEFGH")
+    assert ingress.parse_command("‏/start") == ("/start", None)
+
+
+def test_persian_digits_in_a_code_are_read_as_latin() -> None:
+    """A code retyped on a Persian keyboard carries ۲-۹, which is not the pairing alphabet."""
+    assert ingress.parse_command("/start AB۲CDE۳۴") == ("/start", "AB2CDE34")
+    assert ingress.bare_pairing_code("AB۲CDE۳۴") == "AB2CDE34"
+
+
+def test_a_bare_code_is_only_a_pairing_attempt_when_it_is_the_whole_message() -> None:
+    assert ingress.bare_pairing_code("ABCDEFGH") == "ABCDEFGH"
+    assert ingress.bare_pairing_code("  ABCDEFGH  ") == "ABCDEFGH"
+    assert ingress.bare_pairing_code("ABCDEFGH /start") is None
+    assert ingress.bare_pairing_code("سلام ABCDEFGH") is None
+    assert ingress.bare_pairing_code("hello there") is None
 
 
 async def _no_link(*args, **kwargs):

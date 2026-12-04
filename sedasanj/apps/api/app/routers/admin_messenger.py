@@ -20,7 +20,7 @@ from app.deps import StaffDep, StaffSession, SuperAdminDep, client_ip
 from app.errors import ApiError
 from app.services import audit, messenger_proxy
 from app.services.messenger import bots as bot_service
-from app.services.messenger import registry
+from app.services.messenger import onboarding, registry
 from app.services.messenger_proxy import ProxyState
 
 router = APIRouter(prefix="/v1/admin/messenger", tags=["admin"])
@@ -172,25 +172,72 @@ class PlatformEnable(BaseModel):
     enabled: bool
 
 
+# ---------------------------------------------------------------------------------- onboarding copy
+#
+# The `/start` message is answered before a tenant is known, so the tutorial link it may show is a
+# deployment-wide value. An empty string is the "not set" state and removes the line entirely.
+
+class OnboardingUpdate(BaseModel):
+    model_config = {"extra": "forbid"}
+    tutorial_url: str | None = Field(default=None, max_length=onboarding.MAX_URL_LENGTH)
+
+
+@router.get("/onboarding")
+async def get_onboarding(_: StaffDep, session: StaffSession) -> dict[str, Any]:
+    return {"tutorial_url": await onboarding.tutorial_url(session)}
+
+
+@router.put("/onboarding")
+async def update_onboarding(
+    payload: OnboardingUpdate,
+    request: Request,
+    staff: SuperAdminDep,
+    session: StaffSession,
+) -> dict[str, Any]:
+    """Store or clear the tutorial link shown in the bot's onboarding messages."""
+    url = await onboarding.set_tutorial_url(session, payload.tutorial_url)
+    await audit.record(
+        session,
+        actor_type="staff",
+        actor_id=staff.id,
+        tenant_id=None,
+        action="messenger.onboarding.update",
+        payload={"tutorial_url": url},
+        ip=client_ip(request),
+    )
+    return {"tutorial_url": url}
+
+
 @router.get("/default-bots")
 async def list_default_bots(staff: SuperAdminDep, session: StaffSession) -> list[dict[str, Any]]:
     """Every platform, whether or not a default bot is configured for it.
 
     A platform with no row still appears, with `configured: false`, so the admin sees it is
-    available but unset — omission would look like the platform does not exist.
+    available but unset — omission would look like the platform does not exist. A platform this
+    build switches off at the structural level (today Rubika) appears too, with `available: false`
+    and the server setting that turns it on, so an admin does not have to guess why a messenger
+    they were told about has no card at all.
     """
     flags = await bot_service.enabled_platforms(session)
     bots = {bot.platform: bot for bot in await bot_service.list_defaults(session)}
     out: list[dict[str, Any]] = []
-    for spec in (registry.PLATFORMS[code] for code in registry.enabled_platforms()):
+    for spec in (registry.PLATFORMS[code] for code in registry.PLATFORM_ORDER):
         bot = bots.get(spec.code)
+        available = registry.is_enabled(spec.code)
         item: dict[str, Any] = {
             "platform": spec.code,
             "label": spec.label,
-            "enabled": flags.get(spec.code, False),
+            "available": available,
+            "enabled": flags.get(spec.code, False) and available,
             "configured": bot is not None and bot.status == "active",
             "token_help": spec.token_help,
         }
+        if not available:
+            item["unavailable_reason"] = (
+                "این پیام‌رسان در این نسخه عمداً خاموش است. برای فعال‌سازی، متغیر "
+                "MESSENGER_RUBIKA_ENABLED را روی سرور true کنید و سرویس API و ورکرها را "
+                "دوباره راه‌اندازی کنید."
+            )
         if bot is not None:
             item.update(
                 {
@@ -263,6 +310,38 @@ async def set_default_webhook(
     return {"ok": True, "path": path}
 
 
+@router.post("/default-bots/{bot_id}/diagnose")
+async def diagnose_default_bot(
+    bot_id: UUID, request: Request, staff: SuperAdminDep, session: StaffSession
+) -> dict[str, Any]:
+    """Report the four things that make a bot silent: the switch, the token, the webhook, the path.
+
+    The result carries booleans, counts and provider error text — never the token, never the
+    webhook secret, and never the registered URL (which may embed the secret for Bale/Rubika).
+    """
+    bot = await bot_service.get_default(session, bot_id)
+    flags = await bot_service.enabled_platforms(session)
+    result = await bot_service.diagnose(
+        bot,
+        platform_enabled=flags.get(bot.platform, False),
+        public_base_url=get_settings().public_base_url,
+    )
+    await audit.record(
+        session,
+        actor_type="staff",
+        actor_id=staff.id,
+        tenant_id=None,
+        action="messenger.default_bot.diagnose",
+        payload={
+            "platform": bot.platform,
+            "token_ok": result["token"]["ok"],
+            "webhook_ok": result["webhook"].get("ok", False),
+        },
+        ip=client_ip(request),
+    )
+    return result
+
+
 @router.delete("/default-bots/{bot_id}")
 async def delete_default_bot(
     bot_id: UUID, request: Request, staff: SuperAdminDep, session: StaffSession
@@ -301,6 +380,12 @@ async def set_platform_flag(
     misbehaving, and it must be reversible without losing the setup.
     """
     spec = _platform_or_422(platform)
+    if not registry.is_enabled(spec.code):
+        raise ApiError(
+            "messenger_platform_unsupported",
+            "این پیام‌رسان در این نسخه عمداً خاموش است؛ ابتدا "
+            "MESSENGER_RUBIKA_ENABLED را روی سرور true کنید و سرویس‌ها را دوباره راه‌اندازی کنید.",
+        )
     await bot_service.set_platform_enabled(session, spec.code, payload.enabled)
     await audit.record(
         session,
