@@ -194,3 +194,101 @@ def test_deferral_delay_backs_off_and_caps() -> None:
     from worker_llm.main import deferral_delay_seconds
 
     assert [deferral_delay_seconds(n) for n in range(1, 6)] == [5, 10, 20, 30, 30]
+
+
+def test_delivery_row_id_reads_only_outbox_jobs() -> None:
+    row_id = uuid4()
+    assert outbox.delivery_row_id(f"outbox:{row_id}") == row_id
+    for value in (None, "", "outbox:", "cron:dispatch_tick", "outbox:not-a-uuid", 42):
+        assert outbox.delivery_row_id(value) is None
+
+
+class _NewestSession:
+    def __init__(self, newest: UUID | None) -> None:
+        self.newest = newest
+
+    async def execute(self, statement: object) -> object:
+        newest = self.newest
+
+        class _Result:
+            def scalar_one_or_none(self) -> UUID | None:
+                return newest
+
+        return _Result()
+
+
+async def _deferral(session: object, *, delivery_id: UUID | None) -> UUID | None:
+    return await outbox.stage_deferral(
+        session,  # type: ignore[arg-type]
+        job_id=uuid4(),
+        delivery_id=delivery_id,
+        tenant_id=uuid4(),
+        call_id=uuid4(),
+        kind="llm",
+        defer_count=1,
+        available_at=datetime.now(UTC),
+    )
+
+
+@pytest.mark.asyncio
+async def test_only_the_newest_delivery_may_stage_the_next_deferral(monkeypatch) -> None:
+    """A duplicate refusal used to seed another independent chain in q:llm.
+
+    In production one waiting call ran 82 analyze_call executions in four minutes —
+    each refused duplicate staged its own deferral, so the queue stayed saturated with
+    deliveries whose only remaining effect was to stage more.
+    """
+    staged: list[dict[str, object]] = []
+
+    async def stage_job(*args: object, **kwargs: object) -> UUID:
+        staged.append(kwargs)
+        return uuid4()
+
+    monkeypatch.setattr(outbox, "stage_job", stage_job)
+    job_id, newest = uuid4(), uuid4()
+    stale = await outbox.stage_deferral(
+        _NewestSession(newest),  # type: ignore[arg-type]
+        job_id=job_id,
+        delivery_id=uuid4(),
+        tenant_id=uuid4(),
+        call_id=uuid4(),
+        kind="llm",
+        defer_count=1,
+        available_at=datetime.now(UTC),
+    )
+    assert stale is None and staged == []
+
+    current = await outbox.stage_deferral(
+        _NewestSession(newest),  # type: ignore[arg-type]
+        job_id=job_id,
+        delivery_id=newest,
+        tenant_id=uuid4(),
+        call_id=uuid4(),
+        kind="llm",
+        defer_count=1,
+        available_at=datetime.now(UTC),
+    )
+    assert current is not None and len(staged) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_caller_without_a_delivery_id_still_defers(monkeypatch) -> None:
+    """Direct calls (tests, scripts) have no ARQ context and must keep working."""
+
+    async def stage_job(*args: object, **kwargs: object) -> UUID:
+        return uuid4()
+
+    monkeypatch.setattr(outbox, "stage_job", stage_job)
+    assert await _deferral(_NewestSession(None), delivery_id=None) is not None
+    assert await _deferral(_NewestSession(uuid4()), delivery_id=None) is not None
+
+
+def test_delivery_grace_outlasts_a_deep_queue() -> None:
+    """At 90 seconds every delivery behind a ~25-minute queue looked lost.
+
+    Each sweep then staged another copy for every stuck call, lengthening the very
+    queue that made them look lost. The window must cover the worker's own timeout.
+    """
+    from app.services import maintenance
+
+    assert maintenance.OUTBOX_DELIVERY_GRACE >= maintenance.RUNNING_STUCK_AFTER

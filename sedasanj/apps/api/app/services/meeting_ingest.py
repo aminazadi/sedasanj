@@ -304,12 +304,28 @@ async def settle_meeting(session: AsyncSession, meeting: Meeting) -> int:
     if tenant is not None and tenant.product == "jalase_negar":
         meeting.billed_seconds = max(0, meeting.received_ms // 1000)
         return meeting.billed_seconds
-    billed = await billing.settle(
-        session,
-        tenant_id=meeting.tenant_id,
-        meeting_id=meeting.id,
-        actual_duration_ms=meeting.received_ms,
-    )
+    try:
+        billed = await billing.settle(
+            session,
+            tenant_id=meeting.tenant_id,
+            meeting_id=meeting.id,
+            actual_duration_ms=meeting.received_ms,
+        )
+    except ApiError as exc:
+        if exc.code != "not_found":
+            raise
+        # No held block and no settlement entry (billing returns early when an entry
+        # exists): nothing was ever reserved for this meeting, so there is nothing to
+        # charge or give back. Before this, `billed_seconds` stayed NULL, so minutes and
+        # documents logged the same warning on every retry and the reconciler re-ran the
+        # same failing meeting every minute — aborting the rest of the tenant's batch.
+        # Zero records "settled, nothing charged" and lets the meeting finish.
+        logger.warning(
+            "meeting had no held reservation to settle",
+            extra={"extra_fields": {"meeting_id": str(meeting.id)}},
+        )
+        meeting.billed_seconds = 0
+        return 0
     meeting.billed_seconds = billed
     return billed
 

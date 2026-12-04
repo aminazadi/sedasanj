@@ -46,7 +46,7 @@ from app.services.platform import (
     effective_models,
     resolve_provider_settings,
 )
-from app.services.provider_errors import classify_failure
+from app.services.provider_errors import ProviderError, classify_failure
 from worker_llm.client import build_client, extract_json
 
 logger = logging.getLogger(__name__)
@@ -681,11 +681,40 @@ async def coach_call(
         return "failed"
 
 
+# Appended to the user message when the first answer was cut at the output ceiling.
+COMPACT_ANSWER_RETRY = (
+    "Your previous answer was cut off by the output-token limit and is unusable. "
+    "Return the same OUTPUT CONTRACT JSON again, but compact: narrative at most two "
+    "short paragraphs, at most 10 dimensions, at most 3 issues, and every string as "
+    "short as it can be. JSON only."
+)
+
+
+async def _complete(client: Any, system: str, user: str) -> str:
+    """One completion, retried once asking for a smaller answer when it was cut off.
+
+    ``worker_llm.client`` already doubles the output budget when it has room, up to
+    ``TRUNCATION_RETRY_CAP`` (8192). At the cap that retry cannot fire, and production
+    showed the model spending 81 s only to return truncated JSON (the transcript alone
+    was 15 k prompt tokens, so the answer must fit in 8 k). The remaining lever is to ask
+    for less: a shorter narrative and fewer dimensions still follow the contract.
+    """
+    try:
+        return str(await client.complete(system, user, json_object=True))
+    except ProviderError as exc:
+        if exc.stop_reason != "length":
+            raise
+        logger.warning("coaching answer hit the output ceiling; retrying compactly")
+        return str(
+            await client.complete(system, f"{user}\n\n{COMPACT_ANSWER_RETRY}", json_object=True)
+        )
+
+
 async def _generate(runtime: Any, system: str, user: str, namespace: str) -> CoachResult:
     set_ai_feature("coach")
     client = build_client(runtime, request_namespace=f"coach:{namespace}", purpose="chat")
     try:
-        raw = await client.complete(system, user, json_object=True)
+        raw = await _complete(client, system, user)
         try:
             return CoachResult.model_validate(extract_json(raw))
         except (ValidationError, ValueError) as first:

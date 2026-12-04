@@ -201,6 +201,54 @@ async def test_settings_update_persists_coach_prompt_under_its_own_key(
 
 
 @pytest.mark.asyncio
+async def test_a_truncated_coaching_answer_is_retried_compactly(monkeypatch) -> None:
+    """At the 8192-token ceiling the client's own doubling cannot fire.
+
+    Production spent 81 s on a truncated answer (15 k prompt tokens) and failed the
+    coaching; asking again for a smaller answer still satisfies the output contract.
+    """
+    from app.services.provider_errors import ProviderError
+
+    calls: list[str] = []
+
+    class _Client:
+        async def complete(self, system: str, user: str, **kwargs: object) -> str:
+            calls.append(user)
+            if len(calls) == 1:
+                raise ProviderError(
+                    "provider_bad_response", "cut", retryable=True, stop_reason="length"
+                )
+            return '{"headline": "h", "narrative": "n"}'
+
+        async def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(coaching, "build_client", lambda *args, **kwargs: _Client())
+    result = await coaching._generate(object(), "system", "user turn", "ns")
+    assert result.headline == "h"
+    assert len(calls) == 2
+    assert coaching.COMPACT_ANSWER_RETRY in calls[1]
+
+
+async def test_a_non_length_provider_error_is_not_retried(monkeypatch) -> None:
+    from app.services.provider_errors import ProviderError
+
+    calls: list[str] = []
+
+    class _Client:
+        async def complete(self, system: str, user: str, **kwargs: object) -> str:
+            calls.append(user)
+            raise ProviderError("provider_unavailable", "down", retryable=True)
+
+        async def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(coaching, "build_client", lambda *args, **kwargs: _Client())
+    with pytest.raises(ProviderError):
+        await coaching._generate(object(), "system", "user turn", "ns")
+    assert len(calls) == 1
+
+
 async def test_direct_coach_provider_requires_a_model() -> None:
     class FakeSession:
         async def get(self, model: object, key: str) -> PlatformSetting | None:

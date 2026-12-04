@@ -489,7 +489,9 @@ async def test_reconciler_rearms_a_retry_whose_delivery_was_lost(
         return True
 
     monkeypatch.setattr(maintenance.outbox, "dispatch_one", dispatch_one)
-    old = datetime.now(UTC) - timedelta(minutes=10)
+    # Older than OUTBOX_DELIVERY_GRACE: a delivery inside that window may still be
+    # waiting in the queue, and re-staging it is what made the queue longer.
+    old = datetime.now(UTC) - maintenance.OUTBOX_DELIVERY_GRACE - timedelta(minutes=5)
     tenant_id, call_id, job_id = await _tenant_and_call(
         status="failed_retryable",
         updated_at=old,

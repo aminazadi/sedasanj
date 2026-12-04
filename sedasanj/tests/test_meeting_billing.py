@@ -213,6 +213,40 @@ async def test_sweep_settles_complete_meetings_whose_billing_failed(funded) -> N
 
 
 @requires_postgres
+async def test_sweep_settles_a_meeting_that_never_held_credit(funded) -> None:
+    """A meeting with no reservation used to fail the sweep forever.
+
+    Production logged ``stuck meeting billing sweep failed`` every minute for one
+    meeting, and the per-tenant exception aborted the whole batch — so every later
+    meeting of that tenant stayed unbilled too.
+    """
+    from datetime import UTC, datetime, timedelta
+
+    from app.services.maintenance import settle_stuck_meetings
+
+    orphan, tenant = await _new_meeting(funded)  # deliberately never reserved
+    paid, _ = await _new_meeting(funded)
+    async with db.session_scope(funded.tenant_id) as session:
+        await billing.reserve(
+            session, tenant=tenant, meeting_id=paid.id, block=0, duration_ms=300_000
+        )
+        for target in (orphan, paid):
+            row = await session.get(Meeting, target.id)
+            row.status = "complete"
+            row.received_ms = 120_000
+            row.billed_seconds = None
+            row.updated_at = datetime.now(UTC) - timedelta(minutes=30)
+    assert await settle_stuck_meetings() >= 2
+    async with db.session_scope(funded.tenant_id) as session:
+        orphan_row = await session.get(Meeting, orphan.id)
+        assert orphan_row.billed_seconds == 0  # settled, nothing charged
+        paid_row = await session.get(Meeting, paid.id)
+        assert paid_row.billed_seconds == 120
+        assert await _balance(session, funded.tenant_id) == 3600 - 120
+    assert await settle_stuck_meetings() == 0  # neither is retried
+
+
+@requires_postgres
 async def test_sweep_cancels_an_abandoned_receiving_and_frees_the_hold(funded) -> None:
     """A discarded upload must not keep its block until the end of the month."""
     from datetime import UTC, datetime, timedelta

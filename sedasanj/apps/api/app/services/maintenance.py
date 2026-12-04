@@ -72,7 +72,14 @@ STUCK_AFTER = timedelta(seconds=30)
 # A delivery younger than this may still be on its way: dispatched but sitting behind
 # a deferral timer or an ARQ queue, or staged and waiting for the dispatcher's next
 # tick. Re-staging it only duplicates the delivery.
-OUTBOX_DELIVERY_GRACE = timedelta(seconds=90)
+#
+# This window must outlast the queue it guards. At 90 seconds a delivery waiting in a
+# deep `q:llm` (median wait 25 minutes after the incident) looked lost, so every sweep
+# staged another copy for every stuck call — and each copy both lengthened the queue and
+# carried an `analyze_call` execution that could refuse admission and stage yet another
+# deferral. Forty minutes matches the worker's own timeout: a delivery older than that
+# cannot still be running, but one younger can still be waiting.
+OUTBOX_DELIVERY_GRACE = timedelta(minutes=40)
 # A staged row that has sat undispatched this long never left the database — it is
 # behind the dispatcher's backlog or was skipped by a lock. Treating it as pending
 # made the sweep skip the job forever; the job, and the admission gate behind it,
@@ -198,10 +205,23 @@ async def settle_stuck_meetings() -> int:
                     .all()
                 )
                 for meeting in meetings:
-                    if meeting.status == "complete":
-                        await meeting_ingest.settle_meeting(session, meeting)
-                    else:
-                        await meeting_ingest.release_meeting(session, meeting)
+                    # One meeting must never abort the tenant's batch: the sweep runs
+                    # every minute, so an unhandled error here retried the same batch
+                    # (and logged the same exception) forever while later meetings sat
+                    # held. A missing reservation is handled inside `settle_meeting`;
+                    # this catches the rest, names the meeting, and moves on.
+                    try:
+                        async with session.begin_nested():
+                            if meeting.status == "complete":
+                                await meeting_ingest.settle_meeting(session, meeting)
+                            else:
+                                await meeting_ingest.release_meeting(session, meeting)
+                    except Exception:  # noqa: BLE001 - isolation is the point of the loop
+                        logger.exception(
+                            "stuck meeting settlement failed",
+                            extra={"extra_fields": {"meeting_id": str(meeting.id)}},
+                        )
+                        continue
                     fixed += 1
         except Exception:  # noqa: BLE001 - one tenant must not stop the sweep
             logger.exception(

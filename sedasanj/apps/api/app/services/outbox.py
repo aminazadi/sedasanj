@@ -146,6 +146,75 @@ async def stage_job(
     )
 
 
+def delivery_row_id(job_id: Any) -> UUID | None:
+    """The outbox row an ARQ delivery was enqueued from (``outbox:<uuid>``), if any.
+
+    ARQ merges its own job context into the worker's ``ctx``, so the executing delivery
+    can compare itself with the newest row a job has without an extra lookup key.
+    """
+    prefix = "outbox:"
+    if not isinstance(job_id, str) or not job_id.startswith(prefix):
+        return None
+    try:
+        return UUID(job_id[len(prefix) :])
+    except ValueError:
+        return None
+
+
+async def newest_delivery_id(session: AsyncSession, job_id: UUID) -> UUID | None:
+    """The newest staged delivery of a job; every older row is history.
+
+    Indexed by ``idx_job_outbox_job_recent`` (migration 0185). Before that index the
+    reconciler's one lookup per stuck call scanned the whole table (3.5 M rows in
+    production, 18–29 s per sweep).
+    """
+    return (
+        await session.execute(
+            select(JobOutbox.id)
+            .where(JobOutbox.job_id == job_id)
+            .order_by(JobOutbox.created_at.desc(), JobOutbox.id.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+
+
+async def stage_deferral(
+    session: AsyncSession,
+    *,
+    job_id: UUID,
+    delivery_id: UUID | None,
+    tenant_id: UUID,
+    call_id: UUID,
+    kind: str,
+    defer_count: int,
+    available_at: datetime,
+    **payload_kwargs: Any,
+) -> UUID | None:
+    """Stage the next deferral, unless this execution is a stale duplicate.
+
+    Every refused ``analyze_call`` execution stages its own new delivery. That is one
+    chain per waiting call — until duplicate deliveries exist, and then every duplicate
+    refusal seeds a second, a third, ... chain sharing the same ``q:llm``. In production
+    one call ran 82 executions in four minutes while the queue waited ~25 minutes, so the
+    duplicates kept the queue saturated and the saturation kept producing duplicates.
+    Only the newest delivery may continue the chain; the others have nothing left to do.
+    """
+    if delivery_id is not None:
+        newest = await newest_delivery_id(session, job_id)
+        if newest is not None and newest != delivery_id:
+            return None
+    return await stage_job(
+        session,
+        job_id=job_id,
+        tenant_id=tenant_id,
+        call_id=call_id,
+        kind=kind,
+        defer_count=defer_count,
+        available_at=available_at,
+        **payload_kwargs,
+    )
+
+
 async def stage(
     session: AsyncSession,
     *,

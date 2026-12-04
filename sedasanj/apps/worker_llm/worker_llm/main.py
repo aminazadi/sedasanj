@@ -366,9 +366,10 @@ async def analyze_call(ctx: dict[str, Any], payload: dict[str, Any]) -> str:
         )
         if not has_tenant_slot or not has_global_slot:
             next_defer_count = defer_count + 1
-            deferred_outbox_id = await outbox.stage_job(
+            deferred_outbox_id = await outbox.stage_deferral(
                 session,
                 job_id=queued_job.id,
+                delivery_id=outbox.delivery_row_id(ctx.get("job_id")),
                 tenant_id=tenant_id,
                 call_id=call_id,
                 kind="llm",
@@ -380,6 +381,11 @@ async def analyze_call(ctx: dict[str, Any], payload: dict[str, Any]) -> str:
                 available_at=datetime.now(UTC)
                 + timedelta(seconds=deferral_delay_seconds(next_defer_count)),
             )
+            if deferred_outbox_id is None:
+                # A duplicate delivery of an older row: the newest delivery already owns
+                # the next attempt, and every extra chain only lengthens the queue.
+                logger.info("superseded delivery skipped its deferral")
+                return "superseded"
         else:
             claimed = await pipeline.claim_call(
                 session,
