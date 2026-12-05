@@ -116,6 +116,38 @@ class IngestMapper
     }
 
     /**
+     * Diagnostic for SS-UPL-1004: which step kept a party unresolved. Only for log
+     * context, never for a decision.
+     *
+     * - no_direction: the call has no direction, so no CDR lookup (not even the
+     *   fallback) is attempted; recordings with a "src-" filename hit this.
+     * - no_cdr_row: the CDR has no row for the call (nothing recorded or already purged).
+     * - cdr_has_no_numbers: CDR rows exist but no answered row yields the missing side.
+     */
+    public static function unresolvedReason(array $metadata): string
+    {
+        $filename = basename((string) ($metadata['source_filename'] ?? ''));
+        $direction = self::scalar($metadata['direction'] ?? null);
+        if (!in_array($direction, ['inbound', 'outbound', 'internal'], true)) {
+            if (preg_match('/^stereo_(in|out|exten)-/', $filename, $match) === 1) {
+                $direction = $match[1] === 'in' ? 'inbound' : ($match[1] === 'out' ? 'outbound' : 'internal');
+            } elseif (preg_match('/^stereo_in(?:-|s[0-9])/', $filename) === 1) {
+                $direction = 'inbound';
+            }
+        }
+        if (!in_array($direction, ['inbound', 'outbound', 'internal'], true)) {
+            return 'no_direction';
+        }
+        $uniqueId = self::scalar(
+            $metadata['asterisk_uniqueid'] ?? $metadata['uniqueid'] ?? $metadata['linkedid'] ?? null
+        ) ?? '';
+        if ($uniqueId === '') {
+            return 'no_cdr_row';
+        }
+        return CallPartyEvidence::hasRows($uniqueId) ? 'cdr_has_no_numbers' : 'no_cdr_row';
+    }
+
+    /**
      * Resolves caller/dialed values without ever forwarding a dialplan label
      * (for example "recordcheck" or "ivr2") as a phone number. CDR evidence is
      * used when the captured values are missing or non-numeric; an ambiguous

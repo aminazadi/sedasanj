@@ -127,6 +127,25 @@ class CallPartyEvidence
         }
     }
 
+    /** True when the CDR has at least one row for the call. Diagnosis only. */
+    public static function hasRows(string $uniqueId): bool
+    {
+        if ($uniqueId === '') {
+            return false;
+        }
+        try {
+            [$db, $table] = Host\Factory::create()->cdr();
+            if (!preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $table)) {
+                return false;
+            }
+            $statement = $db->prepare('SELECT 1 FROM `' . $table . '` WHERE uniqueid = :uniqueid LIMIT 1');
+            $statement->execute(['uniqueid' => $uniqueId]);
+            return $statement->fetchColumn() !== false;
+        } catch (\Throwable $exc) {
+            return false;
+        }
+    }
+
     public static function lookup(string $uniqueId, string $filename, string $direction, ?int $started): array
     {
         if ($uniqueId === '' || !in_array($direction, ['inbound', 'outbound', 'internal'], true)) {

@@ -280,6 +280,9 @@ class Uploader
                     [
                         'missing' => implode(',', $missing),
                         'label' => (string) ($metadata['dst_label'] ?? $metadata['src_label'] ?? ''),
+                        // Why nothing was resolved: 'no_direction' means the CDR fallback was
+                        // never consulted; 'no_cdr_row' means the call has no CDR evidence.
+                        'reason' => IngestMapper::unresolvedReason($metadata),
                     ]
                 );
             }
