@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 from collections.abc import Awaitable, Callable
@@ -1019,6 +1020,11 @@ async def run_messenger_assistant(ctx: dict[str, Any], payload: dict[str, Any]) 
         await messenger_ingress.settle(ledger_id, "ignored")
         messenger_assistant_turns_total.labels(platform=platform_name, result="unlinked").inc()
         return "unlinked"
+
+    # Show the user that work is happening behind the scenes, the way the panel's
+    # TypingIndicator does for a web turn. A failed send must not abort the turn.
+    with contextlib.suppress(Exception):  # noqa: BLE001 - the indicator is cosmetic
+        await messenger_ingress.deliver(target, ["در حال بررسی درخواست"], [])
 
     async with session_scope(tenant_id) as session:
         user = await session.get(User, user_id)

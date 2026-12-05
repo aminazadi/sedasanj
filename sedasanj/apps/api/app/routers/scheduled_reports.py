@@ -165,9 +165,9 @@ async def _check_delivery_links(
         row[0]
         for row in (
             await session.execute(
-                select(MessengerChatLink.id).where(
+                select(MessengerChatLink.control_link_id).where(
                     MessengerChatLink.tenant_id == tenant_id,
-                    MessengerChatLink.id.in_(named),
+                    MessengerChatLink.control_link_id.in_(named),
                     MessengerChatLink.status == "linked",
                 )
             )

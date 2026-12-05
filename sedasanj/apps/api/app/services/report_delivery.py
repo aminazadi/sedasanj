@@ -111,7 +111,7 @@ async def _link_rows(
     rows = await session.execute(
         select(MessengerChatLink).where(
             MessengerChatLink.tenant_id == tenant_id,
-            MessengerChatLink.id.in_(link_ids),
+            MessengerChatLink.control_link_id.in_(link_ids),
             MessengerChatLink.status == "linked",
         )
     )
@@ -196,8 +196,8 @@ async def _stage(session: AsyncSession, run: ScheduledReportRun, outcome: str) -
     labels = {c.link_id: c.label for c in config.channels if c.kind == "link"}
     live = await _link_rows(session, run.tenant_id, named)
     for link in live:
-        add(link, labels.get(link.id) or link.title)
-    live_ids = {link.id for link in live}
+        add(link, labels.get(link.control_link_id) or link.title)
+    live_ids = {link.control_link_id for link in live}
     missing = [labels.get(link_id) or str(link_id) for link_id in named if link_id not in live_ids]
 
     staged = 0

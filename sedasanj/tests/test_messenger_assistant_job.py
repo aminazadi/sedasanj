@@ -131,7 +131,9 @@ async def test_a_linked_chat_gets_one_turn_and_a_settled_row(recorder) -> None:
     assert len(recorder.turns) == 1
     assert recorder.turns[0]["question"] == payload["text"]
     assert recorder.settled[0][1] == "succeeded"
-    assert recorder.delivered and recorder.delivered[0][1] == ["پاسخ"]
+    assert len(recorder.delivered) == 2
+    assert recorder.delivered[0][1] == ["در حال بررسی درخواست"]
+    assert recorder.delivered[1][1] == ["پاسخ"]
 
 
 @pytest.mark.asyncio

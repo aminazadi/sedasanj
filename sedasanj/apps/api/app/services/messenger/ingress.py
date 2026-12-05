@@ -385,9 +385,7 @@ async def _start(
         return "ignored", _Reply(update.chat_id, _PAIRING_FAILED), None
 
     name = await _tenant_name(pair.tenant_id)
-    body = "سلام، هوشیار هستم و در خدمت شما."
-    if name:
-        body += f"\nاین گفتگو به «{name}» متصل شد."
+    body = f"این گفتگو به «{name}» متصل شد." if name else "این گفتگو متصل شد."
     body += "\nاکنون سؤال‌های خود را دربارهٔ تماس‌ها و عملکرد تیم بپرسید."
     return "answered", _Reply(update.chat_id, body), pair
 

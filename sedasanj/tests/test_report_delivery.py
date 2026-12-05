@@ -403,8 +403,9 @@ class _StagingSession:
         if "FROM messenger_chat_links" in sql:
             if "users" in sql.lower():
                 return _Scalars(self.role_links)
-            # Link channels are resolved by id, so the statement filters on `id IN (...)`. The
-            # compiled params hold that list either bare or postcompiled, so accept both shapes.
+            # Link channels are resolved by control link id, so the statement filters on
+            # `control_link_id IN (...)`. The compiled params hold that list either bare or
+            # postcompiled, so accept both shapes.
             named: set[UUID] = set()
             for value in statement.compile().params.values():
                 candidates = value if isinstance(value, (list, tuple, set)) else [value]
@@ -413,7 +414,7 @@ class _StagingSession:
                         named.add(UUID(str(candidate)))
                     except ValueError:
                         continue
-            return _Scalars([row for row in self.chat_links if row.id in named])
+            return _Scalars([row for row in self.chat_links if row.control_link_id in named])
         raise AssertionError(sql)
 
     async def get(self, model, key):
@@ -472,7 +473,7 @@ async def test_two_formats_on_one_chat_stage_two_rows_and_one_queued_job_each(mo
     session = _StagingSession(
         _report(
             {
-                "channels": [{"kind": "link", "link_id": str(link.id)}],
+                "channels": [{"kind": "link", "link_id": str(link.control_link_id)}],
                 "formats": ["pdf", "markdown"],
             }
         ),
@@ -498,7 +499,7 @@ async def test_restaging_the_same_run_is_a_no_op(monkeypatch):
     session = _StagingSession(
         _report(
             {
-                "channels": [{"kind": "link", "link_id": str(link.id)}],
+                "channels": [{"kind": "link", "link_id": str(link.control_link_id)}],
                 "formats": ["pdf"],
             }
         ),
@@ -542,7 +543,7 @@ async def test_a_retryable_failure_stages_nothing(monkeypatch) -> None:
     session = _StagingSession(
         _report(
             {
-                "channels": [{"kind": "link", "link_id": str(link.id)}],
+                "channels": [{"kind": "link", "link_id": str(link.control_link_id)}],
                 "formats": ["pdf"],
             }
         ),
@@ -565,7 +566,7 @@ async def test_a_chat_no_longer_linked_stages_nothing(monkeypatch) -> None:
     session = _StagingSession(
         _report(
             {
-                "channels": [{"kind": "link", "link_id": str(link.id)}],
+                "channels": [{"kind": "link", "link_id": str(link.control_link_id)}],
                 "formats": ["pdf"],
             }
         ),
@@ -609,7 +610,7 @@ async def test_a_failed_run_stages_one_digest_row_per_chat(monkeypatch) -> None:
     session = _StagingSession(
         _report(
             {
-                "channels": [{"kind": "link", "link_id": str(link.id)}],
+                "channels": [{"kind": "link", "link_id": str(link.control_link_id)}],
                 "formats": ["pdf", "markdown"],
                 "send_on": "both",
                 "digest_on_failure": True,
@@ -655,7 +656,7 @@ async def test_a_digest_names_the_channels_that_no_longer_exist(monkeypatch) -> 
         _report(
             {
                 "channels": [
-                    {"kind": "link", "link_id": str(link.id), "label": "مدیران"},
+                    {"kind": "link", "link_id": str(link.control_link_id), "label": "مدیران"},
                     {"kind": "link", "link_id": str(gone), "label": "پشتیبانی"},
                 ],
                 "formats": ["markdown"],
@@ -697,7 +698,7 @@ async def test_a_digest_that_cannot_be_stored_does_not_fail_staging(monkeypatch)
     session = _StagingSession(
         _report(
             {
-                "channels": [{"kind": "link", "link_id": str(link.id)}],
+                "channels": [{"kind": "link", "link_id": str(link.control_link_id)}],
                 "formats": ["pdf"],
                 "send_on": "both",
             }
