@@ -135,6 +135,17 @@ class RunDeliveries(BaseModel):
     items: list[DeliveryOut]
 
 
+def _delivery_json(delivery: DeliveryConfig) -> dict[str, Any]:
+    """The `delivery` document as the JSONB column stores it.
+
+    `model_dump()` keeps `link_id` as a `UUID` object, and psycopg's JSON serializer only knows
+    JSON primitives — so saving a report that names a linked chat failed with "Object of type UUID
+    is not JSON serializable". `mode="json"` turns every nested value into the same shape a reload
+    produces, which is what `DeliveryConfig.parse` reads back.
+    """
+    return delivery.model_dump(mode="json")
+
+
 def _tenant_id(principal: Principal) -> UUID:
     tenant_id = principal.tenant_id
     if tenant_id is None:
@@ -231,11 +242,13 @@ async def add_report(
     now = datetime.now(UTC)
     tenant = await _tenant_or_404(session, _tenant_id(principal))
     await _check_delivery_links(session, _tenant_id(principal), payload.delivery)
+    values = payload.model_dump()
+    values["delivery"] = _delivery_json(payload.delivery)
     row = ScheduledReport(
         tenant_id=_tenant_id(principal),
         created_by=principal.id,
         window_start=now,
-        **payload.model_dump(),
+        **values,
     )
     row.next_run_at = next_run_at(row, now, tenant.timezone) if row.enabled else None
     session.add(row)
@@ -272,6 +285,7 @@ async def edit_report(
     )
     for key, value in payload.model_dump().items():
         setattr(row, key, value)
+    row.delivery = _delivery_json(payload.delivery)
     tenant = await _tenant_or_404(session, _tenant_id(principal))
     if not row.enabled:
         row.next_run_at = None

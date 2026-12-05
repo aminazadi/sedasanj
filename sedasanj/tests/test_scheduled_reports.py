@@ -1,3 +1,4 @@
+import json
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -161,6 +162,109 @@ def test_delivery_config_is_fused_into_the_save_and_the_reload():
     dumped = out.model_dump(mode="json")["delivery"]
     assert dumped["channels"][0]["link_id"] == str(link_id)
     assert dumped["send_hour"] == 8
+
+
+async def test_saving_a_report_with_a_linked_chat_writes_json_not_a_uuid(monkeypatch):
+    """Regression: saving a report that names a linked chat failed with a 500.
+
+    `ReportInput.delivery.model_dump()` keeps `link_id` as a `UUID` object, and the JSONB column's
+    serializer rejects it ("Object of type UUID is not JSON serializable") — so `POST`/`PUT` blew
+    up before the row existed and the panel showed an internal server error.
+    """
+    tenant_id, link_id = uuid4(), uuid4()
+    added: list[ScheduledReport] = []
+
+    class Session:
+        async def get(self, model, key):
+            return SimpleNamespace(id=key, timezone="Asia/Tehran")
+
+        async def execute(self, query):
+            return Result([(link_id,)])  # the named link belongs to this tenant
+
+        def add(self, row):
+            added.append(row)
+
+        async def flush(self):
+            json.dumps(added[0].delivery)  # what the JSONB serializer does
+
+    async def no_audit(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(api.audit, "record", no_audit)
+    payload = api.ReportInput.model_validate(
+        {
+            "name": "Report",
+            "instructions": "Criteria",
+            "enabled": False,
+            "delivery": {
+                "channels": [{"kind": "link", "link_id": str(link_id)}],
+                "formats": ["pdf"],
+            },
+        }
+    )
+    await api.add_report(
+        payload,
+        SimpleNamespace(client=None),
+        deps.Principal("user", uuid4(), tenant_id, "org_admin"),
+        Session(),
+    )
+
+    assert added[0].delivery["channels"][0]["link_id"] == str(link_id)
+    # The same shape `DeliveryConfig.parse` must be able to re-validate on the next run.
+    assert api.DeliveryConfig.parse(added[0].delivery).channels[0].link_id == link_id
+
+
+async def test_editing_a_report_with_a_linked_chat_writes_json_not_a_uuid(monkeypatch):
+    """The `PUT` path shares the bug and the fix: it must persist the same JSON shape."""
+    tenant_id, link_id = uuid4(), uuid4()
+    row = SimpleNamespace(
+        id=uuid4(),
+        archived_at=None,
+        enabled=False,
+        next_run_at=None,
+        schedule_mode="interval",
+        interval_hours=24,
+        fixed_hours=[],
+        delivery={},
+        updated_at=None,
+    )
+
+    class Session:
+        async def get(self, model, key):
+            return SimpleNamespace(id=key, timezone="Asia/Tehran")
+
+        async def execute(self, query):
+            return Result([(link_id,)])
+
+    async def no_audit(*args, **kwargs):
+        return None
+
+    async def existing(*args, **kwargs):
+        return row
+
+    monkeypatch.setattr(api.audit, "record", no_audit)
+    monkeypatch.setattr(api, "get_report", existing)
+    payload = api.ReportInput.model_validate(
+        {
+            "name": "Report",
+            "instructions": "Criteria",
+            "enabled": False,
+            "delivery": {
+                "channels": [{"kind": "link", "link_id": str(link_id)}],
+                "formats": ["pdf"],
+            },
+        }
+    )
+    await api.edit_report(
+        uuid4(),
+        payload,
+        SimpleNamespace(client=None),
+        deps.Principal("user", uuid4(), tenant_id, "org_admin"),
+        Session(),
+    )
+
+    json.dumps(row.delivery)
+    assert row.delivery["channels"][0]["link_id"] == str(link_id)
 
 
 async def test_a_stale_link_id_is_a_422_not_a_silent_delivery():
