@@ -68,4 +68,25 @@ if (CallPartyEvidence::rowEndpoints([$noAnswer], 'outbound', static function ($c
 }) !== [null, null]) {
     throw new RuntimeException('An unanswered row produced a party');
 }
+// A legacy SIP box (from-internal/from-trunk) keeps the parties in the src/dst
+// columns: on the answered row dstchannel is empty but dst holds the dialed number,
+// and channel is the caller. The channel pass alone finds nothing, so the src/dst
+// fallback must supply both sides.
+$legacySip = [
+    'disposition' => 'ANSWERED',
+    'channel' => 'SIP/208-00000001',
+    'dstchannel' => '',
+    'src' => '208',
+    'dst' => '206',
+];
+if (CallPartyEvidence::fromRows([$legacySip], 'internal') !== [
+    'pbx_evidence' => 'cdr', 'caller_extension' => '208', 'dialed_extension' => '206', 'agent_extension' => '206',
+]) {
+    throw new RuntimeException('The src/dst fallback did not resolve a legacy SIP call');
+}
+// A dialplan label in dst must never be taken as a number by the fallback.
+$labelDst = ['disposition' => 'ANSWERED', 'channel' => '', 'dstchannel' => '', 'src' => '208', 'dst' => 'recordcheck'];
+if (CallPartyEvidence::fromRows([$labelDst], 'internal')['dialed_extension'] ?? null !== null) {
+    throw new RuntimeException('A dialplan label in dst was taken for a number');
+}
 echo "Call party evidence passed.\n";

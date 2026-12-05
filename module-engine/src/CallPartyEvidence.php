@@ -65,10 +65,42 @@ class CallPartyEvidence
         if (($needsOrigin && count($origins) > 1) || ($needsDestination && count($destinations) > 1)) {
             return ['ambiguous', 'ambiguous'];
         }
+        // FreePBX's own src/dst columns are the authoritative parties for the
+        // "from-internal" and "from-trunk" contexts this hook feeds. On a legacy
+        // box the answered row keeps the destination in dst (SIP/206) while dstchannel
+        // is empty, so the channel pass above finds nothing and the call waits forever.
+        if ($needsOrigin && !$origins) {
+            foreach ($rows as $row) {
+                $candidate = self::number((string) ($row['src'] ?? ''));
+                if ($candidate !== null) {
+                    $origins[$candidate] = true;
+                }
+            }
+        }
+        if ($needsDestination && !$destinations) {
+            foreach ($rows as $row) {
+                $candidate = self::number((string) ($row['dst'] ?? ''));
+                if ($candidate !== null) {
+                    $destinations[$candidate] = true;
+                }
+            }
+        }
+        if (($needsOrigin && count($origins) > 1) || ($needsDestination && count($destinations) > 1)) {
+            return ['ambiguous', 'ambiguous'];
+        }
         return [
             $needsOrigin && $origins ? (string) array_key_first($origins) : null,
             $needsDestination && $destinations ? (string) array_key_first($destinations) : null,
         ];
+    }
+
+    /** Whether a value is a callable number (digits and dialing symbols with at least one digit). */
+    private static function number($value): ?string
+    {
+        $text = trim((string) $value, "\"'");
+        return preg_match('/^[0-9*#+]+$/', $text) === 1 && preg_match('/[0-9]/', $text) === 1
+            ? $text
+            : null;
     }
 
     /** Caller/dialed/agent numbers from the CDR rows of one call, or [] when nothing is certain. */
@@ -113,7 +145,7 @@ class CallPartyEvidence
                 return [];
             }
             $statement = $db->prepare(
-                'SELECT disposition, channel, dstchannel, uniqueid FROM `' . $table
+                'SELECT disposition, channel, dstchannel, src, dst, uniqueid FROM `' . $table
                 . ' WHERE uniqueid = :uniqueid ORDER BY calldate LIMIT 51'
             );
             $statement->execute(['uniqueid' => $uniqueId]);

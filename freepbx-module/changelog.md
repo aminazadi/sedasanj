@@ -3,6 +3,7 @@
 ## 1.5.9 — AMINAZADI
 
 - Fixed internal calls being uploaded as inbound: FreePBX records many extension-to-extension calls on the FROM-EXTEN channel, whose `CALLFILENAME` starts with `in-` (`from-internal-1002-...`), so the hook reported them as inbound and the CDR fallback looked in the wrong place. The dialplan now passes `FILTER(iox,${CDR(dcontext)})` as the ninth argument, `mix-stereo.php` maps `i`/`o`/`x` to inbound/outbound/internal, and an explicit direction wins over the filename; an older globals block without the argument keeps the filename rule. ⚠ The `CDR(dcontext)` value seen at `MIXMON_POST` time still needs lab confirmation.
+- Fixed call parties still not resolving on a legacy SIP box: FreePBX keeps the parties in the CDR's own `src`/`dst` columns (for `from-internal`/`from-trunk`) while the answered row's `dstchannel` is empty, and the channel-only rule found nothing. `CallPartyEvidence::rowEndpoints()` now falls back to a numeric `src`/`dst` value when the channel pass yields no origin or destination, so an internal or outbound call with an empty `dstchannel` resolves its dialed number; a dialplan label in `dst` is still refused.
 
 ## 1.5.8 — AMINAZADI
 

@@ -7,6 +7,7 @@
 ## 2026-12-05 — AMINAZADI
 
 - Fixed internal calls (module 1.5.9) being reported as inbound: FreePBX records them on the FROM-EXTEN channel (`from-internal-...` → `in-` filename), so the dialplan now passes `FILTER(iox,${CDR(dcontext)})` as the ninth hook argument and an explicit direction wins over the filename prefix. ⚠ The `CDR(dcontext)` value at `MIXMON_POST` time needs lab confirmation.
+- Fixed call parties still not resolving on a legacy SIP box (module 1.5.9): FreePBX keeps the parties in the CDR's `src`/`dst` columns while the answered row's `dstchannel` is empty, so the channel-only rule found nothing and internal/outbound calls waited forever on `SS-UPL-1004`. `CallPartyEvidence` now falls back to a numeric `src`/`dst` value, and a dialplan label in `dst` is still refused.
 - Fixed internal calls stuck forever in the FreePBX module with `SS-UPL-1004` (module 1.5.8): CDR party resolution rejected endpoint IDs longer than 8 digits (a live box has `9118584020`), `IngestMapper` now falls back to the CDR's own channel numbers (PJSIP, DAHDI or plain digits) when no PJSIP endpoint matches, and the CDR wait retries on the fixed `metadata_retry_seconds` cadence instead of backing off to an hour.
 - `recover-unresolved.php` now prints one progress line per checked recording, so a long recovery run no longer looks hung.
 - The `SS-UPL-1004` log line now names why the parties stayed unresolved (`reason=no_direction|no_cdr_row|cdr_has_no_numbers`), so a recording that will never resolve is told apart from one still waiting for the CDR.
