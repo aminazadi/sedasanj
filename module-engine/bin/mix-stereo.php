@@ -158,7 +158,14 @@ function mixstereo_main(array $argv): int
     $direction = str_starts_with($name, 'in-') ? 'inbound'
         : (str_starts_with($name, 'out-') ? 'outbound'
         : (strncmp($name, 'exten-', 6) === 0 ? 'internal' : ''));
-    if (in_array($argv[9] ?? '', ['inbound', 'outbound', 'internal'], true)) { $direction = $argv[9]; }
+    // $9: direction code from the dialplan (optional for older globals blocks):
+    // CDR(dcontext) filtered to i/o/x, or a full direction name. A call recorded on the
+    // FROM-EXTEN channel ("from-internal-1002-...") has an "in-" prefix and would be
+    // classified inbound although it is internal; the CDR fallback at upload time needs
+    // the real direction, so an explicit one wins over the filename.
+    $directionCodes = ['i' => 'inbound', 'o' => 'outbound', 'x' => 'internal'];
+    $explicitDirection = $directionCodes[$argv[9] ?? ''] ?? ($argv[9] ?? '');
+    if (in_array($explicitDirection, ['inbound', 'outbound', 'internal'], true)) { $direction = $explicitDirection; }
 
     // MIXMON_POST often yields a dialplan label (for example FreePBX's
     // callrecording "recordcheck" context) instead of a destination number.

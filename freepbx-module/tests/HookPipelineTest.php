@@ -140,6 +140,40 @@ if ($code !== 0) { $fail("B2: normalized filename failed: $out"); }
 if (strpos((string) file_get_contents("$root/hits.log"), '"direction":"outbound"') === false) { $fail('B2: direction was lost after filename filtering'); }
 if (count(array_filter(explode("\n", (string) @file_get_contents("$root/hits.log")))) !== 1) { $fail('B2: normalized filename was not uploaded'); }
 
+// B3. An internal call recorded on a channel named "in-..." (FreePBX's FROM-EXTEN
+// channel, e.g. from-internal-1002-...) used to be reported as inbound. With the
+// dialplan's CDR(dcontext) code "x" as $9 the upload says internal.
+// The uploaded form carries the direction.
+@unlink("$root/hits.log");
+$dir = "$root/monitor/2026/10/29/internal/";
+@mkdir($dir, 0755, true);
+leg("{$dir}recv_in-1002-20261029-100003-1730000000.23.wav");
+leg("{$dir}trans_in-1002-20261029-100003-1730000000.23.wav");
+leg("{$dir}in-1002-20261029-100003-1730000000.23.wav");
+$cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/../engine/bin/mix-stereo.php')
+    . ' ' . implode(' ', array_map('escapeshellarg', [$dir, 'in-1002-20261029-100003-1730000000.23', '1730000000.23', '1002', 's', '', 's', '', 'x']));
+$out = [];
+exec($cmd . ' 2>&1', $out, $code);
+if ($code !== 0) { $fail("B3: internal call hook failed (exit $code): " . implode("\n", $out)); }
+$hits = array_filter(explode("\n", (string) @file_get_contents("$root/hits.log")));
+if (count($hits) !== 1) { $fail('B3: internal call was not uploaded exactly once: ' . json_encode($hits)); }
+if (strpos($hits[0], '"direction":"internal"') === false) { $fail('B3: direction code "x" did not win over the "in-" filename: ' . $hits[0]); }
+if (strpos($hits[0], '"uid":"1730000000.23"') === false) { $fail('B3: wrong call uploaded: ' . $hits[0]); }
+
+// B3b. The same recording without the dialplan direction: the "in-" filename still wins.
+@unlink("$root/hits.log");
+$dir = "$root/monitor/2026/10/29/legacy/";
+@mkdir($dir, 0755, true);
+leg("{$dir}recv_in-1002-20261029-100004-1730000000.24.wav");
+leg("{$dir}trans_in-1002-20261029-100004-1730000000.24.wav");
+leg("{$dir}in-1002-20261029-100004-1730000000.24.wav");
+$cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/../engine/bin/mix-stereo.php')
+    . ' ' . implode(' ', array_map('escapeshellarg', [$dir, 'in-1002-20261029-100004-1730000000.24', '1730000000.24', '1002', 's', '', 's', '']));
+$out = [];
+exec($cmd . ' 2>&1', $out, $code);
+$hits = array_filter(explode("\n", (string) @file_get_contents("$root/hits.log")));
+if (count($hits) !== 1 || strpos($hits[0], '"direction":"inbound"') === false) { $fail('B3b: an older globals block changed the filename direction: ' . json_encode($hits)); }
+
 // C. rejected key -> recording is kept and paused, never moved to failed/.
 $ini = writeConfig($root, $port, '401/-');
 @unlink("$root/hits.log");
