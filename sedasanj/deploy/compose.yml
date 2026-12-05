@@ -352,6 +352,13 @@ services:
       <<: *python-env
       HF_HOME: /model-cache/huggingface
       MODELSCOPE_CACHE: /model-cache/modelscope
+      # The model is cached in this volume ahead of time. With the hub online, funasr's
+      # resolution stalled for ~17 minutes per load (16m55 between "download models from
+      # model hub: hf" and the next line), which timed out every emotion job at 900 s
+      # and discarded the model, so no call was ever analysed. Offline mode reads the
+      # cache and skips the network; a missing model fails fast and loudly instead.
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
     dns: *external-dns
     volumes:
       - ${EMOTION_MODELS_DIR:-../models/emotion-cache}:/model-cache

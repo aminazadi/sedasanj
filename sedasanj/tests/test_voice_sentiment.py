@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -7,7 +9,7 @@ import pytest
 from app.schemas import InsightsOut
 from app.sentiment import merge_sentiment_profile
 from app.services.provider_errors import ProviderError
-from worker_emotion.engine import EmotionPrediction, parse_prediction
+from worker_emotion.engine import Emotion2VecEngine, EmotionPrediction, parse_prediction
 from worker_emotion.main import (
     AudioWindow,
     build_audio_windows,
@@ -86,6 +88,118 @@ def test_audio_windows_skip_zero_length_utterances() -> None:
     )
 
     assert windows == []
+
+
+def test_audio_windows_cap_the_whole_call_not_each_channel() -> None:
+    utterances = [
+        SimpleNamespace(channel=channel, t_start_ms=index * 1_000, t_end_ms=index * 1_000 + 900)
+        for channel in (0, 1)
+        for index in range(20)
+    ]
+
+    windows = build_audio_windows(
+        utterances,  # type: ignore[arg-type]
+        duration_ms=20_000,
+        max_window_ms=4_000,
+        min_window_ms=1_000,
+        max_windows=10,
+    )
+
+    assert len(windows) == 10
+    # The caller's track is kept whole first, so its trajectory stays complete.
+    assert len({window.channel for window in windows if window.channel == 0}) == 1
+
+
+def test_audio_windows_share_the_cap_between_channels() -> None:
+    utterances = [
+        SimpleNamespace(channel=channel, t_start_ms=index * 1_000, t_end_ms=index * 1_000 + 900)
+        for channel in (0, 1)
+        for index in range(40)
+    ]
+
+    windows = build_audio_windows(
+        utterances,  # type: ignore[arg-type]
+        duration_ms=40_000,
+        max_window_ms=4_000,
+        min_window_ms=1_000,
+        max_windows=20,
+    )
+
+    caller = [window for window in windows if window.channel == 0]
+    agent = [window for window in windows if window.channel == 1]
+    assert len(windows) == 20
+    assert len(caller) == 10
+    assert len(agent) == 10
+    # Both tracks are sampled across the whole call, not cut from its start.
+    assert max(window.t_start_ms for window in caller) >= 30_000
+    assert max(window.t_start_ms for window in agent) >= 30_000
+
+
+def test_audio_windows_below_the_cap_keep_every_channel() -> None:
+    utterances = [
+        SimpleNamespace(channel=0, t_start_ms=0, t_end_ms=3_500),
+        SimpleNamespace(channel=1, t_start_ms=0, t_end_ms=3_500),
+    ]
+
+    windows = build_audio_windows(
+        utterances,  # type: ignore[arg-type]
+        duration_ms=10_000,
+        max_window_ms=4_000,
+        min_window_ms=1_000,
+        max_windows=720,
+    )
+
+    assert {(window.channel, window.t_start_ms, window.t_end_ms) for window in windows} == {
+        (0, 0, 3_500),
+        (1, 0, 3_500),
+    }
+
+
+class _CountingEngine(Emotion2VecEngine):
+    def __init__(self, delay: float) -> None:
+        super().__init__(model="m", revision="r", hub="hf", device="cpu", cpu_threads=1)
+        self.loads = 0
+        self.finished = asyncio.Event()
+        self._delay = delay
+
+    def _load_model(self) -> object:
+        self.loads += 1
+        time.sleep(self._delay)
+        return object()
+
+
+async def test_cancelled_waiter_does_not_discard_the_model_load() -> None:
+    engine = _CountingEngine(delay=0.3)
+
+    with pytest.raises(TimeoutError):
+        async with asyncio.timeout(0.05):
+            await engine._ensure_model()
+
+    # The load keeps running in its thread and its result is cached inside the task.
+    model = await engine._ensure_model()
+    assert engine.loads == 1
+    assert await engine._ensure_model() is model
+
+
+async def test_concurrent_waiters_share_one_model_load() -> None:
+    engine = _CountingEngine(delay=0.1)
+
+    first, second = await asyncio.gather(engine._ensure_model(), engine.warmup())
+
+    assert engine.loads == 1
+    assert second >= 0.0
+    assert await engine._ensure_model() is first
+
+
+async def test_failed_load_is_retried_once_per_request() -> None:
+    engine = _CountingEngine(delay=0.0)
+    engine._load_model = lambda: (_ for _ in ()).throw(RuntimeError("hub unreachable"))  # type: ignore[method-assign]
+
+    with pytest.raises(RuntimeError, match="hub unreachable"):
+        await engine._ensure_model()
+
+    engine._load_model = lambda: "model"  # type: ignore[method-assign]
+    assert await engine._ensure_model() == "model"
 
 
 def test_empty_windows_fail_fast_with_terminal_persian_error() -> None:

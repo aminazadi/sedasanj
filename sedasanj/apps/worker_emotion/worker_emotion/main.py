@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import tempfile
 import wave
@@ -44,13 +45,34 @@ class AudioWindow:
         return self.t_end_ms - self.t_start_ms
 
 
-def _evenly_limit(items: list[AudioWindow], limit: int) -> list[AudioWindow]:
+def _spread_limit(items: list[AudioWindow], limit: int) -> list[AudioWindow]:
     if len(items) <= limit:
         return items
     if limit == 1:
         return [items[0]]
     indexes = [round(index * (len(items) - 1) / (limit - 1)) for index in range(limit)]
     return [items[index] for index in indexes]
+
+
+def _share_budget(per_channel: list[list[AudioWindow]], max_windows: int) -> list[AudioWindow]:
+    """Keep at most ``max_windows`` across every channel, spread over the call.
+
+    Both channels are sampled evenly and the caller's track (channel 0, the one the
+    profile is built from) is kept whole first, so a stereo call keeps its full caller
+    trajectory; the agent track gets whatever is left, in proportion to its length.
+    """
+    total = sum(len(items) for items in per_channel)
+    if total <= max_windows:
+        return [window for items in per_channel for window in items]
+    kept = _spread_limit(per_channel[0], max_windows)
+    remaining = max_windows - len(kept)
+    if remaining > 0 and len(per_channel) > 1:
+        weights = [len(items) for items in per_channel[1:]]
+        weight_total = sum(weights)
+        for items, weight in zip(per_channel[1:], weights, strict=True):
+            share = remaining * weight // weight_total if weight_total else 0
+            kept.extend(_spread_limit(items, max(share, 0)))
+    return kept
 
 
 def build_audio_windows(
@@ -68,7 +90,7 @@ def build_audio_windows(
         if end > start and utterance.channel in by_channel:
             by_channel[utterance.channel].append((start, end))
 
-    windows: list[AudioWindow] = []
+    windows: list[list[AudioWindow]] = []
     for channel, intervals in by_channel.items():
         merged: list[tuple[int, int]] = []
         for start, end in sorted(intervals):
@@ -91,8 +113,13 @@ def build_audio_windows(
                     if not channel_windows or candidate != channel_windows[-1]:
                         channel_windows.append(candidate)
                 cursor += max_window_ms
-        windows.extend(_evenly_limit(channel_windows, max_windows))
-    return sorted(windows, key=lambda item: (item.channel, item.t_start_ms, item.t_end_ms))
+        windows.append(channel_windows)
+    # The cap is per call, not per channel: limiting each channel separately let a
+    # stereo call run twice the windows (and twice the inference time) of a mono one.
+    return sorted(
+        _share_budget(windows, max_windows),
+        key=lambda item: (item.channel, item.t_start_ms, item.t_end_ms),
+    )
 
 
 def ensure_sentiment_windows(windows: list[AudioWindow]) -> None:
@@ -403,9 +430,11 @@ async def analyze_voice_sentiment(ctx: dict[str, Any], payload: dict[str, Any]) 
         model_key = f"{runtime.voice_sentiment_model}@{runtime.voice_sentiment_model_revision}"
         engine = ctx.get("engine")
         if not isinstance(engine, Emotion2VecEngine) or ctx.get("engine_key") != model_key:
-            # First run after boot, or the admin changed the model in settings:
-            # rebuild the engine for the configured model (lazy, per worker process).
-            engine = Emotion2VecEngine(
+            # No engine yet, or the admin changed the model in settings: build one for
+            # the configured model. A warm-up of the startup engine keeps running; the
+            # next boot preloads the new model, and this job loads it without the
+            # startup head start (but still only once per process).
+            engine = _engine_for(
                 model=runtime.voice_sentiment_model,
                 revision=runtime.voice_sentiment_model_revision,
                 hub=runtime.voice_sentiment_hub,
@@ -513,20 +542,63 @@ async def analyze_voice_sentiment(ctx: dict[str, Any], payload: dict[str, Any]) 
         return "degraded"
 
 
+def _engine_for(
+    *, model: str, revision: str, hub: str, device: str, cpu_threads: int
+) -> Emotion2VecEngine:
+    return Emotion2VecEngine(
+        model=model,
+        revision=revision,
+        hub=hub,
+        device=device,
+        cpu_threads=cpu_threads,
+    )
+
+
+async def _warm_engine(engine: Emotion2VecEngine) -> None:
+    try:
+        seconds = await engine.warmup()
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        # No job is waiting, so there is no call to fail: the first job retries the
+        # load and reports its own error code to the operator.
+        logger.exception("emotion model warm-up failed; the first job will retry the load")
+        return
+    logger.info(
+        "emotion model loaded at startup",
+        extra={"extra_fields": {"model": engine.model_name, "seconds": f"{seconds:.1f}"}},
+    )
+
+
 async def startup(ctx: dict[str, Any]) -> None:
     settings = get_settings()
     configure_logging("worker-emotion", settings.log_level)
     start_metrics_server(settings)
-    ctx["engine"] = Emotion2VecEngine(
+    engine = _engine_for(
         model=settings.voice_sentiment_model,
         revision=settings.voice_sentiment_model_revision,
         hub=settings.voice_sentiment_hub,
         device=settings.voice_sentiment_device,
         cpu_threads=settings.voice_sentiment_cpu_threads,
     )
+    ctx["engine"] = engine
+    # Tag the engine with its env model so a job does not rebuild it just because the
+    # startup engine was not keyed; an admin model change still rebuilds it.
+    ctx["engine_key"] = (
+        f"{settings.voice_sentiment_model}@{settings.voice_sentiment_model_revision}"
+    )
+    if settings.voice_sentiment_enabled:
+        # Load before ARQ starts taking jobs. The first job used to pay the whole load
+        # inside its own timeout, and a cancellation there discarded the model.
+        ctx["warmup_task"] = asyncio.create_task(_warm_engine(engine), name="emotion-warmup")
 
 
 async def shutdown(ctx: dict[str, Any]) -> None:
+    warmup = ctx.get("warmup_task")
+    if isinstance(warmup, asyncio.Task) and not warmup.done():
+        warmup.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await warmup
     await queue.get_queue().close()
     await dispose_engine()
 

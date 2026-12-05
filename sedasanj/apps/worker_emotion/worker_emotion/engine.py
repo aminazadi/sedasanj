@@ -98,14 +98,43 @@ class Emotion2VecEngine:
         self._cpu_threads = cpu_threads
         self._model: Any | None = None
         self._load_lock = asyncio.Lock()
+        self._load_task: asyncio.Task[Any] | None = None
 
     async def _ensure_model(self) -> Any:
+        """The loaded model, loading it at most once per process.
+
+        The load runs in its own task and the result is cached *inside* that task.
+        Before this, the load was awaited inline and assigned afterwards, so a job
+        timeout cancelled the await and threw away a model that kept loading in the
+        background thread: the next job started the load from zero and was cancelled
+        too (production: every emotion job died at 900 s while the load took ~17 min).
+        Waiters are shielded so a cancelling job leaves the load running for the rest.
+        """
         if self._model is not None:
             return self._model
         async with self._load_lock:
-            if self._model is None:
-                self._model = await asyncio.to_thread(self._load_model)
+            if self._model is not None:
+                return self._model
+            task = self._load_task
+            if task is None or task.done():
+                task = asyncio.create_task(self._load_and_cache(), name="emotion2vec-load")
+                self._load_task = task
+        return await asyncio.shield(task)
+
+    async def _load_and_cache(self) -> Any:
+        self._model = await asyncio.to_thread(self._load_model)
         return self._model
+
+    async def warmup(self) -> float:
+        """Load the model before the first job arrives; return how long it took.
+
+        Without this the first call after a restart pays the whole load inside its own
+        timeout. A failed warm-up is only logged: the next job retries the load and
+        reports a failure with an error code the operator can act on.
+        """
+        started = asyncio.get_running_loop().time()
+        await self._ensure_model()
+        return asyncio.get_running_loop().time() - started
 
     def _load_model(self) -> Any:
         try:
