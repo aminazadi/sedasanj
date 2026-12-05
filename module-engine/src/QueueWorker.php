@@ -79,10 +79,10 @@ class QueueWorker
                     $job['metadata_deadline_epoch'] = $deadline;
                 }
                 if (microtime(true) < $deadline) {
-                    $delay = max(
-                        (int) ($cfg['queue']['metadata_retry_seconds'] ?? 300),
-                        Queue::backoffSeconds($cfg, $job['attempts'])
-                    );
+                    // A fixed cadence until the deadline. Taking max() with the exponential
+                    // backoff let a job waiting on the SAME missing CDR number climb to the
+                    // 3600 s cap and sit there for the rest of the grace window.
+                    $delay = max(30, (int) ($cfg['queue']['metadata_retry_seconds'] ?? 300));
                     $job['next_attempt_epoch'] = microtime(true) + $delay;
                     $queue->save($job);
                     $log->coded(

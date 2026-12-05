@@ -12,7 +12,9 @@ class AnsweredExtension
                 continue;
             }
             $channel = (string) ($row['dstchannel'] ?? '');
-            if (preg_match('~^(?:PJSIP|SIP)/([0-9]{2,8})-[A-Za-z0-9]+$~i', $channel, $match) !== 1) {
+            // Same endpoint-ID rule as CallPartyEvidence::endpoint(): install-defined
+            // IDs can be longer than 8 digits, and a one-digit extension is legal.
+            if (preg_match('~^(?:PJSIP|SIP)/([0-9]{1,16})-[A-Za-z0-9]+$~i', $channel, $match) !== 1) {
                 continue;
             }
             $extensions[$match[1]] = true;

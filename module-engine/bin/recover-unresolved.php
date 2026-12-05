@@ -54,10 +54,16 @@ function recover_unresolved_main(array $argv): int
     } else {
         $codes = $selectedCode === 'all' ? null : [$selectedCode];
     }
+    $checked = 0;
     $summary = FailedRequeue::run(
         $cfg,
         $log,
-        static function (array $metadata, array $manifest): array {
+        static function (array $metadata, array $manifest) use (&$checked): array {
+            $checked++;
+            $uniqueId = (string) ($metadata['uniqueid'] ?? '');
+            if (($checked % 10) === 1) {
+                fwrite(STDERR, "checked {$checked} failed recordings (last: {$uniqueId})\n");
+            }
             $resolved = IngestMapper::toIngestForm($metadata);
             if (($resolved['pbx_evidence'] ?? '') === 'ambiguous') {
                 return ['skip' => 'CDR evidence is ambiguous', 'unresolved' => true];

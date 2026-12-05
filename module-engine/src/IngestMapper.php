@@ -181,6 +181,21 @@ class IngestMapper
                 $pbx = 'cdr';
             }
         }
+        // Last resort for any call, not only inbound: the CDR's own src/dst columns.
+        // They may hold a non-PJSIP channel (DAHDI/<trunk>/<digits>), an endpoint ID
+        // longer than the PJSIP-only rule allows (9118584020), or a plain dialplan
+        // value, so this recomputes the row selection itself. A non-numeric dialed
+        // value (a dialplan label such as recordcheck) is still refused and becomes
+        // SS-UPL-1004, exactly like the original behaviour.
+        if ($uniqueId !== '' && $direction !== '') {
+            $cdrParties = self::cdrParties($uniqueId, $direction);
+            $caller = $caller ?? $cdrParties['caller'];
+            $dialed = $dialed ?? $cdrParties['dialed'];
+            $agent = $agent ?? $cdrParties['agent'];
+            if (($cdrParties['caller'] ?? null) !== null || ($cdrParties['dialed'] ?? null) !== null) {
+                $pbx = $pbx !== null && $pbx !== '' ? $pbx : 'cdr';
+            }
+        }
         // Last resort for inbound: the DID is still better than dropping the call.
         if ($direction === 'inbound' && $dialed === null) {
             $fromDid = self::number($metadata['from_did'] ?? null)
@@ -199,6 +214,33 @@ class IngestMapper
             'dialed_extension' => $ambiguous ? null : self::number($evidence['dialed_extension'] ?? null),
             'pbx_evidence' => in_array($pbx, ['cdr', 'ambiguous', 'direct'], true) ? $pbx : null,
         ], fn($v) => $v !== null && $v !== '');
+    }
+
+    /**
+     * CDR fallback for the numbered parties without the PJSIP/SIP-only rule: the
+     * digits of a channel such as "PJSIP/9118584020-0001" or "DAHDI/g1/9121234567",
+     * or a channel that is itself a number. 'ambiguous' stays empty so nothing is
+     * guessed.
+     *
+     * @return array{caller:?string,dialed:?string,agent:?string}
+     */
+    private static function cdrParties(string $uniqueId, string $direction): array
+    {
+        $evidence = CallPartyEvidence::lookupNumbers(
+            $uniqueId,
+            $direction,
+            static function (string $channel): ?string {
+                if (preg_match('~(?:^|/)([0-9]{1,16})(?:-[A-Za-z0-9]+)?$~', $channel, $match) !== 1) {
+                    return null;
+                }
+                return self::number($match[1]);
+            }
+        );
+        return [
+            'caller' => self::number($evidence['caller_extension'] ?? null),
+            'dialed' => self::number($evidence['dialed_extension'] ?? null),
+            'agent' => self::number($evidence['agent_extension'] ?? null),
+        ];
     }
 
     /** Trim a metadata value to a non-empty string; arrays/objects are ignored. */

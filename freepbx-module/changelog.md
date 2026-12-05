@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.8 — AMINAZADI
+
+- Fixed calls waiting forever on `SS-UPL-1004` when the parties could not be resolved. `CallPartyEvidence::endpoint()` and `AnsweredExtension::fromCdrRows()` only accepted `PJSIP|SIP/<1-8 digits>-<suffix>` channel names, so a PBX whose extensions have longer IDs (a live box had a 10-digit one, `9118584020`) never matched a CDR row, no answered extension was ever found, and every recording was re-spooled indefinitely. The ID rule now accepts 1-16 digits and any channel suffix.
+- Added a last-resort CDR fallback in `IngestMapper::resolveParties()`: it reads the call's `channel`/`dstchannel` rows with its own channel-number rule (so `DAHDI/g1/<number>`, `PJSIP/<number>-<suffix>` and plain digit values all resolve), fills a still-missing caller/dialed/agent and labels the result `pbx_evidence=cdr`. An ambiguous CDR answer still resolves nothing, and a dialplan label (`recordcheck`) is still refused, so the recording waits for the CDR exactly as before instead of uploading a wrong number.
+- Fixed the `SS-UPL-1004` wait stretching to the 3600 s backoff cap: `QueueWorker` now retries on the fixed `queue.metadata_retry_seconds` cadence (default 300 s) until `queue.metadata_grace_seconds` (default 30 minutes) expires. Jobs stuck in the queue on the old cadence resume and expire normally.
+- `recover-unresolved.php` prints one progress line per checked recording, so a long run over thousands of failed manifests reports what it is doing instead of appearing to hang.
+- Tests: `CallPartyEvidenceTest.php` (long/one-digit IDs, reusable row selection), `IngestDestinationTest.php` (ten-digit ID, DAHDI source, ambiguous CDR) and the new `QueueWorkerMetadataRetryTest.php` (fixed cadence at any attempt count, permanent failure past the deadline).
+
 ## 1.5.7 — AMINAZADI
 
 - Added a patch-free recording hook: `hook_mode` (`patch`, `dialplan`, `off`; default `patch`) selects between the existing callrecording patch and a BMO dialplan hook that replaces the two recording `MixMonitor` lines in the generated dialplan, so the signed `callrecording` module stays unmodified and is no longer reported as TAMPERED. Switching modes uses `hook-mode.php` and the existing checksum-verified rollback; `ami` is rejected as not implemented.

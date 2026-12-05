@@ -6,11 +6,43 @@ class CallPartyEvidence
 {
     public static function endpoint(string $channel): ?string
     {
-        return preg_match('~^(?:PJSIP|SIP)/([0-9]{1,8})-[a-f0-9]{8}$~i', $channel, $match)
+        // Endpoint IDs are install-defined: besides classic 2-4 digit extensions,
+        // rows here carried a 10-digit one (9118584020). A cap of 8 digits made
+        // every row of such a call "unresolvable" and the upload wait forever
+        // with SS-UPL-1004.
+        return preg_match('~^(?:PJSIP|SIP)/([0-9]{1,16})-[A-Za-z0-9]+$~i', $channel, $match)
             ? $match[1] : null;
     }
 
     public static function fromRows(array $rows, string $direction): array
+    {
+        return self::partiesFromRows($rows, $direction, static function (string $channel) {
+            return self::endpoint($channel);
+        });
+    }
+
+    /**
+     * The numbered parties the CDR picked, or 'ambiguous' when the answer cannot be
+     * pinned to one party on a side that matters for the direction.
+     *
+     * @return array{0:?string,1:?string} [origin, destination]; a side may be 'ambiguous'
+     */
+    public static function answeredEndpoints(array $rows, string $direction): array
+    {
+        return self::rowEndpoints($rows, $direction, static function (string $channel) {
+            return self::endpoint($channel);
+        });
+    }
+
+    /**
+     * Same selection as answeredEndpoints(), with the caller's own endpoint rule, so
+     * callers outside the PJSIP/SIP naming (DAHDI, Local, dialplan values) can still
+     * resolve the numbered parties.
+     *
+     * @param callable(string):?string $number
+     * @return array{0:?string,1:?string}
+     */
+    public static function rowEndpoints(array $rows, string $direction, callable $number): array
     {
         $origins = [];
         $destinations = [];
@@ -18,8 +50,8 @@ class CallPartyEvidence
             if (strtoupper((string) ($row['disposition'] ?? '')) !== 'ANSWERED') {
                 continue;
             }
-            $origin = self::endpoint((string) ($row['channel'] ?? ''));
-            $destination = self::endpoint((string) ($row['dstchannel'] ?? ''));
+            $origin = $number((string) ($row['channel'] ?? ''));
+            $destination = $number((string) ($row['dstchannel'] ?? ''));
             if ($origin !== null) {
                 $origins[$origin] = true;
             }
@@ -31,10 +63,24 @@ class CallPartyEvidence
         $needsOrigin = $direction !== 'inbound';
         $needsDestination = $direction !== 'outbound';
         if (($needsOrigin && count($origins) > 1) || ($needsDestination && count($destinations) > 1)) {
+            return ['ambiguous', 'ambiguous'];
+        }
+        return [
+            $needsOrigin && $origins ? (string) array_key_first($origins) : null,
+            $needsDestination && $destinations ? (string) array_key_first($destinations) : null,
+        ];
+    }
+
+    /** Caller/dialed/agent numbers from the CDR rows of one call, or [] when nothing is certain. */
+    public static function partiesFromRows(array $rows, string $direction, ?callable $number = null): array
+    {
+        $endpoints = $number === null
+            ? self::answeredEndpoints($rows, $direction)
+            : self::rowEndpoints($rows, $direction, $number);
+        if (in_array('ambiguous', $endpoints, true)) {
             return ['pbx_evidence' => 'ambiguous'];
         }
-        $origin = $needsOrigin && $origins ? (string) array_key_first($origins) : null;
-        $destination = $needsDestination && $destinations ? (string) array_key_first($destinations) : null;
+        [$origin, $destination] = $endpoints;
         if ($origin === null && $destination === null) {
             return [];
         }
@@ -46,6 +92,39 @@ class CallPartyEvidence
         ], static function ($value) {
             return $value !== null;
         });
+    }
+
+    /**
+     * The same row selection as lookup(), but every non-uniqueid row of the call is
+     * accepted (no recording-file/stem match) and the caller decides what a party
+     * number is. Used as the last resort of party resolution: a channel naming such
+     * as DAHDI/g1/9121234567 or a plain dialplan value is still evidence.
+     *
+     * @param callable(string):?string $number
+     */
+    public static function lookupNumbers(string $uniqueId, string $direction, callable $number): array
+    {
+        if ($uniqueId === '' || !in_array($direction, ['inbound', 'outbound', 'internal'], true)) {
+            return [];
+        }
+        try {
+            [$db, $table] = Host\Factory::create()->cdr();
+            if (!preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $table)) {
+                return [];
+            }
+            $statement = $db->prepare(
+                'SELECT disposition, channel, dstchannel, uniqueid FROM `' . $table
+                . ' WHERE uniqueid = :uniqueid ORDER BY calldate LIMIT 51'
+            );
+            $statement->execute(['uniqueid' => $uniqueId]);
+            $rows = $statement->fetchAll(\PDO::FETCH_ASSOC);
+            if (count($rows) > 50) {
+                return ['pbx_evidence' => 'ambiguous'];
+            }
+            return self::partiesFromRows($rows, $direction, $number);
+        } catch (\Throwable $exc) {
+            return [];
+        }
     }
 
     public static function lookup(string $uniqueId, string $filename, string $direction, ?int $started): array

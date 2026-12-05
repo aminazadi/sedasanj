@@ -6,6 +6,9 @@
 
 ## 2026-12-05 — AMINAZADI
 
+- Fixed internal calls stuck forever in the FreePBX module with `SS-UPL-1004` (module 1.5.8): CDR party resolution rejected endpoint IDs longer than 8 digits (a live box has `9118584020`), `IngestMapper` now falls back to the CDR's own channel numbers (PJSIP, DAHDI or plain digits) when no PJSIP endpoint matches, and the CDR wait retries on the fixed `metadata_retry_seconds` cadence instead of backing off to an hour.
+- `recover-unresolved.php` now prints one progress line per checked recording, so a long recovery run no longer looks hung.
+
 - Released FreePBX module 1.5.7 (`asterisk-module-1.5.7.zip`): patch-free recording hook via `hook_mode` (patch/dialplan/off), `hook-mode.php`, SS-HOOK-1005/1006, mode-aware install/uninstall and watchdog, plus the SecretBox raw-key fix.
 
 ## 2026-12-02 — AMINAZADI

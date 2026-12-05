@@ -30,4 +30,42 @@ $parties = CallPartyEvidence::fromRows([$internal], 'internal');
 if (($parties['caller_extension'] ?? null) !== '102' || ($parties['dialed_extension'] ?? null) !== '0101') {
     throw new RuntimeException('An internal recording must retain both endpoints');
 }
+// Install-defined endpoint IDs: ten digits (seen on a live PBX) and one digit
+// are legal; the call detail suffix carries both the 8-hex and 8-digit forms.
+$longId = array_replace($answered, [
+    'channel' => 'PJSIP/9118584020-000000a1',
+    'dstchannel' => 'PJSIP/1002-000000a2',
+]);
+if (CallPartyEvidence::fromRows([$longId], 'inbound') !== [
+    'pbx_evidence' => 'cdr', 'dialed_extension' => '1002', 'agent_extension' => '1002',
+]) {
+    throw new RuntimeException('A ten-digit endpoint ID was rejected and left the call unresolvable');
+}
+if (CallPartyEvidence::endpoint('PJSIP/7-00000001') !== '7') {
+    throw new RuntimeException('A one-digit extension was rejected');
+}
+if (CallPartyEvidence::endpoint('PJSIP/provider-000001ab') !== null) {
+    throw new RuntimeException('A trunk without a numbered endpoint was accepted as an extension');
+}
+// The row selection is reusable with another channel-number rule (DAHDI trunks),
+// and an empty selection is [] so the upload still waits instead of guessing.
+// Inbound needs no origin, so a DAHDI trunk channel on the caller side is fine as is;
+// internal calls do need one and take it from the caller's rule.
+$dahdi = [['disposition' => 'ANSWERED', 'channel' => 'DAHDI/g1/09121234567', 'dstchannel' => 'PJSIP/0203-000000a3']];
+$dahdiRule = static function ($channel) {
+    return preg_match('~/([0-9]+)$~', $channel, $m) === 1 ? $m[1] : null;
+};
+// (The rule below is the real PJSIP/SIP one, so the trunk channel stays unresolved
+// there — which is exactly why IngestMapper needs its own channel-number rule.)
+if (CallPartyEvidence::rowEndpoints($dahdi, 'internal', $dahdiRule) !== ['09121234567', null]) {
+    throw new RuntimeException('The reusable row selection ignored the caller\'s number rule');
+}
+if (CallPartyEvidence::rowEndpoints($dahdi, 'inbound', $dahdiRule) !== [null, null]) {
+    throw new RuntimeException('A trunk channel was taken for an extension by the PJSIP rule');
+}
+if (CallPartyEvidence::rowEndpoints([$noAnswer], 'outbound', static function ($channel) {
+    return CallPartyEvidence::endpoint($channel);
+}) !== [null, null]) {
+    throw new RuntimeException('An unanswered row produced a party');
+}
 echo "Call party evidence passed.\n";
