@@ -4,6 +4,10 @@
 
 # Changelog
 
+## 2026-12-05 — AMINAZADI
+
+- Released FreePBX module 1.5.7 (`asterisk-module-1.5.7.zip`): patch-free recording hook via `hook_mode` (patch/dialplan/off), `hook-mode.php`, SS-HOOK-1005/1006, mode-aware install/uninstall and watchdog, plus the SecretBox raw-key fix.
+
 ## 2026-12-02 — AMINAZADI
 
 - Changed the Jalase-Negar release version to 1.1.12 (build 21) and built it into `jalase-negar/dist/1.1.12+21/` from commit `7a608562`: the direct, Bazaar and Myket arm64 Android APKs, the macOS app zip plus styled DMG, and the Windows installer and portable zip from the `Jalase-Negar Windows` workflow (run 46742115341, all steps green). All three APKs keep the 1.1.9+18 release certificate, are 16 KB aligned, and pass `scripts/check-jalase-negar-android-release.sh`; only the direct APK keeps `REQUEST_INSTALL_PACKAGES`. The Myket flavor reads its licensing key from `~/.sedasanj-secrets/jalase-negar/myket-rsa-key.txt` (or `MYKET_RSA_KEY_FILE`) and passes it only as a build-time `--dart-define`, so the key stays out of the repository and the dist folder. iOS is still not built: `xcodebuild -showdestinations` reports "iOS 26.5 is not installed" — in Xcode 26 the platform component is separate from the SDK and has to be downloaded.

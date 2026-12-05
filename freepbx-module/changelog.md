@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — AMINAZADI
+## 1.5.7 — AMINAZADI
 
 - Added a patch-free recording hook: `hook_mode` (`patch`, `dialplan`, `off`; default `patch`) selects between the existing callrecording patch and a BMO dialplan hook that replaces the two recording `MixMonitor` lines in the generated dialplan, so the signed `callrecording` module stays unmodified and is no longer reported as TAMPERED. Switching modes uses `hook-mode.php` and the existing checksum-verified rollback; `ami` is rejected as not implemented.
 - `hook-mode.php status|set` reads and writes the mode atomically, keeps the managed MixMonitor globals block in step (removed in `off`), and verifies the generated dialplan after a reload (`SS-HOOK-1005` on a half-applied switch).
