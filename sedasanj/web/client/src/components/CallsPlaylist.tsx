@@ -429,16 +429,11 @@ export default function CallsPlaylist({
               <li
                 key={item.id}
                 style={{ "--playlist-status-color": `var(--badge-${statusTone(status)}-text)` } as CSSProperties}
-                className={`flex items-center gap-2 border-s-2 bg-[color-mix(in_srgb,var(--playlist-status-color)_7%,var(--color-canvas))] ps-3 hover:bg-[color-mix(in_srgb,var(--playlist-status-color)_12%,var(--color-canvas))] ${selected ? "border-[var(--color-primary)]" : "border-transparent"}`}
+                className={`flex items-center gap-2 border-s-4 border-s-[color:var(--playlist-status-color)] pe-3 transition-colors hover:bg-[var(--color-selected)] ${selected ? "bg-[var(--color-selected)]" : "bg-canvas"}`}
               >
-                {hasAudio ? (
-                  <button type="button" className={buttonClass} disabled={loading} onClick={() => choose(item, true)} aria-label={`${playing ? "مکث" : "پخش"} · ${title}`}>
-                    <PlayIcon playing={playing} />
-                  </button>
-                ) : <span className="w-10 shrink-0" aria-hidden="true" />}
                 <button
                   type="button"
-                  className="min-w-0 flex-1 px-3 py-2.5 text-start text-ink focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--color-primary)]"
+                  className="min-w-0 flex-1 px-3 py-3 text-start text-ink focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--color-primary)]"
                   aria-current={selected ? "true" : undefined}
                   disabled={loading}
                   aria-haspopup={desktop ? undefined : "dialog"}
@@ -447,24 +442,25 @@ export default function CallsPlaylist({
                     if (!desktop) setDialogOpen(true);
                   }}
                 >
-                  <span className="flex items-center gap-1.5 text-sm font-medium">
+                  <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium leading-6">
                     <span className="sr-only">تماس‌گیرنده</span>
                     <bdi className="truncate">{title}</bdi>
-                    <span aria-hidden="true">←</span>
+                    <span className="shrink-0 text-[var(--color-neutral)]" aria-hidden="true">←</span>
                     <span className="sr-only">مقصد</span>
                     <bdi className="truncate">{destination}</bdi>
                   </span>
-                  <span className="mt-1 flex flex-wrap items-center gap-1.5">
-                    {direction && <span className="badge badge-neutral">{direction}</span>}
+                  <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-5 text-[var(--color-neutral)]">
+                    <span className="font-medium text-[color:var(--playlist-status-color)]">{STATUS_LABELS[status] ?? status}</span>
+                    {direction && <span>{direction}</span>}
+                    <span>{fmt.dateTime(item.started_at)} · {fmt.duration(item.duration_ms)}</span>
                     {item.sentiment && <SentimentBadge sentiment={item.sentiment} />}
                   </span>
-                  <span className="mt-1 block text-xs text-[var(--color-neutral)]">
-                    <span className="sr-only">وضعیت {STATUS_LABELS[status] ?? status}، </span>
-                    {fmt.dateTime(item.started_at)} · {fmt.duration(item.duration_ms)}
-                    {item.call_type === "voicemail" ? " · پیام صوتی" : ""}
-                  </span>
                 </button>
-
+                {hasAudio && (
+                  <button type="button" className={buttonClass} disabled={loading} onClick={() => choose(item, true)} aria-label={`${playing ? "مکث" : "پخش"} · ${title}`}>
+                    <PlayIcon playing={playing} />
+                  </button>
+                )}
               </li>
             );
           })}

@@ -1,5 +1,7 @@
 ## 2026-12-07 — AMINAZADI
 
+- Refined playlist row layout and marked call status with a colored right border.
+
 - Added a tooltip to the playlist automatic next playback switch.
 
 - Simplified the compact playlist player into one row with secondary controls in a menu.
