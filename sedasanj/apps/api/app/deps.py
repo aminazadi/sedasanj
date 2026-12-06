@@ -395,7 +395,7 @@ async def internal_logs_access(request: Request, settings: SettingsDep) -> str:
     presented = request.headers.get("x-internal-token")
     configured = settings.mcp_internal_token
     if not configured or not presented or not hmac.compare_digest(presented, configured):
-        raise ApiError("unauthorized", "invalid internal token")
+        raise ApiError("unauthorized", "check that the API and MCP use the same MCP_INTERNAL_TOKEN")
     return "internal"
 
 

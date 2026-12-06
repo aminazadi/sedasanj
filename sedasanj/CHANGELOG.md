@@ -1,5 +1,7 @@
 ## 2026-12-06 — AMINAZADI
 
+- Fixed MCP log queries and diagnostics returning HTTP 401 with a valid internal service token.
+
 - Added public read-only scheduled report links to messenger deliveries and opt-in SMS, with panel-style text, charts, and PDF actions.
 
 - Added shared toast notifications for operation results across the customer web panels.

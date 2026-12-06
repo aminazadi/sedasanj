@@ -13,7 +13,8 @@ from typing import Annotated, Any, NoReturn
 from fastapi import APIRouter, Query, Response
 
 from app.config import Settings, get_settings
-from app.deps import InternalLogsDep, StaffSession
+from app.db import session_scope
+from app.deps import InternalLogsDep
 from app.errors import ApiError
 from app.services import logs_console
 from app.services.logs_console import LogDirection, LogSource, LogsUnavailable, parse_bound
@@ -42,7 +43,7 @@ def _window(
 
 
 @router.get("/meta")
-async def logs_meta(_: InternalLogsDep, session: StaffSession) -> dict[str, Any]:
+async def logs_meta(_: InternalLogsDep) -> dict[str, Any]:
     settings = get_settings()
     now = datetime.now(UTC)
     loki: dict[str, Any] = {
@@ -77,7 +78,6 @@ async def logs_meta(_: InternalLogsDep, session: StaffSession) -> dict[str, Any]
 async def logs_query(
     response: Response,
     _: InternalLogsDep,
-    session: StaffSession,
     source: Annotated[LogSource, Query()] = "platform",
     container: Annotated[list[str] | None, Query()] = None,
     level: Annotated[list[str] | None, Query()] = None,
@@ -111,13 +111,13 @@ async def logs_query(
 async def logs_diagnostics(
     response: Response,
     _: InternalLogsDep,
-    session: StaffSession,
     source: Annotated[LogSource, Query()] = "platform",
     minutes: Annotated[int, Query(ge=1, le=1440)] = 15,
 ) -> dict[str, Any]:
     settings = get_settings()
     response.headers["Cache-Control"] = "no-store"
     try:
-        return await logs_console.diagnostics(session, settings, minutes=minutes, source=source)
+        async with session_scope(None, staff=True) as session:
+            return await logs_console.diagnostics(session, settings, minutes=minutes, source=source)
     except LogsUnavailable as exc:
         _raise(exc)
