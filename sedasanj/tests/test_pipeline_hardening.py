@@ -804,3 +804,34 @@ async def test_recovery_replaces_a_fossil_delivery_and_keeps_its_backoff(
     finally:
         await _cleanup(fossil_tenant)
         await _cleanup(fresh_tenant)
+
+
+@requires_postgres
+@pytest.mark.usefixtures("scratch")
+async def test_llm_admission_ignores_deferred_head_and_rejects_it_directly() -> None:
+    from app import db
+
+    now = datetime.now(UTC)
+    first_tenant, _, deferred = await _tenant_and_call(
+        status="transcribed",
+        updated_at=now - timedelta(minutes=5),
+        with_job="llm",
+        job_status="failed_retryable",
+        queued_at=now - timedelta(minutes=5),
+        run_after=now + timedelta(minutes=5),
+    )
+    second_tenant, _, ready = await _tenant_and_call(
+        status="transcribed",
+        updated_at=now,
+        with_job="llm",
+        queued_at=now,
+        run_after=now - timedelta(seconds=5),
+    )
+    assert ready is not None and deferred is not None
+    try:
+        async with db.session_scope(None, staff=True) as session:
+            assert not await pipeline.global_analysis_slot_free(session, job_id=deferred, limit=1)
+            assert await pipeline.global_analysis_slot_free(session, job_id=ready, limit=1)
+    finally:
+        await _cleanup(first_tenant)
+        await _cleanup(second_tenant)

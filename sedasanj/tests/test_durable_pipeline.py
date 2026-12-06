@@ -239,3 +239,87 @@ async def test_redis_delivery_probe_distinguishes_deferred_and_missing_jobs() ->
         assert not await backend.delivery_pending(queue_name, job_id)
     finally:
         await backend.close()
+
+
+@requires_postgres
+@pytest.mark.usefixtures("scratch")
+async def test_provider_result_and_continuation_survive_redis_outage(monkeypatch) -> None:
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from sqlalchemy import select
+    from tests.test_pipeline_hardening import _cleanup, _tenant_and_call
+
+    from app import db
+    from app.models import AnalysisRun, AnalysisStep, JobOutbox
+    from worker_llm import durable
+
+    now = datetime.now(UTC)
+    tenant_id, call_id, _ = await _tenant_and_call(
+        status="analyzing", updated_at=now, with_job="llm", job_status="running"
+    )
+    run_id, step_id = uuid4(), uuid4()
+    try:
+        async with db.session_scope(tenant_id) as session:
+            session.add(
+                AnalysisRun(
+                    id=run_id,
+                    tenant_id=tenant_id,
+                    call_id=call_id,
+                    prompt_version="fixture",
+                    llm_model="fixture",
+                    status="running",
+                )
+            )
+            await session.flush()
+            session.add(
+                AnalysisStep(
+                    id=step_id,
+                    tenant_id=tenant_id,
+                    analysis_run_id=run_id,
+                    kind="extract",
+                    status="submitted",
+                    system_prompt="fixture",
+                    input_text="fixture",
+                    input_sha256="fixture",
+                    idempotency_key=str(step_id),
+                    provider_task_id="fixture-task",
+                    submitted_at=now,
+                )
+            )
+        provider = SimpleNamespace(
+            task_status=AsyncMock(return_value={"status": "succeeded"}),
+            task_result=AsyncMock(return_value=("saved provider result", {})),
+            close=AsyncMock(),
+        )
+        monkeypatch.setattr(durable, "VoiceSanjChatClient", lambda *args, **kwargs: provider)
+        monkeypatch.setattr(
+            durable,
+            "resolve_provider_settings",
+            AsyncMock(return_value=SimpleNamespace(analysis_timeout_seconds=60)),
+        )
+        dispatch = AsyncMock(side_effect=ConnectionError("fixture Redis outage"))
+        monkeypatch.setattr(outbox, "dispatch_one", dispatch)
+        payload = {"tenant_id": str(tenant_id), "step_id": str(step_id)}
+
+        assert await durable.poll_analysis_step({}, payload) == "completed"
+        assert await durable.poll_analysis_step({}, payload) == "superseded"
+        dispatch.assert_awaited_once()
+
+        async with db.session_scope(tenant_id) as session:
+            step = await session.get(AnalysisStep, step_id)
+            assert step is not None and step.status == "succeeded"
+            assert step.result_text == "saved provider result"
+            pending = (
+                await session.scalars(
+                    select(JobOutbox).where(
+                        JobOutbox.tenant_id == tenant_id,
+                        JobOutbox.function_name == "advance_analysis_step",
+                        JobOutbox.dispatched_at.is_(None),
+                    )
+                )
+            ).one()
+            assert pending.payload["step_id"] == str(step_id)
+    finally:
+        await _cleanup(tenant_id)
