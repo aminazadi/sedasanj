@@ -1,7 +1,7 @@
 import { useToast } from "@cbi/web-shared/components/Toast";
 import { useCallback, useEffect, useState } from "react";
-import { PageHeader } from "../components/PageHeader";
-import { Empty, ErrorBox } from "../components/Widgets";
+import { useSearchParams } from "react-router-dom";
+import { Empty, ErrorBox } from "./Widgets";
 import {
   createBot,
   createPairingCode,
@@ -30,7 +30,7 @@ type Tab = "bots" | "connect" | "chats";
  * must redeem a pairing code before any report or assistant answer may go to it. One tab per
  * stage, so the page shows the step you are on instead of every step at once.
  */
-export default function MessengerBots() {
+export default function MessengerBotsSettings() {
   const [platforms, setPlatforms] = useState<MessengerPlatform[]>([]);
   const [bots, setBots] = useState<MessengerBot[]>([]);
   const [links, setLinks] = useState<MessengerLink[]>([]);
@@ -38,7 +38,15 @@ export default function MessengerBots() {
   const notify = useToast();
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<Tab>("bots");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedTab = searchParams.get("messengerTab");
+  const tab = requestedTab === "connect" || requestedTab === "chats" ? requestedTab : "bots";
+
+  function selectTab(nextTab: Tab) {
+    const next = new URLSearchParams(searchParams);
+    next.set("messengerTab", nextTab);
+    setSearchParams(next);
+  }
 
   const [platform, setPlatform] = useState("telegram");
   const [token, setToken] = useState("");
@@ -97,10 +105,6 @@ export default function MessengerBots() {
 
   return (
     <div className="space-y-4">
-      <PageHeader
-        title="ربات‌های پیام‌رسان"
-        description="گزارش‌های زمان‌بندی‌شده را به گفتگوهای پیام‌رسان بفرستید و از داخل پیام‌رسان با دستیار گفتگو کنید."
-      />
       <ErrorBox message={error} />
 
       <nav ref={(node) => { node?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "center" }); }} className="panel-tabs panel-tabs-fill" aria-label="بخش‌های ربات‌های پیام‌رسان">
@@ -110,7 +114,7 @@ export default function MessengerBots() {
             type="button"
             title={item.description}
             aria-current={tab === item.id ? "page" : undefined}
-            onClick={() => setTab(item.id)}
+            onClick={() => selectTab(item.id)}
             className="panel-tab"
           >
             <span className="panel-tab-label">{item.label}</span>

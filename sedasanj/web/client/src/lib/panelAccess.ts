@@ -7,7 +7,7 @@ export function hasPanelAccess(session: PanelSession | null | undefined, section
 
 export const SETTINGS_ACCESS: Record<string, string> = {
   scoring: "scoring_settings", ai: "ai_settings", kpi: "kpi_settings", users: "users",
-  jalase: "integrations", integrations: "integrations", data: "data",
+  jalase: "integrations", integrations: "integrations", messenger: "integrations", data: "data",
 };
 
 /** The setup page merges four former pages into tabs, each keeping its own panel section. */
@@ -27,8 +27,10 @@ export function isPublicMarketingPath(path: string): boolean {
 export function canVisitPanel(session: PanelSession | null | undefined, path: string, search = ""): boolean {
   if (path === "/profile" || /^(\/help|\/about|\/contact|\/terms|\/privacy|\/cancellation)(\/|$)/.test(path)) return true;
   if (path.startsWith("/account-settings/data")) return hasPanelAccess(session, "data");
-  if (path === "/account-settings" || path === "/kpi-settings") {
-    const tab = path === "/kpi-settings" ? "kpi" : new URLSearchParams(search).get("tab");
+  if (path === "/account-settings" || path === "/kpi-settings" || path === "/messenger-bots") {
+    const tab = path === "/kpi-settings" ? "kpi"
+      : path === "/messenger-bots" ? "messenger" : new URLSearchParams(search).get("tab");
+    if (tab === "messenger" && session?.role !== "org_admin") return false;
     return tab && SETTINGS_ACCESS[tab] ? hasPanelAccess(session, SETTINGS_ACCESS[tab])
       : Object.values(SETTINGS_ACCESS).some(section => hasPanelAccess(session, section));
   }

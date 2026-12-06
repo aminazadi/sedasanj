@@ -29,7 +29,6 @@ import Overview from "./pages/Overview";
 import Tasks from "./pages/Tasks";
 import Assistant from "./pages/Assistant";
 import ScheduledReports from "./pages/ScheduledReports";
-import MessengerBots from "./pages/MessengerBots";
 import ScheduledReportDetail from "./pages/ScheduledReportDetail";
 import OperatorScores from "./pages/OperatorScores";
 import PaymentResult from "./pages/PaymentResult";
@@ -112,7 +111,7 @@ export default function App() {
         <Route path="/assistant" element={<Assistant />} />
         {orgAdmin ? <Route path="/scheduled-reports/runs/:runId" element={<ScheduledReportDetail />} /> : null}
         {orgAdmin ? <Route path="/scheduled-reports" element={<ScheduledReports />} /> : null}
-        {orgAdmin ? <Route path="/messenger-bots" element={<MessengerBots />} /> : null}
+        <Route path="/messenger-bots" element={<Navigate to="/account-settings?tab=messenger" replace />} />
         <Route path="/operator-scores" element={<OperatorScores />} />
         <Route path="/profile" element={<Profile />} />
         {operator ? null : <Route path="/account" element={<Account />} />}

@@ -348,7 +348,7 @@ async def create_pairing_code(
         "expires_at": expires_at.isoformat(),
         "ttl_minutes": link_service.PAIRING_TTL_MINUTES,
         "instructions": f"در {spec.label} به ربات ما پیام بدهید و بنویسید: /start {code}",
-        "help_url": f"{settings.public_base_url.rstrip('/')}/messenger-bots",
+        "help_url": f"{settings.public_base_url.rstrip('/')}/account-settings?tab=messenger",
     }
 
 

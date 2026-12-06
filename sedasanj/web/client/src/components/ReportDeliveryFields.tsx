@@ -153,10 +153,10 @@ export default function ReportDeliveryFields({ value, onChange, open }: ReportDe
       />
     </div>
     {expanded ? <div className="mt-4 grid gap-4 text-sm font-normal">
-      <p className="text-xs leading-6 text-slate-500">گزارش پس از هر اجرا به گفتگوهای انتخاب‌شده فرستاده می‌شود. برای اتصال گفتگو، صفحهٔ ربات‌های پیام‌رسان را باز کنید.</p>
+      <p className="text-xs leading-6 text-slate-500">گزارش پس از هر اجرا به گفتگوهای انتخاب‌شده فرستاده می‌شود. برای اتصال گفتگو، در «تنظیمات حساب» تب «ربات‌های پیام‌رسان» را باز کنید.</p>
       <ErrorLine message={error} />
       {links === null ? <p className="text-xs text-slate-500" role="status">در حال خواندن گفتگوهای متصل…</p> : null}
-      {links !== null && !linked.length && !error ? <p className="text-xs leading-6 text-slate-500">هنوز گفتگویی متصل نیست؛ ابتدا در صفحهٔ ربات‌های پیام‌رسان یک گفتگو را وصل کنید. می‌توانید گیرندگان را بر اساس نقش هم انتخاب کنید.</p> : null}
+      {links !== null && !linked.length && !error ? <p className="text-xs leading-6 text-slate-500">هنوز گفتگویی متصل نیست. می‌توانید گیرندگان را بر اساس نقش هم انتخاب کنید.</p> : null}
       {linked.length ? <div className="grid gap-1">
         <span className="text-xs font-semibold text-slate-600">گفتگوهای متصل</span>
         {linked.map(link => {

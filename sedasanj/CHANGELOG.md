@@ -1,5 +1,7 @@
 ## 2026-12-06 — AMINAZADI
 
+- Moved Messenger Bots into Account Settings, preserved existing links, and made its setup tabs reloadable.
+
 - Replaced the Jalase Negar demo arrows with a large angled pointing emoji and a continuous button pulse during the preview.
 
 - Added a launcher pulse timed to the demo arrow and softened the preview content behind the button.

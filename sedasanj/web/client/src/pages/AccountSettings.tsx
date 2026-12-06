@@ -5,6 +5,7 @@ import { isOrgAdmin, useAuth } from "../auth";
 import AiInstructionsPanel from "../components/AiInstructionsPanel";
 import JalaseNegarMenuSettings from "../components/JalaseNegarMenuSettings";
 import JalaseNegarPairing from "../components/JalaseNegarPairing";
+import MessengerBotsSettings from "../components/MessengerBotsSettings";
 import ScoreRubricSettings from "../components/ScoreRubricSettings";
 import Account from "./Account";
 import OrganizationData from "./OrganizationData";
@@ -18,6 +19,7 @@ const TABS = [
   { id: "users", label: "کاربران", description: "دسترسی اعضای سازمان" },
   { id: "jalase", label: "جلسه‌نگار", description: "منوی دسته‌ها، اتصال اپ و دستگاه‌ها" },
   { id: "integrations", label: "اتصال‌ها", description: "کلید API و وب‌هوک" },
+  { id: "messenger", label: "ربات‌های پیام‌رسان", description: "مدیریت ربات‌ها و اتصال گفتگوها" },
   { id: "data", label: "داده‌ها", description: "بک‌آپ، بازیابی و خروجی" },
 ] as const;
 
@@ -63,6 +65,7 @@ export default function AccountSettings() {
     {tab === "kpi" ? <KpiSettings embedded /> : null}
     {tab === "jalase" ? <div className="space-y-4"><JalaseNegarPairing />{orgAdmin ? <JalaseNegarMenuSettings /> : null}</div> : null}
     {orgAdmin && (tab === "users" || tab === "integrations") ? <Account key={tab} section={tab} /> : null}
+    {tab === "messenger" ? <MessengerBotsSettings /> : null}
     {tab === "data" ? <OrganizationData /> : null}
   </div>;
 }

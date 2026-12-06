@@ -24,6 +24,19 @@ test("Extensions appears exactly once under Account and Settings", async () => {
   assert.equal([...layout.matchAll(/to: "\/extensions"/g)].length, 1);
 });
 
+test("Messenger Bots opens inside account settings, including from old bookmarks", async () => {
+  const [layout, app, settings, messenger] = await Promise.all(
+    ["components/Layout.tsx", "App.tsx", "pages/AccountSettings.tsx", "components/MessengerBotsSettings.tsx"]
+      .map((file) => readFile(new URL(`../src/${file}`, import.meta.url), "utf8")),
+  );
+  assert.doesNotMatch(layout, /to: "\/messenger-bots"/);
+  assert.match(app, /path="\/messenger-bots" element=\{<Navigate to="\/account-settings\?tab=messenger" replace \/>\}/);
+  assert.match(settings, /id: "messenger", label: "ربات‌های پیام‌رسان"/);
+  assert.match(settings, /tab === "messenger" \? <MessengerBotsSettings \/>/);
+  assert.match(messenger, /searchParams\.get\("messengerTab"\)/);
+  assert.match(messenger, /next\.set\("messengerTab", nextTab\)/);
+});
+
 test("a document category marks its own sidebar item, not the general list", () => {
   assert.equal(activeNavTarget(MENU, "/meetings", "?output_type=counseling"), "/meetings?output_type=counseling");
   assert.equal(activeNavTarget(MENU, "/meetings", "?output_type=clean_text"), "/meetings?output_type=clean_text");

@@ -33,6 +33,18 @@ test("account settings honor the tab query and retain only selected sections", (
   assert.equal(canVisitPanel(limited, "/kpi-settings"), false);
 });
 
+test("messenger settings and their legacy URL require an organization admin with integrations access", () => {
+  const sessions = [
+    [{ role: "org_admin", panelPermissions: ["integrations"] }, true],
+    [{ role: "org_admin", panelPermissions: ["reports"] }, false],
+    [{ role: "operator", panelPermissions: ["integrations"] }, false],
+  ];
+  for (const [session, allowed] of sessions) {
+    assert.equal(canVisitPanel(session, "/account-settings", "?tab=messenger&messengerTab=chats"), allowed);
+    assert.equal(canVisitPanel(session, "/messenger-bots"), allowed);
+  }
+});
+
 test("empty grants keep profile and help available without granting panel sections", () => {
   const empty = { role: "org_admin", panelPermissions: [] };
   for (const path of ["/profile", "/help", "/help/errors/panel_access_denied"]) assert.equal(canVisitPanel(empty, path), true);
