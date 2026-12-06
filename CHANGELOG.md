@@ -1,5 +1,7 @@
 ## 2026-12-07 — AMINAZADI
 
+- Prepared FreePBX 1.5.11 and Issabel 1.6.3 beta packages for the PBX call recording fixes.
+
 - Fixed PBX modules sending stale missed-call events after a related CDR reported an answer.
 - Fixed missed-call pagination on hosts that use native PDO prepares, including Issabel.
 - Fixed stereo preparation sending WAV headers without samples and falling back to the original mix when it contains audio.

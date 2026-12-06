@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — AMINAZADI
+## 1.5.11 — 2026-12-07 — AMINAZADI
 
 - Rechecked pending missed-call events against the CDR before transmission.
 - Fixed missed-call polling with native PDO prepares.

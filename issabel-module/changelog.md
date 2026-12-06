@@ -1,4 +1,4 @@
-## Unreleased — AMINAZADI
+## 1.6.3 — 2026-12-07 — AMINAZADI
 
 - Updated the shared engine to recheck pending missed-call events and retain valid recordings when the server only acknowledges a missed-call event.
 - Fixed missed-call polling with Issabel's native PDO prepares.
