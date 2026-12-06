@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
+import { Icon } from "@iconify/react";
+import phoneIncomingIcon from "@iconify-icons/lucide/phone-incoming";
+import phoneOutgoingIcon from "@iconify-icons/lucide/phone-outgoing";
+import calendarClockIcon from "@iconify-icons/lucide/calendar-clock";
+import timerIcon from "@iconify-icons/lucide/timer";
 import { Link } from "react-router-dom";
 import { Skeleton } from "@cbi/web-shared/components/Skeleton";
 import ToggleSwitch from "@cbi/web-shared/components/ToggleSwitch";
@@ -37,6 +42,15 @@ function Party({ number, name }: { number: string | null; name?: string | null }
   );
 }
 
+function PlaylistEmptyState({ section, message, processing = false }: { section: "summary" | "tasks"; message: string; processing?: boolean }) {
+  return (
+    <div className="flex min-h-36 flex-col items-center justify-center gap-2 bg-[var(--color-selected)] px-5 py-6 text-center">
+      <CallStateArt section={section} kind={processing ? "processing" : "empty"} compact />
+      <p className="max-w-md text-sm leading-6 text-[var(--color-neutral)]" role={processing ? "status" : undefined}>{message}</p>
+    </div>
+  );
+}
+
 function PlaylistDetails({ call, detail }: { call: CallSummary; detail?: CallDetail }) {
   const summary = detail?.insights?.summary || call.summary;
   const insights = detail?.insights;
@@ -55,11 +69,22 @@ function PlaylistDetails({ call, detail }: { call: CallSummary; detail?: CallDet
         <Link className={`${buttonClass} shrink-0 !px-2 text-xs sm:!px-3 sm:text-sm`} to={`/calls/${call.id}`}>مشاهده جزئیات کامل</Link>
       </header>
       <div className="space-y-6 p-4 sm:p-6">
-        <dl className="grid grid-cols-2 gap-px border border-[color:var(--line)] bg-[color:var(--line)] xl:grid-cols-4">
-          <div className="min-w-0 bg-canvas p-3"><dt className="mb-1 text-xs text-[var(--color-neutral)]">تماس‌گیرنده</dt><dd><Party number={call.caller_number} name={call.caller_name} /></dd></div>
-          <div className="min-w-0 bg-canvas p-3"><dt className="mb-1 text-xs text-[var(--color-neutral)]">شماره مقصد</dt><dd><Party number={call.dialed_number} name={call.dialed_name} /></dd></div>
-          <div className="min-w-0 bg-canvas p-3"><dt className="mb-1 text-xs text-[var(--color-neutral)]">زمان</dt><dd className="text-sm">{fmt.dateTime(call.started_at)}</dd></div>
-          <div className="min-w-0 bg-canvas p-3"><dt className="mb-1 text-xs text-[var(--color-neutral)]">مدت</dt><dd>{fmt.duration(call.duration_ms)}</dd></div>
+        <dl className="grid grid-cols-2 gap-px overflow-hidden border border-[color:var(--line)] bg-[color:var(--line)] xl:grid-cols-4">
+          {[
+            { label: "تماس‌گیرنده", icon: phoneIncomingIcon, value: <Party number={call.caller_number} name={call.caller_name} /> },
+            { label: "شماره مقصد", icon: phoneOutgoingIcon, value: <Party number={call.dialed_number} name={call.dialed_name} /> },
+            { label: "زمان", icon: calendarClockIcon, value: fmt.dateTime(call.started_at) },
+            { label: "مدت", icon: timerIcon, value: fmt.duration(call.duration_ms) },
+          ].map(({ label, icon, value }) => (
+            <div key={label} className="relative min-w-0 bg-canvas p-4 sm:p-5">
+              <span aria-hidden="true" className="absolute end-0 top-0 h-5 w-px bg-[var(--color-primary)]" />
+              <dt className="flex items-center gap-2 text-xs text-[var(--color-neutral)]">
+                <Icon icon={icon} className="h-4 w-4 shrink-0 text-[var(--color-primary)]" aria-hidden="true" />
+                {label}
+              </dt>
+              <dd className="mt-3 min-w-0 break-words text-sm font-medium leading-6 text-ink tabular-nums">{value}</dd>
+            </div>
+          ))}
         </dl>
         <div className="flex flex-wrap items-center gap-2">
           <StatusBadge status={call.call_type === "answered" ? call.status : call.call_type} />
@@ -80,16 +105,16 @@ function PlaylistDetails({ call, detail }: { call: CallSummary; detail?: CallDet
         <div className="grid gap-4 2xl:grid-cols-2">
           <section className="card border border-[color:var(--line)]">
             <SectionTitle title="خلاصه تماس" description="چکیده محتوای تماس" />
-            <p className="whitespace-pre-wrap break-words text-sm leading-7" dir="auto">
-              {summary ?? (call.processing ? "خلاصه در حال آماده‌سازی است…" : "خلاصه‌ای برای این تماس ثبت نشده است.")}
-            </p>
+            {summary ? <p className="whitespace-pre-wrap break-words text-sm leading-7" dir="auto">{summary}</p> : (
+              <PlaylistEmptyState section="summary" processing={call.processing} message={call.processing ? "خلاصه در حال آماده‌سازی است…" : "خلاصه‌ای برای این تماس ثبت نشده است."} />
+            )}
           </section>
           {detail && (
             <section className="card border border-[color:var(--line)]">
               <SectionTitle title="کارهای قابل پیگیری" />
               {detail.tasks?.length ? <ul className="space-y-2">
                 {detail.tasks.map((task) => <FollowUpTaskCard key={task.id} task={task} canEdit={false} showCallLink={false} />)}
-              </ul> : <p className="text-sm text-[var(--color-neutral)]">موردی ثبت نشده است.</p>}
+              </ul> : <PlaylistEmptyState section="tasks" message="موردی ثبت نشده است." />}
             </section>
           )}
         </div>

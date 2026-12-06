@@ -1,5 +1,9 @@
 ## 2026-12-06 — AMINAZADI
 
+- Refined playlist call details with clearer typography, icons, and geometric accents.
+
+- Aligned empty playlist summaries and follow-up tasks with call detail illustrations.
+
 - Redesigned the dashboard performance summary with separate period changes, readable metrics, and a shortcut to the highest-priority follow-up.
 
 - Fixed dark-mode contrast for rich editor toolbars, menus, and dialogs in the client and admin panels.
