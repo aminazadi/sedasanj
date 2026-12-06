@@ -1,5 +1,7 @@
 ## 2026-12-06 — AMINAZADI
 
+- Softened Hooshyar conversation, sidebar, composer, context selector, and message borders in both themes.
+
 - Aligned legacy neutral and accent borders in panel sections with the softer theme palette.
 
 - Softened shared border colors in light and dark themes across the web panels and public pages.
