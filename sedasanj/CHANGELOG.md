@@ -1,5 +1,7 @@
 ## 2026-12-07 — AMINAZADI
 
+- Added a tooltip to the playlist automatic next playback switch.
+
 - Simplified the compact playlist player into one row with secondary controls in a menu.
 
 - Added playback and waveform loading states and rounded waveform bars to client and admin audio players.

@@ -383,12 +383,13 @@ export default function CallsPlaylist({
       <aside className="assistant-sidebar flex min-h-0 min-w-0 flex-col border-b border-[color:var(--line)] xl:border-b-0 xl:border-e" aria-label="فهرست پخش">
         <header className={headerClass}>
           <h2 className="text-base font-medium text-ink">فهرست پخش</h2>
-          {canHear && <button
+          {canHear && <span className="group relative inline-flex">
+          <button
             type="button"
             role="switch"
             aria-checked={autoNext}
             aria-label="پخش خودکار بعدی"
-            title="پخش خودکار بعدی"
+            aria-describedby="playlist-auto-next-tooltip"
             disabled={!call || loading}
             onClick={() => setAutoNext((enabled) => !enabled)}
             className={`relative h-6 w-11 shrink-0 border border-[color:var(--line)] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)] disabled:opacity-50 ${autoNext ? "bg-[var(--color-primary)]" : "bg-[var(--color-neutral)]"}`}
@@ -397,7 +398,9 @@ export default function CallsPlaylist({
             <span className={`absolute start-px top-px flex h-5 w-5 items-center justify-center bg-white text-[var(--color-primary)] transition-transform ${autoNext ? "translate-x-5" : "translate-x-0"}`} aria-hidden="true">
               <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="currentColor"><path d="M5 5v14l9-7-9-7Zm11 0h3v14h-3z" />{!autoNext && <path d="M3 3 21 21" stroke="currentColor" strokeWidth="2" />}</svg>
             </span>
-          </button>}
+          </button>
+          <span id="playlist-auto-next-tooltip" role="tooltip" className="pointer-events-none absolute end-0 top-full z-30 mt-2 w-max max-w-48 border border-[color:var(--line)] bg-canvas px-2 py-1 text-xs leading-5 text-ink opacity-0 shadow-sm transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">پخش خودکار بعدی</span>
+          </span>}
         </header>
         <ul ref={list} className={`max-h-64 flex-1 divide-y divide-[color:var(--line)] overflow-y-auto xl:max-h-none ${!items.length && !loading ? "flex flex-col" : ""}`}>
           {!items.length && (loading ? Array.from({ length: 5 }, (_, index) => (
