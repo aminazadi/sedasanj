@@ -505,8 +505,6 @@
 .why-story-time { font-size: 12px; font-weight: 700; color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, .6); }
 .why-story-close { display: grid; place-items: center; flex: none; inline-size: 44px; block-size: 44px; padding: 0; border: 0; border-radius: 0; background: #563d5c; color: #fff; cursor: pointer; }
 .why-story-close svg { inline-size: 24px; block-size: 24px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: square; }
-.why-story-loading { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; background: #2a1e30; }
-.why-story-loading .assistant-conversation-processing { inline-size: 44px; block-size: 44px; }
 .why-story-icon { display: grid; place-items: center; inline-size: 56px; block-size: 56px; padding: 0; border: 2px solid #a16b78; border-radius: 0; background: rgba(42, 30, 48, .65); color: #f7f4f1; cursor: pointer; }
 .why-story-icon svg { inline-size: 28px; block-size: 28px; fill: currentColor; }
 .why-story-home svg { inline-size: 20px; block-size: 20px; fill: currentColor; }

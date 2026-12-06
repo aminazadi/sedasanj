@@ -1,5 +1,7 @@
 ## 2026-12-07 — AMINAZADI
 
+- Moved audio and video player loading indicators into their play controls using the shared processing animation.
+
 - Softened playlist status borders in light mode while keeping status text readable.
 
 - Fixed playlist status borders being overridden by row separators.

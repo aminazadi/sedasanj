@@ -2090,6 +2090,7 @@ html {
   :root:not([data-theme="light"]) .playlist-status-row { --playlist-border-color: var(--playlist-status-color); }
 }
 .audio-wave-bar { border-radius: 999px !important; }
+.audio-play-loading .assistant-conversation-processing span { background: white !important; }
 /* Call-detail section state illustrations (components/CallStateArt.tsx) */
 .csa { width: 20rem; height: auto; max-width: 100%; }
 .csa--sm { width: 15rem; }

@@ -93,10 +93,11 @@ export function WhyVideoDialog({ video }: { video: WhyVideoState }) {
           playsInline
           onClick={toggle}
           onLoadedData={() => setLoading(false)}
+          onWaiting={() => setLoading(true)}
           onCanPlay={() => setLoading(false)}
           onPlaying={() => { setLoading(false); setPaused(false); }}
           onPause={(event) => setPaused(!event.currentTarget.ended)}
-          onTimeUpdate={(event) => { setLoading(false); setTime({ now: event.currentTarget.currentTime, total: event.currentTarget.duration || 0 }); }}
+          onTimeUpdate={(event) => setTime({ now: event.currentTarget.currentTime, total: event.currentTarget.duration || 0 })}
           onEnded={() => setEnded(true)}
         />
         <div className="why-story-top">
@@ -104,7 +105,7 @@ export function WhyVideoDialog({ video }: { video: WhyVideoState }) {
           <span className="why-story-time" dir="ltr">{clock(Math.max(0, time.total - time.now))}</span>
           <button className="why-story-close" type="button" aria-label="بستن" onClick={() => setOpen(false)}><svg viewBox="0 0 24 24" focusable="false" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
         </div>
-        {loading && <div className="why-story-loading"><ProcessingIndicator label="در حال بارگذاری ویدئو"/></div>}
+        {loading && <button className="why-story-icon why-story-center audio-play-loading" type="button" disabled aria-busy="true" aria-label="در حال بارگذاری ویدئو"><ProcessingIndicator label="در حال بارگذاری ویدئو"/></button>}
         {paused && !loading && !ended && <button className="why-story-icon why-story-center" type="button" aria-label="ادامه پخش" onClick={toggle}><svg viewBox="0 0 24 24" focusable="false"><path d="M8 5v14l11-7z"/></svg></button>}
         {ended && !showCta && <button className="why-story-icon why-story-center" type="button" aria-label="پخش دوباره" onClick={() => play(current)}><svg viewBox="0 0 24 24" focusable="false"><path d="M12 5V2L7 6l5 4V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7z"/></svg></button>}
         <div className="why-story-bottom">

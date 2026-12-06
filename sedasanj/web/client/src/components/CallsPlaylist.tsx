@@ -17,6 +17,7 @@ import { buildConversationTurns, CallMetrics, SectionTitle } from "./CallAnalysi
 import FollowUpTaskCard from "./FollowUpTaskCard";
 import OperatorCoachSection from "./OperatorCoachSection";
 import { CallStateArt } from "./CallStateArt";
+import ProcessingIndicator from "./ProcessingIndicator";
 import { SENTIMENT_EMOJI, SentimentBadge, StatusBadge, statusTone, TrajectoryBadge } from "./Widgets";
 
 const buttonClass = "inline-flex min-h-10 items-center justify-center gap-2 border border-[color:var(--line)] bg-canvas px-3 text-sm text-ink hover:bg-[var(--color-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-primary)] disabled:cursor-not-allowed disabled:opacity-40";
@@ -190,7 +191,6 @@ function PlaylistAudio({
 
   return (
     <div className="space-y-2">
-      {available === undefined && <p role="status" className="text-xs text-[var(--color-neutral)]">در حال بررسی فایل صوتی…</p>}
       {src && (
         <AudioWaveformPlayer
           audioRef={audioRef}
@@ -208,16 +208,16 @@ function PlaylistAudio({
           onError={() => { setSrc(null); setFailed(true); onPlayingChange(false); }}
         />
       )}
-      {!src && available && (
+      {!src && (
         <button
           type="button"
-          className={buttonClass}
-          disabled={loading}
-          aria-busy={loading}
+          className="audio-play-loading flex h-9 w-9 items-center justify-center bg-[var(--color-primary)] text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]"
+          disabled={loading || available === undefined}
+          aria-busy={loading || available === undefined}
+          aria-label={loading || available === undefined ? "در حال آماده‌سازی صدا" : "تلاش دوباره برای پخش"}
           onClick={() => { setFailed(false); setAttempt((value) => value + 1); }}
         >
-          <PlayIcon />
-          {loading ? "در حال آماده‌سازی صوت…" : failed ? "تلاش دوباره" : "پخش فایل صوتی"}
+          {loading || available === undefined ? <ProcessingIndicator label="در حال آماده‌سازی صدا" /> : <PlayIcon />}
         </button>
       )}
       {failed && (

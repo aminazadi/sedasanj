@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from "react";
 import { fmt } from "../api";
+import ProcessingIndicator from "./ProcessingIndicator";
 
 const BAR_COUNT = 84;
 const PLAYBACK_RATES = [1, 1.25, 1.5, 2] as const;
@@ -68,6 +69,7 @@ export default function AudioWaveformPlayer({ audioRef, downloadName, src, onErr
   const [waveLoading, setWaveLoading] = useState(!streaming);
   const progress = duration > 0 ? Math.min(1, currentTime / duration) : 0;
   const activeBars = Math.round(progress * BAR_COUNT);
+  const playerLoading = mediaLoading || (waveLoading && !playing);
   const secondaryControlClass = compact
     ? "flex h-9 w-9 shrink-0 items-center justify-center text-[var(--color-neutral)] hover:text-[var(--color-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-primary)]"
     : controlClassName;
@@ -270,17 +272,16 @@ export default function AudioWaveformPlayer({ audioRef, downloadName, src, onErr
           aria-hidden="true"
         />
       </button>
-      {(mediaLoading || waveLoading) && <p role="status" className={`${compact ? "col-span-4" : ""} mt-1 text-xs text-[var(--color-neutral)]`}>{mediaLoading ? "در حال آماده‌سازی صدا…" : "در حال آماده‌سازی موج صدا…"}</p>}
-
       <div className={`${compact ? "contents" : "mt-2 flex flex-wrap items-center justify-between gap-2"}`} dir="rtl">
         <div className={compact ? "col-start-1 row-start-1" : "flex items-center gap-2"}>
           <button
             type="button"
-            className={`flex ${compact ? "h-9 w-9" : "h-11 w-11"} shrink-0 items-center justify-center border border-[var(--color-primary)] bg-[var(--color-primary)] text-white transition hover:bg-[#3f5f3d] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]`}
+            className={`audio-play-loading flex ${compact ? "h-9 w-9" : "h-11 w-11"} shrink-0 items-center justify-center border border-[var(--color-primary)] bg-[var(--color-primary)] text-white transition hover:bg-[#3f5f3d] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]`}
             onClick={togglePlayback}
-            aria-label={playing ? "توقف پخش" : "پخش فایل صوتی"}
+            aria-busy={playerLoading}
+            aria-label={playerLoading ? "در حال آماده‌سازی صدا" : playing ? "توقف پخش" : "پخش فایل صوتی"}
           >
-            {playing ? (
+            {playerLoading ? <ProcessingIndicator label="در حال آماده‌سازی صدا" /> : playing ? (
               <svg className="h-5 w-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h4v14H6zM14 5h4v14h-4z" /></svg>
             ) : (
               <svg className="h-5 w-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="m8 5 11 7-11 7V5Z" /></svg>
