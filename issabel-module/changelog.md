@@ -1,4 +1,4 @@
-## Unreleased — AMINAZADI
+## 1.6.2 — 2026-12-06 — AMINAZADI
 
 - Matched filtered recording legs to the original MixMonitor file.
 - Filtered filenames in both MixMonitor audio leg options.

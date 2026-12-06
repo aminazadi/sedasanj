@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — AMINAZADI
+## 1.5.10 — 2026-12-06 — AMINAZADI
 
 - Filtered filenames in both MixMonitor audio leg options.
 - Fixed CDR context handling for recording direction and verified the WAV duration fallback.
