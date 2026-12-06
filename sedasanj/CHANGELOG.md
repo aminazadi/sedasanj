@@ -1,5 +1,7 @@
 ## 2026-12-06 — AMINAZADI
 
+- Moved Extensions to Account and Settings in the customer sidebar and updated the guided tour.
+
 - Matched dashboard empty states, panel forms, and sign-in illustrations to the plum and rose palette in light and dark themes.
 
 - Replaced WebP line illustrations in the web panels, forms, sign-in, payments, and public use cases with SVG artwork in the existing style, including dedicated illustrations for empty KPI teams and goals.

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { activeNavTarget, pageTitleFor } from "../src/lib/panelNav.mjs";
 
@@ -11,6 +12,17 @@ const LABELS = {
   "/meetings?output_type=counseling": "صورت جلسهٔ مشاوره",
   "/setup": "راه‌اندازی",
 };
+
+test("Extensions appears exactly once under Account and Settings", async () => {
+  const layout = await readFile(new URL("../src/components/Layout.tsx", import.meta.url), "utf8");
+  const groups = [...layout.matchAll(/label: "([^"]+)",\s*items: \[([\s\S]*?)\]/g)];
+  const extensionGroups = groups
+    .filter(([, , items]) => items.includes('to: "/extensions"'))
+    .map(([, label]) => label);
+
+  assert.deepEqual(extensionGroups, ["حساب و تنظیمات"]);
+  assert.equal([...layout.matchAll(/to: "\/extensions"/g)].length, 1);
+});
 
 test("a document category marks its own sidebar item, not the general list", () => {
   assert.equal(activeNavTarget(MENU, "/meetings", "?output_type=counseling"), "/meetings?output_type=counseling");

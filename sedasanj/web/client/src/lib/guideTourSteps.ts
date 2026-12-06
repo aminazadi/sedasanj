@@ -46,13 +46,6 @@ export const GUIDE_TOUR_STEPS: readonly GuideTourStep[] = [
     body: "مخاطبان سازمان را این‌جا جست‌وجو و مدیریت می‌کنید تا تماس‌ها و جلسات درست به آن‌ها نسبت داده شود.",
   },
   {
-    id: "nav:/extensions",
-    roles: BOTH,
-    target: "/extensions",
-    title: "داخلی‌ها",
-    body: "داخلی‌های سازمان و کاربر متصل به هرکدام را از همین صفحه می‌بینید.",
-  },
-  {
     id: "nav:/tasks",
     roles: BOTH,
     target: "/tasks",
@@ -86,6 +79,13 @@ export const GUIDE_TOUR_STEPS: readonly GuideTourStep[] = [
     target: "/account-settings",
     title: "تنظیمات حساب",
     body: "تنظیمات امتیازدهی، دستیار هوشمند، کاربران سازمان، منو و اتصال جلسه‌نگار و سایر یکپارچه‌سازی‌ها زیرمجموعه‌ی همین بخش است.",
+  },
+  {
+    id: "nav:/extensions",
+    roles: BOTH,
+    target: "/extensions",
+    title: "داخلی‌ها",
+    body: "برای مشاهدهٔ داخلی‌های سازمان و کاربر متصل به هرکدام، از منوی «حساب و تنظیمات» وارد «داخلی‌ها» شوید.",
   },
   {
     id: "nav:/setup",
