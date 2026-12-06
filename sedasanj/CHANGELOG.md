@@ -1,5 +1,7 @@
 ## 2026-12-06 — AMINAZADI
 
+- Added capability navigation to AI model settings and placed the shared correction prompt beside correction controls, with a clear explanation of which saved settings the correction test uses.
+
 - Fixed call-analysis admission so an older undeliverable or deferred job cannot reserve the next available slot, and enforced the analysis limit across tenant databases. Routed durable dispatches directly to their tenant databases and replaced the dispatcher cron with independently scheduled, bounded loops.
 - Persisted the next analysis action with each provider result, rejected stale poll deliveries, retained completed steps during recovery, and continued through configured fallback routes after asynchronous provider failures.
 - Preserved failed call status after an unsuccessful recovery, identified provider-credit failures separately from organization credit, and stopped automatic retries of terminal credit failures.

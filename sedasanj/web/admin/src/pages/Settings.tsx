@@ -282,6 +282,14 @@ const PROVIDER_OPTIONS: Array<[PlatformSettings["analysis_provider"], string]> =
 
 // Capabilities that support a primary provider plus fallbacks (embedding is excluded:
 // vectors from two models are not comparable).
+const CAPABILITY_LINKS = [
+  ["asr", "تبدیل صوت"], ["diarization", "تشخیص گویندگان"],
+  ["analysis", "تحلیل مکالمات"], ["assistant", "دستیار سازمانی"],
+  ["coach", "مربی ارتباط با مشتری"], ["meeting", "صورت‌جلسه"],
+  ["decision", "تصمیم‌گیری"], ["embedding", "Embedding"],
+  ["sentiment", "تحلیل لحن"], ["capacity", "ظرفیت و محدودیت‌ها"],
+] as const;
+
 const CHAIN_CAPABILITIES = ["asr", "analysis"] as const;
 type ChainCapability = (typeof CHAIN_CAPABILITIES)[number];
 
@@ -468,6 +476,12 @@ export default function Settings() {
       .catch((err) => setError(err.message));
   }, []);
   useEffect(() => { if (activeTab === "assistant") void loadKnowledge(); }, [activeTab]);
+  useEffect(() => {
+    const capability = searchParams.get("capability");
+    if (activeTab === "models" && CAPABILITY_LINKS.some(([id]) => id === capability)) {
+      document.getElementById(`capability-${capability}`)?.scrollIntoView({ block: "start" });
+    }
+  }, [activeTab, searchParams]);
 
   const asrModels = useMemo(
     () => models.filter((model) => model.kind === "asr"),
@@ -648,6 +662,7 @@ export default function Settings() {
         });
       } else if (activeTab === "correction") {
         Object.assign(body, {
+          correction_prompt: settings.correction_prompt,
           correction_enabled: settings.correction_enabled,
           correction_mode: settings.correction_mode,
           correction_audio_models: settings.correction_audio_models,
@@ -806,7 +821,7 @@ export default function Settings() {
       <ErrorBox message={error} />
       {notice ? <div className="text-sm text-emerald-700">{notice}</div> : null}
 
-      <section className={`${activeTab === "connection" ? "" : "hidden"} space-y-4 rounded-2xl border border-slate-200 bg-slate-50 p-4`}>
+      <section className={`${activeTab === "connection" ? "" : "hidden"} space-y-4 rounded-none border border-slate-200 bg-slate-50 p-4`}>
         <div>
           <h2 className="font-bold text-slate-900">اتصال مستقیم 9Router</h2>
           <ErrorBox message={settings.ninerouter_configuration_error || null} />
@@ -831,7 +846,7 @@ export default function Settings() {
         </div>
       </section>
 
-      <section className={`${activeTab === "connection" ? "" : "hidden"} space-y-4 rounded-2xl border border-slate-200 bg-slate-50 p-4`}>
+      <section className={`${activeTab === "connection" ? "" : "hidden"} space-y-4 rounded-none border border-slate-200 bg-slate-50 p-4`}>
         <div>
           <h2 className="font-bold text-slate-900">اتصال مستقیم Bifrost</h2>
           <ErrorBox message={settings.bifrost_configuration_error || null} />
@@ -879,9 +894,27 @@ export default function Settings() {
         </p>
       </div>
 
-      <section className={`${activeTab === "models" ? "" : "hidden"} space-y-4 rounded-2xl border border-slate-200 bg-slate-50 p-4`}>
+      {activeTab === "models" ? (
+        <nav aria-label="قابلیت‌های هوش مصنوعی" className="border border-slate-200 p-4">
+          <h2 className="font-bold text-slate-900">تنظیمات هر قابلیت</h2>
+          <p className="mt-1 text-sm text-slate-600">برای مشاهده مسیر و مدل، قابلیت موردنظر را انتخاب کنید. تغییرات تا زمان ذخیره در صفحه باقی می‌مانند.</p>
+          <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {CAPABILITY_LINKS.map(([id, label]) => (
+              <button key={id} type="button" className="border border-slate-200 px-3 py-2 text-start text-sm hover:border-[var(--primary)]"
+                onClick={() => {
+                  const next = new URLSearchParams(searchParams);
+                  next.set("capability", id);
+                  setSearchParams(next, { replace: true });
+                  document.getElementById(`capability-${id}`)?.scrollIntoView({ block: "start", behavior: "smooth" });
+                }}>{label}</button>
+            ))}
+          </div>
+          <p className="mt-3 text-sm text-slate-600">تصحیح متن، آماده‌سازی صوت و ابزارهای دستیار در برگه‌های مربوط به خود قرار دارند.</p>
+        </nav>
+      ) : null}
+      <section className={`${activeTab === "models" ? "" : "hidden"} space-y-4 rounded-none border border-slate-200 bg-slate-50 p-4`}>
         <div>
-          <h2 className="font-bold text-slate-900">سرویس پیاده‌سازی صوت</h2>
+          <h2 id="capability-asr" className="font-bold text-slate-900">سرویس پیاده‌سازی صوت</h2>
           <p className="mt-1 text-xs leading-6 text-slate-500">
             ارائه‌دهنده ASR مستقل از سرویس تحلیل متن انتخاب می‌شود.
           </p>
@@ -953,9 +986,9 @@ export default function Settings() {
         </div>
       </section>
 
-      <section className={`${activeTab === "models" ? "" : "hidden"} space-y-4 rounded-2xl border border-slate-200 bg-slate-50 p-4`}>
+      <section className={`${activeTab === "models" ? "" : "hidden"} space-y-4 rounded-none border border-slate-200 bg-slate-50 p-4`}>
         <div>
-          <h2 className="font-bold text-slate-900">تشخیص گویندگان</h2>
+          <h2 id="capability-diarization" className="font-bold text-slate-900">تشخیص گویندگان</h2>
           <p className="mt-1 text-xs leading-6 text-slate-500">
             تحلیل گویندگان صداسنج و بخش «تحلیل گویندگان» اپ جلسه‌نگار هر دو از این یک تنظیم استفاده می‌کنند؛
             هر سه مسیر AISERVICE، 9Router مستقیم و Bifrost مستقیم پشتیبانی می‌شود.
@@ -1038,7 +1071,7 @@ export default function Settings() {
         </div>
       ) : null}
 
-      <section className={`${activeTab === "assistant" ? "" : "hidden"} space-y-5 rounded-2xl border border-slate-200 bg-slate-50 p-4`}>
+      <section className={`${activeTab === "assistant" ? "" : "hidden"} space-y-5 rounded-none border border-slate-200 bg-slate-50 p-4`}>
         <div>
           <h2 className="font-bold text-slate-900">عامل ابزارمحور دستیار</h2>
           <p className="mt-1 text-xs leading-6 text-slate-500">دسترسی به داده‌ها و ساخت فایل خروجی در سرور کنترل می‌شود؛ ابزارها و مهلت اعتبار فایل را در این بخش مدیریت کنید.</p>
@@ -1063,7 +1096,7 @@ export default function Settings() {
         <button type="button" className="btn-ghost" disabled={retryingKnowledge || !knowledge?.failed} onClick={() => void retryKnowledge()}>{retryingKnowledge ? "در حال تلاش مجدد…" : "تلاش مجدد برای ایندکس‌های ناموفق"}</button>
       </section>
 
-      <section className={`${activeTab === "audio" ? "" : "hidden"} space-y-4 rounded-2xl border border-slate-200 bg-slate-50 p-4`}>
+      <section className={`${activeTab === "audio" ? "" : "hidden"} space-y-4 rounded-none border border-slate-200 bg-slate-50 p-4`}>
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 className="font-bold text-slate-900">آماده‌سازی صوت پیش از تحلیل</h2>
@@ -1191,7 +1224,7 @@ export default function Settings() {
         </div>
       </section>
 
-      <section className={`${activeTab === "correction" ? "" : "hidden"} space-y-5 rounded-2xl border border-slate-200 bg-slate-50 p-4`}>
+      <section className={`${activeTab === "correction" ? "" : "hidden"} space-y-5 rounded-none border border-slate-200 bg-slate-50 p-4`}>
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 className="font-bold text-slate-900">تصحیح هوشمند و نسخه نهایی متن</h2>
@@ -1252,10 +1285,16 @@ export default function Settings() {
             در حالت «ادامه با متن خام»، اگر همه مدل‌های تصحیح شکست بخورند متن اصلی به‌عنوان نسخهٔ نهایی ثبت می‌شود و تحلیل ادامه می‌یابد؛ رخداد کار نشانگر fallback را ثبت می‌کند.
           </p>
         </div>
+        <div className="border-t border-slate-200 pt-4">
+          <label className="label" htmlFor="correction-prompt-in-settings">پرامپت اصلی تصحیح</label>
+          <p className="mb-2 text-sm text-slate-600">این دستور در تصحیح استفاده می‌شود؛ ساختار JSON و شناسه‌ها را سامانه اضافه می‌کند. در مسیر مستقیم، دستور اختصاصی بالا نیز به آن افزوده می‌شود.</p>
+          <textarea id="correction-prompt-in-settings" className="input min-h-48 resize-y font-mono text-sm leading-6" dir="rtl" spellCheck={false} value={settings.correction_prompt} onChange={(event) => setSettings({ ...settings, correction_prompt: event.target.value })} />
+        </div>
+        <p className="text-sm text-slate-600">آزمایش با تنظیمات ذخیره‌شده و مدل اول انجام می‌شود؛ برای آزمایش تغییرات ابتدا آن‌ها را ذخیره کنید.</p>
         <button type="button" className="btn-ghost" disabled={testingCorrection} onClick={() => void testCorrection()}>{testingCorrection ? "در حال آزمایش submit، provider و validation…" : "آزمایش واقعی مسیر تصحیح"}</button>
       </section>
 
-      <section className={`${activeTab === "models" ? "" : "hidden"} space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4`}>
+      <section className={`${activeTab === "models" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="font-bold text-slate-900">بررسی مسیرهای فعال</h2>
@@ -1326,7 +1365,7 @@ export default function Settings() {
           const steps = chains[capability] ?? parseChain(settings[`${capability}_chain`]);
           const update = (next: ChainStep[]) => setChains({ ...chains, [capability]: next });
           return (
-            <div key={capability} className="rounded-lg border border-slate-200 p-3">
+            <div key={capability} className="rounded-none border border-slate-200 p-3">
               <div className="mb-2 flex items-center justify-between">
                 <span className="text-sm font-medium text-slate-700">{routeCheckLabels[capability] ?? capability}</span>
                 {steps.length < 3 ? (
@@ -1371,7 +1410,8 @@ export default function Settings() {
         })}
       </section>
 
-      <div className={activeTab === "models" ? "" : "hidden"}>
+      <div id="capability-analysis" className={activeTab === "models" ? "" : "hidden"}>
+        <h2 className="mb-2 font-bold text-slate-900">تحلیل مکالمات</h2>
         <ModelSelect
           id="analysis-model"
           label="مدل تحلیل مکالمات"
@@ -1386,7 +1426,8 @@ export default function Settings() {
         {isDirectProvider(settings.analysis_provider) ? <div className="mt-3"><label className="label">پرامپت مستقیم تحلیل</label><textarea className="input min-h-40" value={settings.ninerouter_direct_analysis_prompt} onChange={(event) => setSettings({ ...settings, ninerouter_direct_analysis_prompt: event.target.value })} /></div> : null}
       </div>
 
-      <div className={activeTab === "models" ? "" : "hidden"}>
+      <div id="capability-assistant" className={activeTab === "models" ? "" : "hidden"}>
+        <h2 className="mb-2 font-bold text-slate-900">دستیار سازمانی</h2>
         <label className="label">مسیر دستیار سازمانی</label><select className="input mb-2" value={settings.assistant_provider} onChange={(event) => setSettings({ ...settings, assistant_provider: event.target.value as PlatformSettings["assistant_provider"] })}><option value="aiservice">AISERVICE</option><option value="ninerouter_direct">9Router مستقیم</option><option value="bifrost_direct">Bifrost مستقیم</option></select>
         <ModelSelect
           id="assistant-model"
@@ -1409,9 +1450,9 @@ export default function Settings() {
         {isDirectProvider(settings.assistant_provider) ? <div className="mt-3"><label className="label">پرامپت مستقیم دستیار</label><textarea className="input min-h-40" value={settings.ninerouter_direct_assistant_prompt} onChange={(event) => setSettings({ ...settings, ninerouter_direct_assistant_prompt: event.target.value })} /></div> : null}
       </div>
 
-      <section className={`${activeTab === "models" ? "" : "hidden"} space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4`}>
+      <section className={`${activeTab === "models" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>
         <div>
-          <h2 className="font-bold text-slate-900">مربی ارتباط با مشتری</h2>
+          <h2 id="capability-coach" className="font-bold text-slate-900">مربی ارتباط با مشتری</h2>
           <p className="mt-1 text-xs leading-6 text-slate-500">پس از تحلیل هر تماس پاسخ‌داده‌شده، مربی نقاط ضعف دقیق اپراتور را همراه با نقل‌قول و جمله‌های پیشنهادی تولید می‌کند. پرامپت آن در برگهٔ «پرامپت‌ها» ویرایش می‌شود.</p>
         </div>
         <ToggleSwitch checked={settings.coach_enabled} onChange={(coach_enabled) => setSettings({ ...settings, coach_enabled })} label="فعال بودن مربی" />
@@ -1446,9 +1487,9 @@ export default function Settings() {
         </div>
       </section>
 
-      <section className={`${activeTab === "models" ? "" : "hidden"} space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4`}>
+      <section className={`${activeTab === "models" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>
         <div>
-          <h2 className="font-bold text-slate-900">صورت‌جلسهٔ جلسات</h2>
+          <h2 id="capability-meeting" className="font-bold text-slate-900">صورت‌جلسهٔ جلسات</h2>
           <p className="mt-1 text-xs leading-6 text-slate-500">اپ جلسه‌نگار فقط متن جلسه را می‌فرستد و صورت‌جلسهٔ حرفه‌ای از روی همان متن ساخته می‌شود. مسیر و مدل آن را اینجا انتخاب کنید؛ پرامپت در برگهٔ «پرامپت‌ها» ویرایش می‌شود.</p>
         </div>
         <ToggleSwitch checked={settings.jalase_standalone_enabled} onChange={(jalase_standalone_enabled) => setSettings({ ...settings, jalase_standalone_enabled })} label="ثبت‌نام مستقل جلسه‌نگار با شماره موبایل" />
@@ -1494,9 +1535,9 @@ export default function Settings() {
         </div>
       </section>
 
-      <section className={`${activeTab === "models" ? "" : "hidden"} space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4`}>
+      <section className={`${activeTab === "models" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>
         <div>
-          <h2 className="font-bold text-slate-900">تصمیم‌گیری محلی AISERVICE</h2>
+          <h2 id="capability-decision" className="font-bold text-slate-900">تصمیم‌گیری محلی AISERVICE</h2>
           <p className="mt-1 text-xs leading-6 text-slate-500">مدل اصلی و fallback را از مدل‌های واقعاً قابل دسترس AISERVICE انتخاب کنید.</p>
         </div>
         <div><label className="label">مسیر تصمیم‌گیری</label><select className="input" value={settings.decision_provider} onChange={(event) => setSettings({ ...settings, decision_provider: event.target.value as PlatformSettings["decision_provider"] })}><option value="aiservice">AISERVICE typed decision</option><option value="ninerouter_direct">9Router مستقیم با JSON adapter</option><option value="bifrost_direct">Bifrost مستقیم با JSON adapter</option></select></div>
@@ -1512,19 +1553,19 @@ export default function Settings() {
         {isDirectProvider(settings.decision_provider) ? <div><label className="label">پرامپت مستقیم تصمیم‌گیری</label><textarea className="input min-h-40" value={settings.ninerouter_direct_decision_prompt} onChange={(event) => setSettings({ ...settings, ninerouter_direct_decision_prompt: event.target.value })} /></div> : null}
       </section>
 
-      <section className={`${activeTab === "models" ? "" : "hidden"} space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4`}>
+      <section className={`${activeTab === "models" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>
         <div>
-          <h2 className="font-bold text-slate-900">Embedding و بازیابی برداری</h2>
+          <h2 id="capability-embedding" className="font-bold text-slate-900">Embedding و بازیابی برداری</h2>
           <p className="mt-1 text-xs leading-6 text-slate-500">فقط مدل‌های embedding اعلام‌شده توسط AISERVICE نمایش داده می‌شوند؛ شناسه فرضی یا نصب‌نشده ذخیره نمی‌شود.</p>
         </div>
         <div><label className="label">مسیر Embedding</label><select className="input" value={settings.embedding_provider} onChange={(event) => setSettings({ ...settings, embedding_provider: event.target.value as PlatformSettings["embedding_provider"] })}><option value="aiservice">AISERVICE</option><option value="ninerouter_direct">9Router مستقیم</option><option value="bifrost_direct">Bifrost مستقیم</option></select></div>
         <ModelSelect id="embedding-model" label="مدل Embedding" value={directValue(settings.embedding_provider, settings.bifrost_embedding_model, settings.ninerouter_embedding_model, settings.embedding_model)} models={directModels(settings.embedding_provider, bifrostEmbeddingModels, nineRouterEmbeddingModels, embeddingModels)} sourceLabel={directLabel(settings.embedding_provider)} onChange={(value) => setSettings({ ...settings, ...directPatch(settings.embedding_provider, "bifrost_embedding_model", "ninerouter_embedding_model", "embedding_model", value) })} />
       </section>
 
-      <section className={`${activeTab === "models" ? "" : "hidden"} space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4`}>
+      <section className={`${activeTab === "models" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h2 className="font-bold text-slate-900">تحلیل احساس صدا</h2>
+            <h2 id="capability-sentiment" className="font-bold text-slate-900">تحلیل احساس صدا</h2>
             <p className="mt-1 text-xs leading-6 text-slate-500">
               لحن گفتگو از روی بازه‌های گفتار پیاده‌سازی‌شده استخراج می‌شود. با خاموش‌کردن آن، هر تماس بدون تحلیل لحن و مستقیم به تحلیل متن می‌رود.
             </p>
@@ -1550,9 +1591,9 @@ export default function Settings() {
         </p>
       </section>
 
-      <section className={`${activeTab === "models" ? "" : "hidden"} space-y-4 rounded-2xl border border-slate-200 bg-slate-50 p-4`}>
+      <section className={`${activeTab === "models" ? "" : "hidden"} space-y-4 rounded-none border border-slate-200 bg-slate-50 p-4`}>
         <div>
-          <h2 className="font-bold text-slate-900">بودجهٔ خروجی و زمان‌بندی</h2>
+          <h2 id="capability-capacity" className="font-bold text-slate-900">بودجهٔ خروجی و زمان‌بندی</h2>
           <p className="mt-1 text-xs leading-6 text-slate-500">
             محدودیت ارسال به مدل‌های زبانی و ظرفیت تحلیل. ریشهٔ اصلی خطای «پاسخ مدل به‌دلیل محدودیت خروجی کامل نشد» همین‌جاست.
           </p>
@@ -1590,7 +1631,7 @@ export default function Settings() {
       </section>
 
 
-      <section className={`${activeTab === "prompts" ? "" : "hidden"} space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4`}>
+      <section className={`${activeTab === "prompts" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>
         <div>
           <h2 className="font-bold text-slate-900">پرامپت اصلی تحلیل</h2>
           <p className="mt-1 text-xs leading-6 text-slate-500">
@@ -1617,7 +1658,7 @@ export default function Settings() {
           required
         />
       </section>
-      <section className={`${activeTab === "prompts" ? "" : "hidden"} space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4`}>
+      <section className={`${activeTab === "prompts" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>
         <div>
           <h2 className="font-bold text-slate-900">پرامپت تصحیح متن</h2>
           <p className="mt-1 text-xs leading-6 text-slate-500">
@@ -1634,7 +1675,7 @@ export default function Settings() {
           required
         />
       </section>
-      <section className={`${activeTab === "prompts" ? "" : "hidden"} space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4`}>
+      <section className={`${activeTab === "prompts" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>
         <div>
           <h2 className="font-bold text-slate-900">دستورها و اطلاعات دستیار</h2>
           <p className="mt-1 text-xs leading-6 text-slate-500">
@@ -1649,7 +1690,7 @@ export default function Settings() {
           onChange={(event) => setSettings({ ...settings, assistant_instructions: event.target.value })}
         />
       </section>
-      <section className={`${activeTab === "prompts" ? "" : "hidden"} space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4`}>
+      <section className={`${activeTab === "prompts" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>
         <div>
           <h2 className="font-bold text-slate-900">پرامپت هوشیار برای صفحات عمومی (خارج از پنل)</h2>
           <p className="mt-1 text-xs leading-6 text-slate-500">
@@ -1666,7 +1707,7 @@ export default function Settings() {
           onChange={(event) => setSettings({ ...settings, public_assistant_instructions: event.target.value })}
         />
       </section>
-      <section className={`${activeTab === "prompts" ? "" : "hidden"} space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4`}>
+      <section className={`${activeTab === "prompts" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 className="font-bold text-slate-900">پرامپت مربی ارتباط با مشتری</h2>
@@ -1685,7 +1726,7 @@ export default function Settings() {
           onChange={(event) => setSettings({ ...settings, coach_prompt: event.target.value })}
         />
       </section>
-      <section className={`${activeTab === "prompts" ? "" : "hidden"} space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4`}>
+      <section className={`${activeTab === "prompts" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 className="font-bold text-slate-900">پرامپت صورت‌جلسهٔ جلسات</h2>
