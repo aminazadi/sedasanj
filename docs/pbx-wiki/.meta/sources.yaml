@@ -1,0 +1,20 @@
+sources:
+  asterisk:
+    name: "Asterisk Documentation"
+    base: "https://docs.asterisk.org/"
+    sitemap: "https://docs.asterisk.org/sitemap.xml"
+    engine: "mkdocs-material"
+    versions: ["18", "19", "20", "21", "22", "23", "24", "certified-18.9", "certified-20.7", "certified-22.8"]
+    rate_limit_ms: 300
+  freepbx:
+    name: "FreePBX Open Source (Sangoma KB)"
+    base: "https://sangomakb.atlassian.net/wiki/spaces/FP/"
+    engine: "confluence"
+    rate_limit_ms: 500
+    note: "Use Confluence REST API with anonymous access; space key FP."
+  issabel:
+    name: "Issabel Contact Center / PBX manual"
+    base: "https://ccmanual.issabel.com/"
+    engine: "vitepress"
+    rate_limit_ms: 300
+    note: "No sitemap; crawl internal links from base."

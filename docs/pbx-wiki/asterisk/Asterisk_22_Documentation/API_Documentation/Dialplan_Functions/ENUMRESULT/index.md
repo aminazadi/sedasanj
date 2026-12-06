@@ -1,0 +1,40 @@
+---
+title: ENUMRESULT() - [func_enum]¶
+source: https://docs.asterisk.org/Asterisk_22_Documentation/API_Documentation/Dialplan_Functions/ENUMRESULT/
+system: asterisk
+component: Asterisk_22_Documentation
+version: '22'
+kind: reference
+tags: []
+last_verified: '2026-12-06'
+---
+
+# ENUMRESULT() - [func\_enum]
+
+### Synopsis
+
+Retrieve results from a ENUMQUERY.
+
+### Since
+
+1.6.0
+
+### Description
+
+This function will retrieve results from a previous use of the ENUMQUERY function.
+
+### Syntax
+
+```
+ENUMRESULT(id,resultnum)
+```
+
+##### Arguments
+
+- `id` - The identifier returned by the ENUMQUERY function.
+- `resultnum` - The number of the result that you want to retrieve.  
+   Results start at '1'. If this argument is specified as 'getnum', then it will return the total number of results that are available or -1 on error.
+
+### Generated Version
+
+This documentation was generated from Asterisk branch 22 using version GIT

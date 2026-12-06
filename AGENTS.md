@@ -45,6 +45,11 @@ Apply: `uv run alembic -c apps/api/alembic.ini upgrade head` (from `sedasanj/`).
 - `module.xml` version, `freepbx-module/changelog.md` and `freepbx-module/README.md` must agree for a release (`scripts/build-freepbx-module-release.sh`).
 - Support target: FreePBX 16 and 17 first; 15 best effort (Tier 2).
 
+## PBX documentation (SedaSanj)
+
+- Before working on anything related to Asterisk/FreePBX/Issabel (recording, AMI, ARI, PJSIP, CDR/CEL, queues, dialplan, FreePBX modules, Issabel), first read `docs/pbx-wiki/SEDASANJ-INDEX.md` and load only the specific files it points to. Do not browse whole folders; the index exists to minimize token usage.
+- Full mirrored docs live under `docs/pbx-wiki/{asterisk,freepbx,issabel}/`. Refresh with `docs/pbx-wiki/scripts/fetch_*.py`.
+
 ## Changelog
 
 Root `CHANGELOG.md` format:

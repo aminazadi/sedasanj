@@ -1,0 +1,64 @@
+---
+title: ConfbridgeEnd - [confbridge_manager]¶
+source: https://docs.asterisk.org/Asterisk_22_Documentation/API_Documentation/AMI_Events/ConfbridgeEnd/
+system: asterisk
+component: Asterisk_22_Documentation
+version: '22'
+kind: reference
+tags: []
+last_verified: '2026-12-06'
+---
+
+# ConfbridgeEnd - [confbridge\_manager]
+
+### Synopsis
+
+Raised when a conference ends.
+
+### Since
+
+12.0.0
+
+### Syntax
+
+```
+Event: ConfbridgeEnd
+Conference: <value>
+BridgeUniqueid: <value>
+BridgeType: <value>
+BridgeTechnology: <value>
+BridgeCreator: <value>
+BridgeName: <value>
+BridgeNumChannels: <value>
+BridgeVideoSourceMode: <value>
+[BridgeVideoSource: <value>]
+```
+
+##### Arguments
+
+- `Conference` - The name of the Confbridge conference.
+- `BridgeUniqueid`
+- `BridgeType` - The type of bridge
+- `BridgeTechnology` - Technology in use by the bridge
+- `BridgeCreator` - Entity that created the bridge if applicable
+- `BridgeName` - Name used to refer to the bridge by its BridgeCreator if applicable
+- `BridgeNumChannels` - Number of channels in the bridge
+- `BridgeVideoSourceMode` -
+
+  - `none`
+  - `talker`
+  - `single` The video source mode for the bridge.
+- `BridgeVideoSource` - If there is a video source for the bridge, the unique ID of the channel that is the video source.
+
+### Class
+
+CALL
+
+### See Also
+
+- [AMI Events ConfbridgeStart](/Asterisk_22_Documentation/API_Documentation/AMI_Events/ConfbridgeStart)
+- [Dialplan Applications ConfBridge](/Asterisk_22_Documentation/API_Documentation/Dialplan_Applications/ConfBridge)
+
+### Generated Version
+
+This documentation was generated from Asterisk branch 22 using version GIT

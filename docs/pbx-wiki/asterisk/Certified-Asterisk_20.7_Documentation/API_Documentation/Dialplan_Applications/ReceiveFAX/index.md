@@ -1,0 +1,46 @@
+---
+title: ReceiveFAX() - [res_fax]¶
+source: https://docs.asterisk.org/Certified-Asterisk_20.7_Documentation/API_Documentation/Dialplan_Applications/ReceiveFAX/
+system: asterisk
+component: Certified-Asterisk_20.7_Documentation
+version: all
+kind: reference
+tags: []
+last_verified: '2026-12-06'
+---
+
+# ReceiveFAX() - [res\_fax]
+
+### Synopsis
+
+Receive a FAX and save as a TIFF/F file.
+
+### Description
+
+This application is provided by res\_fax, which is a FAX technology agnostic module that utilizes FAX technology resource modules to complete a FAX transmission.
+
+Session arguments can be set by the FAXOPT function and to check results of the ReceiveFAX() application.
+
+### Syntax
+
+```
+ReceiveFAX(filename,[options])
+```
+
+##### Arguments
+
+- `filename`
+- `options`
+
+  - `d` - Enable FAX debugging.
+  - `f` - Allow audio fallback FAX transfer on T.38 capable channels.
+  - `F` - Force usage of audio mode on T.38 capable channels.
+  - `s` - Send progress Manager events (overrides statusevents setting in res\_fax.conf).
+
+### See Also
+
+- [Dialplan Functions FAXOPT](/Certified-Asterisk_20.7_Documentation/API_Documentation/Dialplan_Functions/FAXOPT)
+
+### Generated Version
+
+This documentation was generated from Asterisk branch certified/20.7 using version GIT

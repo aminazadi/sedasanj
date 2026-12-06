@@ -6,6 +6,7 @@
 
 ## 2026-12-06 — AMINAZADI
 
+- Added `docs/pbx-wiki/SEDASANJ-INDEX.md`: an AI-optimized lookup index of the most relevant PBX documentation for SedaSanj (recording, AMI/ARI, PJSIP, CDR/CEL, queues, AGI, FreePBX module dev, Issabel) with exact file paths to minimize token usage; added an "initial check" rule to `AGENTS.md` requiring agents to consult it before working on PBX topics.
 - Fixed FreePBX recording direction by passing the full CDR context to the hook and retaining legacy filename support. Documented and tested the WAV duration fallback. ⚠ lab-required: generated dialplan, trunk, internal and queue recordings.
 - Fixed voicemail sweeps to stop with SS-SVC-1006 when the cutoff cannot be persisted, skip malformed sidecars during initialization, and avoid persisting cutoff or message status in report mode. ⚠ lab-required: read-only state directory, full disk and restart.
 - Normalized CDR session time zone across the recording, party resolution and missed-call lookups and exposed CANCEL disposition in diagnostics. ⚠ lab-required: non-UTC CDR and daylight-saving transitions.
@@ -14,9 +15,11 @@
 - Made Issabel recovery publish complete recording copies atomically, use CDR for ambiguous filenames, and report missing lsof. ⚠ lab-required: separate filesystems and activation boundaries.
 - Filtered both module-managed MixMonitor leg filenames using the same allowlist as the post-recording hook. ⚠ lab-required: FreePBX and Issabel call recording.
 - Fixed Issabel recovery to pair filtered or legacy stereo legs with the original recording by call ID. ⚠ lab-required: Issabel call recording.
+- Packaged FreePBX module 1.5.10 and Issabel module 1.6.2 beta with the recording, CDR, and voicemail fixes.
 
 ## 2026-12-05 — AMINAZADI
 
+- Added `docs/pbx-wiki/`: an AI-ready Markdown knowledge base of official FreePBX/Asterisk/Issabel documentation, with YAML frontmatter schema, curated seed pages (recording pipeline, AMI/ARI, PJSIP, overviews), and fetcher scripts (`fetch_asterisk.py`, `fetch_freepbx.py`, `fetch_issabel.py`, `verify.py`) to complete the full mirror locally.
 - Fixed internal calls (module 1.5.9) being reported as inbound: FreePBX records them on the FROM-EXTEN channel (`from-internal-...` → `in-` filename), so the dialplan now passes `FILTER(iox,${CDR(dcontext)})` as the ninth hook argument and an explicit direction wins over the filename prefix. ⚠ The `CDR(dcontext)` value at `MIXMON_POST` time needs lab confirmation.
 - Fixed call parties still not resolving on a legacy SIP box (module 1.5.9): FreePBX keeps the parties in the CDR's `src`/`dst` columns while the answered row's `dstchannel` is empty, so the channel-only rule found nothing and internal/outbound calls waited forever on `SS-UPL-1004`. `CallPartyEvidence` now falls back to a numeric `src`/`dst` value, and a dialplan label in `dst` is still refused.
 - Fixed internal calls stuck forever in the FreePBX module with `SS-UPL-1004` (module 1.5.8): CDR party resolution rejected endpoint IDs longer than 8 digits (a live box has `9118584020`), `IngestMapper` now falls back to the CDR's own channel numbers (PJSIP, DAHDI or plain digits) when no PJSIP endpoint matches, and the CDR wait retries on the fixed `metadata_retry_seconds` cadence instead of backing off to an hour.

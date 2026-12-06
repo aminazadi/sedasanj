@@ -1,0 +1,45 @@
+---
+title: EXPORT() - [func_export]¶
+source: https://docs.asterisk.org/Asterisk_23_Documentation/API_Documentation/Dialplan_Functions/EXPORT/
+system: asterisk
+component: Asterisk_23_Documentation
+version: '23'
+kind: reference
+tags: []
+last_verified: '2026-12-06'
+---
+
+# EXPORT() - [func\_export]
+
+### Synopsis
+
+Set variables or dialplan functions on any arbitrary channel that exists.
+
+### Since
+
+16.30.0, 18.16.0, 19.8.0, 20.1.0
+
+### Description
+
+Allows setting variables or functions on any existing channel if it exists.
+
+### Syntax
+
+```
+EXPORT(channel,var)
+```
+
+##### Arguments
+
+- `channel` - The complete channel name: 'SIP/12-abcd1234'.
+- `var` - Variable name
+
+### See Also
+
+- [Dialplan Functions IMPORT](/Asterisk_23_Documentation/API_Documentation/Dialplan_Functions/IMPORT)
+- [Dialplan Functions MASTER\_CHANNEL](/Asterisk_23_Documentation/API_Documentation/Dialplan_Functions/MASTER_CHANNEL)
+- [Dialplan Functions SHARED](/Asterisk_23_Documentation/API_Documentation/Dialplan_Functions/SHARED)
+
+### Generated Version
+
+This documentation was generated from Asterisk branch 23 using version GIT

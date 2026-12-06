@@ -1,0 +1,89 @@
+---
+title: FAXStatus - [builtin]¶
+source: https://docs.asterisk.org/Asterisk_20_Documentation/API_Documentation/AMI_Events/FAXStatus/
+system: asterisk
+component: Asterisk_20_Documentation
+version: '20'
+kind: reference
+tags: []
+last_verified: '2026-12-05'
+---
+
+# FAXStatus - [builtin]
+
+### Synopsis
+
+Raised periodically during a fax transmission.
+
+### Since
+
+12.0.0
+
+### Syntax
+
+```
+Event: FAXStatus
+Channel: <value>
+ChannelState: <value>
+ChannelStateDesc: <value>
+CallerIDNum: <value>
+CallerIDName: <value>
+ConnectedLineNum: <value>
+ConnectedLineName: <value>
+Language: <value>
+AccountCode: <value>
+Context: <value>
+Exten: <value>
+Priority: <value>
+Uniqueid: <value>
+Linkedid: <value>
+Operation: <value>
+Status: <value>
+LocalStationID: <value>
+FileName: <value>
+```
+
+##### Arguments
+
+- `Channel`
+- `ChannelState` - A numeric code for the channel's current state, related to ChannelStateDesc
+- `ChannelStateDesc`
+
+  - `Down`
+  - `Rsrvd`
+  - `OffHook`
+  - `Dialing`
+  - `Ring`
+  - `Ringing`
+  - `Up`
+  - `Busy`
+  - `Dialing Offhook`
+  - `Pre-ring`
+  - `Unknown`
+- `CallerIDNum`
+- `CallerIDName`
+- `ConnectedLineNum`
+- `ConnectedLineName`
+- `Language`
+- `AccountCode`
+- `Context`
+- `Exten`
+- `Priority`
+- `Uniqueid`
+- `Linkedid` - Uniqueid of the oldest channel associated with this channel.
+- `Operation`
+
+  - `gateway`
+  - `receive`
+  - `send`
+- `Status` - A text message describing the current status of the fax
+- `LocalStationID` - The value of the **LOCALSTATIONID** channel variable
+- `FileName` - The files being affected by the fax operation
+
+### Class
+
+CALL
+
+### Generated Version
+
+This documentation was generated from Asterisk branch 20 using version GIT

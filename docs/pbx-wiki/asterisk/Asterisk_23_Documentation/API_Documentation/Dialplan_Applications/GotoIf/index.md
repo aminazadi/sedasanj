@@ -1,0 +1,48 @@
+---
+title: GotoIf() - [builtin]¶
+source: https://docs.asterisk.org/Asterisk_23_Documentation/API_Documentation/Dialplan_Applications/GotoIf/
+system: asterisk
+component: Asterisk_23_Documentation
+version: '23'
+kind: reference
+tags: []
+last_verified: '2026-12-06'
+---
+
+# GotoIf() - [builtin]
+
+### Synopsis
+
+Conditional goto.
+
+### Since
+
+13.8.0
+
+### Description
+
+This application will set the current context, extension, and priority in the channel structure based on the evaluation of the given condition. After this application completes, the pbx engine will continue dialplan execution at the specified location in the dialplan. The labels are specified with the same syntax as used within the Goto application. If the label chosen by the condition is omitted, no jump is performed, and the execution passes to the next instruction. If the target location is bogus, and does not exist, the execution engine will try to find and execute the code in the 'i' (invalid) extension in the current context. If that does not exist, it will try to execute the 'h' extension. If neither the 'h' nor 'i' extensions have been defined, the channel is hung up, and the execution of instructions on the channel is terminated. Remember that this command can set the current context, and if the context specified does not exist, then it will not be able to find any 'h' or 'i' extensions there, and the channel and call will both be terminated!.
+
+### Syntax
+
+```
+GotoIf(condition?[labeliftrue:[labeliffalse]])
+```
+
+##### Arguments
+
+- `condition`
+- `destination`
+
+  - `labeliftrue` - Continue at *labeliftrue* if the condition is true. Takes the form similar to Goto() of [[context,]extension,]priority.
+  - `labeliffalse` - Continue at *labeliffalse* if the condition is false. Takes the form similar to Goto() of [[context,]extension,]priority.
+
+### See Also
+
+- [Dialplan Applications Goto](/Asterisk_23_Documentation/API_Documentation/Dialplan_Applications/Goto)
+- [Dialplan Applications GotoIfTime](/Asterisk_23_Documentation/API_Documentation/Dialplan_Applications/GotoIfTime)
+- [Dialplan Applications GosubIf](/Asterisk_23_Documentation/API_Documentation/Dialplan_Applications/GosubIf)
+
+### Generated Version
+
+This documentation was generated from Asterisk branch 23 using version GIT

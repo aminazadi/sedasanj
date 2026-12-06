@@ -1,0 +1,95 @@
+---
+title: 'codec_opus: Codec opus module for Asterisk¶'
+source: https://docs.asterisk.org/Asterisk_20_Documentation/API_Documentation/Module_Configuration/codec_opus/
+system: asterisk
+component: Asterisk_20_Documentation
+version: '20'
+kind: reference
+tags: []
+last_verified: '2026-12-06'
+---
+
+# codec\_opus: Codec opus module for Asterisk
+
+This configuration documentation is for functionality provided by codec\_opus.
+
+## Configuration File: codecs.conf
+
+### [opus]: Codec opus module for Asterisk options
+
+#### Configuration Option Reference
+
+| Option Name | Type | Default Value | Regular Expression | Description | Since |
+| --- | --- | --- | --- | --- | --- |
+| [application](#application) | Custom | voip | false | Encoder's application type. |  |
+| [bitrate](#bitrate) | Custom | auto | false | Encoder's bit rate. |  |
+| [cbr](#cbr) | Boolean | no | false | Encoder's constant bit rate value. |  |
+| [complexity](#complexity) | Integer | 10 | false | Encoder's computational complexity. |  |
+| [dtx](#dtx) | Boolean | no | false | Encoder's discontinuous transmission value. |  |
+| [fec](#fec) | Boolean | yes | false | Encoder's forward error correction value. |  |
+| [max\_bandwidth](#max_bandwidth) | Custom | full | false | Encoder's maximum bandwidth allowed. |  |
+| [max\_playback\_rate](#max_playback_rate) | Custom | 48000 | false | Encoder's maximum playback rate. |  |
+| [packet\_loss](#packet_loss) | Integer | 0 | false | Encoder's packet loss percentage. |  |
+| [signal](#signal) | Custom | auto | false | Encoder's signal type. |  |
+| type | None |  | false | Must be of type 'opus'. |  |
+
+#### Configuration Option Descriptions
+
+##### application
+
+- `voip`
+- `audio`
+- `low_delay`
+
+##### bitrate
+
+Can be any number between 500 and 512000 as well as one of the following opus values:
+
+- `auto`
+- `max`
+
+##### cbr
+
+True/False value where 0/false/no represents a variable bit rate and 1/true/yes is constant bit rate.
+
+##### complexity
+
+Can be any number between 0 and 10, inclusive. Note, 10 equals the highest complexity.
+
+##### dtx
+
+True/False value where 0/false/no represents disabled and 1/true/yes is enabled.
+
+##### fec
+
+True/False value where 0/false/no represents disabled and 1/true/yes is enabled.
+
+##### max\_bandwidth
+
+Sets an upper bandwidth bound on the encoder. Can be any of the following:
+
+- `narrow`
+- `medium`
+- `wide`
+- `super_wide`
+- `full`
+
+##### max\_playback\_rate
+
+Any value between 8000 and 48000, inclusive. Although typically it should match one of the usual Opus bandwidths.
+
+##### packet\_loss
+
+Can be any number between 0 and 100 (inclusive). Higher values result in a loss resistant behavior, however this has a cost on the quality (dependent upon a given bitrate).
+
+##### signal
+
+Aids in mode selection on the encoder:
+
+- `auto`
+- `voice`
+- `music`
+
+### Generated Version
+
+This documentation was generated from Asterisk branch 20 using version GIT

@@ -1,0 +1,88 @@
+---
+title: FRAME_DROP()¶
+source: https://docs.asterisk.org/Certified-Asterisk_22.8_Documentation/API_Documentation/Dialplan_Functions/FRAME_DROP/
+system: asterisk
+component: Certified-Asterisk_22.8_Documentation
+version: all
+kind: reference
+tags: []
+last_verified: '2026-12-06'
+---
+
+# FRAME\_DROP()
+
+### Synopsis
+
+Drops specific frame types in the TX or RX direction on a channel.
+
+### Since
+
+16.21.0, 18.7.0
+
+### Description
+
+Examples:
+
+Example: Drop only DTMF frames towards this channel
+
+```
+exten => 1,1,Set(FRAME_DROP(TX)=DTMF_BEGIN,DTMF_END)
+```
+
+Example: Drop only Answer control frames towards this channel
+
+```
+exten => 1,1,Set(FRAME_DROP(TX)=ANSWER)
+```
+
+Example: Drop only DTMF frames received on this channel
+
+```
+exten => 1,1,Set(FRAME_DROP(RX)=DTMF_BEGIN,DTMF_END)
+```
+
+### Syntax
+
+```
+FRAME_DROP(direction)
+```
+
+##### Arguments
+
+- `direction` - List of frame types to be dropped for the specified direction. Direction can be 'TX' or 'RX'. The 'TX' direction will prevent Asterisk from sending frames to a channel, and the 'RX' direction will prevent Asterisk from receiving frames from a channel.  
+   Subsequent calls to this function will replace previous settings, allowing certain frames to be dropped only temporarily, for instance.  
+   Below are the different types of frames that can be dropped. Other actions may need to be taken in conjunction with use of this function: for instance, if you drop ANSWER control frames, you should explicitly use 'Progress()' for your call or undesired behavior may occur.
+
+  - `DTMF_BEGIN`
+  - `DTMF_END`
+  - `VOICE`
+  - `VIDEO`
+  - `CONTROL`
+  - `NULL`
+  - `IAX`
+  - `TEXT`
+  - `TEXT_DATA`
+  - `IMAGE`
+  - `HTML`
+  - `CNG`
+  - `MODEM` The following CONTROL frames can also be dropped:
+  - `RING`
+  - `RINGING`
+  - `ANSWER`
+  - `BUSY`
+  - `TAKEOFFHOOK`
+  - `OFFHOOK`
+  - `CONGESTION`
+  - `FLASH`
+  - `WINK`
+  - `PROGRESS`
+  - `PROCEEDING`
+  - `HOLD`
+  - `UNHOLD`
+  - `VIDUPDATE`
+  - `CONNECTED_LINE`
+  - `REDIRECTING`
+
+### Generated Version
+
+This documentation was generated from Asterisk branch certified/22.8 using version GIT

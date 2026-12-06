@@ -1,0 +1,14 @@
+---
+title: Overview
+source: https://docs.asterisk.org/Configuration/Dialplan/Subroutines/
+system: asterisk
+component: Configuration
+version: all
+kind: reference
+tags: []
+last_verified: '2026-12-06'
+---
+
+# Overview
+
+Subroutines in Asterisk are defined similarly to standard dialplan [contexts](/Configuration/Dialplan/Contexts-Extensions-and-Priorities) and are referred to as [Macro](/Configuration/Dialplan/Subroutines/Macros)s and [Gosubs](/Configuration/Dialplan/Subroutines/Gosub). They are invoked via the Macro and Gosub applications, but may also be invoked in the context of [Pre-Dial Handlers](/Configuration/Dialplan/Subroutines/Pre-Dial-Handlers), [Pre-Bridge Handlers](/Configuration/Dialplan/Subroutines/Pre-Bridge-Handlers) and [Hangup Handlers](/Configuration/Dialplan/Subroutines/Hangup-Handlers) via the use of flags and arguments within other applications.
