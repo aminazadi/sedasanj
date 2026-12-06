@@ -41,8 +41,8 @@ function SharedReportDocument({ shareToken }: { shareToken: string }) {
   }
 
   const period = detail && reportPeriod(detail);
-  return <main className="shared-report mx-auto flex max-w-6xl flex-col gap-4 px-4 py-6 text-ink sm:px-6" dir="rtl" lang="fa">
-    <a href="/" className="inline-flex self-start" aria-label="صداسنج"><BrandLogo className="w-28" /></a>
+  return <main className="shared-report mx-auto flex max-w-6xl flex-col gap-4 px-3 py-4 text-ink sm:px-6 sm:py-6" dir="rtl" lang="fa">
+    <a href="/" className="inline-flex min-h-11 items-center self-start" aria-label="صداسنج"><BrandLogo className="w-28" /></a>
     <ErrorBox message={report.error} />
     {detail && period ? <>
       <ReportHeader report={detail} period={period}

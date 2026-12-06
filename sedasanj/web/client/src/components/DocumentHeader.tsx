@@ -13,12 +13,12 @@ export default function DocumentHeader({ title, metadata, status, actions, child
       <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
         <div className="min-w-0">
           <div className="mb-3 flex items-center gap-3">
-            <span className="flex h-12 w-12 shrink-0 items-center justify-center bg-[var(--color-canvas)] text-[var(--color-primary)]" aria-hidden="true">
+            <span className="document-header-icon flex h-12 w-12 shrink-0 items-center justify-center bg-[var(--color-canvas)] text-[var(--color-primary)]" aria-hidden="true">
               <svg className="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M5 3h10l4 4v14H5V3Z M14 3v5h5M8 12h8M8 16h8" /></svg>
             </span>
-            <h1 className="break-words text-xl font-semibold sm:text-2xl">{title}</h1>
+            <h1 className="min-w-0 break-words text-xl font-semibold sm:text-2xl">{title}</h1>
           </div>
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">{status}{metadata}</div>
+          <div className="document-header-meta flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">{status}{metadata}</div>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>
       </div>
