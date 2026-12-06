@@ -39,7 +39,6 @@ function Party({ number, name }: { number: string | null; name?: string | null }
 
 function PlaylistDetails({ call, detail }: { call: CallSummary; detail?: CallDetail }) {
   const summary = detail?.insights?.summary || call.summary;
-  const transcript = detail?.corrected_transcript || detail?.transcript;
   const insights = detail?.insights;
   const answeredId = detail?.call_type === "answered" ? detail.id : undefined;
   const score = useResource<OperatorScore | null>(
@@ -111,14 +110,6 @@ function PlaylistDetails({ call, detail }: { call: CallSummary; detail?: CallDet
             </ul>
           </section>
         ) : null}
-        {detail && (
-          <section className="border-t border-[color:var(--line)] pt-4">
-            <h3 className="mb-2 font-medium text-ink">متن پیاده‌شده</h3>
-            {transcript
-              ? <p className="whitespace-pre-wrap break-words text-sm leading-8" dir="auto">{transcript}</p>
-              : <p className="text-sm text-[var(--color-neutral)]">متنی برای این مورد در دسترس نیست.</p>}
-          </section>
-        )}
       </div>
     </>
   );

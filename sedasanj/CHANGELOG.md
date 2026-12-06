@@ -1,5 +1,7 @@
 ## 2026-12-06 — AMINAZADI
 
+- Removed the transcript section from playlist details.
+
 - Replaced the credit balance gradient with a flat plum-toned surface that adapts to light and dark themes.
 
 - Moved Messenger Bots into Account Settings, preserved existing links, and made its setup tabs reloadable.
