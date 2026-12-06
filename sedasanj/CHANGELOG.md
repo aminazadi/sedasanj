@@ -1,5 +1,7 @@
 ## 2026-12-07 — AMINAZADI
 
+- Fixed playlist status borders being overridden by row separators.
+
 - Refined playlist row layout and marked call status with a colored right border.
 
 - Added a tooltip to the playlist automatic next playback switch.
