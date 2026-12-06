@@ -6,6 +6,7 @@ from uuid import uuid4
 
 import pytest
 from starlette.requests import Request
+from starlette.responses import Response
 
 from app.errors import ApiError
 from app.routers import calls
@@ -75,3 +76,37 @@ async def test_call_audio_content_rejects_missing_or_deleted_file(monkeypatch, d
             call_id, request(), SimpleNamespace(tenant_id=tenant_id), session
         )
     assert exc_info.value.code == "not_found"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("file_exists", [False, True])
+async def test_call_audio_session_requires_the_recording_in_storage(monkeypatch, file_exists):
+    call_id, tenant_id = uuid4(), uuid4()
+    audio = SimpleNamespace(object_key="tenant/call.wav")
+    storage = MemoryStorage()
+    if file_exists:
+        await storage.put(audio.object_key, b"RIFFsample")
+    monkeypatch.setattr(calls, "_available_audio", AsyncMock(return_value=audio))
+    monkeypatch.setattr(calls, "get_storage", lambda: storage)
+    session_request = Request(
+        {
+            "type": "http",
+            "method": "POST",
+            "scheme": "https",
+            "path": "/",
+            "headers": [(b"authorization", b"Bearer test-token")],
+        }
+    )
+    response = Response()
+    principal = SimpleNamespace(tenant_id=tenant_id)
+
+    if file_exists:
+        await calls.create_call_audio_session(call_id, session_request, response, principal, None)
+        assert f"Path=/v1/calls/{call_id}/audio/content" in response.headers["set-cookie"]
+    else:
+        with pytest.raises(ApiError) as exc_info:
+            await calls.create_call_audio_session(
+                call_id, session_request, response, principal, None
+            )
+        assert exc_info.value.code == "not_found"
+        assert "set-cookie" not in response.headers

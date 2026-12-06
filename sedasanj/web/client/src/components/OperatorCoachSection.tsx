@@ -5,11 +5,13 @@ import { Skeleton, SkeletonRegion } from "@cbi/web-shared/components/Skeleton";
 import { fmt, request } from "../api";
 import { isOrgAdmin, useAuth } from "../auth";
 import MarkdownMessage from "./MarkdownMessage";
+import { SectionTitle } from "./CallAnalysis";
 import { CallStateArt, type CallStateKind } from "./CallStateArt";
 import { ErrorBox } from "./Widgets";
 import type { CoachDimension, CoachIssue, CoachPattern, CoachSeverity, OperatorCoach } from "../types";
 
 const POLL_MS = 3000;
+const COACH_LOADING_LABEL = "در حال بارگذاری مربی";
 
 const SEVERITY_LABELS: Record<CoachSeverity, string> = { high: "اثر زیاد", medium: "اثر متوسط", low: "اثر کم" };
 const SEVERITY_BAR: Record<CoachSeverity, string> = { high: "bg-rose-600", medium: "bg-amber-500", low: "bg-slate-400" };
@@ -342,6 +344,49 @@ function CoachBody({ coach }: { coach: OperatorCoach }) {
   );
 }
 
+function coachTitle(internal: boolean) {
+  return internal ? "مربی همکاری با همکار" : "مربی ارتباط با مشتری";
+}
+
+function coachDescription(internal: boolean) {
+  return internal
+    ? "پیشنهادهای دقیق و مبتنی بر مکالمه برای بهتر شدن همکاری و ارتباط با همکار"
+    : "پیشنهادهای دقیق و مبتنی بر مکالمه برای بهتر شدن ارتباط اپراتور با مشتری";
+}
+
+function CoachReportSkeleton() {
+  return (
+    <div className="space-y-4" aria-hidden="true">
+      <div className="grid items-center gap-4 border border-[color:var(--line)] p-4 sm:p-5 md:grid-cols-[auto_1fr_minmax(15rem,22rem)]">
+        <Skeleton className="h-32 w-32" />
+        <div className="space-y-3">
+          <Skeleton className="h-5 w-4/5" />
+          <Skeleton className="h-4 w-2/3" />
+        </div>
+        <Skeleton className="hidden h-36 w-full md:block" />
+      </div>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {Array.from({ length: 4 }, (_, index) => (
+          <div key={index} className="grid justify-items-center gap-2 border border-[color:var(--line)] px-3 py-3">
+            <Skeleton className="h-8 w-8" />
+            <Skeleton className="h-4 w-20 max-w-full" />
+          </div>
+        ))}
+      </div>
+      <Skeleton className="ms-auto h-10 w-40 max-w-full" />
+    </div>
+  );
+}
+
+export function OperatorCoachSkeleton({ internal = false }: { internal?: boolean }) {
+  return (
+    <section className="card overflow-visible" aria-hidden="true">
+      <SectionTitle title={coachTitle(internal)} description={coachDescription(internal)} />
+      <CoachReportSkeleton />
+    </section>
+  );
+}
+
 export default function OperatorCoachSection({ callId, canRegenerate, internal = false }: { callId: string; canRegenerate: boolean; internal?: boolean }) {
   const { session } = useAuth();
   const resource = useResource<OperatorCoach | null>(
@@ -376,30 +421,19 @@ export default function OperatorCoachSection({ callId, canRegenerate, internal =
   const showOperator = isOrgAdmin(session?.role) && coach?.operator_label && coach.operator_label !== "—";
   const description = showOperator
     ? `${internal ? "پیشنهادهای دقیق برای بهتر شدن همکاری با همکار" : "پیشنهادهای دقیق برای بهتر شدن ارتباط با مشتری"} — ${coach?.operator_label}`
-    : internal
-      ? "پیشنهادهای دقیق و مبتنی بر مکالمه برای بهتر شدن همکاری و ارتباط با همکار"
-      : "پیشنهادهای دقیق و مبتنی بر مکالمه برای بهتر شدن ارتباط اپراتور با مشتری";
+    : coachDescription(internal);
 
   return (
     <section className="card overflow-visible" aria-live="polite">
-      <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="font-bold text-slate-800">{internal ? "مربی همکاری با همکار" : "مربی ارتباط با مشتری"}</h2>
-          <p className="mt-1 text-xs text-slate-400">{description}</p>
-        </div>
-        {canRegenerate && coach && !pending ? (
+      <SectionTitle title={coachTitle(internal)} description={description} action={canRegenerate && coach && !pending ? (
           <button type="button" className="btn-ghost inline-flex h-9 items-center px-3 py-0 text-xs" disabled={requesting} onClick={regenerate}>
             {requesting ? "در حال ارسال…" : "تحلیل دوباره"}
           </button>
-        ) : null}
-      </div>
+      ) : null} />
       <ErrorBox message={actionError ?? resource.error} />
       {resource.status === "initial" ? (
-        <SkeletonRegion label="در حال بارگذاری مربی">
-          <div className="space-y-3">
-            <Skeleton className="h-24 w-full" />
-            <Skeleton className="h-16 w-full" />
-          </div>
+        <SkeletonRegion label={COACH_LOADING_LABEL}>
+          <CoachReportSkeleton />
         </SkeletonRegion>
       ) : coach === null ? (
         <CoachState kind="empty" message="هنوز تحلیل مربی برای این تماس انجام نشده است. پس از پایان تحلیل تماس، خودکار انجام می‌شود.">

@@ -98,7 +98,7 @@ from app.services.platform import (
     resolve_provider_settings,
 )
 from app.services.progress import resolve as resolve_progress
-from app.services.storage import get_storage
+from app.services.storage import Storage, get_storage
 from app.services.transcript_corrections import create_revision
 
 router = APIRouter(prefix="/v1", tags=["calls"])
@@ -1380,6 +1380,19 @@ async def get_call_audio(
     return RedirectResponse(url=url, status_code=status.HTTP_302_FOUND)
 
 
+async def _require_audio_file(storage: Storage, audio: AudioObject) -> None:
+    try:
+        exists = await storage.exists(audio.object_key)
+    except KeyError as exc:
+        raise ApiError("not_found", "audio file is missing") from exc
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") not in ("NoSuchKey", "404", "NotFound"):
+            raise
+        raise ApiError("not_found", "audio file is missing") from exc
+    if not exists:
+        raise ApiError("not_found", "audio file is missing")
+
+
 @router.get("/calls/{call_id}/audio/content")
 async def get_call_audio_content(
     call_id: UUID, request: Request, principal: OperatorDep, session: TenantSession
@@ -1387,16 +1400,8 @@ async def get_call_audio_content(
     """Serve audio through the authenticated API without cross-origin redirects."""
     assert principal.tenant_id is not None
     audio = await _available_audio(session, call_id, principal.tenant_id, principal)
-    try:
-        storage = get_storage()
-        if not await storage.exists(audio.object_key):
-            raise KeyError(audio.object_key)
-    except KeyError as exc:
-        raise ApiError("not_found", "audio file is missing") from exc
-    except ClientError as exc:
-        if exc.response.get("Error", {}).get("Code") not in ("NoSuchKey", "404", "NotFound"):
-            raise
-        raise ApiError("not_found", "audio file is missing") from exc
+    storage = get_storage()
+    await _require_audio_file(storage, audio)
     from app.routers.help import parse_byte_range
 
     length = int(audio.bytes)
@@ -1425,7 +1430,8 @@ async def create_call_audio_session(
     session: TenantSession,
 ) -> None:
     assert principal.tenant_id is not None
-    await _available_audio(session, call_id, principal.tenant_id, principal)
+    audio = await _available_audio(session, call_id, principal.tenant_id, principal)
+    await _require_audio_file(get_storage(), audio)
     authorization = request.headers.get("authorization", "")
     response.set_cookie(
         "call_audio_access",

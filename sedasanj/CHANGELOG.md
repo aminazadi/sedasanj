@@ -1,5 +1,11 @@
 ## 2026-12-07 — AMINAZADI
 
+- Added matching loading skeletons for playlist rows, call details, coaching, and the compact audio player.
+
+- Kept playlist scrolling inside its panels and added the shared loading indicator to pagination.
+
+- Saved the playlist autoplay-next setting across reloads and identified recordings removed from SedaSanj storage.
+
 - Changed the compact call audio player's options icon to use vertical dots.
 
 - Fixed call ingest so valid audio can replace an earlier missed-call status on the same record and concurrent retries wait for storage to finish.

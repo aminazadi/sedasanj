@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from "react";
+import { Skeleton, SkeletonRegion } from "@cbi/web-shared/components/Skeleton";
 import { fmt } from "../api";
 import ProcessingIndicator from "./ProcessingIndicator";
 
@@ -57,6 +58,42 @@ type AudioWaveformPlayerProps = {
 };
 
 const controlClassName = "flex h-11 w-11 shrink-0 items-center justify-center border border-[color:var(--line)] bg-[var(--color-canvas)] text-ink transition hover:border-[var(--color-primary)] hover:bg-[var(--color-accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]";
+const compactPlayerClass = "grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-x-1 bg-canvas";
+
+function CompactWaveformSkeleton() {
+  return (
+    <div className="col-start-2 row-start-1 flex h-9 min-w-0 items-center gap-px px-2" dir="ltr" aria-hidden="true">
+      {EMPTY_WAVEFORM.filter((_, index) => index % 2 === 0).map((peak, index) => (
+        <Skeleton key={index} className="min-w-0 flex-1" style={{ height: Math.round(peak * 26) }} />
+      ))}
+    </div>
+  );
+}
+
+function CompactMenuSkeleton() {
+  return (
+    <div className="col-start-4 row-start-1 grid h-9 w-9 place-items-center" aria-hidden="true">
+      <Skeleton className="h-2 w-4" />
+    </div>
+  );
+}
+
+export function CompactAudioPlayerSkeleton({ preparing = false }: { preparing?: boolean }) {
+  return (
+    <SkeletonRegion label="در حال آماده‌سازی صدا">
+      <div className={compactPlayerClass} dir="rtl" aria-hidden="true">
+        {preparing ? (
+          <div className="audio-play-loading col-start-1 row-start-1 grid h-9 w-9 place-items-center bg-[var(--color-primary)]">
+            <ProcessingIndicator label="در حال آماده‌سازی صدا" />
+          </div>
+        ) : <Skeleton className="col-start-1 row-start-1 h-9 w-9" />}
+        <CompactWaveformSkeleton />
+        <Skeleton className="col-start-3 row-start-1 h-3 w-16" />
+        <CompactMenuSkeleton />
+      </div>
+    </SkeletonRegion>
+  );
+}
 
 export default function AudioWaveformPlayer({ audioRef, downloadName, src, onError, onWaveformReady, streaming = false, compact = false, title = "فایل صوتی تماس", onTimeChange, onPlayingChange, onEnded, onAutoplayBlocked }: AudioWaveformPlayerProps) {
   const [duration, setDuration] = useState(0);
@@ -70,6 +107,7 @@ export default function AudioWaveformPlayer({ audioRef, downloadName, src, onErr
   const progress = duration > 0 ? Math.min(1, currentTime / duration) : 0;
   const activeBars = Math.round(progress * BAR_COUNT);
   const playerLoading = mediaLoading || (waveLoading && !playing);
+  const compactLoading = compact && playerLoading;
   const secondaryControlClass = compact
     ? "flex h-9 w-9 shrink-0 items-center justify-center text-[var(--color-neutral)] hover:text-[var(--color-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-primary)]"
     : controlClassName;
@@ -205,7 +243,7 @@ export default function AudioWaveformPlayer({ audioRef, downloadName, src, onErr
   );
 
   return (
-    <div className={compact ? "grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-x-1 bg-canvas" : "border border-[color:var(--line)] bg-canvas/70 px-4 py-3 shadow-sm sm:px-5"} dir="rtl">
+    <div className={compact ? compactPlayerClass : "border border-[color:var(--line)] bg-canvas/70 px-4 py-3 shadow-sm sm:px-5"} dir="rtl">
       <audio
         ref={audioRef}
         src={src}
@@ -223,7 +261,11 @@ export default function AudioWaveformPlayer({ audioRef, downloadName, src, onErr
           onTimeChange?.(seconds);
         }}
         onPlay={() => { setPlaying(true); onPlayingChange?.(true); }}
-        onPause={() => { setPlaying(false); onPlayingChange?.(false); }}
+        onPause={() => {
+          setPlaying(false);
+          if (compact && duration > 0) setMediaLoading(false);
+          onPlayingChange?.(false);
+        }}
         onEnded={() => {
           setPlaying(false);
           onPlayingChange?.(false);
@@ -236,12 +278,12 @@ export default function AudioWaveformPlayer({ audioRef, downloadName, src, onErr
           <p className="text-sm font-extrabold text-ink">{title}</p>
           <p className="mt-0.5 text-[11px] text-[var(--color-neutral)]">برای جابه‌جایی روی موج کلیک کنید</p>
         </div>}
-        <span className="shrink-0 text-xs font-medium tabular-nums text-[var(--color-neutral)]">
+        {compactLoading ? <Skeleton className="h-3 w-16" /> : <span className="shrink-0 text-xs font-medium tabular-nums text-[var(--color-neutral)]">
           {formatTime(currentTime)} / {formatTime(duration)}
-        </span>
+        </span>}
       </div>
 
-      <button
+      {compactLoading ? <CompactWaveformSkeleton /> : <button
         type="button"
         className={`group relative flex ${compact ? "col-start-2 row-start-1 h-9 min-w-0 gap-px" : "h-16 gap-[3px] border-y border-[color:var(--line)] bg-[rgb(var(--color-canvas-rgb)/0.6)]"} w-full items-center overflow-hidden px-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]`}
         onClick={seek}
@@ -271,7 +313,7 @@ export default function AudioWaveformPlayer({ audioRef, downloadName, src, onErr
           style={{ left: `calc(${progress * 100}% - 1px)` }}
           aria-hidden="true"
         />
-      </button>
+      </button>}
       <div className={`${compact ? "contents" : "mt-2 flex flex-wrap items-center justify-between gap-2"}`} dir="rtl">
         <div className={compact ? "col-start-1 row-start-1" : "flex items-center gap-2"}>
           <button
@@ -279,7 +321,7 @@ export default function AudioWaveformPlayer({ audioRef, downloadName, src, onErr
             className={`audio-play-loading flex ${compact ? "h-9 w-9" : "h-11 w-11"} shrink-0 items-center justify-center border border-[var(--color-primary)] bg-[var(--color-primary)] text-white transition hover:bg-[#3f5f3d] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]`}
             onClick={togglePlayback}
             aria-busy={playerLoading}
-            aria-label={playerLoading ? "در حال آماده‌سازی صدا" : playing ? "توقف پخش" : "پخش فایل صوتی"}
+            aria-label={compactLoading && playing ? "توقف پخش" : playerLoading ? "در حال آماده‌سازی صدا" : playing ? "توقف پخش" : "پخش فایل صوتی"}
           >
             {playerLoading ? <ProcessingIndicator label="در حال آماده‌سازی صدا" /> : playing ? (
               <svg className="h-5 w-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h4v14H6zM14 5h4v14h-4z" /></svg>
@@ -290,7 +332,7 @@ export default function AudioWaveformPlayer({ audioRef, downloadName, src, onErr
           {!compact && <span className="text-xs font-medium text-[var(--color-neutral)]">{playing ? "در حال پخش" : "آماده پخش"}</span>}
         </div>
 
-        {compact ? (
+        {compactLoading ? <CompactMenuSkeleton /> : compact ? (
           <details className="relative col-start-4 row-start-1">
             <summary className="flex h-9 w-9 cursor-pointer list-none items-center justify-center text-[var(--color-neutral)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-primary)]" aria-label="گزینه‌های پخش" title="گزینه‌های پخش">
               <svg viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.7" /><circle cx="12" cy="12" r="1.7" /><circle cx="12" cy="19" r="1.7" /></svg>

@@ -256,6 +256,7 @@ const CallsTableSection = memo(function CallsTableSection({
             loading={calls.loading || (!calls.error && calls.data?.scope !== listScope)}
             selectedId={callId}
             onSelect={onSelectCall}
+            voicemailOnly={applied.status === "voicemail"}
           />
         ) : calls.loading ? (
           <SkeletonTable columns={columns} rows={calls.data ? Math.min(items.length || EMPTY_PREVIOUS_ROWS, PAGE_SIZE) : FIRST_LOAD_ROWS} />

@@ -5,6 +5,7 @@ import barChartIcon from "@iconify-icons/lucide/chart-no-axes-column";
 import bullseyeIcon from "@iconify-icons/lucide/target";
 import repeatButtonIcon from "@iconify-icons/lucide/refresh-cw";
 import starIcon from "@iconify-icons/lucide/star";
+import { Skeleton, SkeletonRegion } from "@cbi/web-shared/components/Skeleton";
 import { fmt, INTENT_LABELS } from "../api";
 import type { CallDetail, OperatorScore, Utterance } from "../types";
 
@@ -73,9 +74,9 @@ export function MetricCard({
   hint,
   icon,
 }: {
-  label: string;
-  value: string;
-  hint: string;
+  label: ReactNode;
+  value: ReactNode;
+  hint: ReactNode;
   icon: ReactNode;
 }) {
   return (
@@ -88,6 +89,24 @@ export function MetricCard({
       </div>
       <div className="relative z-10 text-2xl font-extrabold tracking-tight text-slate-900">{value}</div>
       <p className="relative z-10 mt-1 text-[11px] leading-5 text-slate-500">{hint}</p>
+    </div>
+  );
+}
+
+const voicemailMetricsClass = "grid gap-3 sm:grid-cols-2";
+
+export function CallMetricsSkeleton({ voicemail, className }: { voicemail: boolean; className: string }) {
+  return (
+    <div className={voicemail ? voicemailMetricsClass : className} aria-hidden="true">
+      {Array.from({ length: voicemail ? 2 : 5 }, (_, index) => (
+        <MetricCard
+          key={index}
+          label={<Skeleton className="mt-1 h-3 w-20 max-w-full" />}
+          icon={<Skeleton className="h-9 w-9" />}
+          value={<Skeleton className="h-8 w-12" />}
+          hint={<Skeleton className="h-5 w-28 max-w-full" />}
+        />
+      ))}
     </div>
   );
 }
@@ -113,7 +132,7 @@ export function SectionTitle({
 }
 
 export function CallMetrics({
-  call, conversationTurns, callerDuration, agentDuration, operatorScore,
+  call, conversationTurns, callerDuration, agentDuration, operatorScore, operatorScoreLoading = false,
   className = "grid gap-3 sm:grid-cols-2 xl:grid-cols-5", sentimentLabel = "امتیاز احساس", sentimentEmoji,
 }: {
   call: CallDetail;
@@ -121,6 +140,7 @@ export function CallMetrics({
   callerDuration?: number;
   agentDuration?: number;
   operatorScore: OperatorScore | null;
+  operatorScoreLoading?: boolean;
   className?: string;
   sentimentLabel?: string;
   sentimentEmoji?: string;
@@ -157,8 +177,17 @@ export function CallMetrics({
           hint={insights?.intent ? (INTENT_LABELS[insights.intent] ?? insights.intent) : "قصد تماس نامشخص"}
           icon={sentimentEmoji ? <span className="text-3xl leading-none">{sentimentEmoji}</span> : <Icon icon={bullseyeIcon} className="h-9 w-9 text-[var(--color-primary)]" />}
         />
-        <MetricCard label="امتیاز عملکرد" value={operatorScore?.total_score == null ? "—" : fmt.decimal(operatorScore.total_score)} hint={operatorScore?.status === "succeeded" ? operatorScore.operator_label : "در حال ارزیابی"} icon={<Icon icon={starIcon} className="h-9 w-9 text-[var(--color-primary)]" />} />
-      </section> : isVoicemail ? <section className="grid gap-3 sm:grid-cols-2">
+        <MetricCard
+          label="امتیاز عملکرد"
+          value={operatorScoreLoading ? (
+            <SkeletonRegion label="در حال بارگذاری امتیاز عملکرد">
+              <Skeleton className="h-8 w-12" />
+            </SkeletonRegion>
+          ) : operatorScore?.total_score == null ? "—" : fmt.decimal(operatorScore.total_score)}
+          hint={operatorScoreLoading ? <Skeleton className="h-5 w-20" /> : operatorScore?.status === "succeeded" ? operatorScore.operator_label : "در حال ارزیابی"}
+          icon={<Icon icon={starIcon} className="h-9 w-9 text-[var(--color-primary)]" />}
+        />
+      </section> : isVoicemail ? <section className={voicemailMetricsClass}>
         <MetricCard label="مدت پیام" value={fmt.duration(call.duration_ms)} hint="مدت فایل پیام‌گیر صوتی" icon={<Icon icon={alarmClockIcon} className="h-9 w-9 text-[var(--color-primary)]" />} />
         <MetricCard label="بخش‌های پیاده‌سازی‌شده" value={fmt.int(conversationTurns.length)} hint="تعداد بخش‌های متن پیام" icon={<Icon icon={barChartIcon} className="h-9 w-9 text-[var(--color-primary)]" />} />
       </section> : null;
