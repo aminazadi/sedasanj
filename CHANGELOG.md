@@ -13,6 +13,7 @@
 - Limited the FreePBX dialplan hook to supported framework majors and kept both recording targets intact when a tag drifts. ⚠ lab-required: FreePBX 15/16/17 reload.
 - Made Issabel recovery publish complete recording copies atomically, use CDR for ambiguous filenames, and report missing lsof. ⚠ lab-required: separate filesystems and activation boundaries.
 - Filtered both module-managed MixMonitor leg filenames using the same allowlist as the post-recording hook. ⚠ lab-required: FreePBX and Issabel call recording.
+- Fixed Issabel recovery to pair filtered or legacy stereo legs with the original recording by call ID. ⚠ lab-required: Issabel call recording.
 
 ## 2026-12-05 — AMINAZADI
 

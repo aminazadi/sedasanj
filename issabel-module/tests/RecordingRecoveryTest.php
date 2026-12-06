@@ -23,6 +23,31 @@ $copy->setAccessible(true);
 $directory = sys_get_temp_dir() . '/sj-recovery-' . bin2hex(random_bytes(8));
 mkdir($directory);
 try {
+    $sourceName = new ReflectionMethod(IssabelRecording::class, 'sourceName');
+    $sourceName->setAccessible(true);
+    $sources = new ReflectionMethod(IssabelRecording::class, 'recordingSources');
+    $sources->setAccessible(true);
+    $raw = 'in-name@host-123.4';
+    $filtered = 'in-namehost-123.4';
+    $recordings = [
+        '' => $directory . '/' . $raw . '.wav',
+        'recv_' => $directory . '/recv_' . $filtered . '.wav',
+        'trans_' => $directory . '/trans_' . $raw . '.wav',
+    ];
+    try {
+        foreach ($recordings as $recording) {
+            file_put_contents($recording, 'fixture');
+        }
+        if ($sourceName->invoke(null, $directory, $filtered, '123.4') !== $raw
+            || $sources->invoke(null, $directory, $raw) !== $recordings) {
+            throw new RuntimeException('The original mix and filtered or legacy legs must be matched together');
+        }
+    } finally {
+        foreach ($recordings as $recording) {
+            unlink($recording);
+        }
+    }
+
     $source = $directory . '/original.wav';
     $destination = $directory . '/staged.wav';
     file_put_contents($source, 'fixture');

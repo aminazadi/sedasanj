@@ -1,5 +1,6 @@
 ## Unreleased — AMINAZADI
 
+- Matched filtered recording legs to the original MixMonitor file.
 - Filtered filenames in both MixMonitor audio leg options.
 - Fixed repeated dialplan application and reported the location of a conflicting MixMonitor entry.
 

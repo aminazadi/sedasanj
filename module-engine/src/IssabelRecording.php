@@ -12,38 +12,31 @@ class IssabelRecording
             || !preg_match('/^[0-9A-Za-z*#+_.-]+$/', $name) || strpos($name, '..') !== false) {
             throw new \RuntimeException('SS-HOOK-1002');
         }
-        if (!is_file($directory . '/' . $name . '.wav')) {
-            $uniqueId = (string) ($args[3] ?? '');
-            $matches = [];
-            if (preg_match('/^[0-9]+\.[0-9]+$/D', $uniqueId)) {
-                foreach (glob($directory . '/*-' . $uniqueId . '.wav') ?: [] as $candidate) {
-                    $stem = basename($candidate, '.wav');
-                    if (!is_link($candidate) && str_replace('-', '', $stem) === str_replace('-', '', $name)) {
-                        $matches[] = $stem;
-                    }
-                }
-            }
-            if (count($matches) !== 1) { throw new \RuntimeException('SS-HOOK-1011'); }
-            $name = $matches[0]; $args[2] = $name;
+        $sourceName = self::sourceName($directory, $name, (string) ($args[3] ?? ''));
+        if ($sourceName === null) {
+            throw new \RuntimeException('SS-HOOK-1011');
         }
+        // Keep the real basename for legacy recordings when it is safe for the uploader.
+        if (preg_match('/^[0-9A-Za-z*#+_.-]+$/D', $sourceName) && strpos($sourceName, '..') === false) {
+            $name = $sourceName;
+        }
+        $args[2] = $name;
+        $sources = self::recordingSources($directory, $sourceName);
         // Do not copy a recording still opened by another MixMonitor leg after a transfer.
-        exec('lsof -t -- ' . escapeshellarg($directory . '/' . $name . '.wav') . ' 2>/dev/null', $open, $status);
+        exec('lsof -t -- ' . escapeshellarg($sources['']) . ' 2>/dev/null', $open, $status);
         if ($status === 0) { return 1; }
         if ($status === 127) {
             throw new \RuntimeException('SS-DEP-1002: Install lsof on the Issabel host and retry.');
         }
         if ($status !== 1) { throw new \RuntimeException('SS-HOOK-1011'); }
-        $work = rtrim($cfg['watcher']['watch_dir'], '/') . '/' . hash('sha256', $directory . '/' . $name);
+        $work = rtrim($cfg['watcher']['watch_dir'], '/') . '/' . hash('sha256', $directory . '/' . $sourceName);
         if (!is_dir($work) && !mkdir($work, 0750, true) && !is_dir($work)) { throw new \RuntimeException('SS-SYS-1007'); }
         $lock = fopen($work . '/recording.lock', 'c');
         if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) { return 0; }
         try {
             if (is_file($work . '/prepared')) { return 0; }
-            foreach (['', 'recv_', 'trans_'] as $prefix) {
-                $source = $directory . '/' . $prefix . $name . '.wav';
-                if (is_file($source) && !is_link($source)) {
-                    self::copyRecording($source, $work . '/' . $prefix . $name . '.wav');
-                }
+            foreach ($sources as $prefix => $source) {
+                self::copyRecording($source, $work . '/' . $prefix . $name . '.wav');
             }
             $args[1] = $work . '/';
             try {
@@ -68,11 +61,59 @@ class IssabelRecording
             $stereo = $work . '/stereo_' . $name . '.wav';
             if ($exit === 0 || is_file($stereo) || StateStore::statusOf($cfg, $stereo) !== null) {
                 IssabelSettings::atomic($work . '/prepared', gmdate('c'));
-                @unlink($directory . '/recv_' . $name . '.wav');
-                @unlink($directory . '/trans_' . $name . '.wav');
+                foreach (['recv_', 'trans_'] as $prefix) {
+                    if (isset($sources[$prefix])) {
+                        @unlink($sources[$prefix]);
+                    }
+                }
             }
             return $exit;
         } finally { flock($lock, LOCK_UN); fclose($lock); }
+    }
+
+    private static function filterFilename(string $name): string
+    {
+        return (string) preg_replace('/[^0-9A-Za-z*#+_.-]/', '', $name);
+    }
+
+    private static function sourceName(string $directory, string $name, string $uniqueId): ?string
+    {
+        $path = $directory . '/' . $name . '.wav';
+        if (is_file($path) && !is_link($path)) {
+            return $name;
+        }
+        if (!preg_match('/^[0-9]+\.[0-9]+$/D', $uniqueId)) {
+            return null;
+        }
+        $matches = [];
+        foreach (glob($directory . '/*-' . $uniqueId . '.wav') ?: [] as $candidate) {
+            $stem = basename($candidate, '.wav');
+            if (!is_file($candidate) || is_link($candidate)
+                || str_starts_with($stem, 'recv_') || str_starts_with($stem, 'trans_')) {
+                continue;
+            }
+            $filtered = self::filterFilename($stem);
+            if (str_replace('-', '', $filtered) === str_replace('-', '', $name)) {
+                $matches[] = $stem;
+            }
+        }
+        return count($matches) === 1 ? $matches[0] : null;
+    }
+
+    private static function recordingSources(string $directory, string $sourceName): array
+    {
+        $sources = ['' => $directory . '/' . $sourceName . '.wav'];
+        $filtered = self::filterFilename($sourceName);
+        foreach (['recv_', 'trans_'] as $prefix) {
+            foreach ([$filtered, $sourceName] as $stem) {
+                $path = $directory . '/' . $prefix . $stem . '.wav';
+                if (is_file($path) && !is_link($path)) {
+                    $sources[$prefix] = $path;
+                    break;
+                }
+            }
+        }
+        return $sources;
     }
 
     private static function copyRecording(string $source, string $destination): void
