@@ -1636,32 +1636,18 @@ html {
    hue-rotate to bring the brand green/olive back close to their own hue)
    and drop the blend mode so the (now-dark) art background blends in on
    its own. */
-:root[data-theme="dark"] .panel-hero__art,
-:root[data-theme="dark"] .panel-empty__art {
+:root[data-theme="dark"] .panel-hero__art {
   mix-blend-mode: normal;
   filter: invert(1) hue-rotate(180deg) var(--theme-image-filter);
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .panel-hero__art,
-  :root:not([data-theme="light"]) .panel-empty__art {
+  :root:not([data-theme="light"]) .panel-hero__art {
     mix-blend-mode: normal;
     filter: invert(1) hue-rotate(180deg) var(--theme-image-filter);
   }
 }
 
-/* Security-card illustrations already have a real transparent background, so
-   `multiply` isn't hiding anything for them — it's a no-op over a light
-   canvas but darkens every opaque shape once the canvas goes dark. Drop the
-   blend mode in dark mode instead of inverting: their own colors already
-   read fine on a dark background. */
-:root[data-theme="dark"] .art-illustration {
-  mix-blend-mode: normal;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .art-illustration {
-    mix-blend-mode: normal;
-  }
-}
+.art-illustration { filter: none; }
 
 .panel-hero__art--illustration {
   width: min(46%, 30rem);
@@ -1706,8 +1692,7 @@ html {
   width: min(15rem, 70%);
   height: auto;
   margin-bottom: 0.5rem;
-  mix-blend-mode: multiply;
-  opacity: 0.9;
+  filter: none;
 }
 
 /* Cards: calm hover + consistent section rhythm */
@@ -1980,7 +1965,6 @@ html {
   margin-top: 1.5rem;
   padding-top: 9.9rem;
   background: url("../../shared/assets/empty-states/records.svg") center top / 15rem auto no-repeat;
-  filter: var(--theme-image-filter);
   color: var(--color-primary);
   content: "موردی یافت نشد.";
   font-size: 0.875rem;

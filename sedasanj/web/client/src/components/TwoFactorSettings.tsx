@@ -89,7 +89,7 @@ export default function TwoFactorSettings() {
           <button className="btn" disabled={busy} onClick={start}>فعال‌سازی ورود دومرحله‌ای</button>
         </div>}
       </div>
-      <img className="art-illustration mx-auto hidden w-full max-w-xs mix-blend-multiply opacity-95 lg:block" src={twoFactorArt} alt="" aria-hidden="true" loading="lazy" decoding="async" />
+      <img className="art-illustration mx-auto hidden w-full max-w-xs lg:block" src={twoFactorArt} alt="" aria-hidden="true" loading="lazy" decoding="async" />
     </div>
   </section>;
 }

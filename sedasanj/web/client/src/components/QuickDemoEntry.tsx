@@ -30,7 +30,7 @@ export default function QuickDemoEntry() {
     </div></section>
     <dialog className="demo-dialog" ref={dialog} aria-label="تست سریع صداسنج" onCancel={(e) => { e.preventDefault(); close(); }} onClick={(e) => { if (e.target === dialog.current) close(); }}>
       <button className="demo-dialog-close" aria-label="بستن" type="button" onClick={close}><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18" /></svg></button>
-      {open && <PhoneAuth onSuccess={(pair) => { acceptSession(pair); navigate("/quick-demo?step=connect", { replace: true }); }} renderArtwork={(step) => <div className={`demo-dialog-artwork${step === "code" ? " is-otp" : step === "organization" ? " is-organization" : ""}`} style={{ backgroundImage: cssImageSetFor(step === "code" ? phoneAuthOtpImage : step === "organization" ? phoneAuthOrganizationImage : phoneAuthDialogImage) }} aria-hidden="true" />}/>}
+      {open && <PhoneAuth onSuccess={(pair) => { acceptSession(pair); navigate("/quick-demo?step=connect", { replace: true }); }} renderArtwork={(step) => <div className={`demo-dialog-artwork${step === "code" ? " is-otp" : ""}`} style={{ backgroundImage: cssImageSetFor(step === "code" ? phoneAuthOtpImage : step === "organization" ? phoneAuthOrganizationImage : phoneAuthDialogImage) }} aria-hidden="true" />}/>}
     </dialog>
   </>;
 }

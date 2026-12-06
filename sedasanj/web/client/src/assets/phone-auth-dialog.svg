@@ -1,30 +1,36 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" fill="none" role="img" aria-label="ورود با شمارهٔ همراه">
-  <ellipse cx="240" cy="268" rx="150" ry="14" fill="#4b6e48" opacity=".1"/>
-  <g stroke="#b2ac88" stroke-width="1.5" stroke-linecap="round">
+  <style>
+    :root { --ink: #563d5c; --accent: #a16b78; --paper: #f7f4f1; --tint: #eee3ef; }
+    @media (prefers-color-scheme: dark) {
+      :root { --ink: #caa8d0; --accent: #d6a2af; --paper: #1d1920; --tint: #382b3d; }
+    }
+  </style>
+  <ellipse cx="240" cy="268" rx="150" ry="14" fill="var(--ink)" opacity=".1"/>
+  <g stroke="var(--accent)" stroke-width="1.5" stroke-linecap="round">
     <path d="M70 70h60c14 0 18 12 34 12" />
     <path d="M410 200h-52c-14 0-18-14-34-14" />
     <path d="M96 214c-26 0-34-14-34-30" />
     <path d="M384 66c26 0 34 14 34 30" />
   </g>
-  <g stroke="#4b6e48" stroke-width="2" fill="#f2f0ef">
+  <g stroke="var(--ink)" stroke-width="2" fill="var(--paper)">
     <circle cx="70" cy="70" r="6"/><circle cx="410" cy="200" r="6"/>
     <circle cx="62" cy="184" r="5"/><circle cx="418" cy="96" r="5"/>
   </g>
-  <g stroke="#4b6e48" stroke-width="5" stroke-linecap="round" opacity=".55">
+  <g stroke="var(--ink)" stroke-width="5" stroke-linecap="round" opacity=".55">
     <path d="M28 128v24M40 116v48M52 124v32"/>
     <path d="M428 128v24M440 116v48M452 124v32"/>
   </g>
-  <g fill="#f2f0ef" stroke="#4b6e48" stroke-width="3">
+  <g fill="var(--paper)" stroke="var(--ink)" stroke-width="3">
     <path d="M127 67h160v148H127z"/>
     <path d="M127 92h160M143 80h5m7 0h5m7 0h5"/>
-    <path d="M148 120h119v28H148z" stroke="#b2ac88" stroke-dasharray="5 4"/>
-    <path d="M148 169h98v24h-98z" fill="#4b6e48"/>
+    <path d="M148 120h119v28H148z" stroke="var(--accent)" stroke-dasharray="5 4"/>
+    <path d="M148 169h98v24h-98z" fill="var(--ink)"/>
     <path d="M268 103h76v131h-76z"/>
     <path d="M268 122h76m-76 91h76m-44 10h12"/>
-    <path d="M291 156l9-6 8 12-6 6a18 18 0 0 0 9 9l6-6 12 8-6 9c-14 3-35-18-32-32z" fill="#e7ecdd"/>
+    <path d="M291 156l9-6 8 12-6 6a18 18 0 0 0 9 9l6-6 12 8-6 9c-14 3-35-18-32-32z" fill="var(--tint)"/>
   </g>
-  <g stroke="#4b6e48" stroke-width="2.5" stroke-linecap="round">
+  <g stroke="var(--ink)" stroke-width="2.5" stroke-linecap="round">
     <path d="M360 40v14M353 47h14"/>
-    <path d="M104 238v10M99 243h10" stroke="#b2ac88"/>
+    <path d="M104 238v10M99 243h10" stroke="var(--accent)"/>
   </g>
 </svg>

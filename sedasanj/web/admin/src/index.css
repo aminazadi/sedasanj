@@ -256,24 +256,7 @@ body {
 .panel-empty__art {
   width: min(15rem, 70%);
   height: auto;
-  mix-blend-mode: multiply;
-  opacity: 0.9;
-}
-
-/* multiply only hides a white illustration background on a light canvas; on
-   a dark one it just darkens every pixel to black. Invert instead (with a
-   hue-rotate to bring the brand green/olive back close to their own hue)
-   and drop the blend mode so the (now-dark) art background blends in on
-   its own. */
-:root[data-theme="dark"] .panel-empty__art {
-  mix-blend-mode: normal;
-  filter: invert(1) hue-rotate(180deg) var(--theme-image-filter);
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .panel-empty__art {
-    mix-blend-mode: normal;
-    filter: invert(1) hue-rotate(180deg) var(--theme-image-filter);
-  }
+  filter: none;
 }
 
 /* Section titles: dotted band that fades out, separated from the body by a rule */
@@ -370,7 +353,6 @@ body {
   margin-top: 1.5rem;
   padding-top: 9.9rem;
   background: url("../../shared/assets/empty-states/records.svg") center top / 15rem auto no-repeat;
-  filter: var(--theme-image-filter);
   color: var(--color-primary);
   content: "موردی یافت نشد.";
   font-size: 0.875rem;

@@ -70,6 +70,23 @@ test("served images are WebP or registered SVG artwork", async () => {
   }
 });
 
+test("panel illustrations use the plum palette in both color schemes", async () => {
+  const clientArt = [
+    "add-user", "assign-operator", "calls-export", "password-change", "phone-auth-dialog",
+    "phone-auth-organization", "phone-auth-otp", "scheduled-report", "two-factor",
+  ];
+  const panelArt = [
+    ...await files(new URL("../../shared/assets/empty-states/", import.meta.url)),
+    ...clientArt.map((name) => new URL(`../src/assets/${name}.svg`, import.meta.url)),
+  ];
+  for (const url of panelArt) {
+    const svg = await readFile(url, "utf8");
+    assert.match(svg, /:root\s*\{[^}]*--ink:\s*#563d5c\b/, url.pathname);
+    assert.match(svg, /@media \(prefers-color-scheme: dark\)\s*\{\s*:root\s*\{[^}]*--ink:\s*#caa8d0\b/, url.pathname);
+    assert.match(svg, /stroke="var\(--ink\)"/, url.pathname);
+  }
+});
+
 test("CSS and module artwork references resolve to existing files", async () => {
   for (const directory of ["../src/", "../../admin/src/"]) {
     for (const url of await files(new URL(directory, import.meta.url))) {

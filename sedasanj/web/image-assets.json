@@ -3,28 +3,28 @@
     "path": "sedasanj/web/client/src/assets/add-user.svg",
     "width": 480,
     "height": 300,
-    "bytes": 2100,
+    "bytes": 2451,
     "variants": []
   },
   {
     "path": "sedasanj/web/client/src/assets/assign-operator.svg",
     "width": 480,
     "height": 300,
-    "bytes": 2499,
+    "bytes": 2838,
     "variants": []
   },
   {
     "path": "sedasanj/web/shared/assets/empty-states/records.svg",
     "width": 480,
     "height": 300,
-    "bytes": 2281,
+    "bytes": 2953,
     "variants": []
   },
   {
     "path": "sedasanj/web/shared/assets/empty-states/goal.svg",
     "width": 480,
     "height": 300,
-    "bytes": 2015,
+    "bytes": 2683,
     "variants": []
   },
   {
@@ -273,21 +273,21 @@
     "path": "sedasanj/web/client/src/assets/phone-auth-dialog.svg",
     "width": 480,
     "height": 300,
-    "bytes": 1476,
+    "bytes": 1765,
     "variants": []
   },
   {
     "path": "sedasanj/web/client/src/assets/phone-auth-organization.svg",
     "width": 480,
     "height": 300,
-    "bytes": 1436,
+    "bytes": 1728,
     "variants": []
   },
   {
     "path": "sedasanj/web/client/src/assets/phone-auth-otp.svg",
     "width": 480,
     "height": 300,
-    "bytes": 1445,
+    "bytes": 1731,
     "variants": []
   },
   {
@@ -383,7 +383,7 @@
     "path": "sedasanj/web/client/src/assets/scheduled-report.svg",
     "width": 480,
     "height": 300,
-    "bytes": 3331,
+    "bytes": 3697,
     "variants": []
   },
   {
@@ -404,7 +404,7 @@
     "path": "sedasanj/web/shared/assets/empty-states/team.svg",
     "width": 480,
     "height": 300,
-    "bytes": 2347,
+    "bytes": 3028,
     "variants": []
   },
   {
@@ -438,7 +438,7 @@
     "path": "sedasanj/web/client/src/assets/two-factor.svg",
     "width": 480,
     "height": 300,
-    "bytes": 2752,
+    "bytes": 3066,
     "variants": []
   },
   {
@@ -452,7 +452,7 @@
     "path": "sedasanj/web/client/src/assets/calls-export.svg",
     "width": 960,
     "height": 600,
-    "bytes": 1808,
+    "bytes": 2254,
     "variants": []
   },
   {
@@ -475,7 +475,7 @@
     "path": "sedasanj/web/client/src/assets/password-change.svg",
     "width": 960,
     "height": 600,
-    "bytes": 2983,
+    "bytes": 3399,
     "variants": []
   },
   {
@@ -722,14 +722,14 @@
     "path": "sedasanj/web/shared/assets/empty-states/all-clear.svg",
     "width": 480,
     "height": 300,
-    "bytes": 2187,
+    "bytes": 2853,
     "variants": []
   },
   {
     "path": "sedasanj/web/shared/assets/empty-states/trend.svg",
     "width": 480,
     "height": 300,
-    "bytes": 1999,
+    "bytes": 2673,
     "variants": []
   }
 ]
