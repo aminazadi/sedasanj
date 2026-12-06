@@ -1,5 +1,7 @@
 import { useToast } from "@cbi/web-shared/components/Toast";
+import { StorageGiftBreakdown, type StorageObservation } from "@cbi/web-shared/components/StorageGiftBreakdown";
 import ToggleSwitch from "@cbi/web-shared/components/ToggleSwitch";
+import { useResource } from "@cbi/web-shared/lib/useResource";
 import { Icon } from "@iconify/react";
 import calendarClockIcon from "@iconify-icons/lucide/calendar-clock";
 import databaseIcon from "@iconify-icons/lucide/database";
@@ -150,6 +152,10 @@ export default function OrganizationData() {
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [storageUsage, setStorageUsage] = useState<StorageUsage | null>(null);
   const [storageError, setStorageError] = useState(false);
+  const observation = useResource(
+    (signal) => request<StorageObservation>("/v1/account/storage/observation", { signal }),
+    [refreshVersion],
+  );
 
   useEffect(() => {
     let stopped = false;
@@ -292,13 +298,19 @@ export default function OrganizationData() {
     <ErrorBox message={error} transient />
     <div className="org-data-wide">
       <Card title="فضای سازمان" icon={databaseIcon}>
-        <div className="org-data-body">
+        <div className="org-data-body space-y-3">
+          {observation.data && <StorageGiftBreakdown usage={observation.data} className="org-data-counts" timezone={settings.timezone} />}
+          {observation.status === "error" && <div className="space-y-1">
+            <p className="org-data-muted" role="status">گزارش فضای هدیه در دسترس نیست.</p>
+            <button type="button" className="btn-ghost" onClick={() => observation.reload()}>دریافت دوبارهٔ فضای هدیه</button>
+          </div>}
+          {observation.loading && !observation.data && <p className="org-data-muted" role="status">در حال دریافت فضای هدیه</p>}
           {storageUsage ? <>
             <dl className="org-data-counts">
-              <div><dt>صداهای ثبت‌شده</dt><dd>{fileSize(storageUsage.audio_bytes)}</dd></div>
+              {!observation.data && <div><dt>صداهای ثبت‌شده</dt><dd>{fileSize(storageUsage.audio_bytes)}</dd></div>}
               <div><dt>فایل‌های دستیار</dt><dd>{fileSize(storageUsage.assistant_file_bytes)}</dd></div>
               <div><dt>بک‌آپ‌های در دسترس</dt><dd>{fileSize(storageUsage.archive_bytes)}</dd></div>
-              <div><dt>صدا در صف پاک‌سازی</dt><dd>{fileSize(storageUsage.pending_audio_cleanup_bytes)}</dd></div>
+              {!observation.data && <div><dt>صدا در صف پاک‌سازی</dt><dd>{fileSize(storageUsage.pending_audio_cleanup_bytes)}</dd></div>}
             </dl>
             <p className="org-data-muted">
               نگهداشت صوت {fmt.int(storageUsage.audio_retention_days)} روز ·

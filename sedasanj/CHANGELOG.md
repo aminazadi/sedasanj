@@ -1,5 +1,7 @@
 ## 2026-12-07 — AMINAZADI
 
+- Displayed storage gift, remaining audio capacity, and overage in organization and staff storage reports.
+
 - Added observation-only storage reports and audited gift settings for SedaSanj organizations and personal Jalase-Negar accounts.
 
 - Added borders to both sides of the playlist call metadata.

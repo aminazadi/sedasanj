@@ -461,7 +461,7 @@ async def get_tenant_storage_usage(
 
 @router.get("/tenants/{tenant_id}/storage/observation")
 async def get_tenant_storage_observation(tenant_id: UUID, staff: StaffDep) -> StorageObservation:
-    await ratelimit.enforce(f"tenant-storage:{staff.id}", 10)
+    await ratelimit.enforce(f"tenant-storage-observation:{staff.id}", 10)
     return await storage_observation(tenant_id)
 
 

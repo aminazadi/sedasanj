@@ -1,3 +1,5 @@
+import { StorageGiftBreakdown, type StorageObservation } from "@cbi/web-shared/components/StorageGiftBreakdown";
+import { useResource } from "@cbi/web-shared/lib/useResource";
 import { useToast } from "../components/Toast";
 import { useTablePageSize } from "../lib/useTablePagination";
 import { useEffect, useState } from "react";
@@ -39,6 +41,12 @@ export default function TenantDatabases() {
   const storageScan = searchParams.get("scan") === "1";
   const [storageRefresh, setStorageRefresh] = useState(0);
   const usage = storage?.tenantId === storageTenant ? storage.usage : null;
+  const observation = useResource(async (signal) => {
+    if (!storageTenant) return null;
+    const report = await request<StorageObservation>(`/v1/admin/tenants/${storageTenant}/storage/observation`, { signal });
+    return { tenantId: storageTenant, report };
+  }, [storageTenant]);
+  const giftUsage = observation.data && observation.data.tenantId === storageTenant ? observation.data.report : null;
 
   async function load() {
     try {
@@ -164,13 +172,19 @@ export default function TenantDatabases() {
           <h2 className="font-bold">فضای سازمان {rows.find((row) => row.tenant_id === storageTenant)?.tenant_name}</h2>
           <button className="btn-ghost" type="button" onClick={() => showStorage(null)}>بستن گزارش</button>
         </div>
+        {giftUsage && <StorageGiftBreakdown usage={giftUsage} className="grid gap-2 sm:grid-cols-3" />}
+        {observation.status === "error" && <div className="space-y-1">
+          <ErrorBox message="گزارش فضای هدیه در دسترس نیست." />
+          <button type="button" className="btn-ghost" onClick={() => observation.reload()}>دریافت دوبارهٔ فضای هدیه</button>
+        </div>}
+        {observation.loading && !giftUsage && <p className="text-sm text-slate-500" role="status">در حال دریافت فضای هدیه</p>}
         <ErrorBox message={storageError} />
         {usage ? <>
           <dl className="grid gap-2 sm:grid-cols-3">
-            <div><dt>صدای ثبت‌شده</dt><dd>{formatBytes(usage.audio_bytes)}</dd></div>
+            {!giftUsage && <div><dt>صدای ثبت‌شده</dt><dd>{formatBytes(usage.audio_bytes)}</dd></div>}
             <div><dt>فایل‌های دستیار</dt><dd>{formatBytes(usage.assistant_file_bytes)}</dd></div>
             <div><dt>بک‌آپ داده‌های سازمان</dt><dd>{formatBytes(usage.archive_bytes)}</dd></div>
-            <div><dt>صدا در صف پاک‌سازی</dt><dd>{formatBytes(usage.pending_audio_cleanup_bytes)}</dd></div>
+            {!giftUsage && <div><dt>صدا در صف پاک‌سازی</dt><dd>{formatBytes(usage.pending_audio_cleanup_bytes)}</dd></div>}
             <div><dt>بک‌آپ دیتابیس</dt><dd>{formatBytes(usage.database_backup_bytes)}</dd></div>
             <div><dt>حجم دیتابیس اختصاصی</dt><dd>{usage.database_bytes === null ? "—" : formatBytes(usage.database_bytes)}</dd></div>
             <div><dt>صدای احتمالاً تکراری</dt><dd>{formatBytes(usage.duplicate_audio_candidate_bytes)}</dd></div>
