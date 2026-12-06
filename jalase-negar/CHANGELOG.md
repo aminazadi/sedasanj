@@ -1,5 +1,7 @@
 ## 2026-12-06 — AMINAZADI
 
+- Applied theme-aware grayscale filtering to app illustrations and catalog thumbnails in light and dark mode.
+
 - Softened status badge borders throughout the app.
 
 - Softened shared border colors in light and dark themes.

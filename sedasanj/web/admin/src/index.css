@@ -249,12 +249,12 @@ body {
    its own. */
 :root[data-theme="dark"] .panel-empty__art {
   mix-blend-mode: normal;
-  filter: invert(1) hue-rotate(180deg);
+  filter: invert(1) hue-rotate(180deg) var(--theme-image-filter);
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .panel-empty__art {
     mix-blend-mode: normal;
-    filter: invert(1) hue-rotate(180deg);
+    filter: invert(1) hue-rotate(180deg) var(--theme-image-filter);
   }
 }
 
@@ -458,3 +458,7 @@ body {
   background: var(--color-canvas, white);
   padding-block-end: max(0.75rem, env(safe-area-inset-bottom));
 }
+
+img { filter: var(--theme-image-filter); }
+.prose-help img, .rich-text-editor img, .content-original { filter: none; }
+.panel-sidebar img.invert { filter: invert(1) var(--theme-image-filter); }

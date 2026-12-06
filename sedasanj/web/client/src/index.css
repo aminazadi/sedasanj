@@ -1638,13 +1638,13 @@ html {
 :root[data-theme="dark"] .panel-hero__art,
 :root[data-theme="dark"] .panel-empty__art {
   mix-blend-mode: normal;
-  filter: invert(1) hue-rotate(180deg);
+  filter: invert(1) hue-rotate(180deg) var(--theme-image-filter);
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .panel-hero__art,
   :root:not([data-theme="light"]) .panel-empty__art {
     mix-blend-mode: normal;
-    filter: invert(1) hue-rotate(180deg);
+    filter: invert(1) hue-rotate(180deg) var(--theme-image-filter);
   }
 }
 
@@ -2546,3 +2546,6 @@ img.article-thumbnail-fallback { object-fit: cover; background: var(--color-canv
 .task-check:disabled { opacity: .5; cursor: wait; }
 @media (max-width: 640px) { .task-time { display: none; } }
 @media (prefers-reduced-motion: reduce) { .task-row, .task-check { transition: none; } }
+
+img { filter: var(--theme-image-filter); }
+.help-article img, .help-card img, .prose-help img, .content-original { filter: none; }

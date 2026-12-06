@@ -87,6 +87,7 @@
      designed alphas; dark mode scales them down so the dots stay a quiet
      texture instead of glowing on the near-black canvas. */
   --pattern-opacity: 1;
+  --theme-image-filter: grayscale(1);
   color-scheme: light;
 }
 
@@ -153,6 +154,7 @@
     --ink-soft: #ccbfcd;
     --ink-soft-rgb: 204 191 205;
     --pattern-opacity: 0.45;
+    --theme-image-filter: grayscale(1) brightness(0.82) contrast(1.12);
     color-scheme: dark;
   }
 }
@@ -244,5 +246,6 @@
   --ink-soft: #ccbfcd;
   --ink-soft-rgb: 204 191 205;
   --pattern-opacity: 0.45;
+  --theme-image-filter: grayscale(1) brightness(0.82) contrast(1.12);
   color-scheme: dark;
 }

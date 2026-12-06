@@ -22,7 +22,7 @@ function Thumb({ media }: { media: HelpMedia }) {
       </div>
     );
   }
-  return <img src={media.url} alt={media.alt} className="h-24 w-full rounded object-cover" loading="lazy" />;
+  return <img src={media.url} alt={media.alt} className="content-original h-24 w-full rounded object-cover" loading="lazy" />;
 }
 
 export default function HelpMediaLibrary({ onPick, imagesOnly = false }: { onPick?: (media: HelpMedia) => void; imagesOnly?: boolean }) {

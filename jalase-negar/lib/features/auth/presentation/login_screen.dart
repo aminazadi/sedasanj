@@ -293,14 +293,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         children: [
                           ConstrainedBox(
                             constraints: const BoxConstraints(maxHeight: 180),
-                            child: Image.asset(switch (_step) {
-                              _Step.mobile =>
-                                'assets/images/brand/phone-auth-dialog.webp',
-                              _Step.code =>
-                                'assets/images/brand/phone-auth-otp.webp',
-                              _Step.name =>
-                                'assets/images/brand/phone-auth-organization.webp',
-                            }, fit: BoxFit.contain),
+                            child: SsThemedImage(
+                              child: Image.asset(switch (_step) {
+                                _Step.mobile =>
+                                  'assets/images/brand/phone-auth-dialog.webp',
+                                _Step.code =>
+                                  'assets/images/brand/phone-auth-otp.webp',
+                                _Step.name =>
+                                  'assets/images/brand/phone-auth-organization.webp',
+                              }, fit: BoxFit.contain),
+                            ),
                           ),
                           const SizedBox(height: 16),
                           Semantics(

@@ -366,13 +366,15 @@ class _CategoryCard extends StatelessWidget {
                 padding: const EdgeInsetsDirectional.only(end: 12),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(8),
-                  child: Image.network(
-                    type.thumbnailUrl!,
-                    width: 56,
-                    height: 56,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) =>
-                        const SizedBox(width: 56, height: 56),
+                  child: SsThemedImage(
+                    child: Image.network(
+                      type.thumbnailUrl!,
+                      width: 56,
+                      height: 56,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) =>
+                          const SizedBox(width: 56, height: 56),
+                    ),
                   ),
                 ),
               ),

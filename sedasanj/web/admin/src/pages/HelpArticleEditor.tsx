@@ -234,7 +234,7 @@ export default function HelpArticleEditor() {
         <div className="space-y-4">
           <div className="card space-y-3">
             <h2 className="label">تصویر بندانگشتی</h2>
-            {form.thumbnail_id ? <img src={`/v1/help/media/${form.thumbnail_id}`} alt={form.title} className="aspect-video w-full rounded object-cover" /> : null}
+            {form.thumbnail_id ? <img src={`/v1/help/media/${form.thumbnail_id}`} alt={form.title} className="content-original aspect-video w-full rounded object-cover" /> : null}
             <p className="text-xs text-slate-500">در صفحهٔ اصلی، فهرست و بالای مقاله نمایش داده می‌شود. تصویر افقی پیشنهاد می‌شود.</p>
             <button type="button" className="btn btn-ghost" onClick={() => setPickThumbnail(true)}>انتخاب یا آپلود تصویر</button>
             {form.thumbnail_id ? <button type="button" className="btn btn-ghost" onClick={() => set("thumbnail_id", "")}>حذف تصویر بندانگشتی</button> : null}

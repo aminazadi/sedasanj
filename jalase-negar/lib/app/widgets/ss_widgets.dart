@@ -4,6 +4,65 @@ import 'package:flutter/material.dart';
 
 import '../theme.dart';
 
+class SsThemedImage extends StatelessWidget {
+  const SsThemedImage({super.key, required this.child});
+
+  final Widget child;
+
+  static const _light = ColorFilter.matrix([
+    0.2126,
+    0.7152,
+    0.0722,
+    0,
+    0,
+    0.2126,
+    0.7152,
+    0.0722,
+    0,
+    0,
+    0.2126,
+    0.7152,
+    0.0722,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    0,
+  ]);
+  static const _dark = ColorFilter.matrix([
+    0.195,
+    0.658,
+    0.066,
+    0,
+    0,
+    0.195,
+    0.658,
+    0.066,
+    0,
+    0,
+    0.195,
+    0.658,
+    0.066,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    0,
+  ]);
+
+  @override
+  Widget build(BuildContext context) => ColorFiltered(
+    colorFilter: Theme.of(context).brightness == Brightness.dark
+        ? _dark
+        : _light,
+    child: child,
+  );
+}
+
 /// Dotted background used across the SedaSanj panel (radial dots every 7px).
 class SsDots extends StatelessWidget {
   const SsDots({
@@ -228,12 +287,14 @@ class _AppBarArt extends StatelessWidget {
           opacity: 0.5,
           child: Transform.flip(
             flipX: true,
-            child: Image.asset(
-              'assets/images/brand/office-line-art.webp',
-              fit: BoxFit.cover,
-              alignment: const AlignmentDirectional(-1, 0.45),
-              colorBlendMode: BlendMode.multiply,
-              color: SsColors.of(context).canvas,
+            child: SsThemedImage(
+              child: Image.asset(
+                'assets/images/brand/office-line-art.webp',
+                fit: BoxFit.cover,
+                alignment: const AlignmentDirectional(-1, 0.45),
+                colorBlendMode: BlendMode.multiply,
+                color: SsColors.of(context).canvas,
+              ),
             ),
           ),
         ),
@@ -435,10 +496,12 @@ class SsEmptyState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Image.asset(
-              'assets/images/brand/empty-state.webp',
-              width: 180,
-              fit: BoxFit.contain,
+            SsThemedImage(
+              child: Image.asset(
+                'assets/images/brand/empty-state.webp',
+                width: 180,
+                fit: BoxFit.contain,
+              ),
             ),
             const SizedBox(height: 16),
             Text(title, style: theme.textTheme.titleMedium),
