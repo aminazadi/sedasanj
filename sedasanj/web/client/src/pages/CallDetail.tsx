@@ -1,13 +1,9 @@
+import { buildConversationTurns, CallMetrics, SectionTitle } from "../components/CallAnalysis";
 import TaskCreateDialog from "../components/TaskCreateDialog";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useChartColors } from "@cbi/web-shared/lib/theme";
 import { Icon } from "@iconify/react";
-import alarmClockIcon from "@iconify-icons/lucide/alarm-clock";
-import barChartIcon from "@iconify-icons/lucide/chart-no-axes-column";
-import bullseyeIcon from "@iconify-icons/lucide/target";
-import repeatButtonIcon from "@iconify-icons/lucide/refresh-cw";
-import starIcon from "@iconify-icons/lucide/star";
 import telephoneIcon from "@iconify-icons/lucide/phone";
 import {
   CartesianGrid,
@@ -22,7 +18,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { fmt, INTENT_LABELS, request, STATUS_LABELS } from "../api";
+import { fmt, request, STATUS_LABELS } from "../api";
 import { CAN_EDIT_TASKS, CAN_HEAR_AUDIO, isOrgAdmin, useAuth } from "../auth";
 import FollowUpTaskCard from "../components/FollowUpTaskCard";
 import OperatorCoachSection from "../components/OperatorCoachSection";
@@ -40,7 +36,7 @@ import {
   StatusBadge,
   TrajectoryBadge,
 } from "../components/Widgets";
-import type { AsrTranscriptRevision, CallDetail, CorrectionStatus, DualPartySentiment, FollowUpTask, OperatorScore, Utterance } from "../types";
+import type { AsrTranscriptRevision, CallDetail, CorrectionStatus, DualPartySentiment, FollowUpTask, OperatorScore } from "../types";
 import { downloadTextFile } from "../utils/download";
 import { CallStateArt, type CallStateKind, type CallStateSection } from "../components/CallStateArt";
 
@@ -57,8 +53,6 @@ const DIRECTION_LABELS: Record<string, string> = {
   outbound: "خروجی",
   internal: "داخلی",
 };
-
-const TURN_MERGE_GAP_MS = 1200;
 
 /** Phone number with the phonebook title (when there is one) above it. */
 function CallParty({ number, name }: { number: string | null; name?: string | null }) {
@@ -78,110 +72,8 @@ function CopyIcon({ checked = false }: { checked?: boolean }) {
   );
 }
 
-function cleanTranscriptText(value: string): string {
-  return value.replace(/\s+/g, " ").trim();
-}
-
-function buildConversationTurns(utterances: Utterance[]): Utterance[] {
-  const ordered = [...utterances].sort(
-    (left, right) => left.t_start_ms - right.t_start_ms || left.channel - right.channel,
-  );
-  const turns: Utterance[] = [];
-  for (const utterance of ordered) {
-    const text = cleanTranscriptText(utterance.text);
-    if (!text) continue;
-    const current = { ...utterance, text };
-    const previous = turns.at(-1);
-    if (
-      previous &&
-      previous.channel === current.channel &&
-      current.t_start_ms <= previous.t_end_ms + TURN_MERGE_GAP_MS
-    ) {
-      const overlaps = current.t_start_ms <= previous.t_end_ms;
-      const mergedText =
-        overlaps && (current.text === previous.text || previous.text.endsWith(current.text))
-          ? previous.text
-          : overlaps && current.text.startsWith(previous.text)
-            ? current.text
-            : `${previous.text} ${current.text}`;
-      turns[turns.length - 1] = {
-        ...previous,
-        t_end_ms: Math.max(previous.t_end_ms, current.t_end_ms),
-        text: mergedText,
-      };
-    } else {
-      turns.push(current);
-    }
-  }
-  return turns;
-}
-
-function intervalUnionDuration(utterances: Utterance[]): number {
-  const intervals = utterances
-    .map((item) => [Math.max(0, item.t_start_ms), Math.max(item.t_start_ms, item.t_end_ms)] as const)
-    .filter(([start, end]) => end > start)
-    .sort((left, right) => left[0] - right[0] || left[1] - right[1]);
-  let total = 0;
-  let start = 0;
-  let end = 0;
-  for (const interval of intervals) {
-    if (interval[0] > end) {
-      total += Math.max(0, end - start);
-      [start, end] = interval;
-    } else {
-      end = Math.max(end, interval[1]);
-    }
-  }
-  return total + Math.max(0, end - start);
-}
-
 function clampScore(value: number | undefined): number {
   return Math.round(Math.max(0, Math.min(1, value ?? 0)) * 100);
-}
-
-function MetricCard({
-  label,
-  value,
-  hint,
-  icon,
-}: {
-  label: string;
-  value: string;
-  hint: string;
-  icon: ReactNode;
-}) {
-  return (
-    <div className="call-metric-card p-4 transition duration-300 hover:-translate-y-0.5">
-      <div className="relative z-10 mb-3 flex items-start justify-between gap-3">
-        <span className="text-xs font-medium text-slate-600">{label}</span>
-        <span className="flex h-14 w-14 items-center justify-center" aria-hidden="true">
-          {icon}
-        </span>
-      </div>
-      <div className="relative z-10 text-2xl font-extrabold tracking-tight text-slate-900">{value}</div>
-      <p className="relative z-10 mt-1 text-[11px] leading-5 text-slate-500">{hint}</p>
-    </div>
-  );
-}
-
-function SectionTitle({
-  title,
-  description,
-  action,
-}: {
-  title: string;
-  description?: string;
-  action?: ReactNode;
-}) {
-  return (
-    <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
-      <div>
-        <h2 className="font-bold text-slate-800">{title}</h2>
-        {description ? <p className="mt-1 text-xs text-slate-400">{description}</p> : null}
-      </div>
-      {action}
-    </div>
-  );
 }
 
 function EmptyState({
@@ -728,13 +620,6 @@ export default function CallDetailPage() {
     .filter((turn) => turn.channel !== 0)
     .reduce((total, turn) => total + Math.max(0, turn.t_end_ms - turn.t_start_ms), 0);
   const totalSpeechDuration = callerDuration + agentDuration;
-  const coveredSpeechDuration = intervalUnionDuration(conversationTurns);
-  const speechCoverage = call.duration_ms
-    ? Math.min(100, Math.round((coveredSpeechDuration / call.duration_ms) * 100))
-    : 0;
-  const averageTurnDuration = conversationTurns.length
-    ? Math.round(totalSpeechDuration / conversationTurns.length)
-    : 0;
   const speakerData = [
     { name: speakerLabels[0] ?? "گوینده ۱", value: callerDuration },
     { name: speakerLabels[1] ?? "گوینده ۲", value: agentDuration },
@@ -744,7 +629,6 @@ export default function CallDetailPage() {
       ? (insights?.sentiment_profile?.voice ?? insights?.sentiment_profile?.text)
       : (insights?.sentiment_profile?.text ?? insights?.sentiment_profile?.voice);
   const sentimentData = sentimentChartData(activeSentimentProfile);
-  const sentimentScore = insights?.sentiment_score;
   const hasAudioAnalysis = call.call_type === "answered" || call.call_type === "voicemail";
   const showProcessingDetails = hasAudioAnalysis && call.status !== "complete";
   const isAnsweredCall = call.call_type === "answered";
@@ -945,31 +829,7 @@ export default function CallDetailPage() {
 
       {showProcessingDetails ? <ProcessingTimeline events={call.processing_events ?? []} /> : null}
 
-      {isAnsweredCall ? <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-        <MetricCard label="مدت کل تماس" value={fmt.duration(call.duration_ms)} hint="از شروع تا پایان مکالمه" icon={<Icon icon={alarmClockIcon} className="h-9 w-9 text-[var(--color-primary)]" />} />
-        <MetricCard
-          label="نوبت‌های گفت‌وگو"
-          value={fmt.int(conversationTurns.length)}
-          hint={`میانگین هر نوبت ${fmt.duration(averageTurnDuration)}`}
-          icon={<Icon icon={repeatButtonIcon} className="h-9 w-9 text-[var(--color-primary)]" />}
-        />
-        <MetricCard
-          label="پوشش گفتار"
-          value={fmt.percent(speechCoverage)}
-          hint="نسبت گفتار تشخیص‌داده‌شده به تماس"
-          icon={<Icon icon={barChartIcon} className="h-9 w-9 text-[var(--color-primary)]" />}
-        />
-        <MetricCard
-          label="امتیاز احساس"
-          value={sentimentScore == null ? "—" : fmt.percent(sentimentScore * 100)}
-          hint={insights?.intent ? (INTENT_LABELS[insights.intent] ?? insights.intent) : "قصد تماس نامشخص"}
-          icon={<Icon icon={bullseyeIcon} className="h-9 w-9 text-[var(--color-primary)]" />}
-        />
-        <MetricCard label="امتیاز عملکرد" value={operatorScore?.total_score == null ? "—" : fmt.decimal(operatorScore.total_score)} hint={operatorScore?.status === "succeeded" ? operatorScore.operator_label : "در حال ارزیابی"} icon={<Icon icon={starIcon} className="h-9 w-9 text-[var(--color-primary)]" />} />
-      </section> : isVoicemail ? <section className="grid gap-3 sm:grid-cols-2">
-        <MetricCard label="مدت پیام" value={fmt.duration(call.duration_ms)} hint="مدت فایل پیام‌گیر صوتی" icon={<Icon icon={alarmClockIcon} className="h-9 w-9 text-[var(--color-primary)]" />} />
-        <MetricCard label="بخش‌های پیاده‌سازی‌شده" value={fmt.int(conversationTurns.length)} hint="تعداد بخش‌های متن پیام" icon={<Icon icon={barChartIcon} className="h-9 w-9 text-[var(--color-primary)]" />} />
-      </section> : null}
+      <CallMetrics call={call} conversationTurns={conversationTurns} callerDuration={callerDuration} agentDuration={agentDuration} operatorScore={operatorScore} />
 
       <div className={call.direction !== "internal" && hasAudioAnalysis ? "grid items-stretch gap-4 xl:grid-cols-2" : "grid gap-4"}>
       {hasAudioAnalysis ? (

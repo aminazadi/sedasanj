@@ -55,7 +55,7 @@ export default function FollowUpTaskCard({
   task: FollowUpTask;
   canEdit: boolean;
   showCallLink?: boolean;
-  onUpdated: (next: FollowUpTask) => void;
+  onUpdated?: (next: FollowUpTask) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<Draft>(() => toDraft(task));
@@ -88,7 +88,7 @@ export default function FollowUpTaskCard({
         method: "PATCH",
         body: { ...body, version: task.version },
       });
-      onUpdated(next);
+      onUpdated?.(next);
       return next;
     } catch (err) {
       setError(taskErrorText(err));

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { Skeleton } from "@cbi/web-shared/components/Skeleton";
 import ToggleSwitch from "@cbi/web-shared/components/ToggleSwitch";
@@ -6,12 +7,17 @@ import { useResource } from "@cbi/web-shared/lib/useResource";
 import { fmt, INTENT_LABELS, request } from "../api";
 import { CAN_HEAR_AUDIO, useAuth } from "../auth";
 import { canQueueCall, nextPlaylistRecording, selectedPlaylistIndex } from "../lib/callsView.mjs";
-import type { CallDetail, CallPage, CallSummary } from "../types";
+import type { CallDetail, CallPage, CallSummary, OperatorScore } from "../types";
 import AudioWaveformPlayer from "./AudioWaveformPlayer";
+import { buildConversationTurns, CallMetrics, SectionTitle } from "./CallAnalysis";
+import FollowUpTaskCard from "./FollowUpTaskCard";
+import OperatorCoachSection from "./OperatorCoachSection";
 import { CallStateArt } from "./CallStateArt";
-import { SentimentBadge, StatusBadge, TrajectoryBadge } from "./Widgets";
+import { SENTIMENT_EMOJI, SentimentBadge, StatusBadge, TrajectoryBadge } from "./Widgets";
 
 const buttonClass = "inline-flex min-h-10 items-center justify-center gap-2 border border-[color:var(--line)] bg-canvas px-3 text-sm text-ink hover:bg-[var(--color-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-primary)] disabled:cursor-not-allowed disabled:opacity-40";
+const headerClass = "sticky top-0 z-10 flex h-16 shrink-0 items-center justify-between gap-2 border-b border-[color:var(--line)] bg-canvas px-4";
+const directionLabels: Record<string, string> = { inbound: "ورودی", outbound: "خروجی", internal: "داخلی", external: "خارجی" };
 const audioErrorCode = "call_playlist_playback_failed";
 
 function PlayIcon({ playing = false }: { playing?: boolean }) {
@@ -35,12 +41,19 @@ function PlaylistDetails({ call, detail }: { call: CallSummary; detail?: CallDet
   const summary = detail?.insights?.summary || call.summary;
   const transcript = detail?.corrected_transcript || detail?.transcript;
   const insights = detail?.insights;
+  const answeredId = detail?.call_type === "answered" ? detail.id : undefined;
+  const score = useResource<OperatorScore | null>(
+    (signal) => answeredId ? request<OperatorScore | null>(`/v1/calls/${answeredId}/operator-score`, { signal }) : Promise.resolve(null),
+    [answeredId, detail?.updated_at],
+  );
+  const callerSentiment = insights?.sentiment_profile?.voice?.caller.overall.label
+    ?? insights?.sentiment_profile?.text?.caller.overall.label ?? call.sentiment;
 
   return (
     <>
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[color:var(--line)] bg-[repeating-linear-gradient(135deg,transparent_0px,transparent_11px,rgb(var(--color-primary-rgb)/0.045)_11px,rgb(var(--color-primary-rgb)/0.045)_12px)] px-4 py-4 sm:px-6">
+      <header className={`${headerClass} bg-[repeating-linear-gradient(135deg,transparent_0px,transparent_11px,rgb(var(--color-primary-rgb)/0.045)_11px,rgb(var(--color-primary-rgb)/0.045)_12px)]`}>
         <h2 className="text-base font-medium text-ink">{call.call_type === "voicemail" ? "جزئیات پیام صوتی" : "جزئیات تماس"}</h2>
-        <Link className={buttonClass} to={`/calls/${call.id}`}>مشاهده جزئیات کامل</Link>
+        <Link className={`${buttonClass} shrink-0 !px-2 text-xs sm:!px-3 sm:text-sm`} to={`/calls/${call.id}`}>مشاهده جزئیات کامل</Link>
       </header>
       <div className="space-y-6 p-4 sm:p-6">
         <dl className="grid grid-cols-2 gap-px border border-[color:var(--line)] bg-[color:var(--line)] xl:grid-cols-4">
@@ -51,16 +64,37 @@ function PlaylistDetails({ call, detail }: { call: CallSummary; detail?: CallDet
         </dl>
         <div className="flex flex-wrap items-center gap-2">
           <StatusBadge status={call.call_type === "answered" ? call.status : call.call_type} />
-          <SentimentBadge sentiment={call.sentiment} />
+          <SentimentBadge sentiment={callerSentiment} />
           <TrajectoryBadge trajectory={call.sentiment_trajectory} />
           {call.intent && <span className="border border-[color:var(--line)] px-2 py-1 text-xs">{INTENT_LABELS[call.intent] ?? call.intent}</span>}
         </div>
-        {summary && (
-          <section className="border-s-2 border-[var(--color-accent)] bg-[var(--color-selected)] p-4">
-            <h3 className="mb-2 font-medium text-ink">خلاصه هوشیار</h3>
-            <p className="whitespace-pre-wrap break-words text-sm leading-7" dir="auto">{summary}</p>
-          </section>
+        {detail && (
+          <CallMetrics
+            call={detail}
+            conversationTurns={buildConversationTurns(detail.utterances ?? [])}
+            operatorScore={score.data ?? null}
+            className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-5"
+            sentimentLabel="احساس کاربر"
+            sentimentEmoji={callerSentiment ? SENTIMENT_EMOJI[callerSentiment] : undefined}
+          />
         )}
+        <div className="grid gap-4 2xl:grid-cols-2">
+          <section className="card border border-[color:var(--line)]">
+            <SectionTitle title="خلاصه تماس" description="چکیده محتوای تماس" />
+            <p className="whitespace-pre-wrap break-words text-sm leading-7" dir="auto">
+              {summary ?? (call.processing ? "خلاصه در حال آماده‌سازی است…" : "خلاصه‌ای برای این تماس ثبت نشده است.")}
+            </p>
+          </section>
+          {detail && (
+            <section className="card border border-[color:var(--line)]">
+              <SectionTitle title="کارهای قابل پیگیری" />
+              {detail.tasks?.length ? <ul className="space-y-2">
+                {detail.tasks.map((task) => <FollowUpTaskCard key={task.id} task={task} canEdit={false} showCallLink={false} />)}
+              </ul> : <p className="text-sm text-[var(--color-neutral)]">موردی ثبت نشده است.</p>}
+            </section>
+          )}
+        </div>
+        {answeredId && <OperatorCoachSection callId={answeredId} canRegenerate={false} internal={call.direction === "internal"} />}
         {insights?.topics?.length ? (
           <section>
             <h3 className="mb-2 font-medium text-ink">موضوعات</h3>
@@ -147,6 +181,7 @@ function PlaylistAudio({
           downloadName={`call-${call.id}-audio`}
           title={call.call_type === "voicemail" ? "فایل پیام صوتی" : "فایل صوتی تماس"}
           streaming
+          compact
           onPlayingChange={(playing) => {
             if (playing) setFailed(false);
             onPlayingChange(playing);
@@ -271,6 +306,38 @@ export default function CallsPlaylist({
     if (showDialog && element && !element.open) element.showModal();
   }, [showDialog]);
 
+  const layout = useRef<HTMLDivElement>(null);
+  const pagePlayer = useRef<HTMLDivElement>(null);
+  const dialogPlayer = useRef<HTMLDivElement>(null);
+  const [playerHost] = useState(() => document.createElement("div"));
+  const [height, setHeight] = useState<number>();
+
+  useLayoutEffect(() => {
+    const mount = showDialog ? dialogPlayer.current : pagePlayer.current;
+    mount?.appendChild(playerHost);
+  }, [playerHost, showDialog]);
+
+  useLayoutEffect(() => {
+    const frame = layout.current;
+    if (!desktop || !frame) return;
+    function measure() {
+      if (!frame) return;
+      const documentTop = frame.getBoundingClientRect().top + window.scrollY;
+      setHeight(Math.max(340, Math.floor(window.innerHeight - documentTop - 24)));
+    }
+    const observer = new ResizeObserver(measure);
+    const main = frame.closest("main");
+    main?.querySelectorAll(":scope > *, :scope > * > *").forEach((element) => {
+      if (!element.contains(frame)) observer.observe(element);
+    });
+    window.addEventListener("resize", measure);
+    measure();
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [desktop]);
+
   const detailId = desktop || showDialog ? call?.id : undefined;
   const detail = useResource<CallDetail | undefined>(
     (signal) => detailId ? request<CallDetail>(`/v1/calls/${detailId}`, { signal }) : Promise.resolve(undefined),
@@ -295,9 +362,9 @@ export default function CallsPlaylist({
   }
 
   return (
-    <div className="grid min-w-0 xl:h-[min(72dvh,52rem)] xl:min-h-[34rem] xl:grid-cols-[minmax(19rem,23rem)_minmax(0,1fr)]" dir="rtl" aria-busy={loading}>
+    <div ref={layout} style={desktop ? { height } : undefined} className="relative grid min-w-0 xl:grid-cols-[clamp(19rem,25%,23rem)_minmax(0,1fr)] xl:grid-rows-[minmax(0,1fr)]" dir="rtl" aria-busy={loading}>
       <aside className="assistant-sidebar flex min-h-0 min-w-0 flex-col border-b border-[color:var(--line)] xl:border-b-0 xl:border-e" aria-label="فهرست پخش">
-        <header className="flex items-center justify-between gap-3 border-b border-[color:var(--line)] px-4 py-4">
+        <header className={headerClass}>
           <h2 className="text-base font-medium text-ink">فهرست پخش</h2>
           <span className="text-xs tabular-nums text-[var(--color-neutral)]">{fmt.int(call ? index + 1 : 0)} / {fmt.int(items.length)}</span>
         </header>
@@ -321,8 +388,15 @@ export default function CallsPlaylist({
             const playing = selected && playingId === item.id;
             const hasAudio = canHear && canQueueCall(item) && (!selected || currentDetail?.audio_available !== false);
             const title = item.caller_name || (item.caller_number ? fmt.digits(item.caller_number) : "شماره نامشخص");
+            const destination = item.dialed_name || (item.dialed_number ? fmt.digits(item.dialed_number) : "نامشخص");
+            const direction = item.direction ? directionLabels[item.direction] : undefined;
             return (
-              <li key={item.id} className={`assistant-sidebar-item flex items-center gap-2 border-s-2 pe-3 ${selected ? "is-active border-[var(--color-primary)] bg-[var(--color-selected)]" : "border-transparent"}`}>
+              <li key={item.id} className={`assistant-sidebar-item flex items-center gap-2 border-s-2 ps-3 ${selected ? "is-active border-[var(--color-primary)] bg-[var(--color-selected)]" : "border-transparent"}`}>
+                {hasAudio ? (
+                  <button type="button" className={buttonClass} disabled={loading} onClick={() => choose(item, true)} aria-label={`${playing ? "مکث" : "پخش"} · ${title}`}>
+                    <PlayIcon playing={playing} />
+                  </button>
+                ) : <span className="w-10 shrink-0" aria-hidden="true" />}
                 <button
                   type="button"
                   className="min-w-0 flex-1 px-3 py-2.5 text-start text-ink focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--color-primary)]"
@@ -334,17 +408,23 @@ export default function CallsPlaylist({
                     if (!desktop) setDialogOpen(true);
                   }}
                 >
-                  <span className="block truncate text-sm font-medium"><bdi>{title}</bdi></span>
+                  <span className="flex items-center gap-1.5 text-sm font-medium">
+                    <span className="sr-only">تماس‌گیرنده</span>
+                    <bdi className="truncate">{title}</bdi>
+                    <span aria-hidden="true">←</span>
+                    <span className="sr-only">مقصد</span>
+                    <bdi className="truncate">{destination}</bdi>
+                  </span>
+                  <span className="mt-1 flex flex-wrap items-center gap-1.5">
+                    {direction && <span className="badge badge-neutral">{direction}</span>}
+                    {item.sentiment && <SentimentBadge sentiment={item.sentiment} />}
+                  </span>
                   <span className="mt-1 block text-xs text-[var(--color-neutral)]">
                     {fmt.dateTime(item.started_at)} · {fmt.duration(item.duration_ms)}
                     {item.call_type === "voicemail" ? " · پیام صوتی" : ""}
                   </span>
                 </button>
-                {hasAudio && (
-                  <button type="button" className={buttonClass} disabled={loading} onClick={() => choose(item, true)} aria-label={`${playing ? "مکث" : "پخش"} · ${title}`}>
-                    <PlayIcon playing={playing} />
-                  </button>
-                )}
+
               </li>
             );
           })}
@@ -372,26 +452,13 @@ export default function CallsPlaylist({
               <ToggleSwitch checked={autoNext} onChange={setAutoNext} disabled={!call || loading} label="پخش خودکار بعدی" labelClassName="text-xs text-ink" />
             )}
           </div>
-          {canHear && call && (
-            <PlaylistAudio
-              key={call.id}
-              call={call}
-              available={canQueueCall(call) ? currentDetail?.audio_available ?? (desktop || showDialog ? undefined : true) : false}
-              requested={requestedId === call.id}
-              onRequestHandled={() => setRequestedId(null)}
-              onPlayingChange={(playing) => setPlayingId(playing ? call.id : null)}
-              onEnded={() => {
-                const next = nextPlaylistRecording(items, index);
-                if (autoNext && next && !loading) choose(next, true);
-              }}
-            />
-          )}
+
         </div>
       </aside>
-      {desktop && <section className={`min-h-0 min-w-0 xl:overflow-y-auto ${call ? "" : "flex flex-col"}`} aria-label="جزئیات مورد انتخاب‌شده">
-        {call ? <PlaylistDetails call={call} detail={currentDetail} /> : (
+      {desktop && <section className={`min-h-0 min-w-0 xl:overflow-y-auto ${call ? (canHear ? "pb-44" : "") : "flex flex-col"}`} aria-label="جزئیات مورد انتخاب‌شده">
+        {call ? <PlaylistDetails key={call.id} call={call} detail={currentDetail} /> : (
           <>
-            <header className="border-b border-[color:var(--line)] px-4 py-4 sm:px-6">
+            <header className={headerClass}>
               <h2 className="text-base font-medium text-ink">جزئیات</h2>
             </header>
             {loading ? (
@@ -415,19 +482,43 @@ export default function CallsPlaylist({
         )}
         {detailStatus}
       </section>}
+      <div className={canHear && call && !showDialog ? "fixed inset-x-0 bottom-0 z-40 pb-[env(safe-area-inset-bottom)] xl:absolute xl:bottom-3 xl:left-0 xl:right-[clamp(19rem,25%,23rem)] xl:px-4" : "hidden"}>
+        <div ref={pagePlayer} className="mx-auto xl:max-w-lg" />
+      </div>
+      {!desktop && canHear && call && <div aria-hidden="true" className="h-36" />}
+      {canHear && call && createPortal(
+        <PlaylistAudio
+          key={call.id}
+          call={call}
+          available={canQueueCall(call) ? currentDetail?.audio_available ?? (desktop || showDialog ? undefined : true) : false}
+          requested={requestedId === call.id}
+          onRequestHandled={() => setRequestedId(null)}
+          onPlayingChange={(playing) => setPlayingId(playing ? call.id : null)}
+          onEnded={() => {
+            const next = nextPlaylistRecording(items, index);
+            if (autoNext && next && !loading) choose(next, true);
+          }}
+        />,
+        playerHost,
+      )}
       {showDialog && call && (
         <dialog
           ref={dialog}
           onClose={() => setDialogOpen(false)}
-          className="m-auto max-h-[85dvh] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto border border-[color:var(--line)] bg-canvas p-0 text-ink backdrop:bg-black/50"
+          className="fixed inset-x-0 bottom-0 top-auto m-0 h-[92dvh] max-h-none w-full max-w-none overflow-hidden border border-[color:var(--line)] bg-canvas p-0 text-ink backdrop:bg-black/50"
           aria-label="جزئیات مورد انتخاب‌شده"
           dir="rtl"
         >
-          <div className="sticky top-0 z-10 flex justify-end border-b border-[color:var(--line)] bg-canvas p-2">
-            <button type="button" className={buttonClass} onClick={() => dialog.current?.close()}>بستن</button>
+          <div className="flex h-full min-h-0 flex-col">
+            <div className="flex shrink-0 justify-end border-b border-[color:var(--line)] bg-canvas p-2">
+              <button type="button" className={buttonClass} onClick={() => dialog.current?.close()}>بستن</button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              <PlaylistDetails key={call.id} call={call} detail={currentDetail} />
+              {detailStatus}
+            </div>
+            <div ref={dialogPlayer} className="shrink-0 pb-[env(safe-area-inset-bottom)]" />
           </div>
-          <PlaylistDetails call={call} detail={currentDetail} />
-          {detailStatus}
         </dialog>
       )}
     </div>

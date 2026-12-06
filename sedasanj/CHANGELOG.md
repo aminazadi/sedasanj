@@ -1,5 +1,7 @@
 ## 2026-12-06 — AMINAZADI
 
+- Aligned playlist headers, added call analysis and participant details, and moved the player to the bottom with a waveform decoded from the recording.
+
 - Added a playlist-specific illustration to the empty playback sidebar.
 
 - Preserved draft call filters while live search updates and included the latest search when applying filters.
