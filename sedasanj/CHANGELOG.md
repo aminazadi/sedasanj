@@ -1,5 +1,7 @@
 ## 2026-12-06 — AMINAZADI
 
+- Added a playlist-specific illustration to the empty playback sidebar.
+
 - Preserved draft call filters while live search updates and included the latest search when applying filters.
 
 - Matched the empty playlist sidebar to the details empty state and replaced the autoplay checkbox with the shared switch.

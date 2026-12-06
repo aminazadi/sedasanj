@@ -312,7 +312,7 @@ export default function CallsPlaylist({
             </li>
           )) : (
             <li className="grid min-h-48 flex-1 place-content-center justify-items-center gap-3 p-6 text-center text-sm text-[var(--color-neutral)]">
-              <CallStateArt section="conversation" compact />
+              <CallStateArt section="playlist" compact />
               <p>موردی در فهرست پخش نیست.</p>
             </li>
           ))}

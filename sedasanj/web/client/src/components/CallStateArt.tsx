@@ -3,6 +3,7 @@ import { useId, type CSSProperties, type ReactNode } from "react";
 export type CallStateSection =
   | "sentiment"
   | "conversation"
+  | "playlist"
   | "transcript"
   | "tasks"
   | "summary"
@@ -247,6 +248,29 @@ function Conversation({ kind }: Kind) {
           <rect x="368" y="130" width="6" height="11" rx="2" fill={ghost ? "none" : SOFT} />
           <path d="M371 141c0 4-4 5-9 5" />
         </g>
+      </Card>
+    </>
+  );
+}
+
+function Playlist({ kind }: Kind) {
+  const ghost = kind === "empty";
+  return (
+    <>
+      <Card x={145} y={58} w={190} h={154} r={0} ghost={ghost}>
+        <g fill="none" stroke={ACCENT} strokeWidth="2" strokeLinecap="round">
+          <path d="M164 108h152M164 146h152M164 184h152" opacity=".5" />
+          <path d="M205 90h87M205 128h72M205 166h80" strokeDasharray="4 5" />
+        </g>
+        {[90, 128, 166].map((y) => (
+          <g key={y} stroke={PRIMARY} strokeWidth="2" fill={CANVAS}>
+            <rect x="166" y={y - 11} width="22" height="22" />
+            <path d={`M175 ${y - 5}v10l7-5z`} fill={PRIMARY} stroke="none" />
+          </g>
+        ))}
+      </Card>
+      <Card x={325} y={152} w={56} h={56} r={0} ghost={ghost}>
+        <path d="M344 165v30l23-15z" fill={SOFT} stroke={PRIMARY} strokeWidth="2.4" strokeLinejoin="round" />
       </Card>
     </>
   );
@@ -558,6 +582,7 @@ function Temporary({ kind }: Kind) {
 const SCENES: Record<CallStateSection, (props: Kind) => ReactNode> = {
   sentiment: Sentiment,
   conversation: Conversation,
+  playlist: Playlist,
   transcript: Transcript,
   summary: Summary,
   coach: Coach,
