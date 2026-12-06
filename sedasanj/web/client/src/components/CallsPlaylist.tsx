@@ -409,7 +409,7 @@ export default function CallsPlaylist({
                   disabled={loading}
                   aria-haspopup={desktop ? undefined : "dialog"}
                   onClick={() => {
-                    choose(item);
+                    choose(item, hasAudio && !playing);
                     if (!desktop) setDialogOpen(true);
                   }}
                 >

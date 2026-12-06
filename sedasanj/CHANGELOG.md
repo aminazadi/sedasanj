@@ -1,5 +1,7 @@
 ## 2026-12-06 — AMINAZADI
 
+- Started playback automatically when selecting a playlist row with audio.
+
 - Tinted playlist rows using the matching call status badge colors.
 
 - Aligned playlist headers, added call analysis and participant details, and moved the player to the bottom with a waveform decoded from the recording.
