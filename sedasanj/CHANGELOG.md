@@ -1,5 +1,7 @@
 ## 2026-12-06 — AMINAZADI
 
+- Replaced the credit balance gradient with a flat plum-toned surface that adapts to light and dark themes.
+
 - Moved Messenger Bots into Account Settings, preserved existing links, and made its setup tabs reloadable.
 
 - Replaced the Jalase Negar demo arrows with a large angled pointing emoji and a continuous button pulse during the preview.

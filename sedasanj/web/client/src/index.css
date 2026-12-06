@@ -2194,15 +2194,21 @@ img.article-thumbnail-fallback { object-fit: cover; background: var(--color-canv
 
 .commerce-page.is-embedded { gap: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
 
-/* ---- Credit page redesign (flat, square, green/cream) ---- */
+/* ---- Credit page ---- */
 .credit-card { display: grid; gap: 14px; align-content: start; }
 .credit-title { margin: 0; font-weight: 700; }
-.credit-hero { display: flex; align-items: center; gap: 16px; margin: calc(-1rem - 14px) -1rem 0; padding: 20px 1rem; background: linear-gradient(135deg, var(--color-primary), #3a5a38); color: #f7f4f1; position: relative; overflow: hidden; }
-.credit-hero::after { content: ""; position: absolute; inset: 0; background: radial-gradient(circle at 15% 0, rgb(255 255 255 / .14), transparent 55%); pointer-events: none; }
-.credit-hero-icon { display: flex; width: 52px; height: 52px; flex: none; align-items: center; justify-content: center; background: rgb(247 244 241 / .16); }
-.credit-hero-label { font-size: 12px; opacity: .8; }
+.credit-hero {
+  display: flex; align-items: center; gap: 16px;
+  margin: calc(-1rem - 14px) -1rem 0; padding: 20px 1rem;
+  background: var(--color-selected); color: var(--color-primary);
+}
+.credit-hero-icon {
+  display: flex; width: 52px; height: 52px; flex: none; align-items: center; justify-content: center;
+  background: rgb(var(--color-primary-rgb) / .14);
+}
+.credit-hero-label { font-size: 12px; color: var(--ink-soft); }
 .credit-hero-amount { font-size: 28px; font-weight: 800; letter-spacing: -.01em; line-height: 1.3; }
-.credit-hero-minutes { font-size: 13px; opacity: .9; }
+.credit-hero-minutes { font-size: 13px; color: var(--ink-soft); }
 .credit-bar { display: flex; height: 10px; overflow: hidden; background: rgb(var(--color-accent-rgb) / .35); }
 .credit-bar.is-empty { background: repeating-linear-gradient(135deg, rgb(var(--color-accent-rgb) / .35) 0 6px, rgb(var(--color-accent-rgb) / .15) 6px 12px); }
 .credit-bar > span { height: 100%; transition: width .6s cubic-bezier(.2, .8, .2, 1); }
