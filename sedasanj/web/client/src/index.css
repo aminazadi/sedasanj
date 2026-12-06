@@ -2084,8 +2084,13 @@ html {
   color: var(--color-neutral);
 }
 
-/* Call-detail section state illustrations (components/CallStateArt.tsx) */
+.playlist-status-row { --playlist-border-color: var(--playlist-status-soft); }
+:root[data-theme="dark"] .playlist-status-row { --playlist-border-color: var(--playlist-status-color); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .playlist-status-row { --playlist-border-color: var(--playlist-status-color); }
+}
 .audio-wave-bar { border-radius: 999px !important; }
+/* Call-detail section state illustrations (components/CallStateArt.tsx) */
 .csa { width: 20rem; height: auto; max-width: 100%; }
 .csa--sm { width: 15rem; }
 .csa-draw { stroke-dasharray: 1; stroke-dashoffset: 1; animation: csa-draw 2.4s ease-in-out infinite; }

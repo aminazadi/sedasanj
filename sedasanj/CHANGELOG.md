@@ -1,5 +1,7 @@
 ## 2026-12-07 — AMINAZADI
 
+- Softened playlist status borders in light mode while keeping status text readable.
+
 - Fixed playlist status borders being overridden by row separators.
 
 - Refined playlist row layout and marked call status with a colored right border.

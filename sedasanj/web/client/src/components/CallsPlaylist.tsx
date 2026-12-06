@@ -428,8 +428,8 @@ export default function CallsPlaylist({
             return (
               <li
                 key={item.id}
-                style={{ "--playlist-status-color": `var(--badge-${statusTone(status)}-text)`, borderInlineStartColor: "var(--playlist-status-color)" } as CSSProperties}
-                className={`flex items-center gap-2 border-s-4 pe-3 transition-colors hover:bg-[var(--color-selected)] ${selected ? "bg-[var(--color-selected)]" : "bg-canvas"}`}
+                style={{ "--playlist-status-color": `var(--badge-${statusTone(status)}-text)`, "--playlist-status-soft": `var(--badge-${statusTone(status)}-border)`, borderInlineStartColor: "var(--playlist-border-color)" } as CSSProperties}
+                className={`playlist-status-row flex items-center gap-2 border-s-4 pe-3 transition-colors hover:bg-[var(--color-selected)] ${selected ? "bg-[var(--color-selected)]" : "bg-canvas"}`}
               >
                 <button
                   type="button"
