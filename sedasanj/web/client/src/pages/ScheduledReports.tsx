@@ -6,7 +6,7 @@ import { fmt, request } from "../api";
 import BulkActions, { SelectionCheckbox, useBulkSelection } from "../components/BulkActions";
 import DocumentTabs from "../components/DocumentTabs";
 import FormDialog from "../components/FormDialog";
-import reportArt from "../assets/scheduled-report.webp";
+import reportArt from "../assets/scheduled-report.svg";
 import { PageHeader } from "../components/PageHeader";
 import { Empty, ErrorBox, Pagination } from "../components/Widgets";
 import { FilterSelect, useFilterBar } from "@cbi/web-shared/components/FilterBar";

@@ -1,34 +1,30 @@
 [
   {
-    "path": "sedasanj/web/client/src/assets/add-user.webp",
-    "width": 960,
-    "height": 600,
-    "bytes": 9412,
-    "originalBytes": 2100,
+    "path": "sedasanj/web/client/src/assets/add-user.svg",
+    "width": 480,
+    "height": 300,
+    "bytes": 2100,
     "variants": []
   },
   {
-    "path": "sedasanj/web/client/src/assets/assign-operator.webp",
-    "width": 960,
-    "height": 600,
-    "bytes": 9688,
-    "originalBytes": 2499,
+    "path": "sedasanj/web/client/src/assets/assign-operator.svg",
+    "width": 480,
+    "height": 300,
+    "bytes": 2499,
     "variants": []
   },
   {
-    "path": "sedasanj/web/client/src/assets/empty-state.webp",
-    "width": 960,
-    "height": 600,
-    "bytes": 9512,
-    "originalBytes": 2281,
+    "path": "sedasanj/web/shared/assets/empty-states/records.svg",
+    "width": 480,
+    "height": 300,
+    "bytes": 2281,
     "variants": []
   },
   {
-    "path": "sedasanj/web/client/src/assets/goal.webp",
-    "width": 960,
-    "height": 600,
-    "bytes": 15126,
-    "originalBytes": 2015,
+    "path": "sedasanj/web/shared/assets/empty-states/goal.svg",
+    "width": 480,
+    "height": 300,
+    "bytes": 2015,
     "variants": []
   },
   {
@@ -222,27 +218,24 @@
     "variants": []
   },
   {
-    "path": "sedasanj/web/client/src/assets/payments/payment-failed.webp",
-    "width": 640,
-    "height": 440,
-    "bytes": 5348,
-    "originalBytes": 705,
+    "path": "sedasanj/web/client/src/assets/payments/payment-failed.svg",
+    "width": 320,
+    "height": 220,
+    "bytes": 705,
     "variants": []
   },
   {
-    "path": "sedasanj/web/client/src/assets/payments/payment-pending.webp",
-    "width": 640,
-    "height": 440,
-    "bytes": 5334,
-    "originalBytes": 748,
+    "path": "sedasanj/web/client/src/assets/payments/payment-pending.svg",
+    "width": 320,
+    "height": 220,
+    "bytes": 748,
     "variants": []
   },
   {
-    "path": "sedasanj/web/client/src/assets/payments/payment-success.webp",
-    "width": 640,
-    "height": 440,
-    "bytes": 6622,
-    "originalBytes": 922,
+    "path": "sedasanj/web/client/src/assets/payments/payment-success.svg",
+    "width": 320,
+    "height": 220,
+    "bytes": 922,
     "variants": []
   },
   {
@@ -254,11 +247,10 @@
     "variants": []
   },
   {
-    "path": "sedasanj/web/client/src/assets/payments/secure-payment.webp",
-    "width": 640,
-    "height": 400,
-    "bytes": 8378,
-    "originalBytes": 1062,
+    "path": "sedasanj/web/client/src/assets/payments/secure-payment.svg",
+    "width": 320,
+    "height": 200,
+    "bytes": 1062,
     "variants": []
   },
   {
@@ -278,61 +270,25 @@
     "variants": []
   },
   {
-    "path": "sedasanj/web/client/src/assets/phone-auth-dialog.webp",
-    "width": 1000,
-    "height": 667,
-    "bytes": 83368,
-    "originalBytes": 99858,
-    "variants": [
-      {
-        "path": "sedasanj/web/client/src/assets/phone-auth-dialog-480w.webp",
-        "width": 480,
-        "bytes": 29596
-      },
-      {
-        "path": "sedasanj/web/client/src/assets/phone-auth-dialog-768w.webp",
-        "width": 768,
-        "bytes": 55348
-      }
-    ]
+    "path": "sedasanj/web/client/src/assets/phone-auth-dialog.svg",
+    "width": 480,
+    "height": 300,
+    "bytes": 1476,
+    "variants": []
   },
   {
-    "path": "sedasanj/web/client/src/assets/phone-auth-organization.webp",
-    "width": 1000,
-    "height": 667,
-    "bytes": 84506,
-    "originalBytes": 101748,
-    "variants": [
-      {
-        "path": "sedasanj/web/client/src/assets/phone-auth-organization-480w.webp",
-        "width": 480,
-        "bytes": 30128
-      },
-      {
-        "path": "sedasanj/web/client/src/assets/phone-auth-organization-768w.webp",
-        "width": 768,
-        "bytes": 56188
-      }
-    ]
+    "path": "sedasanj/web/client/src/assets/phone-auth-organization.svg",
+    "width": 480,
+    "height": 300,
+    "bytes": 1436,
+    "variants": []
   },
   {
-    "path": "sedasanj/web/client/src/assets/phone-auth-otp.webp",
-    "width": 1000,
-    "height": 534,
-    "bytes": 82332,
-    "originalBytes": 100042,
-    "variants": [
-      {
-        "path": "sedasanj/web/client/src/assets/phone-auth-otp-480w.webp",
-        "width": 480,
-        "bytes": 28936
-      },
-      {
-        "path": "sedasanj/web/client/src/assets/phone-auth-otp-768w.webp",
-        "width": 768,
-        "bytes": 54574
-      }
-    ]
+    "path": "sedasanj/web/client/src/assets/phone-auth-otp.svg",
+    "width": 480,
+    "height": 300,
+    "bytes": 1445,
+    "variants": []
   },
   {
     "path": "sedasanj/web/client/src/assets/plan-bronze.webp",
@@ -424,11 +380,10 @@
     ]
   },
   {
-    "path": "sedasanj/web/client/src/assets/scheduled-report.webp",
-    "width": 960,
-    "height": 600,
-    "bytes": 10058,
-    "originalBytes": 3331,
+    "path": "sedasanj/web/client/src/assets/scheduled-report.svg",
+    "width": 480,
+    "height": 300,
+    "bytes": 3331,
     "variants": []
   },
   {
@@ -446,11 +401,10 @@
     ]
   },
   {
-    "path": "sedasanj/web/client/src/assets/team.webp",
-    "width": 960,
-    "height": 600,
-    "bytes": 10784,
-    "originalBytes": 2347,
+    "path": "sedasanj/web/shared/assets/empty-states/team.svg",
+    "width": 480,
+    "height": 300,
+    "bytes": 2347,
     "variants": []
   },
   {
@@ -481,27 +435,24 @@
     "variants": []
   },
   {
-    "path": "sedasanj/web/client/src/assets/two-factor.webp",
-    "width": 960,
-    "height": 600,
-    "bytes": 10688,
-    "originalBytes": 2752,
+    "path": "sedasanj/web/client/src/assets/two-factor.svg",
+    "width": 480,
+    "height": 300,
+    "bytes": 2752,
     "variants": []
   },
   {
-    "path": "sedasanj/web/client/src/assets/article-default.webp",
+    "path": "sedasanj/web/client/src/assets/article-default.svg",
     "width": 960,
     "height": 540,
-    "bytes": 5330,
-    "originalBytes": 7192,
+    "bytes": 834,
     "variants": []
   },
   {
-    "path": "sedasanj/web/client/src/assets/calls-export.webp",
+    "path": "sedasanj/web/client/src/assets/calls-export.svg",
     "width": 960,
     "height": 600,
-    "bytes": 11646,
-    "originalBytes": 11646,
+    "bytes": 1808,
     "variants": []
   },
   {
@@ -521,67 +472,52 @@
     "variants": []
   },
   {
-    "path": "sedasanj/web/client/src/assets/password-change.webp",
+    "path": "sedasanj/web/client/src/assets/password-change.svg",
     "width": 960,
     "height": 600,
-    "bytes": 30254,
-    "originalBytes": 42816,
+    "bytes": 2983,
     "variants": []
   },
   {
-    "path": "sedasanj/web/client/src/assets/usecases/commerce.webp",
-    "width": 240,
-    "height": 240,
-    "bytes": 4816,
-    "originalBytes": 932,
+    "path": "sedasanj/web/client/src/assets/usecases/commerce.svg",
+    "width": 120,
+    "height": 120,
+    "bytes": 932,
     "variants": []
   },
   {
-    "path": "sedasanj/web/client/src/assets/usecases/finance.webp",
-    "width": 240,
-    "height": 240,
-    "bytes": 4370,
-    "originalBytes": 1300,
+    "path": "sedasanj/web/client/src/assets/usecases/finance.svg",
+    "width": 120,
+    "height": 120,
+    "bytes": 1300,
     "variants": []
   },
   {
-    "path": "sedasanj/web/client/src/assets/usecases/gov.webp",
-    "width": 240,
-    "height": 240,
-    "bytes": 5208,
-    "originalBytes": 1461,
+    "path": "sedasanj/web/client/src/assets/usecases/gov.svg",
+    "width": 120,
+    "height": 120,
+    "bytes": 1461,
     "variants": []
   },
   {
-    "path": "sedasanj/web/client/src/assets/usecases/health.webp",
-    "width": 240,
-    "height": 240,
-    "bytes": 3938,
-    "originalBytes": 1344,
+    "path": "sedasanj/web/client/src/assets/usecases/health.svg",
+    "width": 120,
+    "height": 120,
+    "bytes": 1344,
     "variants": []
   },
   {
-    "path": "sedasanj/web/client/src/assets/usecases/sales.webp",
-    "width": 240,
-    "height": 240,
-    "bytes": 5682,
-    "originalBytes": 1339,
+    "path": "sedasanj/web/client/src/assets/usecases/sales.svg",
+    "width": 120,
+    "height": 120,
+    "bytes": 1339,
     "variants": []
   },
   {
-    "path": "sedasanj/web/client/src/assets/usecases/support.webp",
-    "width": 240,
-    "height": 240,
-    "bytes": 4696,
-    "originalBytes": 1229,
-    "variants": []
-  },
-  {
-    "path": "sedasanj/web/admin/src/assets/empty-state.webp",
-    "width": 960,
-    "height": 600,
-    "bytes": 9512,
-    "originalBytes": 2281,
+    "path": "sedasanj/web/client/src/assets/usecases/support.svg",
+    "width": 120,
+    "height": 120,
+    "bytes": 1229,
     "variants": []
   },
   {
@@ -780,6 +716,20 @@
     "height": 48,
     "bytes": 814,
     "originalBytes": 814,
+    "variants": []
+  },
+  {
+    "path": "sedasanj/web/shared/assets/empty-states/all-clear.svg",
+    "width": 480,
+    "height": 300,
+    "bytes": 2187,
+    "variants": []
+  },
+  {
+    "path": "sedasanj/web/shared/assets/empty-states/trend.svg",
+    "width": 480,
+    "height": 300,
+    "bytes": 1999,
     "variants": []
   }
 ]

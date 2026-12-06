@@ -25,7 +25,7 @@ import OperatorExtensionInput from "../components/OperatorExtensionInput";
 import PanelAccessEditor from "../components/PanelAccessEditor";
 import FormDialog from "../components/FormDialog";
 import { EMPTY_STATE_ART } from "../components/pageArt";
-import addUserArt from "../assets/add-user.webp";
+import addUserArt from "../assets/add-user.svg";
 import type {
   AccountInfo,
   ApiKey,

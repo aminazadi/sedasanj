@@ -5,12 +5,12 @@ import { useSearchParams } from "react-router-dom";
 import JalaliDatePicker from "@cbi/web-shared/components/JalaliDatePicker";
 import ToggleSwitch from "@cbi/web-shared/components/ToggleSwitch";
 import { fmt, request } from "../api";
-import { Empty, ErrorBox, Loading, Pagination } from "../components/Widgets";
+import { ErrorBox, Loading, Pagination } from "../components/Widgets";
+import { PanelEmpty } from "../components/PanelEmpty";
+import { GOAL_ART, TEAM_ART } from "../components/pageArt";
 import FormDialog from "../components/FormDialog";
 import SearchSelect from "../components/SearchSelect";
-import teamArt from "../assets/team.webp";
-import assignArt from "../assets/assign-operator.webp";
-import goalArt from "../assets/goal.webp";
+import assignArt from "../assets/assign-operator.svg";
 import { PageHeader } from "../components/PageHeader";
 import type { Page, User } from "../types";
 
@@ -112,19 +112,21 @@ export default function KpiSettings({ embedded = false }: { embedded?: boolean }
       <div className="form-actions"><button className="btn" type="button" onClick={() => void save()}>ثبت نسخه جدید</button></div></section>
     <section className="card space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-bold">تیم‌ها و اعضا</h2><div className="flex flex-wrap gap-2"><button className="btn-ghost" type="button" onClick={() => openDialog("assign")} disabled={!teams.length}>تخصیص اپراتور</button><button className="btn" type="button" onClick={() => openDialog("team")}>ایجاد تیم</button></div></div>
-      {teams.length ? <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{teams.map((item) => <div key={item.id} className="border border-[color:var(--line)] p-3"><strong>{item.name}</strong><p className="field-hint mt-2">{item.members.length ? item.members.map((memberRow) => memberRow.name).join("، ") : "بدون عضو"}</p></div>)}</div> : <Empty>هنوز تیمی ساخته نشده است.</Empty>}
+      {teams.length ? <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{teams.map((item) => <div key={item.id} className="border border-[color:var(--line)] p-3"><strong>{item.name}</strong><p className="field-hint mt-2">{item.members.length ? item.members.map((memberRow) => memberRow.name).join("، ") : "بدون عضو"}</p></div>)}</div> : <PanelEmpty art={TEAM_ART} title="هنوز تیمی ساخته نشده است." description="برای گروه‌بندی اپراتورها، گزینهٔ «ایجاد تیم» را انتخاب کنید." />}
     </section>
     <section className="card space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-bold">اهداف سازمان و تیم</h2><button className="btn" type="button" onClick={() => openDialog("goal")}>ثبت هدف</button></div>
-      <div className="overflow-x-auto"><table className="table"><thead><tr><th>معیار</th><th>دامنه</th><th>هدف</th><th>شروع</th><th>پایان</th></tr></thead><tbody>{goals.map((item) => <tr key={item.id}><td>{METRIC_LABELS[item.metric] ?? item.metric}</td><td>{teams.find((team) => team.id === item.team_id)?.name ?? "سازمان"}</td><td>{fmt.decimal(item.target_value)}</td><td>{fmt.date(item.valid_from)}</td><td>{fmt.date(item.valid_to)}</td></tr>)}</tbody></table><Pagination page={Math.floor(goalOffset/limit)+1} hasPrevious={goalOffset>0} hasNext={goalOffset+limit<goalTotal} total={goalTotal} onPrevious={()=>setGoalOffset(Math.max(0,goalOffset-limit))} onNext={()=>setGoalOffset(goalOffset+limit)}/></div></section>
-    <FormDialog open={dialog === "team"} title="ایجاد تیم جدید" description="تیم‌ها برای گروه‌بندی اپراتورها و تعریف هدف مشترک استفاده می‌شوند." art={teamArt} submitLabel="ایجاد تیم" busy={dialogBusy} error={dialogError} onClose={closeDialog} onSubmit={() => void submitDialog(createTeam)}>
+      {goalTotal > 0 ? <div className="overflow-x-auto"><table className="table"><thead><tr><th>معیار</th><th>دامنه</th><th>هدف</th><th>شروع</th><th>پایان</th></tr></thead><tbody>{goals.map((item) => <tr key={item.id}><td>{METRIC_LABELS[item.metric] ?? item.metric}</td><td>{teams.find((team) => team.id === item.team_id)?.name ?? "سازمان"}</td><td>{fmt.decimal(item.target_value)}</td><td>{fmt.date(item.valid_from)}</td><td>{fmt.date(item.valid_to)}</td></tr>)}</tbody></table></div> : <PanelEmpty art={GOAL_ART} title="هنوز هدفی تعریف نشده است." description="برای تعریف هدف سازمان یا تیم، گزینهٔ «ثبت هدف» را انتخاب کنید." />}
+      <Pagination page={Math.floor(goalOffset / limit) + 1} hasPrevious={goalOffset > 0} hasNext={goalOffset + limit < goalTotal} total={goalTotal} onPrevious={() => setGoalOffset(Math.max(0, goalOffset - limit))} onNext={() => setGoalOffset(goalOffset + limit)} />
+    </section>
+    <FormDialog open={dialog === "team"} title="ایجاد تیم جدید" description="تیم‌ها برای گروه‌بندی اپراتورها و تعریف هدف مشترک استفاده می‌شوند." art={TEAM_ART} submitLabel="ایجاد تیم" busy={dialogBusy} error={dialogError} onClose={closeDialog} onSubmit={() => void submitDialog(createTeam)}>
       <label><span>نام تیم</span><input className="input" value={teamName} onChange={(e) => setTeamName(e.target.value)} required minLength={2} autoFocus /></label>
     </FormDialog>
     <FormDialog open={dialog === "assign"} title="تخصیص اپراتور به تیم" description="عضویت از لحظهٔ ثبت شروع می‌شود و در گزارش‌ها زمان‌دار نگه داشته می‌شود." art={assignArt} submitLabel="تخصیص" busy={dialogBusy} error={dialogError} onClose={closeDialog} onSubmit={() => void submitDialog(assign)}>
       <label><span>تیم</span><select className="input" value={member.team_id} onChange={(e) => setMember({ ...member, team_id: e.target.value })} required><option value="">انتخاب تیم</option>{teams.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
       <label><span>اپراتور</span><SearchSelect ariaLabel="اپراتور" emptyLabel="انتخاب اپراتور" searchPlaceholder="جستجوی اپراتور…" options={users.map((item) => ({ value: item.id, label: item.display_name ?? item.email, keywords: item.email }))} value={member.operator_id} onChange={(value) => setMember({ ...member, operator_id: value })} /></label>
     </FormDialog>
-    <FormDialog open={dialog === "goal"} title="ثبت هدف جدید" description="هدف برای کل سازمان یا یک تیم در بازهٔ زمانی مشخص تعریف می‌شود." art={goalArt} submitLabel="ثبت هدف" busy={dialogBusy} error={dialogError} onClose={closeDialog} onSubmit={() => void submitDialog(createGoal)}>
+    <FormDialog open={dialog === "goal"} title="ثبت هدف جدید" description="هدف برای کل سازمان یا یک تیم در بازهٔ زمانی مشخص تعریف می‌شود." art={GOAL_ART} submitLabel="ثبت هدف" busy={dialogBusy} error={dialogError} onClose={closeDialog} onSubmit={() => void submitDialog(createGoal)}>
       <div className="grid gap-[18px] sm:grid-cols-2">
         <label><span>معیار</span><select className="input" value={goal.metric} onChange={(e) => setGoal({ ...goal, metric: e.target.value })}>{Object.entries(METRIC_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
         <label><span>مقدار هدف</span><input className="input" type="number" min="1" max="100" step="any" value={goal.target_value} onChange={(e) => setGoal({ ...goal, target_value: Number(e.target.value) })} required /></label>

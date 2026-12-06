@@ -369,7 +369,7 @@ body {
   display: block;
   margin-top: 1.5rem;
   padding-top: 9.9rem;
-  background: url("./assets/empty-state.webp") center top / 15rem auto no-repeat;
+  background: url("../../shared/assets/empty-states/records.svg") center top / 15rem auto no-repeat;
   filter: var(--theme-image-filter);
   color: var(--color-primary);
   content: "موردی یافت نشد.";

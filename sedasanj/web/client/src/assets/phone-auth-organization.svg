@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" fill="none" role="img" aria-label="انتخاب سازمان">
+  <ellipse cx="240" cy="268" rx="150" ry="14" fill="#4b6e48" opacity=".1"/>
+  <g stroke="#b2ac88" stroke-width="1.5" stroke-linecap="round">
+    <path d="M70 70h60c14 0 18 12 34 12" />
+    <path d="M410 200h-52c-14 0-18-14-34-14" />
+    <path d="M96 214c-26 0-34-14-34-30" />
+    <path d="M384 66c26 0 34 14 34 30" />
+  </g>
+  <g stroke="#4b6e48" stroke-width="2" fill="#f2f0ef">
+    <circle cx="70" cy="70" r="6"/><circle cx="410" cy="200" r="6"/>
+    <circle cx="62" cy="184" r="5"/><circle cx="418" cy="96" r="5"/>
+  </g>
+  <g stroke="#4b6e48" stroke-width="5" stroke-linecap="round" opacity=".55">
+    <path d="M28 128v24M40 116v48M52 124v32"/>
+    <path d="M428 128v24M440 116v48M452 124v32"/>
+  </g>
+  <g fill="#f2f0ef" stroke="#4b6e48" stroke-width="3">
+    <path d="M124 62h232v157H124zM124 90h232m-214-15h5m7 0h5m7 0h5"/>
+    <path d="M144 108h192v42H144z" fill="#e7ecdd"/>
+    <path d="M144 164h192v37H144z" stroke="#b2ac88"/>
+    <path d="M160 138v-18h21v18m-25 0h29m-18-12h7m-7 6h7m-14 62v-20h21v20m-25 0h29"/>
+    <path d="M201 122h77m-77 12h49m-49 45h64m-64 10h42" stroke="#b2ac88"/>
+    <path d="m310 129 6 6 11-13"/>
+  </g>
+  <g stroke="#4b6e48" stroke-width="2.5" stroke-linecap="round">
+    <path d="M360 40v14M353 47h14"/>
+    <path d="M104 238v10M99 243h10" stroke="#b2ac88"/>
+  </g>
+</svg>

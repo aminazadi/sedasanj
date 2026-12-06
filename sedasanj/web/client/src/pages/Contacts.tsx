@@ -16,8 +16,8 @@ import ConfirmDialog from "../components/ConfirmDialog";
 import FormDialog from "../components/FormDialog";
 import { PageHeader } from "../components/PageHeader";
 import { Empty, ErrorBox, Pagination } from "../components/Widgets";
-import addUserArt from "../assets/add-user.webp";
-import importArt from "../assets/assign-operator.webp";
+import addUserArt from "../assets/add-user.svg";
+import importArt from "../assets/assign-operator.svg";
 import { importContacts } from "../lib/contactImport.mjs";
 import type { Contact, ContactImportReport, ContactPage, IranGeo } from "../types";
 

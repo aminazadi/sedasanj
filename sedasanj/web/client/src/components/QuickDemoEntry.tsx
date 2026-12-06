@@ -3,9 +3,9 @@ import { useEffect, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth";
 import PhoneAuth from "./PhoneAuth";
-import phoneAuthDialogImage from "../assets/phone-auth-dialog.webp";
-import phoneAuthOtpImage from "../assets/phone-auth-otp.webp";
-import phoneAuthOrganizationImage from "../assets/phone-auth-organization.webp";
+import phoneAuthDialogImage from "../assets/phone-auth-dialog.svg";
+import phoneAuthOtpImage from "../assets/phone-auth-otp.svg";
+import phoneAuthOrganizationImage from "../assets/phone-auth-organization.svg";
 
 export default function QuickDemoEntry() {
   const [params, setParams] = useSearchParams();

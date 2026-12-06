@@ -4,6 +4,7 @@ import test from "node:test";
 
 const repository = new URL("../../../../", import.meta.url);
 const manifest = JSON.parse(await readFile(new URL("../../image-assets.json", import.meta.url), "utf8"));
+const registeredSvgUrls = new Set(manifest.filter(({ path }) => path.endsWith(".svg")).map(({ path }) => new URL(path, repository).href));
 
 function webpDimensions(buffer) {
   assert.equal(buffer.toString("ascii", 0, 4), "RIFF");
@@ -26,17 +27,18 @@ async function files(directory) {
   return result;
 }
 
-test("image inventory preserves animated SVGs and validates responsive WebP dimensions", async () => {
+test("image inventory validates SVG artwork and responsive WebP dimensions", async () => {
   assert.ok(manifest.length > 40, "inventory must cover both panels and public images");
   for (const asset of manifest) {
     const buffer = await readFile(new URL(asset.path, repository));
     if (asset.path.endsWith(".svg")) {
       const svg = buffer.toString("utf8");
-      assert.match(svg, /@keyframes|<animate(?:Transform|Motion)?\b/);
+      assert.match(svg, /^<svg\b/, asset.path);
+      assert.doesNotMatch(svg, /<image\b|data:image\//i, asset.path);
       const viewBox = svg.match(/viewBox="([^"]+)"/)?.[1].split(/\s+/).map(Number);
       assert.deepEqual(viewBox?.slice(2), [asset.width, asset.height], asset.path);
       assert.equal(buffer.length, asset.bytes, asset.path);
-      assert.deepEqual(asset.variants, [], "animated artwork must not have static alternatives");
+      assert.deepEqual(asset.variants, [], "SVG artwork does not require size variants");
       continue;
     }
     assert.deepEqual(webpDimensions(buffer), [asset.width, asset.height], asset.path);
@@ -54,13 +56,13 @@ test("image inventory preserves animated SVGs and validates responsive WebP dime
   }
 });
 
-test("served images use WebP while preserving animated SVG assets", async () => {
-  for (const relative of ["../src/assets/", "../../admin/src/assets/", "../public/"]) {
+test("served images are WebP or registered SVG artwork", async () => {
+  for (const relative of ["../src/assets/", "../../admin/src/assets/", "../../shared/assets/", "../public/"]) {
     for (const url of await files(new URL(relative, import.meta.url))) {
       // Vector geometry is source code for the animated logo, never an image URL.
       if (url.pathname.endsWith("/sedasanj-refined-master.svg")) continue;
       if (url.pathname.endsWith(".svg")) {
-        assert.match(await readFile(url, "utf8"), /@keyframes|<animate(?:Transform|Motion)?\b/);
+        assert.ok(registeredSvgUrls.has(url.href), `${url.pathname} is missing from the image inventory`);
         continue;
       }
       assert.ok(!/\.(?:png|jpe?g|gif|avif)$/i.test(url.pathname), `${url.pathname} is not WebP`);
@@ -73,12 +75,11 @@ test("CSS and module artwork references resolve to existing files", async () => 
     for (const url of await files(new URL(directory, import.meta.url))) {
       if (!/\.(?:tsx?|css)$/.test(url.pathname)) continue;
       const source = await readFile(url, "utf8");
-      const pattern = /["']((?:\.\.\/|\.\/)+assets\/[^"']+\.(?:webp|svg|png|jpe?g)(?:\?raw)?)["']/g;
+      const pattern = /["']((?:\.\.\/|\.\/)+(?:shared\/)?assets\/[^"']+\.(?:webp|svg|png|jpe?g)(?:\?raw)?)["']/g;
       for (const [, reference] of source.matchAll(pattern)) {
         const file = new URL(reference.replace(/\?raw$/, ""), url);
-        const buffer = await readFile(file);
-        const animatedSvg = reference.endsWith(".svg") && /@keyframes|<animate(?:Transform|Motion)?\b/.test(buffer.toString("utf8"));
-        assert.ok(reference.endsWith(".webp") || reference.endsWith(".svg?raw") || animatedSvg, `${url.pathname}: ${reference}`);
+        await readFile(file);
+        assert.ok(reference.endsWith(".webp") || reference.endsWith(".svg?raw") || registeredSvgUrls.has(file.href), `${url.pathname}: ${reference}`);
       }
     }
   }

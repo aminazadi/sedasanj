@@ -1,5 +1,7 @@
 ## 2026-12-06 — AMINAZADI
 
+- Replaced WebP line illustrations in the web panels, forms, sign-in, payments, and public use cases with SVG artwork in the existing style, including dedicated illustrations for empty KPI teams and goals.
+
 - Refined the demo pointer with a short motion cue, increased the phone overlay contrast, and softened the launcher’s dot pattern.
 
 - Added a visible in-phone launcher for the Jalase Negar interactive demo, with a subtle overlay and pointer, inline controls, and reloadable demo tabs.

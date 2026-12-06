@@ -25,15 +25,6 @@ import image7_768 from "../assets/page-hero-legal-768w.webp";
 import original8 from "../assets/pattern.webp";
 import image8_480 from "../assets/pattern-480w.webp";
 import image8_768 from "../assets/pattern-768w.webp";
-import original9 from "../assets/phone-auth-dialog.webp";
-import image9_480 from "../assets/phone-auth-dialog-480w.webp";
-import image9_768 from "../assets/phone-auth-dialog-768w.webp";
-import original10 from "../assets/phone-auth-organization.webp";
-import image10_480 from "../assets/phone-auth-organization-480w.webp";
-import image10_768 from "../assets/phone-auth-organization-768w.webp";
-import original11 from "../assets/phone-auth-otp.webp";
-import image11_480 from "../assets/phone-auth-otp-480w.webp";
-import image11_768 from "../assets/phone-auth-otp-768w.webp";
 import original12 from "../assets/quick-demo-agent.webp";
 import image12_480 from "../assets/quick-demo-agent-480w.webp";
 import image12_768 from "../assets/quick-demo-agent-768w.webp";
@@ -60,9 +51,6 @@ const sources = new Map<string, Array<[string, number]>>([
   [original6, [[image6_480, 480], [image6_768, 768], [original6, 1500]]],
   [original7, [[image7_480, 480], [image7_768, 768], [original7, 1500]]],
   [original8, [[image8_480, 480], [image8_768, 768], [original8, 1440]]],
-  [original9, [[image9_480, 480], [image9_768, 768], [original9, 1000]]],
-  [original10, [[image10_480, 480], [image10_768, 768], [original10, 1000]]],
-  [original11, [[image11_480, 480], [image11_768, 768], [original11, 1000]]],
   [original12, [[image12_480, 480], [image12_768, 768], [original12, 1200]]],
   [original13, [[image13_480, 480], [image13_768, 768], [original13, 1000]]],
   [original14, [[image14_480, 480], [image14_768, 768], [original14, 1000]]],

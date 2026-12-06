@@ -1649,8 +1649,7 @@ html {
   }
 }
 
-/* Security-card illustrations (two-factor.webp, password-change.svg,
-   scheduled-report.webp) already have a real transparent background, so
+/* Security-card illustrations already have a real transparent background, so
    `multiply` isn't hiding anything for them — it's a no-op over a light
    canvas but darkens every opaque shape once the canvas goes dark. Drop the
    blend mode in dark mode instead of inverting: their own colors already
@@ -1980,7 +1979,7 @@ html {
   display: block;
   margin-top: 1.5rem;
   padding-top: 9.9rem;
-  background: url("./assets/empty-state.webp") center top / 15rem auto no-repeat;
+  background: url("../../shared/assets/empty-states/records.svg") center top / 15rem auto no-repeat;
   filter: var(--theme-image-filter);
   color: var(--color-primary);
   content: "موردی یافت نشد.";

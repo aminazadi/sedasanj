@@ -1,7 +1,7 @@
 import { useToast } from "@cbi/web-shared/components/Toast";
 import SearchSelect from "./SearchSelect";
 import FormDialog from "./FormDialog";
-import taskArt from "../assets/scheduled-report.webp";
+import taskArt from "../assets/scheduled-report.svg";
 import { taskErrorText } from "../lib/taskErrors";
 import { useEffect, useState } from "react";
 import { fmt, request } from "../api";

@@ -2,7 +2,7 @@ import { useToast } from "@cbi/web-shared/components/Toast";
 import { useEffect, useState } from "react";
 import { fmt, request } from "../api";
 import { ErrorBox } from "./Widgets";
-import twoFactorArt from "../assets/two-factor.webp";
+import twoFactorArt from "../assets/two-factor.svg";
 
 const endpoint = "/v1/auth/totp";
 

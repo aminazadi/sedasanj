@@ -2,7 +2,7 @@ import ToggleSwitch from "@cbi/web-shared/components/ToggleSwitch";
 import { useEffect, useState } from "react";
 import { downloadFile, query } from "../api";
 import FormDialog from "./FormDialog";
-import exportArt from "../assets/calls-export.webp";
+import exportArt from "../assets/calls-export.svg";
 
 export interface CallsExportFilters {
   from: string;

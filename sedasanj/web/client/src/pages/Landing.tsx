@@ -11,12 +11,12 @@ import integrationBannerMobile from "../assets/telephony-integration-banner-mobi
 import awarenessArt from "../assets/operator-awareness.svg";
 import meetingRecordingArt from "../assets/meeting-recording.webp";
 import { BrandLogo } from "../components/BrandLogo";
-import ucGov from "../assets/usecases/gov.webp";
-import ucFinance from "../assets/usecases/finance.webp";
-import ucHealth from "../assets/usecases/health.webp";
-import ucSales from "../assets/usecases/sales.webp";
-import ucSupport from "../assets/usecases/support.webp";
-import ucCommerce from "../assets/usecases/commerce.webp";
+import ucGov from "../assets/usecases/gov.svg";
+import ucFinance from "../assets/usecases/finance.svg";
+import ucHealth from "../assets/usecases/health.svg";
+import ucSales from "../assets/usecases/sales.svg";
+import ucSupport from "../assets/usecases/support.svg";
+import ucCommerce from "../assets/usecases/commerce.svg";
 import planDemoImage from "../assets/plan-demo.webp";
 import planBronzeImage from "../assets/plan-bronze.webp";
 import planSilverImage from "../assets/plan-silver.webp";
