@@ -2549,4 +2549,4 @@ img.article-thumbnail-fallback { object-fit: cover; background: var(--color-canv
 @media (prefers-reduced-motion: reduce) { .task-row, .task-check { transition: none; } }
 
 img { filter: var(--theme-image-filter); }
-.help-article img, .help-card img, .prose-help img, .content-original { filter: none; }
+.help-article img, .help-card img:not(.article-thumbnail-fallback), .prose-help img, .content-original { filter: none; }
