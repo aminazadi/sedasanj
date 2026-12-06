@@ -1,5 +1,7 @@
 ## 2026-12-06 — AMINAZADI
 
+- Tinted playlist rows using the matching call status badge colors.
+
 - Aligned playlist headers, added call analysis and participant details, and moved the player to the bottom with a waveform decoded from the recording.
 
 - Added a playlist-specific illustration to the empty playback sidebar.

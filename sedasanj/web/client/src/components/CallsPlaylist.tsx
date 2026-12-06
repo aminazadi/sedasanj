@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { Skeleton } from "@cbi/web-shared/components/Skeleton";
 import ToggleSwitch from "@cbi/web-shared/components/ToggleSwitch";
 import { useResource } from "@cbi/web-shared/lib/useResource";
-import { fmt, INTENT_LABELS, request } from "../api";
+import { fmt, INTENT_LABELS, request, STATUS_LABELS } from "../api";
 import { CAN_HEAR_AUDIO, useAuth } from "../auth";
 import { canQueueCall, nextPlaylistRecording, selectedPlaylistIndex } from "../lib/callsView.mjs";
 import type { CallDetail, CallPage, CallSummary, OperatorScore } from "../types";
@@ -13,7 +13,7 @@ import { buildConversationTurns, CallMetrics, SectionTitle } from "./CallAnalysi
 import FollowUpTaskCard from "./FollowUpTaskCard";
 import OperatorCoachSection from "./OperatorCoachSection";
 import { CallStateArt } from "./CallStateArt";
-import { SENTIMENT_EMOJI, SentimentBadge, StatusBadge, TrajectoryBadge } from "./Widgets";
+import { SENTIMENT_EMOJI, SentimentBadge, StatusBadge, statusTone, TrajectoryBadge } from "./Widgets";
 
 const buttonClass = "inline-flex min-h-10 items-center justify-center gap-2 border border-[color:var(--line)] bg-canvas px-3 text-sm text-ink hover:bg-[var(--color-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-primary)] disabled:cursor-not-allowed disabled:opacity-40";
 const headerClass = "sticky top-0 z-10 flex h-16 shrink-0 items-center justify-between gap-2 border-b border-[color:var(--line)] bg-canvas px-4";
@@ -389,9 +389,14 @@ export default function CallsPlaylist({
             const hasAudio = canHear && canQueueCall(item) && (!selected || currentDetail?.audio_available !== false);
             const title = item.caller_name || (item.caller_number ? fmt.digits(item.caller_number) : "شماره نامشخص");
             const destination = item.dialed_name || (item.dialed_number ? fmt.digits(item.dialed_number) : "نامشخص");
+            const status = item.call_type === "answered" ? item.status : item.call_type;
             const direction = item.direction ? directionLabels[item.direction] : undefined;
             return (
-              <li key={item.id} className={`assistant-sidebar-item flex items-center gap-2 border-s-2 ps-3 ${selected ? "is-active border-[var(--color-primary)] bg-[var(--color-selected)]" : "border-transparent"}`}>
+              <li
+                key={item.id}
+                style={{ "--playlist-status-color": `var(--badge-${statusTone(status)}-text)` } as CSSProperties}
+                className={`flex items-center gap-2 border-s-2 bg-[color-mix(in_srgb,var(--playlist-status-color)_7%,var(--color-canvas))] ps-3 hover:bg-[color-mix(in_srgb,var(--playlist-status-color)_12%,var(--color-canvas))] ${selected ? "border-[var(--color-primary)]" : "border-transparent"}`}
+              >
                 {hasAudio ? (
                   <button type="button" className={buttonClass} disabled={loading} onClick={() => choose(item, true)} aria-label={`${playing ? "مکث" : "پخش"} · ${title}`}>
                     <PlayIcon playing={playing} />
@@ -420,6 +425,7 @@ export default function CallsPlaylist({
                     {item.sentiment && <SentimentBadge sentiment={item.sentiment} />}
                   </span>
                   <span className="mt-1 block text-xs text-[var(--color-neutral)]">
+                    <span className="sr-only">وضعیت {STATUS_LABELS[status] ?? status}، </span>
                     {fmt.dateTime(item.started_at)} · {fmt.duration(item.duration_ms)}
                     {item.call_type === "voicemail" ? " · پیام صوتی" : ""}
                   </span>

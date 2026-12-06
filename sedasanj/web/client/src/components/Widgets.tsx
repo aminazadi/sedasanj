@@ -96,32 +96,37 @@ export function Pagination({
   );
 }
 
+const STATUS_TONES: Record<string, string> = {
+  missed: "danger",
+  no_answer: "danger",
+  busy: "warning",
+  congestion: "orange",
+  failed: "danger",
+  canceled: "neutral",
+  voicemail: "neutral",
+  received: "info",
+  reserved: "violet",
+  stored: "info",
+  transcribing: "info",
+  transcribed: "info",
+  correcting: "violet",
+  emotion_queued: "violet",
+  emotion_analyzing: "violet",
+  analyzing: "warning",
+  analyzed: "success",
+  billed: "success",
+  notified: "success",
+  complete: "success",
+  failed_retryable: "orange",
+  failed_terminal: "danger",
+};
+
+export function statusTone(status: string): string {
+  return Object.hasOwn(STATUS_TONES, status) ? STATUS_TONES[status] : "neutral";
+}
+
 export function StatusBadge({ status }: { status: string }) {
-  const tones: Record<string, string> = {
-    missed: "danger",
-    no_answer: "danger",
-    busy: "warning",
-    congestion: "orange",
-    failed: "danger",
-    canceled: "neutral",
-    voicemail: "neutral",
-    received: "info",
-    reserved: "violet",
-    stored: "info",
-    transcribing: "info",
-    transcribed: "info",
-    correcting: "violet",
-    emotion_queued: "violet",
-    emotion_analyzing: "violet",
-    analyzing: "warning",
-    analyzed: "success",
-    billed: "success",
-    notified: "success",
-    complete: "success",
-    failed_retryable: "orange",
-    failed_terminal: "danger",
-  };
-  const tone = tones[status] ?? "neutral";
+  const tone = statusTone(status);
   return <span className={`badge badge-${tone}`}><span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />{STATUS_LABELS[status] ?? status}</span>;
 }
 
