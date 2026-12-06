@@ -22,7 +22,7 @@ import logging
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import case, func, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
@@ -300,6 +300,10 @@ async def recover_terminal_calls(
                 .where(
                     Call.tenant_id == tenant_id,
                     Call.status == "failed_terminal",
+                    or_(
+                        Call.error_code.is_(None),
+                        ~Call.error_code.endswith("_provider_credit", autoescape=True),
+                    ),
                     Call.recovery_attempts < len(RECOVERY_DELAYS),
                     Call.updated_at >= window_start,
                     last_activity <= due,

@@ -274,6 +274,21 @@ def _filtered_calls_stmt(
     return stmt
 
 
+@router.get("/calls/processing-versions")
+async def call_processing_versions(
+    principal: UserDep,
+    session: TenantSession,
+    ids: Annotated[list[UUID], Query(min_length=1, max_length=100)],
+) -> dict[UUID, datetime]:
+    """Check whether visible calls changed without joining or counting the call list."""
+    statement = select(Call.id, Call.updated_at).where(
+        Call.tenant_id == principal.tenant_id,
+        Call.id.in_(ids),
+    )
+    rows = (await session.execute(operator_scope.apply_operator_scope(statement, principal))).all()
+    return {row.id: row.updated_at for row in rows}
+
+
 @router.get("/calls", response_model=CallPage)
 async def list_calls(
     principal: UserDep,
@@ -1020,7 +1035,7 @@ async def retry_transcription(
         )
 
     try:
-        await outbox.dispatch_one(outbox_id)
+        await outbox.dispatch_one(outbox_id, tenant_id)
     except Exception:
         logger.exception(
             "immediate transcription retry dispatch failed; durable dispatcher will retry",
@@ -1058,7 +1073,7 @@ async def retranscribe_call(
             ip=client_ip(request),
         )
     try:
-        await outbox.dispatch_one(outbox_id)
+        await outbox.dispatch_one(outbox_id, tenant_id)
     except Exception:
         logger.exception("immediate retranscription dispatch failed; durable dispatcher will retry")
     return {"status": "queued", "asr_revision_id": str(revision_id)}
@@ -1257,7 +1272,7 @@ async def activate_transcript_version(
             ip=client_ip(request),
         )
     try:
-        await outbox.dispatch_one(outbox_id)
+        await outbox.dispatch_one(outbox_id, tenant_id)
     except Exception:
         logger.exception("transcript activation correction dispatch failed")
     return {
@@ -1428,7 +1443,7 @@ async def correct_call_transcript(
         )
     if created:
         try:
-            await outbox.dispatch_one(outbox_id)
+            await outbox.dispatch_one(outbox_id, tenant_id)
         except Exception:
             logger.exception("immediate correction dispatch failed; durable dispatcher will retry")
     return {"status": revision.status, "correction_run_id": str(revision.id)}
@@ -1479,7 +1494,7 @@ async def reanalyze_call(call_id: UUID, request: Request, principal: OperatorDep
         run_id = run.id
 
     try:
-        await outbox.dispatch_one(outbox_id)
+        await outbox.dispatch_one(outbox_id, tenant_id)
     except Exception:
         logger.exception(
             "immediate reanalysis dispatch failed; durable dispatcher will retry",

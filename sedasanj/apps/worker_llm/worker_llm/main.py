@@ -8,7 +8,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from arq import Retry
 from arq.connections import RedisSettings
@@ -51,6 +51,7 @@ from app.schemas import (
 )
 from app.sentiment import merge_sentiment_profile
 from app.services import (
+    analysis_capacity,
     analysis_runs,
     assistant_socket,
     billing,
@@ -70,6 +71,7 @@ from app.services.llm_chain import (
     ChainStep,
     deadline_after,
     ordered_steps,
+    parse_chain,
     should_fallback,
     step_budget,
 )
@@ -84,7 +86,12 @@ from app.services.scheduled_reports import generate_scheduled_report
 from worker_llm.chunking import plan_chunks
 from worker_llm.client import LlmClient, build_client, extract_json, load_run_prompt
 from worker_llm.correction import poll_transcript_correction, start_transcript_correction
-from worker_llm.durable import poll_analysis_step, start_analysis, submit_analysis_step
+from worker_llm.durable import (
+    advance_analysis_step,
+    poll_analysis_step,
+    start_analysis,
+    submit_analysis_step,
+)
 from worker_llm.prompts import build_repair_request, with_call_context
 
 logger = logging.getLogger(__name__)
@@ -273,6 +280,7 @@ class _ChainOutcome:
     raw: str = ""
     durable: bool = False
     attempts: list[dict[str, object]] = field(default_factory=list)
+    remaining_steps: list[ChainStep] = field(default_factory=list)
 
 
 async def _run_chain(
@@ -291,7 +299,9 @@ async def _run_chain(
     attempts: list[dict[str, object]] = []
     for index, step in enumerate(steps):
         if step.mode == "durable":
-            return _ChainOutcome(step=step, durable=True, attempts=attempts)
+            return _ChainOutcome(
+                step=step, durable=True, attempts=attempts, remaining_steps=steps[index + 1 :]
+            )
         try:
             budget = step_budget(deadline, len(steps) - index)
             result, raw = await run_step(step, budget)
@@ -310,6 +320,24 @@ async def _run_chain(
 
 
 async def analyze_call(ctx: dict[str, Any], payload: dict[str, Any]) -> str:
+    owner = uuid4()
+    leased_jobs: list[UUID] = []
+    result = None
+    try:
+        result = await _analyze_call(ctx, payload, owner=owner, leased_jobs=leased_jobs)
+        return result
+    finally:
+        if leased_jobs and result != "analysis_steps_queued":
+            await analysis_capacity.release(leased_jobs[0], owner)
+
+
+async def _analyze_call(
+    ctx: dict[str, Any],
+    payload: dict[str, Any],
+    *,
+    owner: UUID,
+    leased_jobs: list[UUID],
+) -> str:
     call_id = UUID(str(payload["call_id"]))
     run_id_raw = payload.get("analysis_run_id")
     reanalysis = bool(payload.get("reanalysis", False))
@@ -354,18 +382,28 @@ async def analyze_call(ctx: dict[str, Any], payload: dict[str, Any]) -> str:
                 session, tenant_id=tenant_id, call_id=call_id, kind="llm"
             )
             return "skipped"
-        # The admission rule considers the oldest queued LLM job globally; a second
-        # queued row for this call would therefore defer the real one forever.
+        if payload.get("job_id") and str(queued_job.id) != payload["job_id"]:
+            return "superseded"
+        delivery_id = outbox.delivery_row_id(ctx.get("job_id"))
+        if delivery_id is not None:
+            newest = await outbox.newest_delivery_id(session, queued_job.id)
+            if newest is not None and newest != delivery_id:
+                return "superseded"
         await pipeline.supersede_older_queued_jobs(session, keep=queued_job)
         has_tenant_slot = await pipeline.concurrency_slot_free(
-            session, tenant_id, tenant_limit, kind="llm"
+            session, tenant_id, tenant_limit, kind="llm", exclude_job_id=queued_job.id
         )
-        has_global_slot = await pipeline.global_analysis_slot_free(
-            session,
-            job_id=queued_job.id,
-            limit=(await resolve_provider_settings(session)).analysis_concurrency,
+        limit = (await resolve_provider_settings(session)).analysis_concurrency
+        has_global_slot = has_tenant_slot and await pipeline.global_analysis_slot_free(
+            session, job_id=queued_job.id, limit=limit
         )
-        if not has_tenant_slot or not has_global_slot:
+        if has_global_slot:
+            has_global_slot = await analysis_capacity.acquire(
+                queued_job.id, tenant_id, owner, limit
+            )
+            if has_global_slot:
+                leased_jobs.append(queued_job.id)
+        if not has_global_slot:
             next_defer_count = defer_count + 1
             deferred_outbox_id = await outbox.stage_deferral(
                 session,
@@ -451,12 +489,14 @@ async def analyze_call(ctx: dict[str, Any], payload: dict[str, Any]) -> str:
                 session, tenant_id=tenant_id, call_id=call_id, kind="llm", status="running"
             )
     if deferred_outbox_id is not None:
-        await outbox.dispatch_one(deferred_outbox_id)
+        await outbox.dispatch_one(deferred_outbox_id, tenant_id)
         return "deferred"
 
     try:
         settings = get_settings()
-        steps = await _analysis_steps(run)
+        assert run is not None
+        resumed = parse_chain((run.result or {}).get("_resume_chain", []))
+        steps = resumed or await _analysis_steps(run)
         deadline = deadline_after(max(settings.analysis_timeout_seconds, 60.0))
 
         async def run_step(step: ChainStep, budget: float) -> tuple[ExtractionResult, str]:
@@ -485,6 +525,7 @@ async def analyze_call(ctx: dict[str, Any], payload: dict[str, Any]) -> str:
             steps, deadline=deadline, run_step=run_step, on_failure=record_failure
         )
         if outcome.durable:
+            assert outcome.step is not None
             return await start_analysis(
                 tenant_id=tenant_id,
                 call_id=call_id,
@@ -493,6 +534,10 @@ async def analyze_call(ctx: dict[str, Any], payload: dict[str, Any]) -> str:
                 duration_ms=duration_ms,
                 reanalysis=reanalysis,
                 previous_status=previous_status,
+                job_id=queued_job.id,
+                capacity_owner=owner,
+                provider=outcome.step,
+                remaining_steps=outcome.remaining_steps,
             )
         if outcome.result is None or outcome.step is None:
             raise ChainExhausted("analysis", outcome.attempts)
@@ -693,10 +738,12 @@ async def analyze_call(ctx: dict[str, Any], payload: dict[str, Any]) -> str:
                 reanalysis=True,
                 previous_status=previous_status,
                 retryable=retryable,
+                expected_job_id=queued_job.id,
             )
             if retried:
                 return "retry_scheduled"
             # A terminal reanalysis failure leaves the original insight and billing untouched (§11).
+            restored = previous_status or "failed_terminal"
             async with session_scope(tenant_id) as session:
                 await session.execute(
                     update(Call)
@@ -706,9 +753,10 @@ async def analyze_call(ctx: dict[str, Any], payload: dict[str, Any]) -> str:
                         Call.status == "analyzing",
                     )
                     .values(
-                        status=previous_status or "complete",
+                        status=restored,
+                        error_code=code if restored.startswith("failed") else None,
                         updated_at=datetime.now(UTC),
-                        **progress.values_for_status(previous_status or "complete"),
+                        **progress.values_for_status(restored),
                     )
                 )
             logger.warning("reanalysis failed", extra={"extra_fields": {"error": repr(exc)}})
@@ -721,6 +769,7 @@ async def analyze_call(ctx: dict[str, Any], payload: dict[str, Any]) -> str:
             error_detail=detail,
             analysis_run_id=run_id,
             retryable=retryable,
+            expected_job_id=queued_job.id,
         )
         # handle_failure already requeued: re-raising would let ARQ add a second attempt (§6).
         return "retry_scheduled" if retried else "failed_terminal"
@@ -782,9 +831,10 @@ async def coach_operator_call(_: dict[str, Any], payload: dict[str, Any]) -> str
 
 
 async def score_operator_call(_: dict[str, Any], payload: dict[str, Any]) -> str:
+    tenant_id = UUID(str(payload["tenant_id"]))
     log_context(tenant_id=str(payload["tenant_id"]), call_id=str(payload["call_id"]))
     result = await score_call(
-        UUID(str(payload["tenant_id"])),
+        tenant_id,
         UUID(str(payload["call_id"])),
         UUID(str(payload["analysis_run_id"])),
     )
@@ -792,13 +842,13 @@ async def score_operator_call(_: dict[str, Any], payload: dict[str, Any]) -> str
     if notify_outbox_id:
         try:
             outbox_id = UUID(str(notify_outbox_id))
-            async with session_scope(UUID(str(payload["tenant_id"]))) as session:
+            async with session_scope(tenant_id) as session:
                 await session.execute(
                     update(JobOutbox)
                     .where(JobOutbox.id == outbox_id)
                     .values(available_at=datetime.now(UTC))
                 )
-            await outbox.dispatch_one(outbox_id)
+            await outbox.dispatch_one(outbox_id, tenant_id)
         except Exception:  # noqa: BLE001 - outbox reconciliation retries dispatch
             logger.exception("failed to enqueue notification after operator scoring")
     return result
@@ -1170,11 +1220,31 @@ class WorkerSettings:
         poll_transcript_correction,
         submit_analysis_step,
         poll_analysis_step,
+        advance_analysis_step,
         score_operator_call,
         coach_operator_call,
     ]
     queue_name = queue.QUEUE_LLM
     on_startup = startup
+    on_shutdown = shutdown
+    max_jobs = 3
+    job_timeout = 1800
+    keep_result = 3600
+    redis_settings = RedisSettings.from_dsn(get_settings().redis_url)
+
+
+async def startup_analysis_continuation(ctx: dict[str, Any]) -> None:
+    settings = get_settings()
+    configure_logging("worker-llm-continuation", settings.log_level)
+    start_metrics_server(settings)
+
+
+class AnalysisContinuationWorkerSettings:
+    job_serializer = queue.job_serializer
+    job_deserializer = queue.job_deserializer
+    functions = [submit_analysis_step, poll_analysis_step, advance_analysis_step]
+    queue_name = queue.QUEUE_LLM_CONTINUATION
+    on_startup = startup_analysis_continuation
     on_shutdown = shutdown
     max_jobs = 3
     job_timeout = 1800

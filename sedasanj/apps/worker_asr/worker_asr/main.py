@@ -482,18 +482,25 @@ async def transcribe_call(ctx: dict[str, Any], payload: dict[str, Any]) -> str:
                 )
             if job is None:
                 return "missing"
-            deferred_outbox_id = await outbox.stage_job(
+            if job.status not in {"queued", "failed_retryable"} and not recovery:
+                return "skipped"
+            defer_count = int(payload.get("defer_count") or 0) + 1
+            deferred_outbox_id = await outbox.stage_deferral(
                 session,
                 job_id=job.id,
+                delivery_id=outbox.delivery_row_id(ctx.get("job_id")),
                 tenant_id=tenant_id,
                 call_id=call_id,
                 kind="asr",
+                defer_count=defer_count,
                 recovery=recovery,
                 asr_revision_id=asr_revision_id,
                 retranscription=retranscription,
                 previous_status=previous_status,
-                available_at=datetime.now(UTC) + timedelta(seconds=30),
+                available_at=datetime.now(UTC) + timedelta(seconds=min(30 * defer_count, 120)),
             )
+            if deferred_outbox_id is None:
+                return "superseded"
         else:
             claimed = await pipeline.claim_call(
                 session,
@@ -546,7 +553,7 @@ async def transcribe_call(ctx: dict[str, Any], payload: dict[str, Any]) -> str:
             asr_running_step_key = f"{asr_job.id}:running:{asr_job.attempt}"
 
     if deferred_outbox_id is not None:
-        await outbox.dispatch_one(deferred_outbox_id)
+        await outbox.dispatch_one(deferred_outbox_id, tenant_id)
         return "deferred"
 
     mode = "legacy"
@@ -739,7 +746,7 @@ async def transcribe_call(ctx: dict[str, Any], payload: dict[str, Any]) -> str:
         asr_call_attempts.labels(mode, "succeeded").inc()
         asr_seconds_processed.inc(probe.duration_ms / 1000)
         try:
-            await outbox.dispatch_one(outbox_id)
+            await outbox.dispatch_one(outbox_id, tenant_id)
         except Exception:  # noqa: BLE001 - reconciler resumes the committed transcribed call
             logger.exception("immediate downstream dispatch failed; durable dispatcher will retry")
             return "transcribed_enqueue_pending"

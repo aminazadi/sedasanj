@@ -117,6 +117,15 @@ groups:
           summary: "more than 20 percent of Silero call ASR attempts detected no speech"
           runbook: "docs/runbook.md#call-asr-silero"
 
+      - alert: OutboxDispatchLoopStalled
+        expr: time() - max(cbi_outbox_dispatch_last_success_timestamp_seconds) > 90
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "No outbox dispatch pass has completed in over 90 seconds"
+          runbook: "docs/runbook.md#call-pipeline-triage"
+
       - alert: DurableOutboxDelayed
         expr: cbi_outbox_pending > 0 and cbi_outbox_oldest_seconds > 30
         for: 2m

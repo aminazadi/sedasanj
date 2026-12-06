@@ -775,6 +775,7 @@ class AnalysisStep(Base):
     provider_task_id: Mapped[str | None] = mapped_column(Text)
     result_text: Mapped[str | None] = mapped_column(Text)
     attempt: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    poll_generation: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
     error_code: Mapped[str | None] = mapped_column(Text)
     error_detail: Mapped[str | None] = mapped_column(Text)
     queued_at: Mapped[datetime] = mapped_column(TSTZ, server_default=func.now(), nullable=False)
@@ -2011,6 +2012,15 @@ class Job(Base):
             postgresql_where=text("status IN ('queued','failed_retryable')"),
         ),
     )
+
+
+class AnalysisCapacityLease(Base):
+    __tablename__ = "analysis_capacity_leases"
+
+    job_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+    tenant_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), nullable=False)
+    owner: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(TSTZ, nullable=False, index=True)
 
 
 class JobOutbox(Base):

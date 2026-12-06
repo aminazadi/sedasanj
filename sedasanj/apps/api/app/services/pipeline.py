@@ -264,6 +264,7 @@ async def handle_failure(
     max_attempts_override: int | None = None,
     asr_revision_id: UUID | None = None,
     retranscription: bool = False,
+    expected_job_id: UUID | None = None,
 ) -> bool:
     """§6 step 3: back off and requeue, or go terminal and release the hold.
 
@@ -291,6 +292,8 @@ async def handle_failure(
                 .with_for_update()
             )
         ).scalar_one_or_none()
+        if expected_job_id is not None and (job is None or job.id != expected_job_id):
+            return False
         parked = retryable is not False and is_parkable(
             error_code,
             datetime.now(UTC) - job.created_at
@@ -401,7 +404,7 @@ async def handle_failure(
 
     if outbox_id is not None:
         try:
-            await outbox.dispatch_one(outbox_id)
+            await outbox.dispatch_one(outbox_id, tenant_id)
         except Exception:
             logger.exception(
                 "immediate retry dispatch failed; durable dispatcher will retry",
@@ -467,18 +470,16 @@ async def concurrency_slot_free(
     limit: int,
     *,
     kind: str,
+    exclude_job_id: UUID | None = None,
 ) -> bool:
     """Serialize capacity claims per tenant while keeping ASR and LLM quotas separate."""
     await session.execute(select(Tenant.id).where(Tenant.id == tenant_id).with_for_update())
-    running = (
-        await session.execute(
-            select(func.count(Job.id)).where(
-                Job.tenant_id == tenant_id,
-                Job.status == "running",
-                Job.kind == kind,
-            )
-        )
-    ).scalar_one()
+    statement = select(func.count(Job.id)).where(
+        Job.tenant_id == tenant_id, Job.status == "running", Job.kind == kind
+    )
+    if exclude_job_id is not None:
+        statement = statement.where(Job.id != exclude_job_id)
+    running = (await session.execute(statement)).scalar_one()
     return int(running) < limit
 
 
@@ -496,15 +497,9 @@ async def global_analysis_slot_free(
 ) -> bool:
     """Reserve a slot for one whole call analysis, from claim through terminal completion.
 
-    The LLM job remains ``running`` while durable provider steps are submitted and
-    polled, so it continues to consume this slot until the call is finalized or
-    fails terminally. The advisory lock makes the count and oldest-job decision
-    one atomic admission operation across every worker process.
-
-    The oldest-job rule only considers rows whose call can still be claimed. An
-    orphaned queued row (its call advanced, was deleted or is in a non-claimable
-    state) used to be the oldest candidate forever, which froze analysis for the
-    whole fleet; it is excluded here and closed by ``analyze_call`` / the reconciler.
+    The LLM job occupies a slot until finalization. The advisory lock serializes
+    admission across workers sharing this database. Redis orders deliveries;
+    a missing or delayed delivery cannot keep a free slot reserved.
     """
     await session.execute(text("SELECT pg_advisory_xact_lock(918273645)"))
     # Only a running job whose call is still in progress holds a slot: a leaked row on
@@ -515,6 +510,7 @@ async def global_analysis_slot_free(
             .join(Call, (Call.id == Job.call_id) & (Call.tenant_id == Job.tenant_id))
             .join(Tenant, Tenant.id == Job.tenant_id)
             .where(
+                Job.id != job_id,
                 Job.kind == "llm",
                 Job.status == "running",
                 Call.status == "analyzing",
@@ -524,20 +520,22 @@ async def global_analysis_slot_free(
     ).scalar_one()
     if int(running) >= limit:
         return False
-    oldest = (
+    ready = (
         await session.execute(
             select(Job.id)
             .join(Call, (Call.id == Job.call_id) & (Call.tenant_id == Job.tenant_id))
+            .join(Tenant, Tenant.id == Job.tenant_id)
             .where(
+                Job.id == job_id,
                 Job.kind == "llm",
-                Job.status.in_(("queued", "failed_retryable")),
+                Job.status.in_(("queued", "failed_retryable", "running")),
+                Job.run_after <= func.now(),
                 Call.status.in_(LLM_CLAIMABLE_CALL_STATES),
+                Tenant.status == "active",
             )
-            .order_by(Job.queued_at.asc(), Job.created_at.asc(), Job.id.asc())
-            .limit(1)
         )
     ).scalar_one_or_none()
-    return oldest == job_id
+    return ready == job_id
 
 
 async def close_unclaimable_job(

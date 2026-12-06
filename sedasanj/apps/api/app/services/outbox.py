@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -126,6 +127,7 @@ async def stage_job(
         retranscription=retranscription,
     )
     payload["tenant_id"] = str(tenant_id)
+    payload["job_id"] = str(job_id)
     if defer_count:
         # Carried on the payload so the next attempt can back off further: each
         # deferral is a new outbox row, so the row's own `attempts` cannot count them.
@@ -247,7 +249,8 @@ async def _ready_tenant_ids(*, active_only: bool = True) -> list[UUID]:
         )
         if active_only:
             statement = statement.where(Tenant.status == "active")
-        return list((await session.execute(statement)).scalars())
+        rows = await session.scalars(statement.order_by(TenantDatabaseRegistry.tenant_id))
+        return list(rows)
 
 
 async def dispatch_one(outbox_id: UUID, tenant_id: UUID | None = None) -> bool:
@@ -256,6 +259,12 @@ async def dispatch_one(outbox_id: UUID, tenant_id: UUID | None = None) -> bool:
     if tenant_id is None:
         ready_ids = await _ready_tenant_ids()
         candidates.extend(ready_ids)
+    return await _dispatch_one(outbox_id, candidates, ready_ids)
+
+
+async def _dispatch_one(
+    outbox_id: UUID, candidates: list[UUID | None], ready_ids: list[UUID]
+) -> bool:
     for candidate in candidates:
         async with session_scope(candidate, staff=candidate is None) as session:
             statement = (
@@ -314,51 +323,61 @@ async def dispatch_one(outbox_id: UUID, tenant_id: UUID | None = None) -> bool:
     return False
 
 
-async def dispatch_pending(*, limit: int = 100) -> int:
+async def dispatch_pending(*, limit: int = 100, tenant_offset: int = 0) -> int:
     now = datetime.now(UTC)
     ready_ids = await _ready_tenant_ids()
+    candidates: list[UUID | None] = [None, *ready_ids]
+    offset = tenant_offset % len(candidates)
+    candidates = candidates[offset:] + candidates[:offset]
     claimed: list[tuple[UUID, UUID | None]] = []
-    async with session_scope(None, staff=True) as session:
-        active_ids = list(
-            (await session.execute(select(Tenant.id).where(Tenant.status == "active"))).scalars()
-        )
-        id_statement = (
-            select(JobOutbox.id)
-            .where(
-                JobOutbox.dispatched_at.is_(None),
-                JobOutbox.available_at <= now,
-                JobOutbox.tenant_id.in_(active_ids),
-            )
-            .order_by(JobOutbox.available_at, JobOutbox.created_at)
-            .limit(limit)
-        )
-        if ready_ids:
-            id_statement = id_statement.where(JobOutbox.tenant_id.not_in(ready_ids))
-        claimed.extend(
-            (outbox_id, None) for outbox_id in (await session.execute(id_statement)).scalars()
-        )
-    for tenant_id in ready_ids:
+    for tenant_id in candidates:
         if len(claimed) >= limit:
             break
-        async with session_scope(tenant_id) as session:
-            ids = list(
-                (
-                    await session.execute(
-                        select(JobOutbox.id)
-                        .where(
-                            JobOutbox.dispatched_at.is_(None),
-                            JobOutbox.available_at <= now,
-                        )
-                        .order_by(JobOutbox.available_at, JobOutbox.created_at)
-                        .limit(limit - len(claimed))
+        try:
+            async with (
+                asyncio.timeout(3),
+                session_scope(tenant_id, staff=tenant_id is None) as session,
+            ):
+                statement = (
+                    select(JobOutbox.id)
+                    .join(Tenant, Tenant.id == JobOutbox.tenant_id)
+                    .where(
+                        JobOutbox.dispatched_at.is_(None),
+                        JobOutbox.available_at <= now,
+                        Tenant.status == "active",
                     )
-                ).scalars()
-            )
-            claimed.extend((outbox_id, tenant_id) for outbox_id in ids)
+                    .order_by(JobOutbox.available_at, JobOutbox.created_at, JobOutbox.id)
+                    .limit(limit - len(claimed))
+                )
+                if tenant_id is not None:
+                    statement = statement.where(JobOutbox.tenant_id == tenant_id)
+                elif ready_ids:
+                    statement = statement.where(JobOutbox.tenant_id.not_in(ready_ids))
+                ids = (await session.scalars(statement)).all()
+        except Exception:
+            logger.exception("outbox scan failed", extra={"tenant_id": str(tenant_id)})
+            continue
+        claimed.extend((outbox_id, tenant_id) for outbox_id in ids)
     delivered = 0
     for outbox_id, target_tenant_id in claimed:
-        delivered += int(await dispatch_one(outbox_id, target_tenant_id))
+        try:
+            async with asyncio.timeout(3):
+                delivered += int(await _dispatch_one(outbox_id, [target_tenant_id], ready_ids))
+        except Exception:
+            logger.exception("outbox delivery failed", extra={"tenant_id": str(target_tenant_id)})
     return delivered
+
+
+async def delivery_pending(row: JobOutbox) -> bool | None:
+    backend = queue.get_queue()
+    if not isinstance(backend, queue.RedisQueue):
+        return None
+    try:
+        async with asyncio.timeout(1):
+            return await backend.delivery_pending(row.queue_name, f"outbox:{row.id}")
+    except Exception:
+        # An unavailable broker cannot prove that the current delivery vanished.
+        return True
 
 
 async def refresh_outbox_gauges() -> None:

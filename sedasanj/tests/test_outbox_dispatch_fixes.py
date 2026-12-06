@@ -3,6 +3,7 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import pytest
@@ -181,13 +182,18 @@ async def test_outbox_gauges_aggregate_instead_of_loading_every_row(monkeypatch)
     assert 26 * 3600 - 5 <= metrics.outbox_oldest_seconds._value.get() <= 26 * 3600 + 5
 
 
-def test_dispatch_cron_allows_one_pending_tick() -> None:
-    """A fixed job id is what stops 60 fires a minute from outrunning a slow tick."""
+async def test_dispatch_tick_skips_a_lock_owned_by_another_worker(monkeypatch) -> None:
     from worker_dispatch import main as dispatch
 
-    dispatch_cron, metrics_cron = dispatch.WorkerSettings.cron_jobs
-    assert dispatch_cron.job_id == "cron:dispatch_tick"
-    assert metrics_cron.job_id == "cron:metrics_tick"
+    @asynccontextmanager
+    async def occupied():
+        yield SimpleNamespace(scalar=AsyncMock(return_value=False))
+
+    monkeypatch.setattr(dispatch, "control_session_scope", occupied)
+    pending = AsyncMock()
+    monkeypatch.setattr(dispatch.outbox, "dispatch_pending", pending)
+    assert await dispatch.dispatch_tick({}) == "dispatch_skipped"
+    pending.assert_not_awaited()
 
 
 def test_deferral_delay_backs_off_and_caps() -> None:

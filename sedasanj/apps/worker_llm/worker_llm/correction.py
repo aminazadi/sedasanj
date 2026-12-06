@@ -7,6 +7,7 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import resolve_tenant_for_call, session_scope
 from app.logging import log_context
@@ -35,90 +36,110 @@ def _correction_prompt(runtime: Any, revision: TranscriptRevision) -> str:
     )
 
 
-async def _stage_analysis(*, tenant_id: UUID, call_id: UUID, revision_id: UUID) -> UUID | None:
-    async with session_scope(tenant_id) as session:
-        revision = await session.get(TranscriptRevision, revision_id)
-        if revision is None or revision.tenant_id != tenant_id:
-            raise RuntimeError("correction revision disappeared before analysis staging")
-        call = await session.get(Call, call_id)
-        active_job = await session.scalar(
-            select(Job.id)
-            .where(
-                Job.tenant_id == tenant_id,
-                Job.call_id == call_id,
-                Job.kind == "llm",
-                Job.status.in_(("queued", "running")),
+async def _stage_analysis(
+    *,
+    tenant_id: UUID,
+    call_id: UUID,
+    revision_id: UUID,
+    session: AsyncSession | None = None,
+) -> UUID | None:
+    if session is None:
+        async with session_scope(tenant_id) as recovery_session:
+            return await _stage_analysis(
+                tenant_id=tenant_id,
+                call_id=call_id,
+                revision_id=revision_id,
+                session=recovery_session,
             )
+    revision = await session.get(TranscriptRevision, revision_id)
+    if revision is None or revision.tenant_id != tenant_id:
+        raise RuntimeError("correction revision disappeared before analysis staging")
+    call = await session.get(Call, call_id)
+    active_job = await session.scalar(
+        select(Job.id)
+        .where(
+            Job.tenant_id == tenant_id,
+            Job.call_id == call_id,
+            Job.kind == "llm",
+            Job.status.in_(("queued", "running")),
+        )
+        .limit(1)
+    )
+    if active_job is not None:
+        # A repeated recovery delivery must not start a second analysis while the
+        # existing one is queued or running (and must not reset the call state).
+        return None
+    run = (
+        await session.execute(
+            select(AnalysisRun)
+            .where(
+                AnalysisRun.call_id == call_id,
+                AnalysisRun.tenant_id == tenant_id,
+                AnalysisRun.status.in_(("pending", "queued")),
+            )
+            .order_by(AnalysisRun.created_at.desc())
             .limit(1)
         )
-        if active_job is not None:
-            # A repeated recovery delivery must not start a second analysis while the
-            # existing one is queued or running (and must not reset the call state).
-            return None
-        run = (
-            await session.execute(
-                select(AnalysisRun)
-                .where(
-                    AnalysisRun.call_id == call_id,
-                    AnalysisRun.tenant_id == tenant_id,
-                    AnalysisRun.status.in_(("pending", "queued")),
-                )
-                .order_by(AnalysisRun.created_at.desc())
-                .limit(1)
-            )
-        ).scalar_one_or_none()
-        if run is None or revision.trigger == "manual":
-            run = await analysis_runs.create(
-                session, tenant_id=tenant_id, call_id=call_id, status="queued"
-            )
-            session.add(run)
-        else:
-            await analysis_runs.ensure_snapshot(session, run)
-            run.status = "queued"
-        job = Job(
-            tenant_id=tenant_id,
-            call_id=call_id,
-            kind="llm",
-            status="queued",
-            attempt=0,
-            ai_provider=run.ai_provider,
+    ).scalar_one_or_none()
+    if run is None or revision.trigger == "manual":
+        run = await analysis_runs.create(
+            session, tenant_id=tenant_id, call_id=call_id, status="queued"
         )
-        session.add(job)
-        if call is not None:
-            call.status = "transcribed"
-            values = progress.values_for_status("transcribed")
-            call.progress_pct = int(values["progress_pct"])
-            call.progress_detail = str(values["progress_detail"])
-        await session.flush()
-        await pipeline.supersede_older_queued_jobs(session, keep=job)
-        await processing_events.record(
-            session,
-            tenant_id=tenant_id,
-            call_id=call_id,
-            kind="llm",
-            status="queued",
-            progress_pct=58,
-            message="تحلیل متن تصحیح‌شده در صف پردازش قرار گرفت",
-            step_key=f"{job.id}:queued:0",
-        )
-        previous_status = (revision.metrics or {}).get("previous_status")
-        reanalysis = revision.trigger == "manual" or isinstance(previous_status, str)
-        if reanalysis:
-            run.result = {
-                **(run.result or {}),
-                "_reanalysis": True,
-                "_previous_status": previous_status or "complete",
-            }
-        return await outbox.stage_job(
-            session,
-            job_id=job.id,
-            tenant_id=tenant_id,
-            call_id=call_id,
-            kind="llm",
-            analysis_run_id=run.id,
-            reanalysis=reanalysis,
-            previous_status=previous_status if reanalysis else None,
-        )
+        session.add(run)
+    else:
+        await analysis_runs.ensure_snapshot(session, run)
+        run.status = "queued"
+    job = Job(
+        tenant_id=tenant_id,
+        call_id=call_id,
+        kind="llm",
+        status="queued",
+        attempt=0,
+        ai_provider=run.ai_provider,
+    )
+    session.add(job)
+    if call is not None:
+        call.status = "transcribed"
+        values = progress.values_for_status("transcribed")
+        call.progress_pct = int(values["progress_pct"])
+        call.progress_detail = str(values["progress_detail"])
+    await session.flush()
+    await pipeline.supersede_older_queued_jobs(session, keep=job)
+    await processing_events.record(
+        session,
+        tenant_id=tenant_id,
+        call_id=call_id,
+        kind="llm",
+        status="queued",
+        progress_pct=58,
+        message="تحلیل متن تصحیح‌شده در صف پردازش قرار گرفت",
+        step_key=f"{job.id}:queued:0",
+    )
+    previous_status = (revision.metrics or {}).get("previous_status")
+    reanalysis = revision.trigger == "manual" or isinstance(previous_status, str)
+    if reanalysis:
+        run.result = {
+            **(run.result or {}),
+            "_reanalysis": True,
+            "_previous_status": previous_status or "complete",
+        }
+    return await outbox.stage_job(
+        session,
+        job_id=job.id,
+        tenant_id=tenant_id,
+        call_id=call_id,
+        kind="llm",
+        analysis_run_id=run.id,
+        reanalysis=reanalysis,
+        previous_status=previous_status if reanalysis else None,
+    )
+
+
+async def _dispatch_correction(outbox_id: UUID, tenant_id: UUID) -> None:
+    try:
+        await outbox.dispatch_one(outbox_id, tenant_id)
+    except Exception:
+        logger.exception("correction dispatch deferred to the outbox")
 
 
 async def _keep_source_text(
@@ -231,7 +252,7 @@ async def start_transcript_correction(_: dict[str, Any], payload: dict[str, Any]
                 tenant_id=tenant_id, call_id=call_id, revision_id=revision_id
             )
             if outbox_id is not None:
-                await outbox.dispatch_one(outbox_id)
+                await _dispatch_correction(outbox_id, tenant_id)
             return "recovered_analysis"
         if prior_status == "failed":
             return "skipped"
@@ -390,12 +411,13 @@ async def start_transcript_correction(_: dict[str, Any], payload: dict[str, Any]
                             dispatch_analysis = False
                 finally:
                     await client.close()
+            if dispatch_analysis:
+                outbox_id = await _stage_analysis(
+                    tenant_id=tenant_id, call_id=call_id, revision_id=revision_id, session=session
+                )
         if dispatch_analysis:
-            outbox_id = await _stage_analysis(
-                tenant_id=tenant_id, call_id=call_id, revision_id=revision_id
-            )
             if outbox_id is not None:
-                await outbox.dispatch_one(outbox_id)
+                await _dispatch_correction(outbox_id, tenant_id)
             return "succeeded"
         return await poll_transcript_correction({}, payload)
     except asyncio.CancelledError:
@@ -431,6 +453,7 @@ async def _cancellation_context(tenant_id: UUID, revision_id: UUID) -> tuple[boo
 
 
 async def poll_transcript_correction(_: dict[str, Any], payload: dict[str, Any]) -> str:
+    analysis_outbox_id: UUID | None = None
     call_id = UUID(str(payload["call_id"]))
     revision_id = UUID(str(payload["correction_run_id"]))
     tenant_id = UUID(str(payload["tenant_id"]))
@@ -617,14 +640,15 @@ async def poll_transcript_correction(_: dict[str, Any], payload: dict[str, Any])
                     raise RuntimeError(str(state.get("error") or state.get("error_code") or status))
             finally:
                 await client.close()
+            if return_value[0] == "succeeded":
+                analysis_outbox_id = await _stage_analysis(
+                    tenant_id=tenant_id, call_id=call_id, revision_id=revision_id, session=session
+                )
         if return_value[0] == "polling" and return_value[1] is not None:
-            await outbox.dispatch_one(return_value[1])
+            await _dispatch_correction(return_value[1], tenant_id)
             return "polling"
-        analysis_outbox_id = await _stage_analysis(
-            tenant_id=tenant_id, call_id=call_id, revision_id=revision_id
-        )
         if analysis_outbox_id is not None:
-            await outbox.dispatch_one(analysis_outbox_id)
+            await _dispatch_correction(analysis_outbox_id, tenant_id)
         return "succeeded"
     except asyncio.CancelledError:
         reanalysis, previous_status = await _cancellation_context(tenant_id, revision_id)

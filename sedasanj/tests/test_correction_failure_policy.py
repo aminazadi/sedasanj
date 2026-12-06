@@ -135,11 +135,13 @@ def _patch_pipeline(
     async def fake_mark_job(session: object, **kwargs: Any) -> None:
         state["marked"].append((kwargs["kind"], kwargs["status"]))
 
-    async def fake_stage_analysis(*, tenant_id: UUID, call_id: UUID, revision_id: UUID) -> UUID:
+    async def fake_stage_analysis(
+        *, tenant_id: UUID, call_id: UUID, revision_id: UUID, session: Any = None
+    ) -> UUID:
         state["staged"].append(revision_id)
         return OUTBOX_ID
 
-    async def fake_dispatch(outbox_id: UUID) -> None:
+    async def fake_dispatch(outbox_id: UUID, tenant_id: UUID) -> None:
         state["dispatched"].append(outbox_id)
 
     async def fake_fail(tenant_id: UUID, call_id: UUID, revision_id: UUID, exc: Exception) -> str:

@@ -47,6 +47,10 @@ job_wait_seconds = Histogram("cbi_job_wait_seconds", "Time from enqueue to claim
 outbox_dispatch_seconds = Histogram(
     "cbi_outbox_dispatch_seconds", "Time from database commit intent to Redis dispatch"
 )
+outbox_dispatch_last_success = Gauge(
+    "cbi_outbox_dispatch_last_success_timestamp_seconds",
+    "Unix timestamp of the last completed outbox dispatch pass",
+)
 outbox_pending = Gauge("cbi_outbox_pending", "Undispatched durable queue messages")
 outbox_oldest_seconds = Gauge(
     "cbi_outbox_oldest_seconds", "Age of the oldest undispatched durable message"

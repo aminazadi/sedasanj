@@ -18,12 +18,14 @@ from collections import Counter
 from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
+from uuid import UUID
 
 import httpx
-from sqlalchemy import func, select
+from sqlalchemy import func, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings, get_settings
+from app.db import session_scope
 from app.models import (
     AnalysisRun,
     AnalysisStep,
@@ -34,6 +36,7 @@ from app.models import (
     MeetingAnalysisStep,
     MeetingDocument,
 )
+from app.services.outbox import _ready_tenant_ids
 from app.services.platform import resolve_provider_settings
 from app.services.processing_events import redact_secrets
 
@@ -655,10 +658,22 @@ def _seconds_since(value: datetime | None, now: datetime) -> int | None:
     return max(0, int((now - _utc(value)).total_seconds()))
 
 
-async def pipeline_snapshot(session: AsyncSession) -> dict[str, Any]:
+async def _database_snapshot(
+    session: AsyncSession,
+    *,
+    now: datetime,
+    tenant_id: UUID | None = None,
+    exclude: list[UUID] | None = None,
+) -> dict[str, Any]:
     """Queue, call, meeting and document counts that show where processing is stuck."""
 
-    now = datetime.now(UTC)
+    def scope(model: Any) -> Any:
+        if tenant_id is not None:
+            return model.tenant_id == tenant_id
+        if exclude:
+            return model.tenant_id.not_in(exclude)
+        return true()
+
     jobs = (
         await session.execute(
             select(
@@ -666,7 +681,9 @@ async def pipeline_snapshot(session: AsyncSession) -> dict[str, Any]:
                 Job.status,
                 func.count().label("n"),
                 func.min(Job.queued_at).label("oldest"),
-            ).group_by(Job.kind, Job.status)
+            )
+            .where(scope(Job))
+            .group_by(Job.kind, Job.status)
         )
     ).all()
     job_rows = [
@@ -682,6 +699,7 @@ async def pipeline_snapshot(session: AsyncSession) -> dict[str, Any]:
         await session.execute(
             select(Call.status, func.count().label("n"), func.min(Call.updated_at).label("oldest"))
             .where(Call.status.in_(ACTIVE_CALL_STATUSES))
+            .where(scope(Call))
             .group_by(Call.status)
         )
     ).all()
@@ -699,7 +717,9 @@ async def pipeline_snapshot(session: AsyncSession) -> dict[str, Any]:
                 AnalysisRun.status,
                 func.count().label("n"),
                 func.min(AnalysisRun.created_at).label("oldest"),
-            ).group_by(AnalysisRun.status)
+            )
+            .where(scope(AnalysisRun))
+            .group_by(AnalysisRun.status)
         )
     ).all()
     run_rows = [
@@ -718,6 +738,7 @@ async def pipeline_snapshot(session: AsyncSession) -> dict[str, Any]:
                 func.min(Meeting.updated_at).label("oldest"),
             )
             .where(Meeting.status.in_(("receiving", "processing")))
+            .where(scope(Meeting))
             .group_by(Meeting.status)
         )
     ).all()
@@ -737,6 +758,7 @@ async def pipeline_snapshot(session: AsyncSession) -> dict[str, Any]:
                 func.min(MeetingDocument.updated_at).label("oldest"),
             )
             .where(MeetingDocument.status.in_(("queued", "running")))
+            .where(scope(MeetingDocument))
             .group_by(MeetingDocument.status)
         )
     ).all()
@@ -756,6 +778,7 @@ async def pipeline_snapshot(session: AsyncSession) -> dict[str, Any]:
                 func.min(AnalysisStep.queued_at).label("oldest"),
             )
             .where(AnalysisStep.status.in_(("queued", "submitted", "polling")))
+            .where(scope(AnalysisStep))
             .group_by(AnalysisStep.status)
         )
     ).all()
@@ -775,6 +798,7 @@ async def pipeline_snapshot(session: AsyncSession) -> dict[str, Any]:
                 func.min(MeetingAnalysisStep.updated_at).label("oldest"),
             )
             .where(MeetingAnalysisStep.status.in_(("pending", "running")))
+            .where(scope(MeetingAnalysisStep))
             .group_by(MeetingAnalysisStep.status)
         )
     ).all()
@@ -789,7 +813,7 @@ async def pipeline_snapshot(session: AsyncSession) -> dict[str, Any]:
     outbox_count, outbox_oldest = (
         await session.execute(
             select(func.count(), func.min(JobOutbox.created_at)).where(
-                JobOutbox.dispatched_at.is_(None)
+                JobOutbox.dispatched_at.is_(None), scope(JobOutbox)
             )
         )
     ).one()
@@ -809,6 +833,65 @@ async def pipeline_snapshot(session: AsyncSession) -> dict[str, Any]:
     }
 
 
+async def pipeline_snapshot(session: AsyncSession) -> dict[str, Any]:
+    """Merge the control database and each independently routed organization."""
+    now = datetime.now(UTC)
+    tenant_ids = (
+        await _ready_tenant_ids(active_only=False)
+        if get_settings().tenant_databases_enabled
+        else []
+    )
+    snapshot = await _database_snapshot(session, now=now, exclude=tenant_ids)
+    semaphore = asyncio.Semaphore(4)
+
+    async def fetch(tenant_id: UUID) -> dict[str, Any]:
+        async with semaphore, asyncio.timeout(5), session_scope(tenant_id) as tenant_session:
+            return await _database_snapshot(tenant_session, now=now, tenant_id=tenant_id)
+
+    results = await asyncio.gather(
+        *(fetch(tenant_id) for tenant_id in tenant_ids), return_exceptions=True
+    )
+    skipped = 0
+    sections = (
+        "jobs",
+        "calls",
+        "analysis_runs",
+        "meetings",
+        "meeting_documents",
+        "call_analysis_steps",
+        "meeting_analysis_steps",
+    )
+    grouped = {
+        section: {(row.get("kind"), row["status"]): row for row in snapshot[section]}
+        for section in sections
+    }
+    for result in results:
+        if isinstance(result, BaseException):
+            skipped += 1
+            continue
+        for section in sections:
+            for row in result[section]:
+                key = (row.get("kind"), row["status"])
+                existing = grouped[section].get(key)
+                if existing is None:
+                    grouped[section][key] = row
+                else:
+                    existing["count"] += row["count"]
+                    existing["oldest_seconds"] = max(
+                        existing["oldest_seconds"] or 0, row["oldest_seconds"] or 0
+                    )
+        snapshot["outbox"]["pending"] += result["outbox"]["pending"]
+        oldest = result["outbox"]["oldest_seconds"]
+        if oldest is not None:
+            snapshot["outbox"]["oldest_seconds"] = max(
+                snapshot["outbox"]["oldest_seconds"] or 0, oldest
+            )
+    for section in sections:
+        snapshot[section] = list(grouped[section].values())
+    snapshot["coverage"] = {"databases": len(tenant_ids) + 1, "unavailable": skipped}
+    return snapshot
+
+
 def _finding(severity: str, title: str, detail: str, action: str) -> dict[str, str]:
     return {"severity": severity, "title": title, "detail": detail, "action": action}
 
@@ -821,6 +904,17 @@ def build_findings(
     now: datetime,
 ) -> list[dict[str, str]]:
     findings: list[dict[str, str]] = []
+
+    unavailable = snapshot.get("coverage", {}).get("unavailable", 0)
+    if unavailable:
+        findings.append(
+            _finding(
+                "warning",
+                "پوشش گزارش ناقص است",
+                f"صف {unavailable} پایگاه داده در این نوبت خوانده نشد.",
+                "وضعیت دسترسی پایگاه داده‌های سازمانی را بررسی و گزارش را دوباره اجرا کنید.",
+            )
+        )
 
     for row in snapshot["jobs"]:
         if row["status"] not in {"queued", "running"}:

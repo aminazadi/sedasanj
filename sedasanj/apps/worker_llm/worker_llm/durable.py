@@ -17,6 +17,7 @@ from app.models import AnalysisRun, AnalysisStep, Call, CallInsight, Job
 from app.schemas import ExtractionResult
 from app.sentiment import merge_sentiment_profile
 from app.services import (
+    analysis_capacity,
     billing,
     follow_up_tasks,
     knowledge,
@@ -27,6 +28,7 @@ from app.services import (
     queue,
     sales_insights,
 )
+from app.services.llm_chain import ChainStep, parse_chain, should_fallback
 from app.services.organization_memory import append_untrusted_context
 from app.services.platform import resolve_provider_settings
 from app.services.provider_errors import ProviderError, classify_failure
@@ -76,7 +78,7 @@ async def _create_step(
     ordinal: int,
     system_prompt: str,
     input_text: str,
-) -> tuple[AnalysisStep, UUID]:
+) -> tuple[AnalysisStep, UUID | None]:
     digest, key = _step_key(run.id, kind, ordinal, input_text)
     existing = (
         await session.execute(
@@ -88,31 +90,21 @@ async def _create_step(
         )
     ).scalar_one_or_none()
     if existing is not None:
-        step = existing
-        step.status = "queued"
-        step.error_code = None
-        step.error_detail = None
-    else:
-        step = AnalysisStep(
-            analysis_run_id=run.id,
-            tenant_id=run.tenant_id,
-            kind=kind,
-            ordinal=ordinal,
-            status="queued",
-            system_prompt=system_prompt,
-            input_text=input_text,
-            input_sha256=digest,
-            idempotency_key=key,
-        )
-        session.add(step)
-    await session.flush()
-    outbox_id = await outbox.stage(
-        session,
+        return existing, None
+    step = AnalysisStep(
+        analysis_run_id=run.id,
         tenant_id=run.tenant_id,
-        queue_name=queue.QUEUE_LLM,
-        function_name="submit_analysis_step",
-        payload={"tenant_id": str(run.tenant_id), "step_id": str(step.id)},
+        kind=kind,
+        ordinal=ordinal,
+        status="queued",
+        system_prompt=system_prompt,
+        input_text=input_text,
+        input_sha256=digest,
+        idempotency_key=key,
     )
+    session.add(step)
+    await session.flush()
+    outbox_id = await _stage_submit(session, step)
     return step, outbox_id
 
 
@@ -136,7 +128,8 @@ async def _stage_analysis_plan(session: Any, run: AnalysisRun, text: str) -> lis
             ),
             input_text=plan.chunks[0],
         )
-        outbox_ids.append(outbox_id)
+        if outbox_id is not None:
+            outbox_ids.append(outbox_id)
         return outbox_ids
     for ordinal, chunk in enumerate(plan.chunks):
         _, outbox_id = await _create_step(
@@ -149,7 +142,8 @@ async def _stage_analysis_plan(session: Any, run: AnalysisRun, text: str) -> lis
             ),
             input_text=chunk,
         )
-        outbox_ids.append(outbox_id)
+        if outbox_id is not None:
+            outbox_ids.append(outbox_id)
     return outbox_ids
 
 
@@ -162,19 +156,55 @@ async def start_analysis(
     duration_ms: int,
     reanalysis: bool,
     previous_status: str | None,
+    job_id: UUID,
+    capacity_owner: UUID,
+    provider: ChainStep,
+    remaining_steps: list[ChainStep],
 ) -> str:
     outbox_ids: list[UUID] = []
     async with session_scope(tenant_id) as session:
         run = await session.get(AnalysisRun, run_id)
         if run is None or run.tenant_id != tenant_id:
             raise RuntimeError("analysis run disappeared before preparation")
+        run.ai_provider = provider.provider
+        if provider.model:
+            run.llm_model = provider.model
         run.result = {
             "_workflow": True,
+            "_job_id": str(job_id),
+            "_capacity_owner": str(capacity_owner),
+            "_remaining_chain": [step.as_dict() for step in remaining_steps],
             "_duration_ms": duration_ms,
             "_reanalysis": reanalysis,
             "_previous_status": previous_status,
         }
         outbox_ids.extend(await _stage_analysis_plan(session, run, text))
+        if not outbox_ids:
+            steps = (
+                await session.scalars(
+                    select(AnalysisStep)
+                    .where(AnalysisStep.analysis_run_id == run_id)
+                    .order_by(AnalysisStep.id)
+                    .with_for_update()
+                )
+            ).all()
+            for step in steps:
+                if step.status == "succeeded":
+                    outbox_ids.append(await _stage_advance(session, step))
+                elif step.status in {"submitted", "polling"} and step.provider_task_id:
+                    outbox_ids.append(await _stage_poll(session, step, 0))
+                elif step.status == "queued" or (
+                    step.status == "failed" and not step.provider_task_id
+                ):
+                    step.status = "queued"
+                    step.attempt = 0
+                    outbox_ids.append(await _stage_submit(session, step))
+                elif step.status == "failed":
+                    # A provider task that may still exist is checked again using
+                    # the same identifier and original submission deadline.
+                    step.status = "submitted"
+                    step.attempt = 0
+                    outbox_ids.append(await _stage_poll(session, step, 0))
         await progress.report(
             session,
             call_id=call_id,
@@ -184,7 +214,7 @@ async def start_analysis(
             kind="llm",
         )
     for outbox_id in outbox_ids:
-        await _best_effort_dispatch(outbox_id)
+        await _best_effort_dispatch(outbox_id, tenant_id)
     return "analysis_steps_queued"
 
 
@@ -201,16 +231,19 @@ async def submit_analysis_step(ctx: dict[str, Any], payload: dict[str, Any]) -> 
         ).scalar_one_or_none()
         if step is None:
             return "missing"
-        if step.status in {"submitted", "polling", "succeeded"}:
+        if step.status != "queued":
             return "already_submitted"
         run = await session.get(AnalysisRun, step.analysis_run_id)
-        if run is None:
+        if run is None or run.status != "running":
             return "missing_run"
         call_id = run.call_id
         system_prompt, input_text = step.system_prompt, step.input_text
         key, model = step.idempotency_key, run.llm_model
 
     try:
+        lease = _capacity_lease(run.result or {})
+        if lease is not None:
+            await analysis_capacity.refresh(*lease)
         async with session_scope(None, staff=True) as session:
             runtime = await resolve_provider_settings(
                 session, capability="analysis", provider_override=run.ai_provider
@@ -232,7 +265,7 @@ async def submit_analysis_step(ctx: dict[str, Any], payload: dict[str, Any]) -> 
                     select(AnalysisStep).where(AnalysisStep.id == step_id).with_for_update()
                 )
             ).scalar_one_or_none()
-            if step is None or step.status == "succeeded":
+            if step is None or step.status != "queued":
                 return "already_completed"
             step.provider_task_id = provider_task_id
             step.status = "submitted"
@@ -253,7 +286,7 @@ async def submit_analysis_step(ctx: dict[str, Any], payload: dict[str, Any]) -> 
                 step_key=f"{step.id}:submitted",
             )
             poll_id = await _stage_poll(session, step, runtime.llm_poll_interval_seconds)
-        await _best_effort_dispatch(poll_id)
+        await _best_effort_dispatch(poll_id, tenant_id)
         return "submitted"
     except Exception as exc:
         return await _retry_or_fail_step(tenant_id, step_id, exc, phase="submit")
@@ -263,17 +296,18 @@ async def poll_analysis_step(ctx: dict[str, Any], payload: dict[str, Any]) -> st
     del ctx
     step_id = UUID(str(payload["step_id"]))
     tenant_id = UUID(str(payload["tenant_id"]))
+    generation = int(payload.get("poll_generation", 0))
     log_context(tenant_id=str(tenant_id))  # token usage is recorded per tenant
     async with session_scope(tenant_id) as session:
         step = await session.get(AnalysisStep, step_id)
         if step is None:
             return "missing"
-        if step.status == "succeeded":
-            return "already_completed"
+        if step.status not in {"submitted", "polling"} or step.poll_generation != generation:
+            return "superseded"
         if not step.provider_task_id:
             return "not_submitted"
         run = await session.get(AnalysisRun, step.analysis_run_id)
-        if run is None:
+        if run is None or run.status != "running":
             return "missing_run"
         call_id = run.call_id
         provider_task_id = step.provider_task_id
@@ -301,12 +335,13 @@ async def poll_analysis_step(ctx: dict[str, Any], payload: dict[str, Any]) -> st
                             select(AnalysisStep).where(AnalysisStep.id == step_id).with_for_update()
                         )
                     ).scalar_one_or_none()
-                    if current is None or current.status == "succeeded":
-                        return "already_completed"
+                    if not _owns_poll(current, generation):
+                        return "superseded"
+                    assert current is not None
                     current.status = "polling"
                     await _heartbeat(session, tenant_id=tenant_id, call_id=call_id)
                     poll_id = await _stage_poll(session, current, runtime.llm_poll_interval_seconds)
-                await _best_effort_dispatch(poll_id)
+                await _best_effort_dispatch(poll_id, tenant_id)
                 return str(state)
             if state in {"failed", "cancelled", "partially_succeeded"}:
                 raise ProviderError(
@@ -328,8 +363,9 @@ async def poll_analysis_step(ctx: dict[str, Any], payload: dict[str, Any]) -> st
                     select(AnalysisStep).where(AnalysisStep.id == step_id).with_for_update()
                 )
             ).scalar_one_or_none()
-            if current is None or current.status == "succeeded":
-                return "already_completed"
+            if not _owns_poll(current, generation):
+                return "superseded"
+            assert current is not None
             current.status = "succeeded"
             current.result_text = result_text
             current.completed_at = completed_at
@@ -348,15 +384,39 @@ async def poll_analysis_step(ctx: dict[str, Any], payload: dict[str, Any]) -> st
                 message="نتیجه مرحله تحلیل از سرویس هوش مصنوعی دریافت شد",
                 step_key=f"{current.id}:completed",
             )
-        await _advance(tenant_id, run.id, step_id)
+            advance_id = await _stage_advance(session, current)
+        await _best_effort_dispatch(advance_id, tenant_id)
         return "completed"
     except Exception as exc:
-        return await _retry_or_fail_step(tenant_id, step_id, exc, phase="poll")
+        return await _retry_or_fail_step(
+            tenant_id, step_id, exc, phase="poll", generation=generation
+        )
+
+
+async def _stage_advance(session: Any, step: AnalysisStep) -> UUID:
+    return await outbox.stage(
+        session,
+        tenant_id=step.tenant_id,
+        queue_name=queue.analysis_continuation_queue(),
+        function_name="advance_analysis_step",
+        payload={"tenant_id": str(step.tenant_id), "step_id": str(step.id)},
+    )
+
+
+async def advance_analysis_step(ctx: dict[str, Any], payload: dict[str, Any]) -> str:
+    tenant_id = UUID(str(payload["tenant_id"]))
+    step_id = UUID(str(payload["step_id"]))
+    async with session_scope(tenant_id) as session:
+        step = await session.get(AnalysisStep, step_id)
+        if step is None or step.tenant_id != tenant_id or step.status != "succeeded":
+            return "skipped"
+        run_id = step.analysis_run_id
+    await _advance(tenant_id, run_id, step_id)
+    return "advanced"
 
 
 async def _advance(tenant_id: UUID, run_id: UUID, completed_step_id: UUID) -> None:
     dispatch_id: UUID | None = None
-    dispatch_ids: list[UUID] = []
     final_result: ExtractionResult | None = None
     final_raw: str | None = None
     failure: Exception | None = None
@@ -366,7 +426,7 @@ async def _advance(tenant_id: UUID, run_id: UUID, completed_step_id: UUID) -> No
                 select(AnalysisRun).where(AnalysisRun.id == run_id).with_for_update()
             )
         ).scalar_one_or_none()
-        if run is None:
+        if run is None or run.status != "running":
             return
         completed = await session.get(AnalysisStep, completed_step_id)
         if completed is None:
@@ -445,13 +505,11 @@ async def _advance(tenant_id: UUID, run_id: UUID, completed_step_id: UUID) -> No
                         system_prompt=repair_system,
                         input_text=repair_body,
                     )
-    if dispatch_ids:
-        for staged_id in dispatch_ids:
-            await _best_effort_dispatch(staged_id)
-    elif dispatch_id is not None:
-        await _best_effort_dispatch(dispatch_id)
+    if dispatch_id is not None:
+        await _best_effort_dispatch(dispatch_id, tenant_id)
     elif final_result is not None and final_raw is not None:
         await _finalize(tenant_id, run_id, final_result, final_raw)
+        await _release_capacity(workflow)
     elif failure is not None:
         await _fail_run(tenant_id, run_id, failure)
 
@@ -466,11 +524,14 @@ async def _finalize(tenant_id: UUID, run_id: UUID, result: ExtractionResult, raw
         workflow = dict(run.result or {})
     async with session_scope(tenant_id) as session:
         job = await _latest_job(session, tenant_id, call_id, lock=True)
-        if job is None or job.status == "succeeded":
+        if job is None or job.status != "running":
+            return
+        owner = workflow.get("_job_id")
+        if owner and owner != str(job.id):
             return
         call = await session.get(Call, call_id)
         run = await session.get(AnalysisRun, run_id)
-        if call is None or run is None:
+        if call is None or run is None or run.status != "running":
             return
         insight = await session.get(CallInsight, call_id)
         if insight is None:
@@ -586,34 +647,45 @@ async def _finalize(tenant_id: UUID, run_id: UUID, result: ExtractionResult, raw
         logger.exception("failed to enqueue operator score")
 
 
-async def _retry_or_fail_step(tenant_id: UUID, step_id: UUID, exc: Exception, *, phase: str) -> str:
+def _owns_poll(step: AnalysisStep | None, generation: int) -> bool:
+    return (
+        step is not None
+        and step.status in {"submitted", "polling"}
+        and step.poll_generation == generation
+    )
+
+
+async def _retry_or_fail_step(
+    tenant_id: UUID, step_id: UUID, exc: Exception, *, phase: str, generation: int = 0
+) -> str:
     code, detail, retryable = classify_failure(exc, kind="llm")
     dispatch_id: UUID | None = None
     run_id: UUID | None = None
     async with session_scope(tenant_id) as session:
-        step = await session.get(AnalysisStep, step_id)
+        step = await session.scalar(
+            select(AnalysisStep).where(AnalysisStep.id == step_id).with_for_update()
+        )
         if step is None:
             return "missing"
+        if (phase == "submit" and step.status != "queued") or (
+            phase == "poll" and not _owns_poll(step, generation)
+        ):
+            return "superseded"
         step.attempt += 1
         step.error_code = code
         step.error_detail = detail[:2000]
         run_id = step.analysis_run_id
         if retryable and step.attempt < 4:
             step.status = "queued" if phase == "submit" else "submitted"
-            function = "submit_analysis_step" if phase == "submit" else "poll_analysis_step"
-            dispatch_id = await outbox.stage(
-                session,
-                tenant_id=step.tenant_id,
-                queue_name=queue.QUEUE_LLM,
-                function_name=function,
-                payload={"tenant_id": str(tenant_id), "step_id": str(step.id)},
-                available_at=datetime.now(UTC) + timedelta(seconds=2**step.attempt),
-            )
+            if phase == "poll":
+                dispatch_id = await _stage_poll(session, step, 2**step.attempt)
+            else:
+                dispatch_id = await _stage_submit(session, step, delay=2**step.attempt)
         else:
             step.status = "failed"
             step.completed_at = datetime.now(UTC)
     if dispatch_id is not None:
-        await _best_effort_dispatch(dispatch_id)
+        await _best_effort_dispatch(dispatch_id, tenant_id)
         return "retry_scheduled"
     assert run_id is not None
     await _fail_run(tenant_id, run_id, exc)
@@ -622,13 +694,27 @@ async def _retry_or_fail_step(tenant_id: UUID, step_id: UUID, exc: Exception, *,
 
 async def _fail_run(tenant_id: UUID, run_id: UUID, exc: Exception) -> None:
     code, detail, retryable = classify_failure(exc, kind="llm")
+    fallback_id: UUID | None = None
     async with session_scope(tenant_id) as session:
         run = await session.get(AnalysisRun, run_id)
-        if run is None:
+        if run is None or run.status != "running":
             return
         call_id = run.call_id
         workflow = dict(run.result or {})
+        job = await _latest_job(session, tenant_id, call_id, lock=True)
+        owner = workflow.get("_job_id")
+        if job is None or job.status != "running" or (owner and owner != str(job.id)):
+            return
+        await session.refresh(run, attribute_names=["status"])
+        if run.status != "running":
+            return
         run.status = "failed"
+        if parse_chain(workflow.get("_remaining_chain", [])) and should_fallback(exc):
+            fallback_id = await _stage_fallback(session, run, job, workflow, code)
+    if fallback_id is not None:
+        await _release_capacity(workflow)
+        await _best_effort_dispatch(fallback_id, tenant_id)
+        return
     reanalysis = bool(workflow.get("_reanalysis"))
     retried = await pipeline.handle_failure(
         tenant_id=tenant_id,
@@ -640,31 +726,114 @@ async def _fail_run(tenant_id: UUID, run_id: UUID, exc: Exception) -> None:
         reanalysis=reanalysis,
         previous_status=workflow.get("_previous_status"),
         retryable=retryable,
+        expected_job_id=job.id,
     )
     if reanalysis and not retried:
         previous = workflow.get("_previous_status")
-        restored = (
-            str(previous) if previous and not str(previous).startswith("failed") else "complete"
-        )
+        restored = str(previous or "failed_terminal")
         async with session_scope(tenant_id) as session:
             call = await session.get(Call, call_id)
             if call is not None and call.status == "analyzing":
                 call.status = restored
-                call.error_code = None
+                call.error_code = code if restored.startswith("failed") else None
                 values = progress.values_for_status(restored)
                 if "progress_pct" in values:
                     call.progress_pct = int(values["progress_pct"])
                 call.progress_detail = str(values["progress_detail"])
                 call.updated_at = datetime.now(UTC)
+    await _release_capacity(workflow)
 
 
-async def _stage_poll(session: Any, step: AnalysisStep, delay: float) -> UUID:
+def _capacity_lease(workflow: dict[str, Any]) -> tuple[UUID, UUID] | None:
+    job_id = workflow.get("_job_id")
+    owner = workflow.get("_capacity_owner")
+    if job_id is None or owner is None:
+        return None
+    return UUID(str(job_id)), UUID(str(owner))
+
+
+async def _release_capacity(workflow: dict[str, Any]) -> None:
+    lease = _capacity_lease(workflow)
+    if lease is not None:
+        await analysis_capacity.release(*lease)
+
+
+async def _stage_fallback(
+    session: Any, run: AnalysisRun, job: Job, workflow: dict[str, Any], code: str
+) -> UUID | None:
+    call = await session.get(Call, run.call_id)
+    if call is None or call.status != "analyzing":
+        return None
+    reanalysis = bool(workflow.get("_reanalysis"))
+    next_run = AnalysisRun(
+        tenant_id=run.tenant_id,
+        call_id=run.call_id,
+        ai_provider=run.ai_provider,
+        llm_model=run.llm_model,
+        decision_provider=run.decision_provider,
+        decision_model=run.decision_model,
+        prompt_version=run.prompt_version,
+        system_prompt=run.system_prompt,
+        memory_snapshot=run.memory_snapshot,
+        memory_context=run.memory_context,
+        memory_sha256=run.memory_sha256,
+        status="queued",
+        result={"_resume_chain": workflow["_remaining_chain"]},
+    )
+    session.add(next_run)
+    call.status = "analyzing" if reanalysis else "transcribed"
+    call.updated_at = datetime.now(UTC)
+    call.progress_detail = "مسیر جایگزین تحلیل در صف قرار گرفت."
+    job.status = "queued"
+    job.run_after = datetime.now(UTC)
+    job.locked_at = None
+    await session.flush()
+    await processing_events.record(
+        session,
+        tenant_id=run.tenant_id,
+        call_id=run.call_id,
+        kind="llm",
+        level="warning",
+        status="queued",
+        message="مسیر جایگزین تحلیل در صف قرار گرفت.",
+        error_code=code,
+        step_key=f"{run.id}:fallback",
+    )
+    return await outbox.stage_job(
+        session,
+        tenant_id=run.tenant_id,
+        call_id=run.call_id,
+        job_id=job.id,
+        kind="llm",
+        analysis_run_id=next_run.id,
+        reanalysis=reanalysis,
+        previous_status=workflow.get("_previous_status"),
+    )
+
+
+async def _stage_submit(session: Any, step: AnalysisStep, *, delay: float = 0) -> UUID:
     return await outbox.stage(
         session,
         tenant_id=step.tenant_id,
-        queue_name=queue.QUEUE_LLM,
-        function_name="poll_analysis_step",
+        queue_name=queue.analysis_continuation_queue(),
+        function_name="submit_analysis_step",
         payload={"tenant_id": str(step.tenant_id), "step_id": str(step.id)},
+        available_at=datetime.now(UTC) + timedelta(seconds=delay),
+    )
+
+
+async def _stage_poll(session: Any, step: AnalysisStep, delay: float) -> UUID:
+    step.poll_generation += 1
+    return await outbox.stage(
+        session,
+        tenant_id=step.tenant_id,
+        queue_name=queue.analysis_continuation_queue(),
+        function_name="poll_analysis_step",
+        payload={
+            "tenant_id": str(step.tenant_id),
+            "step_id": str(step.id),
+            "poll_generation": step.poll_generation,
+        },
         available_at=datetime.now(UTC) + timedelta(seconds=delay),
     )
 
@@ -684,9 +853,9 @@ async def _latest_job(
     return job
 
 
-async def _best_effort_dispatch(outbox_id: UUID) -> None:
+async def _best_effort_dispatch(outbox_id: UUID, tenant_id: UUID) -> None:
     try:
-        await outbox.dispatch_one(outbox_id)
+        await outbox.dispatch_one(outbox_id, tenant_id)
     except Exception:
         logger.exception(
             "immediate durable analysis dispatch failed",

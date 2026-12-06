@@ -16,7 +16,8 @@ def test_http_402_is_a_credit_error() -> None:
     assert error is not None
     assert error.code == "asr_provider_credit"
     assert error.retryable is False
-    assert "VoiceSanj" in error.detail
+    assert "ارائه‌دهنده مدل" in error.detail
+    assert "insufficient credits" not in error.detail
 
 
 def test_http_200_with_credit_message_is_a_credit_error() -> None:

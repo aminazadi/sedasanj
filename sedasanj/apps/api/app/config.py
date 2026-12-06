@@ -204,6 +204,7 @@ class Settings(BaseSettings):
     asr_worker_max_jobs: int = Field(default=4, ge=1, le=64)
     max_concurrent_llm_submissions: int = Field(default=16, ge=1, le=256)
     analysis_concurrency: int = Field(default=1, ge=1, le=3)
+    analysis_continuation_queue_enabled: bool = False
     # Last-resort watchdog: a non-terminal call with no update for this long is
     # stopped and its hold released, so no call can sit in a processing state forever.
     call_stuck_timeout_hours: int = Field(default=72, ge=1, le=720)

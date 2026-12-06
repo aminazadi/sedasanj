@@ -788,6 +788,15 @@ def _outbox_in_flight(row: JobOutbox, *, now: datetime) -> bool:
     return now - row.dispatched_at < OUTBOX_DELIVERY_GRACE
 
 
+async def _delivery_still_pending(row: JobOutbox, *, now: datetime) -> bool:
+    if row.dispatched_at is None:
+        return _outbox_in_flight(row, now=now)
+    if now - max(row.dispatched_at, row.available_at) < STUCK_AFTER:
+        return True
+    pending = await outbox.delivery_pending(row)
+    return _outbox_in_flight(row, now=now) if pending is None else pending
+
+
 def _defer_count(row: JobOutbox | None) -> int:
     """The deferral backoff the job had reached, carried on its newest payload."""
     value = (row.payload or {}).get("defer_count") if row is not None else None
@@ -804,7 +813,7 @@ async def _pending_outbox(session: AsyncSession, job_id: UUID) -> bool:
     exactly the delivery the sweep must replace.
     """
     row = await _newest_outbox(session, job_id)
-    return row is not None and _outbox_in_flight(row, now=datetime.now(UTC))
+    return row is not None and await _delivery_still_pending(row, now=datetime.now(UTC))
 
 
 async def _recovery_extras(
@@ -1030,7 +1039,9 @@ async def _recover_call(
         # Re-check under the row lock: two overlapping sweeps must not stage two
         # deliveries for the same job.
         newest_outbox = await _newest_outbox(session, job.id)
-        if newest_outbox is not None and _outbox_in_flight(newest_outbox, now=datetime.now(UTC)):
+        if newest_outbox is not None and await _delivery_still_pending(
+            newest_outbox, now=datetime.now(UTC)
+        ):
             return None, False
         if job.status == "failed_retryable" and job.run_after is not None:
             # A backoff or provider-parking delay that has not elapsed is the retry
@@ -1463,6 +1474,7 @@ async def refresh_queue_depth() -> None:
         queue.QUEUE_ASR,
         queue.QUEUE_EMOTION,
         queue.QUEUE_LLM,
+        queue.QUEUE_LLM_CONTINUATION,
         queue.QUEUE_ASSISTANT,
         queue.QUEUE_NOTIFY,
     ):

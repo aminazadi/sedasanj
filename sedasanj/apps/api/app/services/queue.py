@@ -7,6 +7,7 @@ from uuid import UUID
 
 from arq import create_pool
 from arq.connections import ArqRedis, RedisSettings
+from arq.constants import in_progress_key_prefix, job_key_prefix
 
 from app.config import get_settings
 from app.services.queue_serialization import job_deserializer as job_deserializer
@@ -15,6 +16,7 @@ from app.services.queue_serialization import job_serializer as job_serializer
 QUEUE_ASR = "q:asr"
 QUEUE_EMOTION = "q:emotion"
 QUEUE_LLM = "q:llm"
+QUEUE_LLM_CONTINUATION = "q:llm:continuation"
 QUEUE_ASSISTANT = "q:assistant"
 QUEUE_NOTIFY = "q:notify"
 QUEUE_MEETING = "q:meeting"
@@ -31,6 +33,12 @@ JOB_MEETING_CHUNK = "transcribe_meeting_chunk"
 JOB_MEETING_MINUTES = "reanalyze_meeting_minutes"
 JOB_MEETING_AUDIO = "assemble_meeting_audio"
 JOB_MEETING_DOCUMENT = "generate_meeting_document"
+
+
+def analysis_continuation_queue() -> str:
+    if get_settings().analysis_continuation_queue_enabled:
+        return QUEUE_LLM_CONTINUATION
+    return QUEUE_LLM
 
 
 class Queue(abc.ABC):
@@ -82,6 +90,15 @@ class RedisQueue(Queue):
     async def depth(self, queue: str) -> int:
         pool = await self._pool(queue)
         return int(await pool.zcard(queue))
+
+    async def delivery_pending(self, queue: str, job_id: str) -> bool:
+        pool = await self._pool(queue)
+        async with pool.pipeline(transaction=False) as pipe:
+            pipe.get(in_progress_key_prefix + job_id)
+            pipe.exists(job_key_prefix + job_id)
+            pipe.zscore(queue, job_id)
+            in_progress, payload_exists, score = await pipe.execute()
+        return bool(in_progress or (payload_exists and score is not None))
 
     async def close(self) -> None:
         for pool in self._pools.values():

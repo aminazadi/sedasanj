@@ -40,6 +40,7 @@ from app.services.tenant_secrets import decrypt_dsn, encrypt_dsn
 
 _IDENTIFIER = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
 _CONTROL_ONLY = {
+    "analysis_capacity_leases",
     "phone_otps",
     "quick_demo_sessions",
     "staff_users",

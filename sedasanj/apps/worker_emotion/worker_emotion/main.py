@@ -413,7 +413,7 @@ async def analyze_voice_sentiment(ctx: dict[str, Any], payload: dict[str, Any]) 
         )
         if outbox_id is not None:
             try:
-                await outbox.dispatch_one(outbox_id)
+                await outbox.dispatch_one(outbox_id, tenant_id)
             except Exception:
                 logger.exception("immediate LLM dispatch failed; durable dispatcher will retry")
                 return "emotion_disabled_enqueue_pending"
@@ -487,7 +487,7 @@ async def analyze_voice_sentiment(ctx: dict[str, Any], payload: dict[str, Any]) 
         )
         if outbox_id is not None:
             try:
-                await outbox.dispatch_one(outbox_id)
+                await outbox.dispatch_one(outbox_id, tenant_id)
             except Exception:
                 logger.exception("immediate LLM dispatch failed; durable dispatcher will retry")
                 return "emotion_analyzed_enqueue_pending"
@@ -535,7 +535,7 @@ async def analyze_voice_sentiment(ctx: dict[str, Any], payload: dict[str, Any]) 
         )
         if outbox_id is not None:
             try:
-                await outbox.dispatch_one(outbox_id)
+                await outbox.dispatch_one(outbox_id, tenant_id)
             except Exception:
                 logger.exception("fallback LLM dispatch failed; durable dispatcher will retry")
                 return "degraded_enqueue_pending"

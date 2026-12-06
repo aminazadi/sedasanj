@@ -190,32 +190,29 @@ async def test_dispatch_tick_does_no_fleet_wide_read(
     monkeypatch.setattr(dispatch, "refresh_queue_depth", unexpected)
     monkeypatch.setattr(dispatch, "refresh_failure_gauge", unexpected)
 
+    @asynccontextmanager
+    async def unlocked():
+        yield SimpleNamespace(scalar=AsyncMock(return_value=True))
+
+    monkeypatch.setattr(dispatch, "control_session_scope", unlocked)
     assert await dispatch.dispatch_tick({}) == "dispatched:4"
 
 
-async def test_dispatch_state_survives_between_jobs(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """ARQ copies `ctx` per job, so the gates live in a dict placed in the context.
-
-    With plain keys (`ctx["last_dispatch"]`) the throttle never fired; this test
-    would fail with `dispatch_skipped` never being returned.
-    """
+async def test_dispatch_rotates_tenant_batches(monkeypatch: pytest.MonkeyPatch) -> None:
     from worker_dispatch import main as dispatch
 
-    monkeypatch.setattr(
-        dispatch,
-        "get_settings",
-        lambda: SimpleNamespace(outbox_dispatch_interval_seconds=60.0),
-    )
-    monkeypatch.setattr(dispatch.outbox, "dispatch_pending", AsyncMock(return_value=1))
-    shared: dict[str, object] = {dispatch.STATE: {}}
+    @asynccontextmanager
+    async def unlocked():
+        yield SimpleNamespace(scalar=AsyncMock(return_value=True))
 
-    # A fresh top-level dict every job, the way ARQ makes it: only STATE is shared.
-    first = dict(shared)
-    assert await dispatch.dispatch_tick(first) == "dispatched:1"
-    second = dict(shared)
-    assert await dispatch.dispatch_tick(second) == "dispatch_skipped"
+    monkeypatch.setattr(dispatch, "control_session_scope", unlocked)
+    pending = AsyncMock(return_value=1)
+    monkeypatch.setattr(dispatch.outbox, "dispatch_pending", pending)
+    context: dict[str, object] = {}
+
+    assert await dispatch.dispatch_tick(context) == "dispatched:1"
+    assert await dispatch.dispatch_tick(context) == "dispatched:1"
+    assert [call.kwargs["tenant_offset"] for call in pending.await_args_list] == [0, 1]
 
 
 async def test_metrics_tick_contains_a_gauge_failure(

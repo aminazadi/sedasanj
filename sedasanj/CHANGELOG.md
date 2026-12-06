@@ -1,5 +1,9 @@
 ## 2026-12-06 — AMINAZADI
 
+- Fixed call-analysis admission so an older undeliverable or deferred job cannot reserve the next available slot, and enforced the analysis limit across tenant databases. Routed durable dispatches directly to their tenant databases and replaced the dispatcher cron with independently scheduled, bounded loops.
+- Persisted the next analysis action with each provider result, rejected stale poll deliveries, retained completed steps during recovery, and continued through configured fallback routes after asynchronous provider failures.
+- Preserved failed call status after an unsuccessful recovery, identified provider-credit failures separately from organization credit, and stopped automatic retries of terminal credit failures.
+- Added dispatcher freshness monitoring, tenant-database coverage, an opt-in worker for analysis continuations, and lightweight call-version polling.
 - Added `sedasanj/mcp/log_server/`, a read-only MCP server that exposes the admin log console (`logs_meta`, `query_logs`, `recent_errors`, `diagnostics`) to AI agents over stdio, so an agent can pull real container logs and the queue/DB diagnostics snapshot while debugging. It authenticates with a super-admin JWT (`SEDASANJ_ADMIN_TOKEN`) against `SEDASANJ_API_BASE_URL` and performs no writes, restarts or code changes; remediation still requires human review.
 
 ## 2026-12-05 — AMINAZADI

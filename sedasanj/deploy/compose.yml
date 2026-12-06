@@ -68,6 +68,7 @@ x-python-env: &python-env
   # Whole-call analyses admitted fleet-wide. The DB setting wins once seeded; this is
   # the env default for a fresh install. Keep it at or below worker-llm capacity.
   ANALYSIS_CONCURRENCY: ${ANALYSIS_CONCURRENCY:-2}
+  ANALYSIS_CONTINUATION_QUEUE_ENABLED: ${ANALYSIS_CONTINUATION_QUEUE_ENABLED:-false}
   # Last-resort watchdog for calls that never leave a processing state.
   CALL_STUCK_TIMEOUT_HOURS: ${CALL_STUCK_TIMEOUT_HOURS:-72}
   LLM_POLL_INTERVAL_SECONDS: ${LLM_POLL_INTERVAL_SECONDS:-2}
@@ -448,6 +449,28 @@ services:
     logging: *logging
     deploy:
       replicas: 2
+      resources:
+        limits: { cpus: "1", memory: 512M }
+
+  worker-llm-continuation:
+    profiles: ["analysis-continuation"]
+    build: *api-build
+    image: sedasanj/api-base:${API_TAG:-dev}
+    restart: unless-stopped
+    command: ["arq", "worker_llm.main.AnalysisContinuationWorkerSettings"]
+    environment: *python-env
+    dns: *external-dns
+    depends_on:
+      redis: { condition: service_healthy }
+      postgres: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:9100/metrics"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    logging: *logging
+    deploy:
       resources:
         limits: { cpus: "1", memory: 512M }
 

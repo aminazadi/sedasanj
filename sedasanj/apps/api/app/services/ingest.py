@@ -475,7 +475,7 @@ async def accept_upload(
         raise ApiError("internal", "could not record the upload") from exc
 
     try:
-        await outbox.dispatch_one(outbox_id)
+        await outbox.dispatch_one(outbox_id, tenant_id)
     except Exception:
         logger.exception(
             "immediate ASR dispatch failed; durable dispatcher will retry",

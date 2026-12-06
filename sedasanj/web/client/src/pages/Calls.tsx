@@ -149,9 +149,39 @@ const CallsTableSection = memo(function CallsTableSection({
   const columns = callColumns(canDelete);
 
   useEffect(() => {
-    if (bulkBusy || !items.some((call) => call.processing)) return;
-    const timer = window.setInterval(() => calls.reload({ silent: true }), 3000);
-    return () => window.clearInterval(timer);
+    const active = items.filter((call) => call.processing);
+    if (bulkBusy || active.length === 0) return;
+    const controller = new AbortController();
+    let timer: number;
+
+    async function poll() {
+      if (document.visibilityState === "visible") {
+        try {
+          for (let offset = 0; offset < active.length; offset += 100) {
+            const chunk = active.slice(offset, offset + 100);
+            const params = new URLSearchParams(chunk.map((call) => ["ids", call.id]));
+            const versions = await request<Record<string, string>>(
+              `/v1/calls/processing-versions?${params}`,
+              { signal: controller.signal },
+            );
+            if (controller.signal.aborted) return;
+            if (chunk.some((call) => Date.parse(versions[call.id] ?? "") !== Date.parse(call.updated_at))) {
+              calls.reload({ silent: true });
+              break;
+            }
+          }
+        } catch {
+          // Keep the current list while a poll is unavailable.
+        }
+      }
+      if (!controller.signal.aborted) timer = window.setTimeout(() => void poll(), 5000);
+    }
+
+    timer = window.setTimeout(() => void poll(), 5000);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
   }, [bulkBusy, items, calls.reload]);
 
   async function deleteCall(call: CallSummary) {

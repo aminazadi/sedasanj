@@ -494,38 +494,60 @@ export default function CallDetailPage() {
   }, [callId]);
 
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
+    const options = { signal: controller.signal };
+    let timer: number | undefined;
     let processing = true;
     let hasCall = false;
+    let versions: AsrTranscriptRevision[] = [];
+    let previousStatus: string | undefined;
 
     async function load() {
       try {
-        const data = await request<CallDetail>(`/v1/calls/${callId}`);
-        if (cancelled) return;
+        const data = await request<CallDetail>(`/v1/calls/${callId}`, options);
+        if (controller.signal.aborted) return;
         hasCall = true;
         setCall(data);
         const hasAudioAnalysis = data.call_type === "answered" || data.call_type === "voicemail";
-        const versions = !hasAudioAnalysis ? [] : await request<AsrTranscriptRevision[]>(`/v1/calls/${callId}/transcript-versions`).catch(() => []);
-        if (cancelled) return;
-        setTranscriptVersions(versions);
-        if (data.call_type !== "answered") setOperatorScore(null);
-        else void request<OperatorScore | null>(`/v1/calls/${callId}/operator-score`).then(setOperatorScore).catch(() => setOperatorScore(null));
+        const versionActive = versions.some((item) => ["queued", "running"].includes(item.status));
+        const statusChanged = previousStatus !== data.status;
+        if (hasAudioAnalysis && (statusChanged || versionActive)) {
+          versions = await request<AsrTranscriptRevision[]>(
+            `/v1/calls/${callId}/transcript-versions`,
+            options,
+          ).catch(() => versions);
+          if (controller.signal.aborted) return;
+          setTranscriptVersions(versions);
+        }
+        if (!hasAudioAnalysis) setTranscriptVersions([]);
+        if (data.call_type !== "answered") {
+          setOperatorScore(null);
+        } else if (statusChanged && !data.processing) {
+          void request<OperatorScore | null>(`/v1/calls/${callId}/operator-score`, options)
+            .then((score) => { if (!controller.signal.aborted) setOperatorScore(score); })
+            .catch(() => { if (!controller.signal.aborted) setOperatorScore(null); });
+        }
         setError(null);
         processing = hasAudioAnalysis && (data.processing
           || ["queued", "running", "validating"].includes(data.correction?.status ?? "")
           || versions.some((item) => ["queued", "running"].includes(item.status)));
+        previousStatus = data.status;
       } catch (err) {
-        if (!cancelled && !hasCall) setError((err as Error).message);
+        if (!controller.signal.aborted && !hasCall) setError((err as Error).message);
       }
     }
 
-    void load();
-    const timer = window.setInterval(() => {
-      if (processing) void load();
-    }, 2000);
+    async function poll() {
+      if (document.visibilityState === "visible" || !hasCall) await load();
+      if (processing && !controller.signal.aborted) {
+        timer = window.setTimeout(() => void poll(), 4000);
+      }
+    }
+
+    void poll();
     return () => {
-      cancelled = true;
-      window.clearInterval(timer);
+      controller.abort();
+      window.clearTimeout(timer);
     };
   }, [callId, reload]);
 

@@ -279,12 +279,9 @@ def classify_failure(exc: BaseException, *, kind: str) -> tuple[str, str, bool |
 
 def _credit(kind: str, status_code: int, body: str) -> ProviderError:
     extra = f" (HTTP {status_code})" if status_code else ""
-    snippet = _body_snippet(body)
-    suffix = f"{extra}: {snippet}" if snippet and status_code else extra
     return ProviderError(
         f"{kind}_provider_credit",
-        "اعتبار حساب سرویس VoiceSanj تمام شده است. حساب را شارژ کنید و کار را دوباره اجرا کنید."
-        + suffix,
+        "اعتبار ارائه‌دهنده مدل کافی نیست. مدیر سامانه باید اعتبار مسیر مدل را بررسی کند." + extra,
         retryable=False,
     )
 
