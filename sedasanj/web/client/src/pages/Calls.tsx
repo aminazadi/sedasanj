@@ -501,8 +501,11 @@ export default function Calls({ voicemailOnly = false }: { voicemailOnly?: boole
               type="button"
               aria-pressed={view === mode}
               onClick={() => setSearchParams((current) => withCallsView(current, mode), { preventScrollReset: true })}
-              className={`px-3 text-sm focus-visible:z-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-primary)] ${view === mode ? "bg-[var(--color-primary)] text-white" : "text-ink hover:bg-[var(--color-selected)]"}`}
+              className={`inline-flex items-center justify-center gap-2 px-3 text-sm focus-visible:z-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-primary)] ${view === mode ? "bg-[var(--color-primary)] text-white" : "text-ink hover:bg-[var(--color-selected)]"}`}
             >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="h-4 w-4 shrink-0">
+                {mode === "playlist" ? <><path d="M4 6h12M4 10h12M4 14h7" /><path d="m15 14 5 3-5 3z" /></> : <><rect x="3" y="4" width="18" height="16" /><path d="M3 10h18M3 15h18M10 4v16" /></>}
+              </svg>
               {mode === "playlist" ? "پلی‌لیست" : "جدول"}
             </button>
           ))}

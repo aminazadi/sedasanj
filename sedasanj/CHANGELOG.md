@@ -1,5 +1,7 @@
 ## 2026-12-06 — AMINAZADI
 
+- Added icons to the calls and voicemail view selector.
+
 - Added a default playlist view for calls and voicemail with streaming playback, a details pane, and shareable view and selection.
 
 - Enabled progressive call audio playback and seeking without downloading the entire recording first.
