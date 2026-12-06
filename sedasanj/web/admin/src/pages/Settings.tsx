@@ -8,6 +8,7 @@ import ThemeSwitch from "@cbi/web-shared/components/ThemeSwitch";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { fmt, request } from "../api";
+import { hasSettingsForm, mergeSettingsDraft, resolveSettingsSection, settingsPatch, SETTINGS_GROUPS, type SettingsSection } from "./settings/sections";
 import { ErrorBox, Loading } from "../components/Widgets";
 import type { AssistantKnowledgeStatus, ChainStep, PlatformSettings, ProviderModel, RouteCheckResult } from "../types";
 
@@ -33,19 +34,6 @@ const ASSISTANT_TOOLS: Array<[string, string]> = [
 // AISERVICE architectures that can decode Silero-VAD speech spans.
 const SILERO_ARCHITECTURES = new Set(["nemoCtc", "transducer", "fasterWhisper"]);
 
-type SettingsTab = "connection" | "models" | "assistant" | "audio" | "correction" | "prompts" | "security" | "quick-demo" | "sms-templates" | "site-contact";
-const SETTINGS_TABS: Array<{ id: SettingsTab; label: string }> = [
-  { id: "connection", label: "اتصال سرویس‌ها" },
-  { id: "models", label: "مدل‌ها و مسیرها" },
-  { id: "assistant", label: "ابزارهای دستیار" },
-  { id: "audio", label: "پردازش صوت" },
-  { id: "correction", label: "تصحیح متن" },
-  { id: "prompts", label: "پرامپت‌ها" },
-  { id: "security", label: "امنیت" },
-  { id: "quick-demo", label: "تست سریع و پیامک" },
-  { id: "sms-templates", label: "قالب‌های پیامک" },
-  { id: "site-contact", label: "تنظیمات سایت" },
-];
 function normalizeApiKey(value: string): string {
   let secret = value.trim();
   if (/^bearer\s+/i.test(secret)) {
@@ -143,7 +131,7 @@ function ModelSelect({
         </p>
       ) : custom ? (
         <p className="mt-1 text-xs font-medium text-amber-700">
-          مدل سفارشی در کاتالوگ {sourceLabel} نیست؛ پس از ذخیره با «بررسی مسیر» صحت آن را بسنجید.
+          این مدل در فهرست بارگذاری‌شده از {sourceLabel} تأیید نشده است. پس از ذخیره، تنظیمات سرویس و شناسه مدل را بررسی کنید.
         </p>
       ) : selected?.available === false ? (
         <p className="mt-1 text-xs font-medium text-amber-700">
@@ -196,7 +184,13 @@ function ModelPriorityList({
         {value.map((modelId, index) => (
           <li key={modelId} className="flex items-center gap-2 border border-slate-200 bg-canvas p-2">
             <span className="w-6 text-center text-xs text-slate-500">{fmt.int(index + 1)}</span>
-            <span className="min-w-0 flex-1 truncate text-sm" dir="ltr">{modelId}</span>
+            <span className="min-w-0 flex-1 text-sm">
+              <span className="block break-all" dir="ltr">{modelId}</span>
+              <span className="block text-xs text-slate-600">
+                {index === 0 ? (min === 0 ? "پشتیبان اول" : "مدل اصلی") : `پشتیبان ${fmt.int(min === 0 ? index + 1 : index)}`}
+                {!models.some((model) => model.id === modelId) ? " · تأییدنشده در کاتالوگ" : ""}
+              </span>
+            </span>
             <button type="button" className="btn-ghost px-2" disabled={index === 0} onClick={() => move(index, -1)} aria-label="انتقال به بالا">↑</button>
             <button type="button" className="btn-ghost px-2" disabled={index === value.length - 1} onClick={() => move(index, 1)} aria-label="انتقال به پایین">↓</button>
             <button type="button" className="btn-ghost px-2 text-rose-700" disabled={value.length <= min} onClick={() => onChange(value.filter((item) => item !== modelId))}>حذف</button>
@@ -204,7 +198,7 @@ function ModelPriorityList({
         ))}
       </ol>
       <select id={id} className="input" value="" disabled={value.length >= max} onChange={(event) => event.target.value && onChange([...value, event.target.value])}>
-        <option value="">افزودن مدل fallback</option>
+        <option value="">افزودن مدل</option>
         {available.map((model) => <option key={model.id} value={model.id}>{modelOptionLabel(model)}</option>)}
       </select>
       <div className="flex items-center gap-2">
@@ -273,22 +267,21 @@ const routeCheckLabels: Record<string, string> = {
   diarization: "تشخیص گویندگان",
 };
 
+function routeStatusLabel(status: RouteCheckResult["capabilities"][number]["status"]) {
+  return {
+    ok: "مدل شناخته شد",
+    local: "اجرای AISERVICE",
+    unknown: "وضعیت مدل تأیید نشد",
+    error: "خطا در مسیر؛ اتصال و شناسه مدل را بررسی کنید",
+  }[status];
+}
+
 // The three provider destinations every model-backed capability can run on.
 const PROVIDER_OPTIONS: Array<[PlatformSettings["analysis_provider"], string]> = [
   ["aiservice", "AISERVICE"],
   ["ninerouter_direct", "9Router مستقیم"],
   ["bifrost_direct", "Bifrost مستقیم"],
 ];
-
-// Capabilities that support a primary provider plus fallbacks (embedding is excluded:
-// vectors from two models are not comparable).
-const CAPABILITY_LINKS = [
-  ["asr", "تبدیل صوت"], ["diarization", "تشخیص گویندگان"],
-  ["analysis", "تحلیل مکالمات"], ["assistant", "دستیار سازمانی"],
-  ["coach", "مربی ارتباط با مشتری"], ["meeting", "صورت‌جلسه"],
-  ["decision", "تصمیم‌گیری"], ["embedding", "Embedding"],
-  ["sentiment", "تحلیل لحن"], ["capacity", "ظرفیت و محدودیت‌ها"],
-] as const;
 
 const CHAIN_CAPABILITIES = ["asr", "analysis"] as const;
 type ChainCapability = (typeof CHAIN_CAPABILITIES)[number];
@@ -323,10 +316,15 @@ function parseChain(raw: string | undefined): ChainStep[] {
 
 export default function Settings() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const requestedTab = searchParams.get("tab");
-  const activeTab: SettingsTab = SETTINGS_TABS.some((tab) => tab.id === requestedTab)
-    ? requestedTab as SettingsTab
-    : "connection";
+  const activeTab = resolveSettingsSection(searchParams);
+  const activeGroup = SETTINGS_GROUPS.find((group) => group.sections.some(([id]) => id === activeTab))!;
+  const sectionLabel = activeGroup.sections.find(([id]) => id === activeTab)?.[1];
+  function openSection(section: SettingsSection) {
+    const next = new URLSearchParams(searchParams);
+    next.set("tab", section);
+    next.delete("capability");
+    setSearchParams(next);
+  }
   const [settings, setSettings] = useState<PlatformSettings | null>(null);
   const [savedSettings, setSavedSettings] = useState<PlatformSettings | null>(null);
   const [saving, setSaving] = useState(false);
@@ -339,13 +337,19 @@ export default function Settings() {
   const [bifrostModels, setBifrostModels] = useState<ProviderModel[]>([]);
   const [testingBifrost, setTestingBifrost] = useState(false);
   const [testingNineRouter, setTestingNineRouter] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [errors, setErrors] = useState<Partial<Record<SettingsSection, string | null>>>({});
+  const [notices, setNotices] = useState<Partial<Record<SettingsSection, string | null>>>({});
+  const setError = (message: string | null) => setErrors((current) => ({ ...current, [activeTab]: message }));
+  const setNotice = (message: string | null) => setNotices((current) => ({ ...current, [activeTab]: message }));
   const [loadingModels, setLoadingModels] = useState(false);
+  const [loadingNineRouterModels, setLoadingNineRouterModels] = useState(false);
+  const [loadingBifrostModels, setLoadingBifrostModels] = useState(false);
+  const [nineRouterCatalogueError, setNineRouterCatalogueError] = useState<string | null>(null);
+  const [bifrostCatalogueError, setBifrostCatalogueError] = useState<string | null>(null);
   const [testingCorrection, setTestingCorrection] = useState(false);
   const [knowledge, setKnowledge] = useState<AssistantKnowledgeStatus | null>(null);
   const [routeCheck, setRouteCheck] = useState<RouteCheckResult | null>(null);
-  const [chains, setChains] = useState<Partial<Record<ChainCapability, ChainStep[]>>>({});
   const [checkingRoutes, setCheckingRoutes] = useState(false);
   const [retryingKnowledge, setRetryingKnowledge] = useState(false);
 
@@ -392,20 +396,22 @@ export default function Settings() {
   }
 
   async function loadNineRouterModels(useDraft = true) {
-    setLoadingModels(true);
-    setModelsError(null);
+    setLoadingNineRouterModels(true);
+    setNineRouterCatalogueError(null);
     try {
       const kinds = ["chat", "stt", "embedding"];
       const results = await Promise.allSettled(kinds.map((kind) =>
         request<ProviderModel[]>(`/v1/admin/ninerouter/models?kind=${kind}`, useDraft
           ? { method: "POST", body: connectionDraft() } : undefined),
       ));
-      setNineRouterModels(results.flatMap((result) => result.status === "fulfilled" ? result.value : []));
+      const received = results.flatMap((result) => result.status === "fulfilled" ? result.value : []);
+      if (!useDraft) setNineRouterModels(received);
+      else setNotice(`${fmt.int(received.length)} مدل با تنظیمات فعلی فرم دریافت شد. انتخاب‌گرهای مدل از اتصال ذخیره‌شده استفاده می‌کنند.`);
       const failures = results.flatMap((result, index) => result.status === "rejected"
         ? [`${kinds[index]}: ${(result.reason as Error).message}`] : []);
-      if (failures.length) setModelsError(failures.join("؛ "));
+      if (failures.length) setNineRouterCatalogueError(failures.join("؛ "));
     } finally {
-      setLoadingModels(false);
+      setLoadingNineRouterModels(false);
     }
   }
 
@@ -432,20 +438,22 @@ export default function Settings() {
   }
 
   async function loadBifrostModels(useDraft = true) {
-    setLoadingModels(true);
-    setModelsError(null);
+    setLoadingBifrostModels(true);
+    setBifrostCatalogueError(null);
     try {
       const kinds = ["chat", "stt", "embedding"];
       const results = await Promise.allSettled(kinds.map((kind) =>
         request<ProviderModel[]>(`/v1/admin/bifrost/models?kind=${kind}`, useDraft
           ? { method: "POST", body: bifrostDraft() } : undefined),
       ));
-      setBifrostModels(results.flatMap((result) => result.status === "fulfilled" ? result.value : []));
+      const received = results.flatMap((result) => result.status === "fulfilled" ? result.value : []);
+      if (!useDraft) setBifrostModels(received);
+      else setNotice(`${fmt.int(received.length)} مدل با تنظیمات فعلی فرم دریافت شد. انتخاب‌گرهای مدل از اتصال ذخیره‌شده استفاده می‌کنند.`);
       const failures = results.flatMap((result, index) => result.status === "rejected"
         ? [`bifrost ${kinds[index]}: ${(result.reason as Error).message}`] : []);
-      if (failures.length) setModelsError(failures.join("؛ "));
+      if (failures.length) setBifrostCatalogueError(failures.join("؛ "));
     } finally {
-      setLoadingModels(false);
+      setLoadingBifrostModels(false);
     }
   }
 
@@ -473,15 +481,9 @@ export default function Settings() {
         if (data.ninerouter_api_key_configured) void loadNineRouterModels(false);
         if (data.bifrost_api_key_configured) void loadBifrostModels(false);
       })
-      .catch((err) => setError(err.message));
+      .catch((err) => setLoadError(err.message));
   }, []);
   useEffect(() => { if (activeTab === "assistant") void loadKnowledge(); }, [activeTab]);
-  useEffect(() => {
-    const capability = searchParams.get("capability");
-    if (activeTab === "models" && CAPABILITY_LINKS.some(([id]) => id === capability)) {
-      document.getElementById(`capability-${capability}`)?.scrollIntoView({ block: "start" });
-    }
-  }, [activeTab, searchParams]);
 
   const asrModels = useMemo(
     () => models.filter((model) => model.kind === "asr"),
@@ -544,184 +546,42 @@ export default function Settings() {
       && element.getClientRects().length > 0 && !element.checkValidity(),
     ) as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | undefined;
     if (invalidField) {
-      setError(invalidField.validationMessage || "مقدار واردشده معتبر نیست.");
+      setError(invalidField.validationMessage || "مقدار واردشده معتبر نیست. مقدار فیلد را بررسی کنید و دوباره ذخیره کنید.");
       invalidField.focus();
       return;
     }
     try {
       setSaving(true);
-      const body: Record<string, unknown> = {};
-      if (activeTab === "connection") {
-        body.voicesanj_base_url = settings.voicesanj_base_url;
-        if (settings.api_key_configured || apiKeyDraft.trim()) {
-          body.llm_provider = settings.llm_provider;
-          body.asr_provider = settings.asr_provider;
-        }
-        if (apiKeyDraft.trim()) {
-          body.api_key = normalizeApiKey(apiKeyDraft);
-        }
-        body.ninerouter_base_url = settings.ninerouter_base_url;
-        body.ninerouter_connect_timeout_seconds = settings.ninerouter_connect_timeout_seconds;
-        body.ninerouter_read_timeout_seconds = settings.ninerouter_read_timeout_seconds;
-        if (nineRouterKeyDraft.trim()) body.ninerouter_api_key = normalizeApiKey(nineRouterKeyDraft);
-        body.bifrost_base_url = settings.bifrost_base_url;
-        body.bifrost_connect_timeout_seconds = settings.bifrost_connect_timeout_seconds;
-        body.bifrost_read_timeout_seconds = settings.bifrost_read_timeout_seconds;
-        if (bifrostKeyDraft.trim()) body.bifrost_api_key = normalizeApiKey(bifrostKeyDraft);
-      } else if (activeTab === "models") {
-        Object.assign(body, {
-          asr_model: settings.asr_model,
-          call_asr_mode: settings.call_asr_mode,
-          call_asr_profile: settings.call_asr_profile,
-          call_asr_telephony_threshold: settings.call_asr_telephony_threshold,
-          call_asr_fallback_models: settings.call_asr_fallback_models,
-          call_asr_model: settings.call_asr_model,
-          llm_model: settings.llm_model,
-          chat_model: settings.chat_model,
-          decision_model: settings.decision_model,
-          decision_fallback_model: settings.decision_fallback_model,
-          decision_confidence_threshold: settings.decision_confidence_threshold,
-          chat_route: settings.chat_route,
-          coach_route: settings.coach_route,
-          coach_enabled: settings.coach_enabled,
-          coach_provider: settings.coach_provider,
-          coach_model: settings.coach_model,
-          coach_history_limit: settings.coach_history_limit,
-          coach_min_duration_seconds: settings.coach_min_duration_seconds,
-          ninerouter_coach_model: settings.ninerouter_coach_model,
-          ninerouter_direct_coach_prompt: settings.ninerouter_direct_coach_prompt,
-          bifrost_coach_model: settings.bifrost_coach_model,
-          meeting_route: settings.meeting_route,
-          jalase_standalone_enabled: settings.jalase_standalone_enabled,
-          jalase_tokens_per_hour: settings.jalase_tokens_per_hour,
-          jalase_reward_cap_percent: settings.jalase_reward_cap_percent,
-          jalase_invite_tokens: settings.jalase_invite_tokens,
-          meeting_provider: settings.meeting_provider,
-          meeting_model: settings.meeting_model,
-          meeting_block_chars: settings.meeting_block_chars,
-          ninerouter_meeting_model: settings.ninerouter_meeting_model,
-          ninerouter_direct_meeting_prompt: settings.ninerouter_direct_meeting_prompt,
-          bifrost_meeting_model: settings.bifrost_meeting_model,
-          asr_ai_provider: settings.asr_ai_provider,
-          analysis_provider: settings.analysis_provider,
-          assistant_provider: settings.assistant_provider,
-          decision_provider: settings.decision_provider,
-          embedding_provider: settings.embedding_provider,
-          ninerouter_asr_model: settings.ninerouter_asr_model,
-          ninerouter_analysis_model: settings.ninerouter_analysis_model,
-          ninerouter_assistant_model: settings.ninerouter_assistant_model,
-          ninerouter_decision_model: settings.ninerouter_decision_model,
-          ninerouter_embedding_model: settings.ninerouter_embedding_model,
-          ninerouter_direct_asr_prompt: settings.ninerouter_direct_asr_prompt,
-          ninerouter_direct_analysis_prompt: settings.ninerouter_direct_analysis_prompt,
-          ninerouter_direct_assistant_prompt: settings.ninerouter_direct_assistant_prompt,
-          ninerouter_direct_decision_prompt: settings.ninerouter_direct_decision_prompt,
-          bifrost_asr_model: settings.bifrost_asr_model,
-          bifrost_analysis_model: settings.bifrost_analysis_model,
-          bifrost_assistant_model: settings.bifrost_assistant_model,
-          bifrost_decision_model: settings.bifrost_decision_model,
-          bifrost_embedding_model: settings.bifrost_embedding_model,
-          diarization_provider: settings.diarization_provider,
-          diarization_model: settings.diarization_model,
-          ninerouter_diarization_model: settings.ninerouter_diarization_model,
-          bifrost_diarization_model: settings.bifrost_diarization_model,
-          llm_max_tokens: settings.llm_max_tokens,
-          analysis_concurrency: settings.analysis_concurrency,
-          voice_sentiment_enabled: settings.voice_sentiment_enabled,
-          voice_sentiment_model: settings.voice_sentiment_model,
-          voice_sentiment_timeout_seconds: settings.voice_sentiment_timeout_seconds,
-          voice_sentiment_max_concurrent_jobs: settings.voice_sentiment_max_concurrent_jobs,
-        });
-        if (settings.embedding_model.trim()) {
-          body.embedding_model = settings.embedding_model;
-        }
-        for (const capability of CHAIN_CAPABILITIES) {
-          body[`${capability}_chain`] = chains[capability] ?? parseChain(settings[`${capability}_chain`]);
-        }
-      } else if (activeTab === "audio") {
-        Object.assign(body, {
-          audio_preprocessing_enabled: settings.audio_preprocessing_enabled,
-          audio_denoiser_model: settings.audio_denoiser_model,
-          audio_enhancement_model: settings.audio_enhancement_model,
-          audio_target_loudness_lufs: settings.audio_target_loudness_lufs,
-          audio_max_gain_db: settings.audio_max_gain_db,
-          mono_diarization_enabled: settings.mono_diarization_enabled,
-          diarization_model: settings.diarization_model,
-          turn_min_seconds: settings.turn_min_seconds,
-          turn_padding_seconds: settings.turn_padding_seconds,
-          turn_merge_gap_ms: settings.turn_merge_gap_ms,
-        });
-      } else if (activeTab === "assistant") {
-        Object.assign(body, {
-          assistant_tool_mode: settings.assistant_tool_mode,
-          assistant_max_tool_calls: settings.assistant_max_tool_calls,
-          assistant_max_discovery_rounds: settings.assistant_max_discovery_rounds,
-          assistant_export_ttl_minutes: settings.assistant_export_ttl_minutes,
-          assistant_parallel_tools: settings.assistant_parallel_tools,
-          assistant_enabled_tools: settings.assistant_enabled_tools,
-        });
-      } else if (activeTab === "correction") {
-        Object.assign(body, {
-          correction_prompt: settings.correction_prompt,
-          correction_enabled: settings.correction_enabled,
-          correction_mode: settings.correction_mode,
-          correction_audio_models: settings.correction_audio_models,
-          correction_text_models: settings.correction_text_models,
-          correction_strictness: settings.correction_strictness,
-          correction_max_uncertain_ratio: settings.correction_max_uncertain_ratio,
-          correction_timeout_seconds: settings.correction_timeout_seconds,
-          correction_max_retries: settings.correction_max_retries,
-          correction_failure_policy: settings.correction_failure_policy,
-          correction_provider: settings.correction_provider,
-          ninerouter_correction_models: settings.ninerouter_correction_models,
-          bifrost_correction_models: settings.bifrost_correction_models,
-          ninerouter_direct_correction_prompt: settings.ninerouter_direct_correction_prompt,
-        });
-      } else if (activeTab === "prompts") {
-        body.prompt_version = settings.prompt_version;
-        body.extract_prompt = settings.extract_prompt;
-        body.correction_prompt = settings.correction_prompt;
-        body.assistant_instructions = settings.assistant_instructions;
-        body.public_assistant_instructions = settings.public_assistant_instructions;
-        body.coach_prompt = settings.coach_prompt;
-        body.meeting_prompt = settings.meeting_prompt;
+      const body = settingsPatch(activeTab, settings, savedSettings);
+      if (activeTab === "connection" && apiKeyDraft.trim()) body.api_key = normalizeApiKey(apiKeyDraft);
+      if (activeTab === "ninerouter" && nineRouterKeyDraft.trim()) body.ninerouter_api_key = normalizeApiKey(nineRouterKeyDraft);
+      if (activeTab === "bifrost" && bifrostKeyDraft.trim()) body.bifrost_api_key = normalizeApiKey(bifrostKeyDraft);
+      if (Object.hasOwn(body, "extract_prompt") && settings.prompt_version !== "extract-fa-v3") {
+        setError("برای ذخیره پرامپت ویرایش‌شده، نسخه extract-fa-v3 را انتخاب کنید یا متن را به مقدار ذخیره‌شده برگردانید.");
+        return;
       }
-      // Persist only this tab's changed fields, including explicit blank values.
-      for (const key of Object.keys(body)) {
-        if (savedSettings && JSON.stringify(body[key]) === JSON.stringify(savedSettings[key as keyof PlatformSettings])) {
-          delete body[key];
-        }
+      if (!Object.keys(body).length) {
+        setNotice("تغییری برای ذخیره وجود ندارد.");
+        return;
       }
       const saved = await request<PlatformSettings>("/v1/admin/settings", {
         method: "PATCH",
         body,
       });
-      const baseline = savedSettings;
       setSavedSettings(saved);
-      setSettings((current) => {
-        if (!current || !baseline) return saved;
-        const next = { ...saved };
-        for (const key of Object.keys(current) as Array<keyof PlatformSettings>) {
-          if (!(key in body) && JSON.stringify(current[key]) !== JSON.stringify(baseline[key])) {
-            Object.assign(next, { [key]: current[key] });
-          }
-        }
-        return next;
-      });
+      setSettings((current) => current ? mergeSettingsDraft(current, settings, savedSettings, saved, body) : saved);
       if (activeTab === "connection") {
-        setApiKeyDraft("");
-        setNineRouterKeyDraft("");
+        setApiKeyDraft((current) => current === apiKeyDraft ? "" : current);
+        if (saved.api_key_configured) void loadModels();
+      } else if (activeTab === "ninerouter") {
+        setNineRouterKeyDraft((current) => current === nineRouterKeyDraft ? "" : current);
+        if (saved.ninerouter_api_key_configured) void loadNineRouterModels(false);
+      } else if (activeTab === "bifrost") {
+        setBifrostKeyDraft((current) => current === bifrostKeyDraft ? "" : current);
+        if (saved.bifrost_api_key_configured) void loadBifrostModels(false);
       }
+      setRouteCheck(null);
       setNotice("ذخیره شد.");
-      if (
-        saved.api_key_configured &&
-        (activeTab === "connection" || activeTab === "models")
-      ) {
-        void loadModels();
-      }
-      if (saved.ninerouter_api_key_configured && (activeTab === "connection" || activeTab === "models")) {
-        void loadNineRouterModels(false);
-      }
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -758,10 +618,40 @@ export default function Settings() {
     }
   }
 
-  if (!settings) return error ? <ErrorBox message={error} /> : <Loading />;
+  if (!settings) return loadError ? <ErrorBox message={loadError} /> : <Loading />;
+  const dirty = Object.keys(settingsPatch(activeTab, settings, savedSettings)).length > 0
+    || Boolean(
+      (activeTab === "connection" && apiKeyDraft.trim()) ||
+      (activeTab === "ninerouter" && nineRouterKeyDraft.trim()) ||
+      (activeTab === "bifrost" && bifrostKeyDraft.trim()),
+    );
 
   return (
     <div className="max-w-6xl space-y-5">
+      <div className="card space-y-4">
+        <div>
+          <h1 className="text-lg font-bold text-slate-900">تنظیمات سامانه</h1>
+          <p className="mt-1 text-sm text-slate-500">اتصال، مدل‌ها، پردازش و امنیت را از بخش مربوط مدیریت کنید.</p>
+        </div>
+        <nav aria-label="گروه‌های تنظیمات" className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+          {SETTINGS_GROUPS.map((group) => (
+            <button key={group.label} type="button"
+              aria-current={group === activeGroup ? "true" : undefined}
+              className={group === activeGroup ? "btn rounded-none" : "btn-ghost rounded-none"}
+              onClick={() => openSection(group.sections[0][0])}>{group.label}</button>
+          ))}
+        </nav>
+        <nav aria-label="بخش‌های تنظیمات" className="flex flex-wrap gap-2">
+          {activeGroup.sections.map(([id, label]) => (
+            <button key={id} type="button"
+              aria-current={id === activeTab ? "page" : undefined}
+              className={id === activeTab ? "btn rounded-none" : "btn-ghost rounded-none"}
+              onClick={() => openSection(id)}>{label}</button>
+          ))}
+        </nav>
+      </div>
+
+      {activeTab === "appearance" && (
       <div className="card flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="font-bold text-slate-900">ظاهر برنامه</h2>
@@ -769,109 +659,19 @@ export default function Settings() {
         </div>
         <ThemeSwitch />
       </div>
-      <div className="card space-y-4">
-        <div>
-          <h1 className="text-lg font-bold text-slate-900">تنظیمات سامانه</h1>
-          <p className="mt-1 text-sm text-slate-500">اتصال، مدل‌ها، پردازش و امنیت را از بخش مربوط مدیریت کنید.</p>
-        </div>
-        <div className="flex gap-1 overflow-x-auto border-b border-slate-200" role="tablist" aria-label="بخش‌های تنظیمات">
-          {SETTINGS_TABS.map((tab) => (
-            <button
-              key={tab.id}
-              id={`settings-tab-${tab.id}`}
-              type="button"
-              role="tab"
-              aria-selected={activeTab === tab.id}
-              aria-controls={`settings-panel-${tab.id}`}
-              className={`shrink-0 border-b-2 px-4 py-3 text-sm font-medium transition-colors ${
-                activeTab === tab.id
-                  ? "border-[var(--primary)] text-[var(--primary)]"
-                  : "border-transparent text-slate-500 hover:text-slate-900"
-              }`}
-              onClick={() => {
-                const next = new URLSearchParams(searchParams);
-                next.set("tab", tab.id);
-                setSearchParams(next, { replace: true });
-                setError(null);
-                setNotice(null);
-              }}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {activeTab === "security" ? (
-        <div id="settings-panel-security" role="tabpanel" aria-labelledby="settings-tab-security">
-          <TwoFactorSettings />
-        </div>
-      ) : null}
+      )}
+    {activeTab === "security" ? <TwoFactorSettings /> : null}
     {activeTab === "quick-demo" ? <QuickDemoSettings /> : null}
     {activeTab === "sms-templates" ? <SmsTemplateSettings /> : null}
-    {activeTab === "site-contact" ? <><SiteContactSettings /><SiteScriptsSettings /></> : null}
-    <form
-      id={activeTab === "security" ? undefined : `settings-panel-${activeTab}`}
-      role="tabpanel"
-      aria-labelledby={`settings-tab-${activeTab}`}
-      className={`card space-y-5 ${activeTab === "security" || activeTab === "quick-demo" || activeTab === "sms-templates" || activeTab === "site-contact" ? "hidden" : ""}`}
-      noValidate
-      onSubmit={save}
-    >
-      <ErrorBox message={error} />
-      {notice ? <div className="text-sm text-emerald-700">{notice}</div> : null}
-
-      <section className={`${activeTab === "connection" ? "" : "hidden"} space-y-4 rounded-none border border-slate-200 bg-slate-50 p-4`}>
-        <div>
-          <h2 className="font-bold text-slate-900">اتصال مستقیم 9Router</h2>
-          <ErrorBox message={settings.ninerouter_configuration_error || null} />
-          <p className="mt-1 text-xs leading-6 text-slate-500">این اتصال هیچ درخواستی را از AISERVICE عبور نمی‌دهد و فقط برای قابلیت‌هایی استفاده می‌شود که مسیر مستقیم آن‌ها فعال شده باشد.</p>
-        </div>
-        <div>
-          <label className="label" htmlFor="ninerouter-base-url">آدرس پایه 9Router</label>
-          <input id="ninerouter-base-url" className="input" dir="ltr" type="url" value={settings.ninerouter_base_url} onChange={(event) => setSettings({ ...settings, ninerouter_base_url: event.target.value })} placeholder="https://router.example.com" />
-        </div>
-        <div>
-          <label className="label" htmlFor="ninerouter-api-key">کلید API مستقیم 9Router</label>
-          <input id="ninerouter-api-key" className="input" dir="ltr" type="password" autoComplete="off" value={nineRouterKeyDraft} onChange={(event) => setNineRouterKeyDraft(event.target.value)} placeholder={settings.ninerouter_api_key_configured ? `کلید فعلی: ${settings.ninerouter_api_key_hint || "••••"} (برای تغییر بنویسید)` : "9r_..."} />
-          <p className="mt-1 text-xs text-slate-500">کلید با PLATFORM_SECRETS_KEY رمزگذاری می‌شود و مقدار کامل آن هرگز به مرورگر بازگردانده نمی‌شود.</p>
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div><label className="label">مهلت اتصال (ثانیه)</label><input className="input" type="number" min="1" max="60" value={settings.ninerouter_connect_timeout_seconds} onChange={(event) => setSettings({ ...settings, ninerouter_connect_timeout_seconds: Number(event.target.value) })} /></div>
-          <div><label className="label">مهلت پاسخ (ثانیه)</label><input className="input" type="number" min="10" max="3600" value={settings.ninerouter_read_timeout_seconds} onChange={(event) => setSettings({ ...settings, ninerouter_read_timeout_seconds: Number(event.target.value) })} /></div>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <button type="button" className="btn-ghost" disabled={(!settings.ninerouter_api_key_configured && !nineRouterKeyDraft.trim()) || testingNineRouter} onClick={() => void testNineRouter()}>{testingNineRouter ? "در حال آزمایش…" : "آزمایش اتصال مستقیم"}</button>
-          <button type="button" className="btn-ghost" disabled={(!settings.ninerouter_api_key_configured && !nineRouterKeyDraft.trim()) || loadingModels} onClick={() => void loadNineRouterModels()}>بازیابی مدل‌های 9Router</button>
-        </div>
-      </section>
-
-      <section className={`${activeTab === "connection" ? "" : "hidden"} space-y-4 rounded-none border border-slate-200 bg-slate-50 p-4`}>
-        <div>
-          <h2 className="font-bold text-slate-900">اتصال مستقیم Bifrost</h2>
-          <ErrorBox message={settings.bifrost_configuration_error || null} />
-          <p className="mt-1 text-xs leading-6 text-slate-500">Bifrost یک گیت‌وی جداگانه است و کلید سرویس‌دهنده‌ها را خودش ندارد؛ پیش از استفاده، پروایدر و کلید آن را داخل Bifrost تنظیم کنید. شناسهٔ مدل در Bifrost باید به شکل provider/model باشد، مانند openai/gpt-4o-mini.</p>
-        </div>
-        <div>
-          <label className="label" htmlFor="bifrost-base-url">آدرس پایه Bifrost</label>
-          <input id="bifrost-base-url" className="input" dir="ltr" type="url" value={settings.bifrost_base_url} onChange={(event) => setSettings({ ...settings, bifrost_base_url: event.target.value })} placeholder="http://bifrost:8080" />
-        </div>
-        <div>
-          <label className="label" htmlFor="bifrost-api-key">کلید API Bifrost</label>
-          <input id="bifrost-api-key" className="input" dir="ltr" type="password" autoComplete="off" value={bifrostKeyDraft} onChange={(event) => setBifrostKeyDraft(event.target.value)} placeholder={settings.bifrost_api_key_configured ? `کلید فعلی: ${settings.bifrost_api_key_hint || "••••"} (برای تغییر بنویسید)` : "sk-bf-..."} />
-          <p className="mt-1 text-xs text-slate-500">کلید با PLATFORM_SECRETS_KEY رمزگذاری می‌شود و مقدار کامل آن هرگز به مرورگر بازگردانده نمی‌شود.</p>
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div><label className="label">مهلت اتصال (ثانیه)</label><input className="input" type="number" min="1" max="60" value={settings.bifrost_connect_timeout_seconds} onChange={(event) => setSettings({ ...settings, bifrost_connect_timeout_seconds: Number(event.target.value) })} /></div>
-          <div><label className="label">مهلت پاسخ (ثانیه)</label><input className="input" type="number" min="10" max="3600" value={settings.bifrost_read_timeout_seconds} onChange={(event) => setSettings({ ...settings, bifrost_read_timeout_seconds: Number(event.target.value) })} /></div>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <button type="button" className="btn-ghost" disabled={(!settings.bifrost_api_key_configured && !bifrostKeyDraft.trim()) || testingBifrost} onClick={() => void testBifrost()}>{testingBifrost ? "در حال آزمایش…" : "آزمایش اتصال Bifrost"}</button>
-          <button type="button" className="btn-ghost" disabled={(!settings.bifrost_api_key_configured && !bifrostKeyDraft.trim()) || loadingModels} onClick={() => void loadBifrostModels()}>بازیابی مدل‌های Bifrost</button>
-        </div>
-      </section>
+    {activeTab === "site-contact" ? <SiteContactSettings /> : null}
+    {activeTab === "site-scripts" ? <SiteScriptsSettings /> : null}
+    <form aria-label={sectionLabel} className={hasSettingsForm(activeTab) ? "card space-y-5" : "hidden"}
+      noValidate onSubmit={save}>
+      <ErrorBox message={errors[activeTab] ?? null} />
+      {notices[activeTab] ? <div role="status" className="text-sm text-emerald-700">{notices[activeTab]}</div> : null}
 
       <div className={activeTab === "connection" ? "" : "hidden"}>
+        <h2 className="mb-3 font-bold">اتصال AISERVICE</h2>
         <label className="label">کلید API مشترک AISERVICE</label>
         <input
           className="input"
@@ -894,25 +694,112 @@ export default function Settings() {
         </p>
       </div>
 
-      {activeTab === "models" ? (
-        <nav aria-label="قابلیت‌های هوش مصنوعی" className="border border-slate-200 p-4">
-          <h2 className="font-bold text-slate-900">تنظیمات هر قابلیت</h2>
-          <p className="mt-1 text-sm text-slate-600">برای مشاهده مسیر و مدل، قابلیت موردنظر را انتخاب کنید. تغییرات تا زمان ذخیره در صفحه باقی می‌مانند.</p>
-          <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {CAPABILITY_LINKS.map(([id, label]) => (
-              <button key={id} type="button" className="border border-slate-200 px-3 py-2 text-start text-sm hover:border-[var(--primary)]"
-                onClick={() => {
-                  const next = new URLSearchParams(searchParams);
-                  next.set("capability", id);
-                  setSearchParams(next, { replace: true });
-                  document.getElementById(`capability-${id}`)?.scrollIntoView({ block: "start", behavior: "smooth" });
-                }}>{label}</button>
-            ))}
-          </div>
-          <p className="mt-3 text-sm text-slate-600">تصحیح متن، آماده‌سازی صوت و ابزارهای دستیار در برگه‌های مربوط به خود قرار دارند.</p>
-        </nav>
+
+
+      <div className={activeTab === "connection" ? "" : "hidden"}>
+        <label className="label" htmlFor="voicesanj-base-url">آدرس پایه سرویس هوش مصنوعی</label>
+        <input
+          id="voicesanj-base-url"
+          className="input"
+          dir="ltr"
+          type="text"
+          spellCheck={false}
+          placeholder="https://ai.example.com یا http://192.168.1.10:8000"
+          value={settings.voicesanj_base_url}
+          onChange={(event) => setSettings({ ...settings, voicesanj_base_url: event.target.value })}
+          required
+        />
+        <p className="mt-1 text-xs text-slate-500">
+          فقط دامنه یا IP، همراه با http:// یا https:// و پورت اختیاری؛ مسیرهای API را سیستم اضافه می‌کند.
+        </p>
+      </div>
+
+      <div className={`${activeTab === "connection" ? "flex" : "hidden"} items-center justify-between gap-2`}>
+        <div className="text-sm text-slate-600">
+          {loadingModels
+            ? "در حال دریافت فهرست مدل‌ها…"
+            : models.length
+              ? `${fmt.int(models.length)} مدل از سرویس دریافت شد`
+              : "فهرست مدل‌ها هنوز بارگذاری نشده"}
+        </div>
+        <button
+          type="button"
+          className="btn-ghost"
+          disabled={loadingModels || !settings.api_key_configured}
+          onClick={() => void loadModels()}
+        >
+          به‌روزرسانی مدل‌ها
+        </button>
+      </div>
+      {(activeTab === "connection") && modelsError ? <ErrorBox message={modelsError} /> : null}
+      {(activeTab === "connection") && models.length ? (
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          {Object.entries(KIND_LABELS).map(([kind, label]) => (
+            <div key={kind} className="border border-slate-200 bg-canvas p-3">
+              <div className="text-xs text-slate-500">{label}</div>
+              <div className="mt-1 text-lg font-bold text-slate-900">{fmt.int(modelCounts[kind] || 0)}</div>
+            </div>
+          ))}
+        </div>
       ) : null}
-      <section className={`${activeTab === "models" ? "" : "hidden"} space-y-4 rounded-none border border-slate-200 bg-slate-50 p-4`}>
+
+      <section className={`${activeTab === "ninerouter" ? "" : "hidden"} space-y-4 rounded-none border border-slate-200 bg-slate-50 p-4`}>
+        <div>
+          <h2 className="font-bold text-slate-900">اتصال مستقیم 9Router</h2>
+          <ErrorBox message={settings.ninerouter_configuration_error || null} />
+          <p className="mt-1 text-xs leading-6 text-slate-500">این اتصال هیچ درخواستی را از AISERVICE عبور نمی‌دهد و فقط برای قابلیت‌هایی استفاده می‌شود که مسیر مستقیم آن‌ها فعال شده باشد.</p>
+        </div>
+        <div>
+          <label className="label" htmlFor="ninerouter-base-url">آدرس پایه 9Router</label>
+          <input id="ninerouter-base-url" className="input" dir="ltr" type="url" value={settings.ninerouter_base_url} onChange={(event) => setSettings({ ...settings, ninerouter_base_url: event.target.value })} placeholder="https://router.example.com" />
+        </div>
+        <div>
+          <label className="label" htmlFor="ninerouter-api-key">کلید API مستقیم 9Router</label>
+          <input id="ninerouter-api-key" className="input" dir="ltr" type="password" autoComplete="off" value={nineRouterKeyDraft} onChange={(event) => setNineRouterKeyDraft(event.target.value)} placeholder={settings.ninerouter_api_key_configured ? `کلید فعلی: ${settings.ninerouter_api_key_hint || "••••"} (برای تغییر بنویسید)` : "9r_..."} />
+          <p className="mt-1 text-xs text-slate-500">کلید با PLATFORM_SECRETS_KEY رمزگذاری می‌شود و مقدار کامل آن هرگز به مرورگر بازگردانده نمی‌شود.</p>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div><label className="label">مهلت اتصال (ثانیه)</label><input className="input" type="number" min="1" max="60" value={settings.ninerouter_connect_timeout_seconds} onChange={(event) => setSettings({ ...settings, ninerouter_connect_timeout_seconds: Number(event.target.value) })} /></div>
+          <div><label className="label">مهلت پاسخ (ثانیه)</label><input className="input" type="number" min="10" max="3600" value={settings.ninerouter_read_timeout_seconds} onChange={(event) => setSettings({ ...settings, ninerouter_read_timeout_seconds: Number(event.target.value) })} /></div>
+        </div>
+        <p className="field-hint">آزمایش و بازیابی مدل با مقادیر فعلی همین فرم انجام می‌شوند.</p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="btn-ghost" disabled={(!settings.ninerouter_api_key_configured && !nineRouterKeyDraft.trim()) || testingNineRouter} onClick={() => void testNineRouter()}>{testingNineRouter ? "در حال آزمایش…" : "آزمایش اتصال مستقیم"}</button>
+          <button type="button" className="btn-ghost" disabled={(!settings.ninerouter_api_key_configured && !nineRouterKeyDraft.trim()) || loadingNineRouterModels} onClick={() => void loadNineRouterModels()}>بازیابی مدل‌های 9Router</button>
+        </div>
+        <ErrorBox message={nineRouterCatalogueError} />
+        <p className="field-hint">{fmt.int(nineRouterModels.length)} مدل از اتصال ذخیره‌شده 9Router دریافت شده است.</p>
+      </section>
+
+      <section className={`${activeTab === "bifrost" ? "" : "hidden"} space-y-4 rounded-none border border-slate-200 bg-slate-50 p-4`}>
+        <div>
+          <h2 className="font-bold text-slate-900">اتصال مستقیم Bifrost</h2>
+          <ErrorBox message={settings.bifrost_configuration_error || null} />
+          <p className="mt-1 text-xs leading-6 text-slate-500">Bifrost یک گیت‌وی جداگانه است و کلید سرویس‌دهنده‌ها را خودش ندارد؛ پیش از استفاده، پروایدر و کلید آن را داخل Bifrost تنظیم کنید. شناسهٔ مدل در Bifrost باید به شکل provider/model باشد، مانند openai/gpt-4o-mini.</p>
+        </div>
+        <div>
+          <label className="label" htmlFor="bifrost-base-url">آدرس پایه Bifrost</label>
+          <input id="bifrost-base-url" className="input" dir="ltr" type="url" value={settings.bifrost_base_url} onChange={(event) => setSettings({ ...settings, bifrost_base_url: event.target.value })} placeholder="http://bifrost:8080" />
+        </div>
+        <div>
+          <label className="label" htmlFor="bifrost-api-key">کلید API Bifrost</label>
+          <input id="bifrost-api-key" className="input" dir="ltr" type="password" autoComplete="off" value={bifrostKeyDraft} onChange={(event) => setBifrostKeyDraft(event.target.value)} placeholder={settings.bifrost_api_key_configured ? `کلید فعلی: ${settings.bifrost_api_key_hint || "••••"} (برای تغییر بنویسید)` : "sk-bf-..."} />
+          <p className="mt-1 text-xs text-slate-500">کلید با PLATFORM_SECRETS_KEY رمزگذاری می‌شود و مقدار کامل آن هرگز به مرورگر بازگردانده نمی‌شود.</p>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div><label className="label">مهلت اتصال (ثانیه)</label><input className="input" type="number" min="1" max="60" value={settings.bifrost_connect_timeout_seconds} onChange={(event) => setSettings({ ...settings, bifrost_connect_timeout_seconds: Number(event.target.value) })} /></div>
+          <div><label className="label">مهلت پاسخ (ثانیه)</label><input className="input" type="number" min="10" max="3600" value={settings.bifrost_read_timeout_seconds} onChange={(event) => setSettings({ ...settings, bifrost_read_timeout_seconds: Number(event.target.value) })} /></div>
+        </div>
+        <p className="field-hint">آزمایش و بازیابی مدل با مقادیر فعلی همین فرم انجام می‌شوند.</p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="btn-ghost" disabled={(!settings.bifrost_api_key_configured && !bifrostKeyDraft.trim()) || testingBifrost} onClick={() => void testBifrost()}>{testingBifrost ? "در حال آزمایش…" : "آزمایش اتصال Bifrost"}</button>
+          <button type="button" className="btn-ghost" disabled={(!settings.bifrost_api_key_configured && !bifrostKeyDraft.trim()) || loadingBifrostModels} onClick={() => void loadBifrostModels()}>بازیابی مدل‌های Bifrost</button>
+        </div>
+        <ErrorBox message={bifrostCatalogueError} />
+        <p className="field-hint">{fmt.int(bifrostModels.length)} مدل از اتصال ذخیره‌شده Bifrost دریافت شده است.</p>
+      </section>
+
+      <section className={`${activeTab === "asr" ? "" : "hidden"} space-y-4 rounded-none border border-slate-200 bg-slate-50 p-4`}>
         <div>
           <h2 id="capability-asr" className="font-bold text-slate-900">سرویس پیاده‌سازی صوت</h2>
           <p className="mt-1 text-xs leading-6 text-slate-500">
@@ -984,116 +871,6 @@ export default function Settings() {
               : "روی سرویس هوش مصنوعی (AISERVICE) اجرا می‌شود."}
           </span>
         </div>
-      </section>
-
-      <section className={`${activeTab === "models" ? "" : "hidden"} space-y-4 rounded-none border border-slate-200 bg-slate-50 p-4`}>
-        <div>
-          <h2 id="capability-diarization" className="font-bold text-slate-900">تشخیص گویندگان</h2>
-          <p className="mt-1 text-xs leading-6 text-slate-500">
-            تحلیل گویندگان صداسنج و بخش «تحلیل گویندگان» اپ جلسه‌نگار هر دو از این یک تنظیم استفاده می‌کنند؛
-            هر سه مسیر AISERVICE، 9Router مستقیم و Bifrost مستقیم پشتیبانی می‌شود.
-          </p>
-        </div>
-        <div>
-          <label className="label" htmlFor="diarization-provider">مسیر اجرای تشخیص گویندگان</label>
-          <select id="diarization-provider" className="input" value={settings.diarization_provider}
-            onChange={(event) => setSettings({ ...settings, diarization_provider: event.target.value as PlatformSettings["diarization_provider"] })}>
-            {PROVIDER_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select>
-        </div>
-        <ModelSelect
-          id="diarization-model"
-          label={isDirectProvider(settings.diarization_provider) ? "مدل تشخیص گوینده روی این پروایدر" : "مدل تشخیص گوینده"}
-          value={directValue(settings.diarization_provider, settings.bifrost_diarization_model, settings.ninerouter_diarization_model, settings.diarization_model)}
-          models={directModels(settings.diarization_provider, bifrostLlmModels, nineRouterLlmModels, diarizationModels)}
-          sourceLabel={directLabel(settings.diarization_provider)}
-          onChange={(value) => setSettings({ ...settings, ...directPatch(settings.diarization_provider, "bifrost_diarization_model", "ninerouter_diarization_model", "diarization_model", value) })}
-        />
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-xs text-slate-500" dir="ltr">/v1/audio/diarize</span>
-          <span className="text-xs text-slate-500">
-            {isDirectProvider(settings.diarization_provider)
-              ? `صوت مستقیماً به ${directLabel(settings.diarization_provider)} می‌رود.`
-              : "روی سرویس هوش مصنوعی (AISERVICE) اجرا می‌شود."}
-          </span>
-        </div>
-        {isDirectProvider(settings.diarization_provider) && !directValue(settings.diarization_provider, settings.bifrost_diarization_model, settings.ninerouter_diarization_model, settings.diarization_model).trim() ? (
-          <p className="text-xs font-medium text-rose-700">
-            تا زمانی که مدل این مسیر انتخاب نشود، درخواست تشخیص گوینده با خطا متوقف می‌شود.
-          </p>
-        ) : null}
-      </section>
-
-      <div className={activeTab === "connection" ? "" : "hidden"}>
-        <label className="label" htmlFor="voicesanj-base-url">آدرس پایه سرویس هوش مصنوعی</label>
-        <input
-          id="voicesanj-base-url"
-          className="input"
-          dir="ltr"
-          type="text"
-          spellCheck={false}
-          placeholder="https://ai.example.com یا http://192.168.1.10:8000"
-          value={settings.voicesanj_base_url}
-          onChange={(event) => setSettings({ ...settings, voicesanj_base_url: event.target.value })}
-          required
-        />
-        <p className="mt-1 text-xs text-slate-500">
-          فقط دامنه یا IP، همراه با http:// یا https:// و پورت اختیاری؛ مسیرهای API را سیستم اضافه می‌کند.
-        </p>
-      </div>
-
-      <div className={`${activeTab === "connection" || activeTab === "models" ? "flex" : "hidden"} items-center justify-between gap-2`}>
-        <div className="text-sm text-slate-600">
-          {loadingModels
-            ? "در حال دریافت فهرست مدل‌ها…"
-            : models.length
-              ? `${fmt.int(models.length)} مدل از سرویس دریافت شد`
-              : "فهرست مدل‌ها هنوز بارگذاری نشده"}
-        </div>
-        <button
-          type="button"
-          className="btn-ghost"
-          disabled={loadingModels || !settings.api_key_configured}
-          onClick={() => void loadModels()}
-        >
-          به‌روزرسانی مدل‌ها
-        </button>
-      </div>
-      {(activeTab === "connection" || activeTab === "models") && modelsError ? <ErrorBox message={modelsError} /> : null}
-      {(activeTab === "connection" || activeTab === "models") && models.length ? (
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-          {Object.entries(KIND_LABELS).map(([kind, label]) => (
-            <div key={kind} className="border border-slate-200 bg-canvas p-3">
-              <div className="text-xs text-slate-500">{label}</div>
-              <div className="mt-1 text-lg font-bold text-slate-900">{fmt.int(modelCounts[kind] || 0)}</div>
-            </div>
-          ))}
-        </div>
-      ) : null}
-
-      <section className={`${activeTab === "assistant" ? "" : "hidden"} space-y-5 rounded-none border border-slate-200 bg-slate-50 p-4`}>
-        <div>
-          <h2 className="font-bold text-slate-900">عامل ابزارمحور دستیار</h2>
-          <p className="mt-1 text-xs leading-6 text-slate-500">دسترسی به داده‌ها و ساخت فایل خروجی در سرور کنترل می‌شود؛ ابزارها و مهلت اعتبار فایل را در این بخش مدیریت کنید.</p>
-        </div>
-        <div className="grid gap-4 md:grid-cols-3">
-          <div><label className="label">حالت فراخوانی ابزار</label><select className="input" value={settings.assistant_tool_mode} onChange={(event) => setSettings({ ...settings, assistant_tool_mode: event.target.value as PlatformSettings["assistant_tool_mode"] })}><option value="auto">خودکار</option><option value="native">Native</option><option value="structured">Structured JSON</option></select></div>
-          <div><label className="label">حداکثر ابزار در هر پیام</label><input className="input" type="number" min="1" max="4" value={settings.assistant_max_tool_calls} onChange={(event) => setSettings({ ...settings, assistant_max_tool_calls: Number(event.target.value) })} /></div>
-          <div><label className="label">مراحل جست‌وجوی خودکار ابزار</label><input className="input" type="number" min="0" max="2" value={settings.assistant_max_discovery_rounds} onChange={(event) => setSettings({ ...settings, assistant_max_discovery_rounds: Number(event.target.value) })} /><p className="mt-1 text-xs text-slate-500">صفر: انتخاب مستقیم؛ یک یا دو: امکان جست‌وجو در ابزارهای فعال پیش از انتخاب.</p></div>
-          <div><label className="label">حداکثر اجرای هم‌زمان</label><input className="input" type="number" min="1" max="2" value={settings.assistant_parallel_tools} onChange={(event) => setSettings({ ...settings, assistant_parallel_tools: Number(event.target.value) })} /></div>
-        </div>
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          <div><label className="label">اعتبار فایل خروجی دستیار (دقیقه)</label><input className="input" type="number" min="1" max="1440" value={settings.assistant_export_ttl_minutes} onChange={(event) => setSettings({ ...settings, assistant_export_ttl_minutes: Number(event.target.value) })} /></div>
-          {ASSISTANT_TOOLS.map(([id, label]) => <ToggleSwitch key={id} checked={settings.assistant_enabled_tools.includes(id)} onChange={(checked) => setSettings({ ...settings, assistant_enabled_tools: checked ? [...settings.assistant_enabled_tools, id] : settings.assistant_enabled_tools.filter((item) => item !== id) })} label={label} />)}
-        </div>
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="border border-slate-200 bg-canvas p-3"><span className="text-xs text-slate-500">آماده</span><strong className="mt-1 block text-lg">{fmt.int(knowledge?.ready || 0)}</strong></div>
-          <div className="border border-slate-200 bg-canvas p-3"><span className="text-xs text-slate-500">در انتظار</span><strong className="mt-1 block text-lg">{fmt.int(knowledge?.pending || 0)}</strong></div>
-          <div className="border border-slate-200 bg-canvas p-3"><span className="text-xs text-slate-500">ناموفق</span><strong className="mt-1 block text-lg text-rose-700">{fmt.int(knowledge?.failed || 0)}</strong></div>
-          <div className="border border-slate-200 bg-canvas p-3"><span className="text-xs text-slate-500">قطعه متن</span><strong className="mt-1 block text-lg">{fmt.int(knowledge?.chunks || 0)}</strong></div>
-        </div>
-        {knowledge?.latest_error ? <p className="border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">{knowledge.latest_error}</p> : null}
-        <button type="button" className="btn-ghost" disabled={retryingKnowledge || !knowledge?.failed} onClick={() => void retryKnowledge()}>{retryingKnowledge ? "در حال تلاش مجدد…" : "تلاش مجدد برای ایندکس‌های ناموفق"}</button>
       </section>
 
       <section className={`${activeTab === "audio" ? "" : "hidden"} space-y-4 rounded-none border border-slate-200 bg-slate-50 p-4`}>
@@ -1224,6 +1001,157 @@ export default function Settings() {
         </div>
       </section>
 
+      <section className={`${activeTab === "diarization" ? "" : "hidden"} space-y-4 rounded-none border border-slate-200 bg-slate-50 p-4`}>
+        <div>
+          <h2 id="capability-diarization" className="font-bold text-slate-900">تشخیص گویندگان</h2>
+          <p className="mt-1 text-xs leading-6 text-slate-500">
+            تحلیل گویندگان صداسنج و بخش «تحلیل گویندگان» اپ جلسه‌نگار هر دو از این یک تنظیم استفاده می‌کنند؛
+            هر سه مسیر AISERVICE، 9Router مستقیم و Bifrost مستقیم پشتیبانی می‌شود.
+          </p>
+        </div>
+        <div>
+          <label className="label" htmlFor="diarization-provider">مسیر اجرای تشخیص گویندگان</label>
+          <select id="diarization-provider" className="input" value={settings.diarization_provider}
+            onChange={(event) => setSettings({ ...settings, diarization_provider: event.target.value as PlatformSettings["diarization_provider"] })}>
+            {PROVIDER_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </div>
+        <ModelSelect
+          id="diarization-model"
+          label={isDirectProvider(settings.diarization_provider) ? "مدل تشخیص گوینده روی این پروایدر" : "مدل تشخیص گوینده"}
+          value={directValue(settings.diarization_provider, settings.bifrost_diarization_model, settings.ninerouter_diarization_model, settings.diarization_model)}
+          models={directModels(settings.diarization_provider, bifrostLlmModels, nineRouterLlmModels, diarizationModels)}
+          sourceLabel={directLabel(settings.diarization_provider)}
+          onChange={(value) => setSettings({ ...settings, ...directPatch(settings.diarization_provider, "bifrost_diarization_model", "ninerouter_diarization_model", "diarization_model", value) })}
+        />
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-xs text-slate-500" dir="ltr">/v1/audio/diarize</span>
+          <span className="text-xs text-slate-500">
+            {isDirectProvider(settings.diarization_provider)
+              ? `صوت مستقیماً به ${directLabel(settings.diarization_provider)} می‌رود.`
+              : "روی سرویس هوش مصنوعی (AISERVICE) اجرا می‌شود."}
+          </span>
+        </div>
+        {isDirectProvider(settings.diarization_provider) && !directValue(settings.diarization_provider, settings.bifrost_diarization_model, settings.ninerouter_diarization_model, settings.diarization_model).trim() ? (
+          <p className="text-xs font-medium text-rose-700">
+            تا زمانی که مدل این مسیر انتخاب نشود، درخواست تشخیص گوینده با خطا متوقف می‌شود.
+          </p>
+        ) : null}
+      </section>
+
+      <div id="capability-analysis" className={activeTab === "analysis" ? "" : "hidden"}>
+        <h2 className="mb-2 font-bold text-slate-900">تحلیل مکالمات</h2>
+        <label className="label" htmlFor="analysis-provider">مسیر تحلیل مکالمات</label>
+        <select id="analysis-provider" className="input mb-3" value={settings.analysis_provider}
+          onChange={(event) => setSettings({ ...settings, analysis_provider: event.target.value as PlatformSettings["analysis_provider"] })}>
+          {PROVIDER_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+        <ModelSelect
+          id="analysis-model"
+          label="مدل تحلیل مکالمات"
+          value={directValue(settings.analysis_provider, settings.bifrost_analysis_model, settings.ninerouter_analysis_model, settings.llm_model)}
+          models={directModels(settings.analysis_provider, bifrostLlmModels, nineRouterLlmModels, llmModels)}
+          sourceLabel={directLabel(settings.analysis_provider)}
+          onChange={(value) => setSettings({ ...settings, ...directPatch(settings.analysis_provider, "bifrost_analysis_model", "ninerouter_analysis_model", "llm_model", value) })}
+        />
+        {settings.analysis_provider === "aiservice" ? (
+          <p className="mt-2 text-xs text-slate-500">تحلیل روی AISERVICE در صف پایدار <span dir="ltr">/v1/chat/tasks</span> اجرا می‌شود؛ در اجرای مستقیم از 9Router، درخواست هم‌زمان به 9Router می‌رود.</p>
+        ) : null}
+        {isDirectProvider(settings.analysis_provider) ? <div className="mt-3"><label className="label">پرامپت مستقیم تحلیل</label><textarea className="input min-h-40" value={settings.ninerouter_direct_analysis_prompt} onChange={(event) => setSettings({ ...settings, ninerouter_direct_analysis_prompt: event.target.value })} /></div> : null}
+      </div>
+
+      <section className={`${activeTab === "analysis" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>
+        <div>
+          <h2 className="font-bold text-slate-900">پرامپت اصلی تحلیل</h2>
+          <p className="mt-1 text-xs leading-6 text-slate-500">
+            هر تحلیل با نسخهٔ پرامپت ذخیره‌شده خودش اجرا می‌شود؛ نسخهٔ فعال برای تحلیل‌های جدید این‌جا انتخاب می‌شود.
+          </p>
+        </div>
+        <div className="max-w-xs">
+          <label className="label" htmlFor="prompt-version">نسخهٔ پرامپت تحلیل</label>
+          {settings.prompt_versions.length ? (
+            <select id="prompt-version" className="input" dir="ltr" value={settings.prompt_version} onChange={(event) => setSettings({ ...settings, prompt_version: event.target.value })}>
+              {settings.prompt_versions.map((version) => <option key={version} value={version}>{version}</option>)}
+            </select>
+          ) : (
+            <input className="input" dir="ltr" value={settings.prompt_version} readOnly />
+          )}
+          <p className="mt-1 text-xs text-slate-500">نسخه‌ها از سرویس خوانده می‌شوند؛ نسخهٔ نامعتبر ذخیره نمی‌شود.</p>
+        </div>
+        <textarea
+          className="input min-h-96 resize-y font-mono text-sm leading-6"
+          dir="rtl"
+          spellCheck={false}
+          value={settings.extract_prompt}
+          onChange={(event) => setSettings({ ...settings, extract_prompt: event.target.value })}
+          readOnly={settings.prompt_version !== "extract-fa-v3"}
+          maxLength={100000}
+          required
+        />
+        <p className="field-hint">ویرایش متن در نسخه <bdi>extract-fa-v3</bdi> در دسترس است.</p>
+        {settings.prompt_version !== "extract-fa-v3" && settings.extract_prompt !== savedSettings?.extract_prompt ? (
+          <button type="button" className="btn-ghost" onClick={() => setSettings({ ...settings, extract_prompt: savedSettings?.extract_prompt ?? "" })}>
+            بازگردانی متن ذخیره‌شده
+          </button>
+        ) : null}
+      </section>
+
+      <section className={(activeTab === "asr" || activeTab === "analysis") ? "card space-y-4" : "hidden"}>
+        <div>
+          <h2 className="font-bold text-slate-900">زنجیرهٔ اجرا و مسیرهای پشتیبان</h2>
+          <p className="mt-1 text-xs leading-6 text-slate-500">
+            با تعریف زنجیره، ردیف اول مسیر اصلی می‌شود. در خطاهای قابل انتقال مانند قطعی شبکه یا محدودیت سرویس، ردیف بعدی اجرا می‌شود. درخواست نامعتبر (400/422) به مسیر بعدی نمی‌رود. حداکثر سه ردیف.
+          </p>
+        </div>
+        {CHAIN_CAPABILITIES.filter((capability) => capability === activeTab).map((capability) => {
+          const steps = parseChain(settings[`${capability}_chain`]);
+          const update = (next: ChainStep[]) => setSettings({ ...settings, [`${capability}_chain`]: JSON.stringify(next) });
+          return (
+            <div key={capability} className="rounded-none border border-slate-200 p-3">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="text-sm font-medium text-slate-700">{routeCheckLabels[capability] ?? capability}</span>
+                {steps.length < 3 ? (
+                  <button
+                    type="button"
+                    className="btn-ghost text-xs"
+                    onClick={() => update([...steps, { provider: settings[providerKeyFor(capability)] as ChainStep["provider"], model: "" }])}
+                  >
+                    {steps.length ? "+ افزودن مسیر پشتیبان" : "+ تعریف مسیر اصلی"}
+                  </button>
+                ) : null}
+              </div>
+              {steps.length === 0 ? (
+                <p className="text-xs text-slate-500">مسیر فعلی به‌صورت خودکار از انتخاب پروایدر همین قابلیت استفاده می‌شود.</p>
+              ) : (
+                <div className="space-y-2">
+                  {steps.map((step, index) => (
+                    <div key={`${capability}-${index}`} className="flex flex-wrap items-center gap-2">
+                      <span className={`w-14 text-xs ${index === 0 ? "font-medium text-slate-700" : "text-slate-500"}`}>{index === 0 ? "اصلی" : "پشتیبان"}</span>
+                      <select
+                        className="input w-44"
+                        value={step.provider}
+                        onChange={(event) => update(steps.map((item, position) => position === index ? { ...item, provider: event.target.value as ChainStep["provider"] } : item))}
+                      >
+                        {CHAIN_PROVIDERS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                      </select>
+                      <input
+                        className="input flex-1"
+                        dir="ltr"
+                        value={step.model}
+                        placeholder={step.provider === "bifrost_direct" ? "openai/gpt-4o-mini" : step.provider === "ninerouter_direct" ? "Claude-free-opencode" : "—"}
+                        disabled={step.provider === "aiservice"}
+                        onChange={(event) => update(steps.map((item, position) => position === index ? { ...item, model: event.target.value } : item))}
+                      />
+                      <button type="button" className="btn-ghost text-xs text-rose-700" onClick={() => update(steps.filter((_, position) => position !== index))}>حذف</button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </section>
+
       <section className={`${activeTab === "correction" ? "" : "hidden"} space-y-5 rounded-none border border-slate-200 bg-slate-50 p-4`}>
         <div className="flex items-start justify-between gap-4">
           <div>
@@ -1288,145 +1216,15 @@ export default function Settings() {
         <div className="border-t border-slate-200 pt-4">
           <label className="label" htmlFor="correction-prompt-in-settings">پرامپت اصلی تصحیح</label>
           <p className="mb-2 text-sm text-slate-600">این دستور در تصحیح استفاده می‌شود؛ ساختار JSON و شناسه‌ها را سامانه اضافه می‌کند. در مسیر مستقیم، دستور اختصاصی بالا نیز به آن افزوده می‌شود.</p>
-          <textarea id="correction-prompt-in-settings" className="input min-h-48 resize-y font-mono text-sm leading-6" dir="rtl" spellCheck={false} value={settings.correction_prompt} onChange={(event) => setSettings({ ...settings, correction_prompt: event.target.value })} />
+          <textarea id="correction-prompt-in-settings" className="input min-h-48 resize-y font-mono text-sm leading-6" dir="rtl" spellCheck={false} minLength={20} maxLength={20000} required value={settings.correction_prompt} onChange={(event) => setSettings({ ...settings, correction_prompt: event.target.value })} />
         </div>
-        <p className="text-sm text-slate-600">آزمایش با تنظیمات ذخیره‌شده و مدل اول انجام می‌شود؛ برای آزمایش تغییرات ابتدا آن‌ها را ذخیره کنید.</p>
+        <p className={dirty ? "text-sm text-amber-700" : "text-sm text-slate-600"}>
+          آزمایش با تنظیمات ذخیره‌شده، نمونه متنی و مدل اول انجام می‌شود. {dirty ? "برای آزمایش تغییرات فعلی، ابتدا آن‌ها را ذخیره کنید." : ""}
+        </p>
         <button type="button" className="btn-ghost" disabled={testingCorrection} onClick={() => void testCorrection()}>{testingCorrection ? "در حال آزمایش submit، provider و validation…" : "آزمایش واقعی مسیر تصحیح"}</button>
       </section>
 
-      <section className={`${activeTab === "models" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="font-bold text-slate-900">بررسی مسیرهای فعال</h2>
-            <p className="mt-1 text-xs leading-6 text-slate-500">هر قابلیت با کدام مسیر و مدل اجرا می‌شود، و آیا 9Router آن مدل را می‌شناسد.</p>
-          </div>
-          <button type="button" className="btn-ghost" disabled={checkingRoutes} onClick={() => void checkRoutes()}>
-            {checkingRoutes ? "در حال بررسی…" : "بررسی مسیرها"}
-          </button>
-        </div>
-        {routeCheck ? (
-          <>
-            {routeCheck.gateways.length ? routeCheck.gateways.map((gateway) => (
-              <p key={gateway.provider} className={`text-xs ${gateway.status === "unreachable" ? "text-rose-700" : "text-slate-500"}`}>
-                {gateway.status === "connected" ? `${gateway.label} در دسترس است` : null}
-                {gateway.status === "unreachable" ? `${gateway.label} در دسترس نیست: ${gateway.message}` : null}
-              </p>
-            )) : <p className="text-xs text-slate-500">هیچ قابلیتی روی گیت‌وی مستقیم تنظیم نشده است.</p>}
-            <ul className="space-y-1 text-sm">
-              {routeCheck.capabilities.map((item) => (
-                <li key={item.capability} className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="w-32 text-slate-600">{routeCheckLabels[item.capability] ?? item.capability}</span>
-                    {item.gateway ? <span className="rounded bg-slate-100 px-1 text-[11px] text-slate-600">{item.gateway}</span> : null}
-                    <span className="text-xs text-slate-500" dir="ltr">{item.model || "—"}</span>
-                    <span className={`text-xs ${item.status === "error" ? "text-rose-700" : item.status === "unknown" ? "text-amber-700" : item.status === "ok" ? "text-emerald-700" : "text-slate-500"}`}>
-                      {item.message || "آماده"}
-                    </span>
-                  </div>
-                  {item.steps.length > 1 ? (
-                    <ul className="ms-32 space-y-0.5">
-                      {item.steps.map((step, index) => (
-                        <li key={`${item.capability}-${step.provider}-${step.model}-${index}`} className="flex flex-wrap items-center gap-2 text-[11px]">
-                          <span className="text-slate-400">{index === 0 ? "اصلی" : `پشتیبان ${index}`}</span>
-                          <span className="text-slate-600">{step.label}</span>
-                          <span className="text-slate-500" dir="ltr">{step.model || "—"}</span>
-                          <span
-                            className={
-                              step.status === "error"
-                                ? "text-rose-700"
-                                : step.status === "unknown"
-                                  ? "text-amber-700"
-                                  : step.status === "ok"
-                                    ? "text-emerald-700"
-                                    : "text-slate-500"
-                            }
-                          >
-                            {step.message || (step.status === "local" ? "اجرای محلی" : "آماده")}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          </>
-        ) : null}
-      </section>
-
-      <section className={activeTab === "models" ? "card space-y-4" : "hidden"}>
-        <div>
-          <h2 className="font-bold text-slate-900">زنجیرهٔ اجرا و مسیرهای پشتیبان</h2>
-          <p className="mt-1 text-xs leading-6 text-slate-500">
-            ردیف اول مسیر اصلی است. اگر خطای شبکه، محدودیت، احراز، مدل یا پاسخ نامعتبر رخ دهد، ردیف بعدی اجرا می‌شود؛ خطای درخواست نامعتبر (400/422) و پاسخ ناقص باعث تغییر مسیر نمی‌شود. حداکثر سه ردیف.
-          </p>
-        </div>
-        {CHAIN_CAPABILITIES.map((capability) => {
-          const steps = chains[capability] ?? parseChain(settings[`${capability}_chain`]);
-          const update = (next: ChainStep[]) => setChains({ ...chains, [capability]: next });
-          return (
-            <div key={capability} className="rounded-none border border-slate-200 p-3">
-              <div className="mb-2 flex items-center justify-between">
-                <span className="text-sm font-medium text-slate-700">{routeCheckLabels[capability] ?? capability}</span>
-                {steps.length < 3 ? (
-                  <button
-                    type="button"
-                    className="btn-ghost text-xs"
-                    onClick={() => update([...steps, { provider: settings[providerKeyFor(capability)] as ChainStep["provider"], model: "" }])}
-                  >
-                    + افزودن مسیر پشتیبان
-                  </button>
-                ) : null}
-              </div>
-              {steps.length === 0 ? (
-                <p className="text-xs text-slate-500">مسیر فعلی به‌صورت خودکار از انتخاب پروایدر همین قابلیت استفاده می‌شود.</p>
-              ) : (
-                <div className="space-y-2">
-                  {steps.map((step, index) => (
-                    <div key={`${capability}-${index}`} className="flex flex-wrap items-center gap-2">
-                      <span className={`w-14 text-xs ${index === 0 ? "font-medium text-slate-700" : "text-slate-500"}`}>{index === 0 ? "اصلی" : "پشتیبان"}</span>
-                      <select
-                        className="input w-44"
-                        value={step.provider}
-                        onChange={(event) => update(steps.map((item, position) => position === index ? { ...item, provider: event.target.value as ChainStep["provider"] } : item))}
-                      >
-                        {CHAIN_PROVIDERS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                      </select>
-                      <input
-                        className="input flex-1"
-                        dir="ltr"
-                        value={step.model}
-                        placeholder={step.provider === "bifrost_direct" ? "openai/gpt-4o-mini" : step.provider === "ninerouter_direct" ? "Claude-free-opencode" : "—"}
-                        disabled={step.provider === "aiservice"}
-                        onChange={(event) => update(steps.map((item, position) => position === index ? { ...item, model: event.target.value } : item))}
-                      />
-                      <button type="button" className="btn-ghost text-xs text-rose-700" onClick={() => update(steps.filter((_, position) => position !== index))}>حذف</button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </section>
-
-      <div id="capability-analysis" className={activeTab === "models" ? "" : "hidden"}>
-        <h2 className="mb-2 font-bold text-slate-900">تحلیل مکالمات</h2>
-        <ModelSelect
-          id="analysis-model"
-          label="مدل تحلیل مکالمات"
-          value={directValue(settings.analysis_provider, settings.bifrost_analysis_model, settings.ninerouter_analysis_model, settings.llm_model)}
-          models={directModels(settings.analysis_provider, bifrostLlmModels, nineRouterLlmModels, llmModels)}
-          sourceLabel={directLabel(settings.analysis_provider)}
-          onChange={(value) => setSettings({ ...settings, ...directPatch(settings.analysis_provider, "bifrost_analysis_model", "ninerouter_analysis_model", "llm_model", value) })}
-        />
-        {settings.analysis_provider === "aiservice" ? (
-          <p className="mt-2 text-xs text-slate-500">تحلیل روی AISERVICE در صف پایدار <span dir="ltr">/v1/chat/tasks</span> اجرا می‌شود؛ در اجرای مستقیم از 9Router، درخواست هم‌زمان به 9Router می‌رود.</p>
-        ) : null}
-        {isDirectProvider(settings.analysis_provider) ? <div className="mt-3"><label className="label">پرامپت مستقیم تحلیل</label><textarea className="input min-h-40" value={settings.ninerouter_direct_analysis_prompt} onChange={(event) => setSettings({ ...settings, ninerouter_direct_analysis_prompt: event.target.value })} /></div> : null}
-      </div>
-
-      <div id="capability-assistant" className={activeTab === "models" ? "" : "hidden"}>
+      <div id="capability-assistant" className={activeTab === "assistant" ? "" : "hidden"}>
         <h2 className="mb-2 font-bold text-slate-900">دستیار سازمانی</h2>
         <label className="label">مسیر دستیار سازمانی</label><select className="input mb-2" value={settings.assistant_provider} onChange={(event) => setSettings({ ...settings, assistant_provider: event.target.value as PlatformSettings["assistant_provider"] })}><option value="aiservice">AISERVICE</option><option value="ninerouter_direct">9Router مستقیم</option><option value="bifrost_direct">Bifrost مستقیم</option></select>
         <ModelSelect
@@ -1450,10 +1248,73 @@ export default function Settings() {
         {isDirectProvider(settings.assistant_provider) ? <div className="mt-3"><label className="label">پرامپت مستقیم دستیار</label><textarea className="input min-h-40" value={settings.ninerouter_direct_assistant_prompt} onChange={(event) => setSettings({ ...settings, ninerouter_direct_assistant_prompt: event.target.value })} /></div> : null}
       </div>
 
-      <section className={`${activeTab === "models" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>
+      <section className={`${activeTab === "assistant" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>
+        <div>
+          <h2 className="font-bold text-slate-900">دستورها و اطلاعات دستیار</h2>
+          <p className="mt-1 text-xs leading-6 text-slate-500">
+            این متن در تمام پیام‌های دستیار همراه با اطلاعات زمینهٔ گفتگو ارسال می‌شود.
+          </p>
+        </div>
+        <textarea
+          className="input min-h-56 resize-y font-mono text-sm leading-6"
+          dir="rtl"
+          spellCheck={false}
+          value={settings.assistant_instructions}
+          onChange={(event) => setSettings({ ...settings, assistant_instructions: event.target.value })}
+        />
+      </section>
+
+      <section className={`${activeTab === "assistant" ? "" : "hidden"} space-y-5 rounded-none border border-slate-200 bg-slate-50 p-4`}>
+        <div>
+          <h2 className="font-bold text-slate-900">عامل ابزارمحور دستیار</h2>
+          <p className="mt-1 text-xs leading-6 text-slate-500">دسترسی به داده‌ها و ساخت فایل خروجی در سرور کنترل می‌شود؛ ابزارها و مهلت اعتبار فایل را در این بخش مدیریت کنید.</p>
+        </div>
+        <div className="grid gap-4 md:grid-cols-3">
+          <div><label className="label">حالت فراخوانی ابزار</label><select className="input" value={settings.assistant_tool_mode} onChange={(event) => setSettings({ ...settings, assistant_tool_mode: event.target.value as PlatformSettings["assistant_tool_mode"] })}><option value="auto">خودکار</option><option value="native">Native</option><option value="structured">Structured JSON</option></select></div>
+          <div><label className="label">حداکثر ابزار در هر پیام</label><input className="input" type="number" min="1" max="4" value={settings.assistant_max_tool_calls} onChange={(event) => setSettings({ ...settings, assistant_max_tool_calls: Number(event.target.value) })} /></div>
+          <div><label className="label">مراحل جست‌وجوی خودکار ابزار</label><input className="input" type="number" min="0" max="2" value={settings.assistant_max_discovery_rounds} onChange={(event) => setSettings({ ...settings, assistant_max_discovery_rounds: Number(event.target.value) })} /><p className="mt-1 text-xs text-slate-500">صفر: انتخاب مستقیم؛ یک یا دو: امکان جست‌وجو در ابزارهای فعال پیش از انتخاب.</p></div>
+          <div><label className="label">حداکثر اجرای هم‌زمان</label><input className="input" type="number" min="1" max="2" value={settings.assistant_parallel_tools} onChange={(event) => setSettings({ ...settings, assistant_parallel_tools: Number(event.target.value) })} /></div>
+        </div>
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          <div><label className="label">اعتبار فایل خروجی دستیار (دقیقه)</label><input className="input" type="number" min="1" max="1440" value={settings.assistant_export_ttl_minutes} onChange={(event) => setSettings({ ...settings, assistant_export_ttl_minutes: Number(event.target.value) })} /></div>
+          {ASSISTANT_TOOLS.map(([id, label]) => <ToggleSwitch key={id} checked={settings.assistant_enabled_tools.includes(id)} onChange={(checked) => setSettings({ ...settings, assistant_enabled_tools: checked ? [...settings.assistant_enabled_tools, id] : settings.assistant_enabled_tools.filter((item) => item !== id) })} label={label} />)}
+        </div>
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="border border-slate-200 bg-canvas p-3"><span className="text-xs text-slate-500">آماده</span><strong className="mt-1 block text-lg">{fmt.int(knowledge?.ready || 0)}</strong></div>
+          <div className="border border-slate-200 bg-canvas p-3"><span className="text-xs text-slate-500">در انتظار</span><strong className="mt-1 block text-lg">{fmt.int(knowledge?.pending || 0)}</strong></div>
+          <div className="border border-slate-200 bg-canvas p-3"><span className="text-xs text-slate-500">ناموفق</span><strong className="mt-1 block text-lg text-rose-700">{fmt.int(knowledge?.failed || 0)}</strong></div>
+          <div className="border border-slate-200 bg-canvas p-3"><span className="text-xs text-slate-500">قطعه متن</span><strong className="mt-1 block text-lg">{fmt.int(knowledge?.chunks || 0)}</strong></div>
+        </div>
+        {knowledge?.latest_error ? <p className="border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">{knowledge.latest_error}</p> : null}
+        <button type="button" className="btn-ghost" disabled={retryingKnowledge || !knowledge?.failed} onClick={() => void retryKnowledge()}>{retryingKnowledge ? "در حال تلاش مجدد…" : "تلاش مجدد برای ایندکس‌های ناموفق"}</button>
+      </section>
+
+      <section className={`${activeTab === "public" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>
+        <div>
+          <h2 className="font-bold text-slate-900">پرامپت هوشیار برای صفحات عمومی (خارج از پنل)</h2>
+          <p className="mt-1 text-xs leading-6 text-slate-500">
+            این متن به هوشیار در ویجت صفحات عمومی (بدون لاگین) داده می‌شود. در این حالت هوشیار به
+            هیچ داده سازمانی دسترسی ندارد و فقط باید دربارهٔ صداسنج و جلسه‌نگار پاسخ دهد؛ خالی
+            گذاشتن این فیلد، متن پیش‌فرض بسته‌بندی‌شده را دوباره فعال می‌کند.
+          </p>
+          <p className="field-hint">
+            مدل و مسیر از تنظیمات دستیار سازمانی خوانده می‌شوند.
+            <button type="button" className="btn-ghost px-2" onClick={() => openSection("assistant")}>مدل و مسیر مشترک</button>
+          </p>
+        </div>
+        <textarea
+          className="input min-h-56 resize-y font-mono text-sm leading-6"
+          dir="rtl"
+          spellCheck={false}
+          value={settings.public_assistant_instructions}
+          onChange={(event) => setSettings({ ...settings, public_assistant_instructions: event.target.value })}
+        />
+      </section>
+
+      <section className={`${activeTab === "coach" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>
         <div>
           <h2 id="capability-coach" className="font-bold text-slate-900">مربی ارتباط با مشتری</h2>
-          <p className="mt-1 text-xs leading-6 text-slate-500">پس از تحلیل هر تماس پاسخ‌داده‌شده، مربی نقاط ضعف دقیق اپراتور را همراه با نقل‌قول و جمله‌های پیشنهادی تولید می‌کند. پرامپت آن در برگهٔ «پرامپت‌ها» ویرایش می‌شود.</p>
+          <p className="mt-1 text-xs leading-6 text-slate-500">پس از تحلیل هر تماس پاسخ‌داده‌شده، مربی نقاط ضعف دقیق اپراتور را همراه با نقل‌قول و جمله‌های پیشنهادی تولید می‌کند.</p>
         </div>
         <ToggleSwitch checked={settings.coach_enabled} onChange={(coach_enabled) => setSettings({ ...settings, coach_enabled })} label="فعال بودن مربی" />
         <div>
@@ -1487,28 +1348,30 @@ export default function Settings() {
         </div>
       </section>
 
-      <section className={`${activeTab === "models" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>
+      <section className={`${activeTab === "coach" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="font-bold text-slate-900">پرامپت مربی ارتباط با مشتری</h2>
+            <p className="mt-1 text-xs leading-6 text-slate-500">
+              نقش، قواعد و نکاتی که مربی باید بررسی کند. قالب خروجی JSON توسط سیستم ثابت اضافه می‌شود و با ویرایش این متن خراب نمی‌شود. خالی‌کردن متن و ذخیره، پرامپت پیش‌فرض را برمی‌گرداند.
+            </p>
+          </div>
+          <button type="button" className="btn-ghost shrink-0 text-xs" onClick={() => setSettings({ ...settings, coach_prompt: "" })}>بازگردانی پیش‌فرض</button>
+        </div>
+        <textarea
+          className="input min-h-96 resize-y font-mono text-sm leading-6"
+          dir="rtl"
+          spellCheck={false}
+          maxLength={100000}
+          value={settings.coach_prompt}
+          onChange={(event) => setSettings({ ...settings, coach_prompt: event.target.value })}
+        />
+      </section>
+
+      <section className={`${activeTab === "meeting" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>
         <div>
           <h2 id="capability-meeting" className="font-bold text-slate-900">صورت‌جلسهٔ جلسات</h2>
-          <p className="mt-1 text-xs leading-6 text-slate-500">اپ جلسه‌نگار فقط متن جلسه را می‌فرستد و صورت‌جلسهٔ حرفه‌ای از روی همان متن ساخته می‌شود. مسیر و مدل آن را اینجا انتخاب کنید؛ پرامپت در برگهٔ «پرامپت‌ها» ویرایش می‌شود.</p>
-        </div>
-        <ToggleSwitch checked={settings.jalase_standalone_enabled} onChange={(jalase_standalone_enabled) => setSettings({ ...settings, jalase_standalone_enabled })} label="ثبت‌نام مستقل جلسه‌نگار با شماره موبایل" />
-        <div>
-          <label className="label">توکن معادل یک ساعت جلسه (برای نمایش «ساعت باقی‌مانده» در اپ)</label>
-          <input className="input" inputMode="numeric" dir="ltr" value={settings.jalase_tokens_per_hour} onChange={(event) => setSettings({ ...settings, jalase_tokens_per_hour: Number(fmt.latinDigits(event.target.value).replace(/[^0-9]/g, "")) || 0 })} />
-          <p className="mt-1 text-xs text-slate-500">فقط نحوهٔ نمایش را عوض می‌کند، نه مصرف واقعی. پس از چند هفته مصرف واقعی، میانگین توکنِ یک ساعت جلسه را از گزارش مصرف بخوانید و اینجا بگذارید (حداقل ۱٬۰۰۰).</p>
-        </div>
-        <div className="grid gap-3 md:grid-cols-2">
-          <div>
-            <label className="label">سقف ماهانهٔ توکن هدیهٔ نشان‌ها (درصد سهمیهٔ پلن، ۰ تا ۱۰۰)</label>
-            <input className="input" inputMode="numeric" dir="ltr" value={settings.jalase_reward_cap_percent} onChange={(event) => setSettings({ ...settings, jalase_reward_cap_percent: Math.min(100, Number(fmt.latinDigits(event.target.value).replace(/[^0-9]/g, "")) || 0) })} />
-            <p className="mt-1 text-xs text-slate-500">۰ یعنی نشان‌ها هدیه نمی‌دهند ولی داده می‌شوند. پیش‌فرض ۲۰ تخمینی است.</p>
-          </div>
-          <div>
-            <label className="label">توکن هدیهٔ دعوت دوستان برای هر طرف (۰ = خاموش)</label>
-            <input className="input" inputMode="numeric" dir="ltr" value={settings.jalase_invite_tokens} onChange={(event) => setSettings({ ...settings, jalase_invite_tokens: Number(fmt.latinDigits(event.target.value).replace(/[^0-9]/g, "")) || 0 })} />
-            <p className="mt-1 text-xs text-slate-500">هر کد در ماه حداکثر ۱۰ دعوت پاداش‌دار دارد. پیش‌فرض ۲۰٬۰۰۰ تخمینی است.</p>
-          </div>
+          <p className="mt-1 text-xs leading-6 text-slate-500">اپ جلسه‌نگار فقط متن جلسه را می‌فرستد و صورت‌جلسهٔ حرفه‌ای از روی همان متن ساخته می‌شود. مسیر و مدل آن را اینجا انتخاب کنید.</p>
         </div>
         <div>
           <label className="label">مسیر صورت‌جلسه</label>
@@ -1535,7 +1398,27 @@ export default function Settings() {
         </div>
       </section>
 
-      <section className={`${activeTab === "models" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>
+      <section className={`${activeTab === "meeting" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="font-bold text-slate-900">پرامپت صورت‌جلسهٔ جلسات</h2>
+            <p className="mt-1 text-xs leading-6 text-slate-500">
+              سبک و قواعد نگارش صورت‌جلسه. قالب خروجی JSON توسط سیستم ثابت اضافه می‌شود و با ویرایش این متن خراب نمی‌شود. دستور سفارشی هر سازمان بعد از این متن اضافه می‌شود. خالی‌کردن متن و ذخیره، پرامپت پیش‌فرض را برمی‌گرداند.
+            </p>
+          </div>
+          <button type="button" className="btn-ghost shrink-0 text-xs" onClick={() => setSettings({ ...settings, meeting_prompt: "" })}>بازگردانی پیش‌فرض</button>
+        </div>
+        <textarea
+          className="input min-h-96 resize-y font-mono text-sm leading-6"
+          dir="rtl"
+          spellCheck={false}
+          maxLength={100000}
+          value={settings.meeting_prompt}
+          onChange={(event) => setSettings({ ...settings, meeting_prompt: event.target.value })}
+        />
+      </section>
+
+      <section className={`${activeTab === "decision" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>
         <div>
           <h2 id="capability-decision" className="font-bold text-slate-900">تصمیم‌گیری محلی AISERVICE</h2>
           <p className="mt-1 text-xs leading-6 text-slate-500">مدل اصلی و fallback را از مدل‌های واقعاً قابل دسترس AISERVICE انتخاب کنید.</p>
@@ -1553,7 +1436,7 @@ export default function Settings() {
         {isDirectProvider(settings.decision_provider) ? <div><label className="label">پرامپت مستقیم تصمیم‌گیری</label><textarea className="input min-h-40" value={settings.ninerouter_direct_decision_prompt} onChange={(event) => setSettings({ ...settings, ninerouter_direct_decision_prompt: event.target.value })} /></div> : null}
       </section>
 
-      <section className={`${activeTab === "models" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>
+      <section className={`${activeTab === "embedding" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>
         <div>
           <h2 id="capability-embedding" className="font-bold text-slate-900">Embedding و بازیابی برداری</h2>
           <p className="mt-1 text-xs leading-6 text-slate-500">فقط مدل‌های embedding اعلام‌شده توسط AISERVICE نمایش داده می‌شوند؛ شناسه فرضی یا نصب‌نشده ذخیره نمی‌شود.</p>
@@ -1562,7 +1445,7 @@ export default function Settings() {
         <ModelSelect id="embedding-model" label="مدل Embedding" value={directValue(settings.embedding_provider, settings.bifrost_embedding_model, settings.ninerouter_embedding_model, settings.embedding_model)} models={directModels(settings.embedding_provider, bifrostEmbeddingModels, nineRouterEmbeddingModels, embeddingModels)} sourceLabel={directLabel(settings.embedding_provider)} onChange={(value) => setSettings({ ...settings, ...directPatch(settings.embedding_provider, "bifrost_embedding_model", "ninerouter_embedding_model", "embedding_model", value) })} />
       </section>
 
-      <section className={`${activeTab === "models" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>
+      <section className={`${activeTab === "sentiment" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 id="capability-sentiment" className="font-bold text-slate-900">تحلیل احساس صدا</h2>
@@ -1591,7 +1474,7 @@ export default function Settings() {
         </p>
       </section>
 
-      <section className={`${activeTab === "models" ? "" : "hidden"} space-y-4 rounded-none border border-slate-200 bg-slate-50 p-4`}>
+      <section className={`${activeTab === "capacity" ? "" : "hidden"} space-y-4 rounded-none border border-slate-200 bg-slate-50 p-4`}>
         <div>
           <h2 id="capability-capacity" className="font-bold text-slate-900">بودجهٔ خروجی و زمان‌بندی</h2>
           <p className="mt-1 text-xs leading-6 text-slate-500">
@@ -1603,7 +1486,7 @@ export default function Settings() {
             <label className="label" htmlFor="llm-max-tokens">حداکثر توکن خروجی مدل‌های زبانی</label>
             <input id="llm-max-tokens" className="input" dir="ltr" type="number" min="256" max="8192" value={settings.llm_max_tokens} onChange={(event) => setSettings({ ...settings, llm_max_tokens: Number(event.target.value) })} />
             <p className="mt-1 text-xs leading-5 text-slate-500">
-              اگر پاسخ مدل‌ها ناقص برمی‌گردد، این مقدار را افزایش دهید؛ ۴۰۹۶ بیشینهٔ مجاز است و زمان پاسخ را طولانی‌تر می‌کند.
+              اگر پاسخ مدل‌ها ناقص برمی‌گردد، این مقدار را افزایش دهید؛ ۸۱۹۲ بیشینهٔ مجاز است و زمان پاسخ را طولانی‌تر می‌کند.
             </p>
           </div>
           <div>
@@ -1630,124 +1513,96 @@ export default function Settings() {
         </div>
       </section>
 
+      <section className={`${activeTab === "routes" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-bold text-slate-900">بررسی مسیرهای فعال</h2>
+            <p className="mt-1 text-xs leading-6 text-slate-500">هر قابلیت با کدام مسیر و مدل اجرا می‌شود، و آیا مدل در کاتالوگ مسیر شناخته می‌شود. بررسی با تنظیمات ذخیره‌شده انجام می‌شود.</p>
+          </div>
+          <button type="button" className="btn-ghost" disabled={checkingRoutes} onClick={() => void checkRoutes()}>
+            {checkingRoutes ? "در حال بررسی…" : "بررسی مسیرها"}
+          </button>
+        </div>
+        {routeCheck ? (
+          <>
+            {routeCheck.gateways.length ? routeCheck.gateways.map((gateway) => (
+              <p key={gateway.provider} className={`text-xs ${gateway.status === "unreachable" ? "text-rose-700" : "text-slate-500"}`}>
+                {gateway.status === "connected" ? `${gateway.label} در دسترس است` : null}
+                {gateway.status === "unreachable" ? `${gateway.label} در دسترس نیست: ${gateway.message}` : null}
+              </p>
+            )) : <p className="text-xs text-slate-500">هیچ قابلیتی روی گیت‌وی مستقیم تنظیم نشده است.</p>}
+            <ul className="space-y-1 text-sm">
+              {routeCheck.capabilities.map((item) => (
+                <li key={item.capability} className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="w-32 text-slate-600">{routeCheckLabels[item.capability] ?? item.capability}</span>
+                    {item.gateway ? <span className="rounded bg-slate-100 px-1 text-[11px] text-slate-600">{item.gateway}</span> : null}
+                    <span className="text-xs text-slate-500" dir="ltr">{item.model || "—"}</span>
+                    <span className={`text-xs ${item.status === "error" ? "text-rose-700" : item.status === "unknown" ? "text-amber-700" : item.status === "ok" ? "text-emerald-700" : "text-slate-500"}`}>
+                      {item.message || routeStatusLabel(item.status)}
+                    </span>
+                  </div>
+                  {item.steps.length > 1 ? (
+                    <ul className="ms-32 space-y-0.5">
+                      {item.steps.map((step, index) => (
+                        <li key={`${item.capability}-${step.provider}-${step.model}-${index}`} className="flex flex-wrap items-center gap-2 text-[11px]">
+                          <span className="text-slate-400">{index === 0 ? "اصلی" : `پشتیبان ${index}`}</span>
+                          <span className="text-slate-600">{step.label}</span>
+                          <span className="text-slate-500" dir="ltr">{step.model || "—"}</span>
+                          <span
+                            className={
+                              step.status === "error"
+                                ? "text-rose-700"
+                                : step.status === "unknown"
+                                  ? "text-amber-700"
+                                  : step.status === "ok"
+                                    ? "text-emerald-700"
+                                    : "text-slate-500"
+                            }
+                          >
+                            {step.message || routeStatusLabel(step.status)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : null}
+      </section>
 
-      <section className={`${activeTab === "prompts" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>
+      <section className={activeTab === "jalase" ? "space-y-4" : "hidden"}>
+        <h2 className="font-bold">ثبت‌نام و اعتبار جلسه‌نگار</h2>
+        <ToggleSwitch checked={settings.jalase_standalone_enabled} onChange={(jalase_standalone_enabled) => setSettings({ ...settings, jalase_standalone_enabled })} label="ثبت‌نام مستقل جلسه‌نگار با شماره موبایل" />
         <div>
-          <h2 className="font-bold text-slate-900">پرامپت اصلی تحلیل</h2>
-          <p className="mt-1 text-xs leading-6 text-slate-500">
-            هر تحلیل با نسخهٔ پرامپت ذخیره‌شده خودش اجرا می‌شود؛ نسخهٔ فعال برای تحلیل‌های جدید این‌جا انتخاب می‌شود.
-          </p>
+          <label className="label">توکن معادل یک ساعت جلسه (برای نمایش «ساعت باقی‌مانده» در اپ)</label>
+          <input className="input" inputMode="numeric" dir="ltr" value={settings.jalase_tokens_per_hour} onChange={(event) => setSettings({ ...settings, jalase_tokens_per_hour: Number(fmt.latinDigits(event.target.value).replace(/[^0-9]/g, "")) || 0 })} />
+          <p className="mt-1 text-xs text-slate-500">فقط نحوهٔ نمایش را عوض می‌کند، نه مصرف واقعی. پس از چند هفته مصرف واقعی، میانگین توکنِ یک ساعت جلسه را از گزارش مصرف بخوانید و اینجا بگذارید (حداقل ۱٬۰۰۰).</p>
         </div>
-        <div className="max-w-xs">
-          <label className="label" htmlFor="prompt-version">نسخهٔ پرامپت تحلیل</label>
-          {settings.prompt_versions.length ? (
-            <select id="prompt-version" className="input" dir="ltr" value={settings.prompt_version} onChange={(event) => setSettings({ ...settings, prompt_version: event.target.value })}>
-              {settings.prompt_versions.map((version) => <option key={version} value={version}>{version}</option>)}
-            </select>
-          ) : (
-            <input className="input" dir="ltr" value={settings.prompt_version} readOnly />
-          )}
-          <p className="mt-1 text-xs text-slate-500">نسخه‌ها از سرویس خوانده می‌شوند؛ نسخهٔ نامعتبر ذخیره نمی‌شود.</p>
-        </div>
-        <textarea
-          className="input min-h-96 resize-y font-mono text-sm leading-6"
-          dir="rtl"
-          spellCheck={false}
-          value={settings.extract_prompt}
-          onChange={(event) => setSettings({ ...settings, extract_prompt: event.target.value })}
-          required
-        />
-      </section>
-      <section className={`${activeTab === "prompts" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>
-        <div>
-          <h2 className="font-bold text-slate-900">پرامپت تصحیح متن</h2>
-          <p className="mt-1 text-xs leading-6 text-slate-500">
-            دستور تصحیح رونویسی که همراه segmentها برای مدل ارسال می‌شود. قالب خروجی JSON و شناسه segmentها توسط سیستم ثابت اضافه می‌شود و با ویرایش این متن خراب نمی‌شود.
-          </p>
-        </div>
-        <textarea
-          id="correction-prompt"
-          className="input min-h-48 resize-y font-mono text-sm leading-6"
-          dir="rtl"
-          spellCheck={false}
-          value={settings.correction_prompt}
-          onChange={(event) => setSettings({ ...settings, correction_prompt: event.target.value })}
-          required
-        />
-      </section>
-      <section className={`${activeTab === "prompts" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>
-        <div>
-          <h2 className="font-bold text-slate-900">دستورها و اطلاعات دستیار</h2>
-          <p className="mt-1 text-xs leading-6 text-slate-500">
-            این متن در تمام پیام‌های دستیار همراه با اطلاعات زمینهٔ گفتگو ارسال می‌شود.
-          </p>
-        </div>
-        <textarea
-          className="input min-h-56 resize-y font-mono text-sm leading-6"
-          dir="rtl"
-          spellCheck={false}
-          value={settings.assistant_instructions}
-          onChange={(event) => setSettings({ ...settings, assistant_instructions: event.target.value })}
-        />
-      </section>
-      <section className={`${activeTab === "prompts" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>
-        <div>
-          <h2 className="font-bold text-slate-900">پرامپت هوشیار برای صفحات عمومی (خارج از پنل)</h2>
-          <p className="mt-1 text-xs leading-6 text-slate-500">
-            این متن به هوشیار در ویجت صفحات عمومی (بدون لاگین) داده می‌شود. در این حالت هوشیار به
-            هیچ داده سازمانی دسترسی ندارد و فقط باید دربارهٔ صداسنج و جلسه‌نگار پاسخ دهد؛ خالی
-            گذاشتن این فیلد، متن پیش‌فرض بسته‌بندی‌شده را دوباره فعال می‌کند.
-          </p>
-        </div>
-        <textarea
-          className="input min-h-56 resize-y font-mono text-sm leading-6"
-          dir="rtl"
-          spellCheck={false}
-          value={settings.public_assistant_instructions}
-          onChange={(event) => setSettings({ ...settings, public_assistant_instructions: event.target.value })}
-        />
-      </section>
-      <section className={`${activeTab === "prompts" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>
-        <div className="flex items-start justify-between gap-3">
+        <div className="grid gap-3 md:grid-cols-2">
           <div>
-            <h2 className="font-bold text-slate-900">پرامپت مربی ارتباط با مشتری</h2>
-            <p className="mt-1 text-xs leading-6 text-slate-500">
-              نقش، قواعد و نکاتی که مربی باید بررسی کند. قالب خروجی JSON توسط سیستم ثابت اضافه می‌شود و با ویرایش این متن خراب نمی‌شود. خالی‌کردن متن و ذخیره، پرامپت پیش‌فرض را برمی‌گرداند.
-            </p>
+            <label className="label">سقف ماهانهٔ توکن هدیهٔ نشان‌ها (درصد سهمیهٔ پلن، ۰ تا ۱۰۰)</label>
+            <input className="input" inputMode="numeric" dir="ltr" value={settings.jalase_reward_cap_percent} onChange={(event) => setSettings({ ...settings, jalase_reward_cap_percent: Math.min(100, Number(fmt.latinDigits(event.target.value).replace(/[^0-9]/g, "")) || 0) })} />
+            <p className="mt-1 text-xs text-slate-500">۰ یعنی نشان‌ها هدیه نمی‌دهند ولی داده می‌شوند. پیش‌فرض ۲۰ تخمینی است.</p>
           </div>
-          <button type="button" className="btn-ghost shrink-0 text-xs" onClick={() => setSettings({ ...settings, coach_prompt: "" })}>بازگردانی پیش‌فرض</button>
-        </div>
-        <textarea
-          className="input min-h-96 resize-y font-mono text-sm leading-6"
-          dir="rtl"
-          spellCheck={false}
-          maxLength={100000}
-          value={settings.coach_prompt}
-          onChange={(event) => setSettings({ ...settings, coach_prompt: event.target.value })}
-        />
-      </section>
-      <section className={`${activeTab === "prompts" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>
-        <div className="flex items-start justify-between gap-3">
           <div>
-            <h2 className="font-bold text-slate-900">پرامپت صورت‌جلسهٔ جلسات</h2>
-            <p className="mt-1 text-xs leading-6 text-slate-500">
-              سبک و قواعد نگارش صورت‌جلسه. قالب خروجی JSON توسط سیستم ثابت اضافه می‌شود و با ویرایش این متن خراب نمی‌شود. دستور سفارشی هر سازمان بعد از این متن اضافه می‌شود. خالی‌کردن متن و ذخیره، پرامپت پیش‌فرض را برمی‌گرداند.
-            </p>
+            <label className="label">توکن هدیهٔ دعوت دوستان برای هر طرف (۰ = خاموش)</label>
+            <input className="input" inputMode="numeric" dir="ltr" value={settings.jalase_invite_tokens} onChange={(event) => setSettings({ ...settings, jalase_invite_tokens: Number(fmt.latinDigits(event.target.value).replace(/[^0-9]/g, "")) || 0 })} />
+            <p className="mt-1 text-xs text-slate-500">هر کد در ماه حداکثر ۱۰ دعوت پاداش‌دار دارد. پیش‌فرض ۲۰٬۰۰۰ تخمینی است.</p>
           </div>
-          <button type="button" className="btn-ghost shrink-0 text-xs" onClick={() => setSettings({ ...settings, meeting_prompt: "" })}>بازگردانی پیش‌فرض</button>
         </div>
-        <textarea
-          className="input min-h-96 resize-y font-mono text-sm leading-6"
-          dir="rtl"
-          spellCheck={false}
-          maxLength={100000}
-          value={settings.meeting_prompt}
-          onChange={(event) => setSettings({ ...settings, meeting_prompt: event.target.value })}
-        />
       </section>
-      <button className="btn">
-        {saving ? "در حال ذخیره…" : `ذخیره ${SETTINGS_TABS.find((tab) => tab.id === activeTab)?.label}`}
-      </button>
+
+      {activeTab !== "routes" && (
+        <div className="flex flex-wrap items-center gap-3 border-t border-slate-200 pt-4">
+          <button className="btn rounded-none" disabled={saving || !dirty}>
+            {saving ? "در حال ذخیره…" : `ذخیره ${sectionLabel}`}
+          </button>
+          {dirty && <span className="text-sm text-amber-700">تغییرات ذخیره‌نشده</span>}
+        </div>
+      )}
     </form>
     </div>
   );

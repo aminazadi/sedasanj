@@ -8,8 +8,9 @@ import { fileURLToPath } from "node:url";
 // Run with Node 22+; CHROME_BIN overrides the local browser executable.
 const cwd = fileURLToPath(new URL("..", import.meta.url));
 const browser = process.env.CHROME_BIN ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-const port = process.env.USER_ACCESS_TEST_PORT ?? "5196";
-const url = `http://127.0.0.1:${port}/tests/fixtures/user-access.html`;
+const port = process.env.BROWSER_TEST_PORT ?? process.env.USER_ACCESS_TEST_PORT ?? "5196";
+const fixture = process.argv[2] ?? "user-access";
+const url = `http://127.0.0.1:${port}/tests/fixtures/${fixture}.html`;
 const profile = await mkdtemp(join(tmpdir(), "sedasanj-user-access-"));
 const server = spawn(process.execPath, ["node_modules/vite/bin/vite.js", "--port", port, "--strictPort"], { cwd, stdio: "ignore" });
 let chrome;
@@ -58,14 +59,14 @@ try {
         expression: 'document.getElementById("results")?.textContent', returnByValue: true,
       });
       return value.result?.value?.startsWith("{") ? value.result.value : null;
-    }, "user access forms");
+    }, fixture);
     const report = JSON.parse(result);
     assert.equal(report.passed, true, report.error);
     if (process.env.USER_ACCESS_SCREENSHOTS) {
       const screenshot = await cdp("Page.captureScreenshot");
-      await writeFile(join(process.env.USER_ACCESS_SCREENSHOTS, `access-${width}.png`), Buffer.from(screenshot.data, "base64"));
+      await writeFile(join(process.env.USER_ACCESS_SCREENSHOTS, `${fixture}-${width}.png`), Buffer.from(screenshot.data, "base64"));
     }
-    console.log(`PASS ${width}px: role and section access, project switches, protected owner, no horizontal overflow, and extensions`);
+    console.log(`PASS ${width}px: ${fixture}`);
   }
 } finally {
   socket?.close();

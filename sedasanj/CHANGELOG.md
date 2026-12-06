@@ -1,5 +1,7 @@
 ## 2026-12-06 — AMINAZADI
 
+- Split admin settings into capability and provider sections with independent saves, preserved drafts, and URL navigation. Moved prompts to their owning features and separated Jalase-Negar registration and credit from minutes generation.
+
 - Added capability navigation to AI model settings and placed the shared correction prompt beside correction controls, with a clear explanation of which saved settings the correction test uses.
 
 - Fixed call-analysis admission so an older undeliverable or deferred job cannot reserve the next available slot, and enforced the analysis limit across tenant databases. Routed durable dispatches directly to their tenant databases and replaced the dispatcher cron with independently scheduled, bounded loops.
