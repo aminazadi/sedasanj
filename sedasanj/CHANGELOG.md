@@ -1,5 +1,7 @@
 ## 2026-12-06 — AMINAZADI
 
+- Moved the compact playlist player below the list, prepared it automatically, and added an icon switch for automatic next playback in the header.
+
 - Matched the playlist details heading to other section titles and removed its accent mark.
 
 - Simplified the playlist call details header with a subtle geometric accent.

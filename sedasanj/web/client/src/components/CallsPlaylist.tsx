@@ -7,7 +7,6 @@ import calendarClockIcon from "@iconify-icons/lucide/calendar-clock";
 import timerIcon from "@iconify-icons/lucide/timer";
 import { Link } from "react-router-dom";
 import { Skeleton } from "@cbi/web-shared/components/Skeleton";
-import ToggleSwitch from "@cbi/web-shared/components/ToggleSwitch";
 import { useResource } from "@cbi/web-shared/lib/useResource";
 import { fmt, INTENT_LABELS, request, STATUS_LABELS } from "../api";
 import { CAN_HEAR_AUDIO, useAuth } from "../auth";
@@ -152,7 +151,7 @@ function PlaylistAudio({
   onEnded: () => void;
 }) {
   const audioRef = useRef<HTMLAudioElement>(null);
-  const [attempt, setAttempt] = useState(0);
+  const [attempt, setAttempt] = useState(1);
   const [src, setSrc] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const loading = attempt > 0 && !src && !failed;
@@ -174,7 +173,7 @@ function PlaylistAudio({
   }, [requested, available, loading, src, onRequestHandled]);
 
   useEffect(() => {
-    if (!attempt) return;
+    if (!attempt || available !== true) return;
     const controller = new AbortController();
     const path = `/v1/calls/${call.id}/audio`;
     void request(`${path}/session`, { method: "POST", signal: controller.signal })
@@ -185,12 +184,13 @@ function PlaylistAudio({
         if (!controller.signal.aborted) setFailed(true);
       });
     return () => controller.abort();
-  }, [attempt, call.id]);
+  }, [attempt, available, call.id]);
 
   if (available === false) return <p className="text-xs text-[var(--color-neutral)]">فایل صوتی در دسترس نیست.</p>;
 
   return (
     <div className="space-y-2">
+      {available === undefined && <p role="status" className="text-xs text-[var(--color-neutral)]">در حال بررسی فایل صوتی…</p>}
       {src && (
         <AudioWaveformPlayer
           audioRef={audioRef}
@@ -324,15 +324,14 @@ export default function CallsPlaylist({
   }, [showDialog]);
 
   const layout = useRef<HTMLDivElement>(null);
-  const pagePlayer = useRef<HTMLDivElement>(null);
+  const listPlayer = useRef<HTMLDivElement>(null);
   const dialogPlayer = useRef<HTMLDivElement>(null);
   const [playerHost] = useState(() => document.createElement("div"));
   const [height, setHeight] = useState<number>();
 
   useLayoutEffect(() => {
-    const mount = showDialog ? dialogPlayer.current : pagePlayer.current;
-    mount?.appendChild(playerHost);
-  }, [playerHost, showDialog]);
+    (showDialog ? dialogPlayer.current : listPlayer.current)?.appendChild(playerHost);
+  }, [canHear, call?.id, playerHost, showDialog]);
 
   useLayoutEffect(() => {
     const frame = layout.current;
@@ -383,7 +382,21 @@ export default function CallsPlaylist({
       <aside className="assistant-sidebar flex min-h-0 min-w-0 flex-col border-b border-[color:var(--line)] xl:border-b-0 xl:border-e" aria-label="فهرست پخش">
         <header className={headerClass}>
           <h2 className="text-base font-medium text-ink">فهرست پخش</h2>
-          <span className="text-xs tabular-nums text-[var(--color-neutral)]">{fmt.int(call ? index + 1 : 0)} / {fmt.int(items.length)}</span>
+          {canHear && <button
+            type="button"
+            role="switch"
+            aria-checked={autoNext}
+            aria-label="پخش خودکار بعدی"
+            title="پخش خودکار بعدی"
+            disabled={!call || loading}
+            onClick={() => setAutoNext((enabled) => !enabled)}
+            className={`relative h-6 w-11 shrink-0 border border-[color:var(--line)] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)] disabled:opacity-50 ${autoNext ? "bg-[var(--color-primary)]" : "bg-[var(--color-neutral)]"}`}
+            dir="ltr"
+          >
+            <span className={`absolute start-px top-px flex h-5 w-5 items-center justify-center bg-white text-[var(--color-primary)] transition-transform ${autoNext ? "translate-x-5" : "translate-x-0"}`} aria-hidden="true">
+              <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="currentColor"><path d="M5 5v14l9-7-9-7Zm11 0h3v14h-3z" />{!autoNext && <path d="M3 3 21 21" stroke="currentColor" strokeWidth="2" />}</svg>
+            </span>
+          </button>}
         </header>
         <ul ref={list} className={`max-h-64 flex-1 divide-y divide-[color:var(--line)] overflow-y-auto xl:max-h-none ${!items.length && !loading ? "flex flex-col" : ""}`}>
           {!items.length && (loading ? Array.from({ length: 5 }, (_, index) => (
@@ -458,7 +471,7 @@ export default function CallsPlaylist({
             </li>
           )}
         </ul>
-        <div className="space-y-3 border-t border-[color:var(--line)] p-3">
+        {canHear && <div className="shrink-0 border-t border-[color:var(--line)] p-3">
           {loading && !call && canHear && (
             <div aria-hidden="true" className="flex h-12 items-center gap-1 border border-[color:var(--line)] px-3">
               {Array.from({ length: 28 }, (_, index) => (
@@ -466,19 +479,22 @@ export default function CallsPlaylist({
               ))}
             </div>
           )}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex gap-1.5">
-              <button type="button" className={buttonClass} disabled={!call || loading || index === 0} onClick={() => choose(items[index - 1], Boolean(playingId === call?.id && canQueueCall(items[index - 1])))}>قبلی</button>
-              <button type="button" className={buttonClass} disabled={!call || loading || index + 1 === items.length} onClick={() => choose(items[index + 1], Boolean(playingId === call?.id && canQueueCall(items[index + 1])))}>بعدی</button>
-            </div>
-            {canHear && (
-              <ToggleSwitch checked={autoNext} onChange={setAutoNext} disabled={!call || loading} label="پخش خودکار بعدی" labelClassName="text-xs text-ink" />
-            )}
-          </div>
-
-        </div>
+          {call && <div ref={listPlayer} />}
+        </div>}
+        {canHear && call && createPortal(<PlaylistAudio
+            key={call.id}
+            call={call}
+            available={canQueueCall(call) ? currentDetail?.audio_available ?? (desktop || showDialog ? undefined : true) : false}
+            requested={requestedId === call.id}
+            onRequestHandled={() => setRequestedId(null)}
+            onPlayingChange={(playing) => setPlayingId(playing ? call.id : null)}
+            onEnded={() => {
+              const next = nextPlaylistRecording(items, index);
+              if (autoNext && next && !loading) choose(next, true);
+            }}
+          />, playerHost)}
       </aside>
-      {desktop && <section className={`min-h-0 min-w-0 xl:overflow-y-auto ${call ? (canHear ? "pb-44" : "") : "flex flex-col"}`} aria-label="جزئیات مورد انتخاب‌شده">
+      {desktop && <section className={`min-h-0 min-w-0 xl:overflow-y-auto ${call ? "" : "flex flex-col"}`} aria-label="جزئیات مورد انتخاب‌شده">
         {call ? <PlaylistDetails key={call.id} call={call} detail={currentDetail} /> : (
           <>
             <header className={headerClass}>
@@ -505,25 +521,6 @@ export default function CallsPlaylist({
         )}
         {detailStatus}
       </section>}
-      <div className={canHear && call && !showDialog ? "fixed inset-x-0 bottom-0 z-40 pb-[env(safe-area-inset-bottom)] xl:absolute xl:bottom-3 xl:left-0 xl:right-[clamp(19rem,25%,23rem)] xl:px-4" : "hidden"}>
-        <div ref={pagePlayer} className="mx-auto xl:max-w-lg" />
-      </div>
-      {!desktop && canHear && call && <div aria-hidden="true" className="h-36" />}
-      {canHear && call && createPortal(
-        <PlaylistAudio
-          key={call.id}
-          call={call}
-          available={canQueueCall(call) ? currentDetail?.audio_available ?? (desktop || showDialog ? undefined : true) : false}
-          requested={requestedId === call.id}
-          onRequestHandled={() => setRequestedId(null)}
-          onPlayingChange={(playing) => setPlayingId(playing ? call.id : null)}
-          onEnded={() => {
-            const next = nextPlaylistRecording(items, index);
-            if (autoNext && next && !loading) choose(next, true);
-          }}
-        />,
-        playerHost,
-      )}
       {showDialog && call && (
         <dialog
           ref={dialog}
@@ -540,7 +537,7 @@ export default function CallsPlaylist({
               <PlaylistDetails key={call.id} call={call} detail={currentDetail} />
               {detailStatus}
             </div>
-            <div ref={dialogPlayer} className="shrink-0 pb-[env(safe-area-inset-bottom)]" />
+            {canHear && <div ref={dialogPlayer} className="shrink-0 p-3 pb-[env(safe-area-inset-bottom)]" />}
           </div>
         </dialog>
       )}

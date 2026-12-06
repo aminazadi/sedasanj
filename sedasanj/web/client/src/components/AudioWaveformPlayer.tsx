@@ -66,9 +66,12 @@ export default function AudioWaveformPlayer({ audioRef, downloadName, src, onErr
   const [peaks, setPeaks] = useState<number[] | null>(null);
   const progress = duration > 0 ? Math.min(1, currentTime / duration) : 0;
   const activeBars = Math.round(progress * BAR_COUNT);
+  const secondaryControlClass = compact
+    ? "flex h-9 w-9 shrink-0 items-center justify-center text-[var(--color-neutral)] hover:text-[var(--color-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-primary)]"
+    : controlClassName;
 
   useEffect(() => {
-    if (streaming && !compact) return;
+    if (streaming) return;
     const controller = new AbortController();
     setPeaks(null);
     if (typeof AudioContext === "undefined") return;
@@ -157,7 +160,7 @@ export default function AudioWaveformPlayer({ audioRef, downloadName, src, onErr
   }
 
   return (
-    <div className={compact ? "border border-[color:var(--line)] bg-canvas px-3 py-2 shadow-lg" : "border border-[color:var(--line)] bg-canvas/70 px-4 py-3 shadow-sm sm:px-5"} dir="rtl">
+    <div className={compact ? "bg-canvas" : "border border-[color:var(--line)] bg-canvas/70 px-4 py-3 shadow-sm sm:px-5"} dir="rtl">
       <audio
         ref={audioRef}
         src={src}
@@ -180,10 +183,10 @@ export default function AudioWaveformPlayer({ audioRef, downloadName, src, onErr
         onError={onError}
       />
       <div className={`flex items-center justify-between gap-3 ${compact ? "mb-1" : "mb-3"}`}>
-        <div>
+        {!compact && <div>
           <p className="text-sm font-extrabold text-ink">{title}</p>
-          {!compact && <p className="mt-0.5 text-[11px] text-[var(--color-neutral)]">برای جابه‌جایی روی موج کلیک کنید</p>}
-        </div>
+          <p className="mt-0.5 text-[11px] text-[var(--color-neutral)]">برای جابه‌جایی روی موج کلیک کنید</p>
+        </div>}
         <span className="shrink-0 text-xs font-medium tabular-nums text-[var(--color-neutral)]">
           {formatTime(currentTime)} / {formatTime(duration)}
         </span>
@@ -191,7 +194,7 @@ export default function AudioWaveformPlayer({ audioRef, downloadName, src, onErr
 
       <button
         type="button"
-        className={`group relative flex ${compact ? "h-9 gap-px" : "h-16 gap-[3px]"} w-full items-center overflow-hidden border-y border-[color:var(--line)] bg-[rgb(var(--color-canvas-rgb)/0.6)] px-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]`}
+        className={`group relative flex ${compact ? "h-5 gap-px" : "h-16 gap-[3px] border-y border-[color:var(--line)] bg-[rgb(var(--color-canvas-rgb)/0.6)]"} w-full items-center overflow-hidden px-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]`}
         onClick={seek}
         onKeyDown={(event) => {
           const audio = audioRef.current;
@@ -220,11 +223,11 @@ export default function AudioWaveformPlayer({ audioRef, downloadName, src, onErr
         />
       </button>
 
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-2" dir="rtl">
+      <div className={`${compact ? "mt-0" : "mt-2"} flex flex-wrap items-center justify-between gap-2`} dir="rtl">
         <div className="flex items-center gap-2">
           <button
             type="button"
-            className="flex h-11 w-11 shrink-0 items-center justify-center border border-[var(--color-primary)] bg-[var(--color-primary)] text-white transition hover:bg-[#3f5f3d] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]"
+            className={`flex ${compact ? "h-9 w-9" : "h-11 w-11"} shrink-0 items-center justify-center border border-[var(--color-primary)] bg-[var(--color-primary)] text-white transition hover:bg-[#3f5f3d] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]`}
             onClick={togglePlayback}
             aria-label={playing ? "توقف پخش" : "پخش فایل صوتی"}
           >
@@ -240,7 +243,7 @@ export default function AudioWaveformPlayer({ audioRef, downloadName, src, onErr
         <div className="flex items-center gap-2">
           <button
             type="button"
-            className={controlClassName}
+            className={secondaryControlClass}
             onClick={toggleMute}
             aria-label={muted ? "فعال‌کردن صدا" : "قطع صدا"}
             title={muted ? "فعال‌کردن صدا" : "قطع صدا"}
@@ -253,7 +256,7 @@ export default function AudioWaveformPlayer({ audioRef, downloadName, src, onErr
           </button>
           <button
             type="button"
-            className={`${controlClassName} text-xs font-extrabold tabular-nums`}
+            className={`${secondaryControlClass} text-xs font-extrabold tabular-nums`}
             onClick={increasePlaybackRate}
             aria-label={`سرعت پخش ${playbackRate} برابر؛ برای افزایش کلیک کنید`}
             title="افزایش سرعت پخش"
@@ -261,7 +264,7 @@ export default function AudioWaveformPlayer({ audioRef, downloadName, src, onErr
             {fmt.decimal(playbackRate, 2)}×
           </button>
           <a
-            className={controlClassName}
+            className={secondaryControlClass}
             href={src}
             download={`${downloadName}.wav`}
             aria-label="دانلود فایل صوتی"
