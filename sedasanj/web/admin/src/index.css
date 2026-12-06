@@ -463,3 +463,4 @@ body {
 img { filter: var(--theme-image-filter); }
 .prose-help img, .rich-text-editor img, .content-original { filter: none; }
 .panel-sidebar img.invert { filter: invert(1) var(--theme-image-filter); }
+.admin-audio-wave-bar { border-radius: 999px !important; }

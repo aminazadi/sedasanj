@@ -732,6 +732,7 @@ export default function CallDetailPage() {
                     className={CALL_ACTION_CLASS}
                     onClick={() => void playAudio()}
                     disabled={audioLoading}
+                    aria-busy={audioLoading}
                     aria-label={audioLoading ? "در حال آماده‌سازی صوت" : "پخش فایل صوتی"}
                   >
                     {audioLoading ? (

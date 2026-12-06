@@ -2085,6 +2085,7 @@ html {
 }
 
 /* Call-detail section state illustrations (components/CallStateArt.tsx) */
+.audio-wave-bar { border-radius: 999px !important; }
 .csa { width: 20rem; height: auto; max-width: 100%; }
 .csa--sm { width: 15rem; }
 .csa-draw { stroke-dasharray: 1; stroke-dashoffset: 1; animation: csa-draw 2.4s ease-in-out infinite; }

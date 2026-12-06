@@ -1,3 +1,7 @@
+## 2026-12-07 — AMINAZADI
+
+- Added playback and waveform loading states and rounded waveform bars to client and admin audio players.
+
 ## 2026-12-06 — AMINAZADI
 
 - Moved the compact playlist player below the list, prepared it automatically, and added an icon switch for automatic next playback in the header.

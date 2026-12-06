@@ -272,7 +272,7 @@ export default function MeetingDetailPage() {
               src={audioUrl}
               title="فایل صوتی جلسه"
               onTimeChange={(seconds) => setPlaybackMs(seconds * 1000)}
-              onError={() => setActionError("مرورگر قادر به پخش این فایل صوتی نیست.")}
+              onError={() => setActionError("پخش فایل صوتی ممکن نبود. اتصال را بررسی کنید و دوباره تلاش کنید.")}
             />
           </div>
         ) : null}

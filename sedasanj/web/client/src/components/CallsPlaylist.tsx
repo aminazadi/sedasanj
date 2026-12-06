@@ -213,6 +213,7 @@ function PlaylistAudio({
           type="button"
           className={buttonClass}
           disabled={loading}
+          aria-busy={loading}
           onClick={() => { setFailed(false); setAttempt((value) => value + 1); }}
         >
           <PlayIcon />

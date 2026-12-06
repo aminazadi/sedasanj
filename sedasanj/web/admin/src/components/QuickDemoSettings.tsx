@@ -21,6 +21,19 @@ const numericFields: Array<{ key: keyof DemoSettings; label: string; min: number
   { key: "max_total_minutes", label: "سقف مجموع دقیقه هر موبایل (صفر: اعتبار اولیه پلن دمو)", min: 0, max: 1000 },
 ];
 
+function PromptPreview({ src }: { src: string }) {
+  const [state, setState] = useState<"loading" | "ready" | "error">("loading");
+  const [attempt, setAttempt] = useState(0);
+  return <div className="space-y-2" aria-busy={state === "loading"}>
+    <div className="flex h-8 items-center gap-1" aria-hidden="true" title="موج نمایشی">
+      {Array.from({ length: 48 }, (_, index) => <span key={index} className="admin-audio-wave-bar min-w-0 flex-1 bg-[var(--color-accent)]" style={{ height: `${5 + (index * 17 % 23)}px` }} />)}
+    </div>
+    <audio key={attempt} controls preload="metadata" src={src} className="w-full" onLoadStart={() => setState("loading")} onLoadedMetadata={() => setState("ready")} onWaiting={() => setState("loading")} onCanPlay={() => setState("ready")} onError={() => setState("error")} />
+    {state === "loading" && <p role="status" className="text-xs text-slate-500">در حال آماده‌سازی صدا…</p>}
+    {state === "error" && <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-red-700">دریافت صدا ناموفق بود. اتصال را بررسی کنید و دوباره تلاش کنید. <button type="button" className="btn-ghost" onClick={() => { setState("loading"); setAttempt((value) => value + 1); }}>تلاش دوباره</button></div>}
+  </div>;
+}
+
 export default function QuickDemoSettings() {
   const [settings, setSettings] = useState<DemoSettings | null>(null);
   const [baseline, setBaseline] = useState<DemoSettings | null>(null);
@@ -106,7 +119,7 @@ export default function QuickDemoSettings() {
         : "برای ارسال آزمایشی، کلید API و شناسه قالب را ذخیره کنید."}</p>
     </form>
     <div className="space-y-3 border-t border-slate-200 pt-5"><h3 className="font-bold">صدای آغازین مکالمه</h3><p className="text-sm leading-7 text-slate-500">صدایی بارگذاری کنید که از کاربر بخواهد پس از بوق صحبت کند. بوق به‌صورت خودکار بعد از این فایل پخش می‌شود. حداکثر ۲ دقیقه و ۲۰ مگابایت.</p>
-      {baseline?.enabled && settings.prompt_url && <audio key={version} controls src={`${settings.prompt_url}?v=${version}`} className="w-full"/>}
+      {baseline?.enabled && settings.prompt_url && <PromptPreview key={version} src={`${settings.prompt_url}?v=${version}`} />}
       {!baseline?.enabled && settings.prompt_configured && <p className="field-hint">پس از فعال‌سازی و ذخیره تست سریع، پیش‌نمایش صدا در دسترس است.</p>}
       <label className="block">
         <span className="label">انتخاب فایل صدای آغازین</span>

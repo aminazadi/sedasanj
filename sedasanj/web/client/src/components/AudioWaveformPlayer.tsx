@@ -64,17 +64,22 @@ export default function AudioWaveformPlayer({ audioRef, downloadName, src, onErr
   const [muted, setMuted] = useState(false);
   const [playbackRate, setPlaybackRate] = useState<(typeof PLAYBACK_RATES)[number]>(readPlaybackRate);
   const [peaks, setPeaks] = useState<number[] | null>(null);
+  const [mediaLoading, setMediaLoading] = useState(true);
+  const [waveLoading, setWaveLoading] = useState(!streaming);
   const progress = duration > 0 ? Math.min(1, currentTime / duration) : 0;
   const activeBars = Math.round(progress * BAR_COUNT);
   const secondaryControlClass = compact
     ? "flex h-9 w-9 shrink-0 items-center justify-center text-[var(--color-neutral)] hover:text-[var(--color-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-primary)]"
     : controlClassName;
 
+  const waveformReady = useRef(onWaveformReady);
+  waveformReady.current = onWaveformReady;
   useEffect(() => {
+    setPeaks(null);
+    setWaveLoading(!streaming);
     if (streaming) return;
     const controller = new AbortController();
-    setPeaks(null);
-    if (typeof AudioContext === "undefined") return;
+    if (typeof AudioContext === "undefined") { setWaveLoading(false); return; }
     const context = new AudioContext();
 
     void fetch(src, { signal: controller.signal })
@@ -88,7 +93,7 @@ export default function AudioWaveformPlayer({ audioRef, downloadName, src, onErr
       })
       .catch(() => undefined)
       .finally(() => {
-        if (!controller.signal.aborted) onWaveformReady?.();
+        if (!controller.signal.aborted) { setWaveLoading(false); waveformReady.current?.(); }
         if (context.state !== "closed") void context.close();
       });
 
@@ -96,7 +101,9 @@ export default function AudioWaveformPlayer({ audioRef, downloadName, src, onErr
       controller.abort();
       if (context.state !== "closed") void context.close();
     };
-  }, [compact, onWaveformReady, src, streaming]);
+  }, [src, streaming]);
+
+  useEffect(() => { setMediaLoading(true); }, [src]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -121,8 +128,8 @@ export default function AudioWaveformPlayer({ audioRef, downloadName, src, onErr
   }, [audioRef, src]);
 
   const waveformLabel = useMemo(
-    () => `موقعیت پخش ${formatTime(currentTime)} از ${formatTime(duration)}`,
-    [currentTime, duration],
+    () => `موقعیت پخش ${formatTime(currentTime)} از ${formatTime(duration)}${peaks ? "" : "، موج نمایشی"}`,
+    [currentTime, duration, peaks],
   );
 
   function togglePlayback() {
@@ -167,6 +174,10 @@ export default function AudioWaveformPlayer({ audioRef, downloadName, src, onErr
         className="hidden"
         preload="metadata"
         aria-label={title}
+        onLoadStart={() => setMediaLoading(true)}
+        onWaiting={() => setMediaLoading(true)}
+        onCanPlay={() => setMediaLoading(false)}
+        onPlaying={() => setMediaLoading(false)}
         onDurationChange={(event) => setDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0)}
         onTimeUpdate={(event) => {
           const seconds = Number.isFinite(event.currentTarget.currentTime) ? event.currentTarget.currentTime : 0;
@@ -180,7 +191,7 @@ export default function AudioWaveformPlayer({ audioRef, downloadName, src, onErr
           onPlayingChange?.(false);
           onEnded?.();
         }}
-        onError={onError}
+        onError={() => { setMediaLoading(false); onError(); }}
       />
       <div className={`flex items-center justify-between gap-3 ${compact ? "mb-1" : "mb-3"}`}>
         {!compact && <div>
@@ -194,7 +205,7 @@ export default function AudioWaveformPlayer({ audioRef, downloadName, src, onErr
 
       <button
         type="button"
-        className={`group relative flex ${compact ? "h-5 gap-px" : "h-16 gap-[3px] border-y border-[color:var(--line)] bg-[rgb(var(--color-canvas-rgb)/0.6)]"} w-full items-center overflow-hidden px-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]`}
+        className={`group relative flex ${compact ? "h-8 gap-px" : "h-16 gap-[3px] border-y border-[color:var(--line)] bg-[rgb(var(--color-canvas-rgb)/0.6)]"} w-full items-center overflow-hidden px-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]`}
         onClick={seek}
         onKeyDown={(event) => {
           const audio = audioRef.current;
@@ -205,14 +216,15 @@ export default function AudioWaveformPlayer({ audioRef, downloadName, src, onErr
           else audio.currentTime = Math.min(duration, Math.max(0, audio.currentTime + (event.key === "ArrowRight" ? 5 : -5)));
         }}
         aria-label={waveformLabel}
+        title={peaks ? "موج صدا" : "موج نمایشی؛ برای جابه‌جایی در صدا کلیک کنید"}
         dir="ltr"
       >
         <span className="pointer-events-none absolute inset-x-2 top-1/2 h-px bg-[rgb(var(--color-accent-rgb)/0.6)]" aria-hidden="true" />
-        {(peaks ?? (compact ? [] : EMPTY_WAVEFORM)).map((peak, index) => (
+        {(peaks ?? EMPTY_WAVEFORM).map((peak, index) => (
           <span
             key={index}
-            className={`relative min-w-[1px] flex-1 transition-all duration-150 ${index < activeBars ? "bg-[var(--color-primary)]" : "bg-[var(--color-accent)] group-hover:bg-[var(--color-neutral)]"}`}
-            style={{ height: `${Math.max(compact ? 2 : 6, Math.round(peak * (compact ? 30 : 52)))}px`, opacity: index < activeBars ? 1 : 0.72 }}
+            className={`audio-wave-bar relative min-w-[1px] flex-1 transition-all duration-150 ${index < activeBars ? "bg-[var(--color-primary)]" : "bg-[var(--color-accent)] group-hover:bg-[var(--color-neutral)]"}`}
+            style={{ height: `${Math.max(compact ? 3 : 6, Math.round(peak * (compact ? 26 : 52)))}px`, opacity: index < activeBars ? 1 : 0.72 }}
             aria-hidden="true"
           />
         ))}
@@ -222,6 +234,7 @@ export default function AudioWaveformPlayer({ audioRef, downloadName, src, onErr
           aria-hidden="true"
         />
       </button>
+      {(mediaLoading || waveLoading) && <p role="status" className="mt-1 text-xs text-[var(--color-neutral)]">{mediaLoading ? "در حال آماده‌سازی صدا…" : "در حال آماده‌سازی موج صدا…"}</p>}
 
       <div className={`${compact ? "mt-0" : "mt-2"} flex flex-wrap items-center justify-between gap-2`} dir="rtl">
         <div className="flex items-center gap-2">
