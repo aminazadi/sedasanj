@@ -7,6 +7,7 @@ import { ReportDocumentActions, ReportHeader, ReportSections, RunStatusBadge, re
 import { ErrorBox, Loading } from "../components/Widgets";
 import { reportTabFromSearch, type ReportTab } from "../lib/scheduledReportNavigation.mjs";
 import type { SharedReport } from "../lib/scheduledReports";
+import "./shared-scheduled-report.css";
 
 export default function SharedScheduledReport() {
   const { hash } = useLocation();
@@ -40,8 +41,8 @@ function SharedReportDocument({ shareToken }: { shareToken: string }) {
   }
 
   const period = detail && reportPeriod(detail);
-  return <main className="mx-auto max-w-6xl space-y-4 px-4 py-6 sm:px-6" dir="rtl" lang="fa">
-    <a href="/" className="inline-flex" aria-label="صداسنج"><BrandLogo className="h-8 w-auto" /></a>
+  return <main className="shared-report mx-auto flex max-w-6xl flex-col gap-4 px-4 py-6 text-ink sm:px-6" dir="rtl" lang="fa">
+    <a href="/" className="inline-flex self-start" aria-label="صداسنج"><BrandLogo className="w-28" /></a>
     <ErrorBox message={report.error} />
     {detail && period ? <>
       <ReportHeader report={detail} period={period}

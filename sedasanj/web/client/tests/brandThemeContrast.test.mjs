@@ -33,8 +33,10 @@ for (const [mode, overrides] of [["light", []], ["explicit dark", explicitDark],
     const resolve = (value) => value.replace(/var\((--[\w-]+)\)/g, (_, token) => resolve(palette.get(token)));
     for (const [ink, surface] of [
       ["var(--ink)", "var(--color-canvas)"],
+      ["var(--ink)", "var(--color-selected)"],
       ["var(--color-neutral)", "var(--color-canvas)"],
       ["var(--color-primary)", "var(--color-canvas)"],
+      ["var(--color-primary)", "var(--color-selected)"],
       ["var(--color-primary-dark)", "var(--color-selected)"],
       ["#ffffff", "var(--color-primary-solid)"],
       ["var(--brand-on-dark)", "var(--sidebar-top)"],

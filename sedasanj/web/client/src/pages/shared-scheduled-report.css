@@ -1,0 +1,4 @@
+.shared-report > .card {
+  border-color: var(--line);
+  background-color: var(--color-canvas);
+}

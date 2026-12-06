@@ -1,5 +1,9 @@
 ## 2026-12-06 — AMINAZADI
 
+- Fixed the public report logo overlapping the header on narrow and wide screens.
+
+- Fixed public report surfaces and document control contrast in dark mode.
+
 - Removed the transcript section from playlist details.
 
 - Replaced the credit balance gradient with a flat plum-toned surface that adapts to light and dark themes.
