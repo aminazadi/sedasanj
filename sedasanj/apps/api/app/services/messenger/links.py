@@ -149,7 +149,9 @@ async def revoke(
     return link
 
 
-def link_view(link: MessengerLink, bot_label: str | None = None) -> dict[str, Any]:
+def link_view(
+    link: MessengerLink, bot_label: str | None = None, *, title: str | None = None
+) -> dict[str, Any]:
     """The panel's view of a link. `chat_id` is deliberately absent — only its masked tail ships.
 
     `bot_id` *is* included, because the panel needs it to speak about the right bot (a test send,
@@ -161,6 +163,7 @@ def link_view(link: MessengerLink, bot_label: str | None = None) -> dict[str, An
         "platform": link.platform,
         "bot_id": str(link.bot_id),
         "bot_label": bot_label,
+        "title": title,
         "chat_id_masked": masked_chat_id(link.chat_id),
         "chat_type": link.chat_type,
         "status": link.status,

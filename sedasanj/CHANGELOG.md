@@ -1,5 +1,7 @@
 ## 2026-12-06 — AMINAZADI
 
+- Added connected chat titles to the messenger destination picker when creating or editing scheduled reports.
+
 - Reduced the contrast of dotted background patterns across the public site, client panel, and admin panel.
 
 - Changed the frontend development scripts to proxy API and socket requests to api.sedasanj.ir by default.

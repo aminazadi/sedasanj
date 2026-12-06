@@ -26,6 +26,7 @@ export type MessengerLink = {
   // resolves it from the link row when a test is sent.
   bot_id: string;
   bot_label: string | null;
+  title?: string | null;
   chat_id_masked: string;
   chat_type: string;
   status: string;

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -34,6 +35,9 @@ class _Rows:
 
     def scalars(self):
         return self
+
+    def __iter__(self):
+        return iter(self._rows)
 
     def mappings(self):
         return self
@@ -303,6 +307,50 @@ async def test_redeeming_on_the_right_platform_creates_the_link() -> None:
 def test_chat_ids_are_masked_to_their_last_four_characters() -> None:
     assert link_service.masked_chat_id("-100123456789") == "…6789"
     assert link_service.masked_chat_id("12") == "12"
+
+
+async def test_list_links_includes_titles_from_the_tenant_mirror(monkeypatch) -> None:
+    from app.routers import messenger as routes
+
+    tenant_id = uuid4()
+    bot = SimpleNamespace(id=uuid4(), label="صداسنج")
+    rows = [
+        SimpleNamespace(
+            id=uuid4(),
+            bot_id=bot.id,
+            platform="bale",
+            chat_id=chat_id,
+            chat_type="private",
+            status="linked",
+            linked_at=None,
+        )
+        for chat_id in ("112345", "226789")
+    ]
+    monkeypatch.setattr(routes.link_service, "list_links", AsyncMock(return_value=rows))
+    control = FakeControl(existing_bot=bot)
+    monkeypatch.setattr(routes, "control_session_scope", _canned_scope(control))
+
+    async def execute(statement):
+        parameters = statement.compile().params
+        assert parameters["tenant_id_1"] == tenant_id
+        assert parameters["control_link_id_1"] == [row.id for row in rows]
+        assert parameters["status_1"] == "linked"
+        return SimpleNamespace(tuples=lambda: [(rows[0].id, "گفتگوی گزارش روزانه")])
+
+    tenant = SimpleNamespace(execute=execute)
+
+    def tenant_scope(requested_tenant_id):
+        assert requested_tenant_id == tenant_id
+        return _canned_scope(tenant)()
+
+    monkeypatch.setattr(routes, "session_scope", tenant_scope)
+    links = await routes.list_links(SimpleNamespace(tenant_id=tenant_id))
+
+    assert [link["id"] for link in links] == [str(row.id) for row in rows]
+    assert [link["title"] for link in links] == ["گفتگوی گزارش روزانه", None]
+    assert [link["chat_id_masked"] for link in links] == ["…2345", "…6789"]
+    assert links[0]["bot_label"] == bot.label
+    assert all("chat_id" not in link for link in links)
 
 
 @pytest.mark.asyncio

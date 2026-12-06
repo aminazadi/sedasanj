@@ -165,7 +165,9 @@ export default function ReportDeliveryFields({ value, onChange, open }: ReportDe
             key={link.id}
             checked={selected.has(key(channel))}
             onChange={() => toggleChannel(channel)}
-            label={`${platformLabel(link.platform)} · ${link.chat_id_masked}${link.bot_label ? ` · ${link.bot_label}` : ""}`}
+            label={[link.title?.trim(), platformLabel(link.platform), link.chat_id_masked, link.bot_label]
+              .filter(Boolean)
+              .join(" · ")}
           />;
         })}
       </div> : null}

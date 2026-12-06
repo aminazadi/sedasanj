@@ -367,7 +367,21 @@ async def list_links(principal: OrgAdminDep) -> list[dict[str, Any]]:
                 await control.execute(select(MessengerBot).where(MessengerBot.id.in_(bot_ids)))
             ).scalars():
                 labels[bot.id] = bot.label
-    return [link_service.link_view(row, labels.get(row.bot_id)) for row in rows]
+    if not rows:
+        return []
+    async with session_scope(tenant_id) as tenant:
+        title_rows = await tenant.execute(
+            select(MessengerChatLink.control_link_id, MessengerChatLink.title).where(
+                MessengerChatLink.tenant_id == tenant_id,
+                MessengerChatLink.control_link_id.in_([row.id for row in rows]),
+                MessengerChatLink.status == "linked",
+            )
+        )
+        titles = dict(title_rows.tuples())
+    return [
+        link_service.link_view(row, labels.get(row.bot_id), title=titles.get(row.id))
+        for row in rows
+    ]
 
 
 @router.delete("/links/{link_id}")
