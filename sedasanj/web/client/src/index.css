@@ -1295,7 +1295,7 @@ html {
 .landing-menu { display: none; width: 44px; height: 44px; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 12px; background: white; color: var(--ink); }
 
 .landing-hero { position: relative; padding: 160px 0 0; background: linear-gradient(135deg, #f7fbff 0%, #fff 44%, #f4fbfa 100%); isolation: isolate; }
-.landing-hero::before { content: ""; position: absolute; inset: 0; z-index: -2; opacity: .045; background-image: var(--landing-pattern); background-size: 1050px auto; background-position: top center; mix-blend-mode: multiply; }
+.landing-hero::before { content: ""; position: absolute; inset: 0; z-index: -2; opacity: .045; background-image: var(--landing-pattern); background-size: 1050px auto; background-position: top center; mix-blend-mode: multiply; filter: var(--theme-image-filter); }
 .landing-hero::after { content: ""; position: absolute; inset: 78px 0 auto; height: 1px; background: linear-gradient(90deg, transparent, rgba(47,111,235,.12), transparent); }
 .hero-glow { position: absolute; z-index: -1; border-radius: 999px; filter: blur(1px); pointer-events: none; }
 .hero-glow-one { width: 470px; height: 470px; left: -180px; top: 120px; background: radial-gradient(circle, rgba(43,201,186,.16), rgba(43,201,186,0) 68%); }
@@ -1501,7 +1501,7 @@ html {
 
 .cta-section { padding: 95px 0; }
 .cta-card { position: relative; overflow: hidden; display: flex; align-items: center; justify-content: space-between; gap: 50px; padding: 66px 72px; border-radius: 28px; background: linear-gradient(120deg, #071426, #123758); color: white; box-shadow: 0 30px 70px rgba(7,20,38,.17); }
-.cta-card::before { content: ""; position: absolute; inset: 0; background-image: var(--landing-pattern); background-position: center; background-size: cover; opacity: .06; mix-blend-mode: screen; }
+.cta-card::before { content: ""; position: absolute; inset: 0; background-image: var(--landing-pattern); background-position: center; background-size: cover; opacity: .06; mix-blend-mode: screen; filter: var(--theme-image-filter); }
 .cta-card::after { content: ""; position: absolute; width: 430px; height: 430px; left: -180px; top: -190px; border-radius: 50%; background: radial-gradient(circle, rgba(43,201,186,.27), transparent 68%); }
 .cta-card > div, .cta-card > a { position: relative; z-index: 2; }
 .cta-card > div > span { color: #62d7c9; }
@@ -1980,6 +1980,7 @@ html {
   margin-top: 1.5rem;
   padding-top: 9.9rem;
   background: url("./assets/empty-state.webp") center top / 15rem auto no-repeat;
+  filter: var(--theme-image-filter);
   color: var(--color-primary);
   content: "موردی یافت نشد.";
   font-size: 0.875rem;

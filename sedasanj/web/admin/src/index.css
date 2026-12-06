@@ -204,23 +204,40 @@ body {
   min-height: 0;
   padding: 0.875rem 1.25rem;
   border: 1px solid var(--line);
-  background:
-    linear-gradient(to left, var(--color-canvas) 0%, rgb(var(--color-canvas-rgb) / 0.9) 40%, rgb(var(--color-canvas-rgb) / 0.3) 100%),
-    var(--page-art) center / cover no-repeat,
-    var(--color-canvas);
+  background: var(--color-canvas);
+}
+
+.admin-main > * > :first-child:has(> h1, > div > h1)::before,
+.admin-main > * > :first-child:has(> h1, > div > h1)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.admin-main > * > :first-child:has(> h1, > div > h1)::before {
+  z-index: 0;
+  background: var(--page-art) center / cover no-repeat;
+  filter: var(--theme-image-filter);
+}
+
+.admin-main > * > :first-child:has(> h1, > div > h1)::after {
+  z-index: 1;
+  background: linear-gradient(to left, var(--color-canvas) 0%, rgb(var(--color-canvas-rgb) / 0.9) 40%, rgb(var(--color-canvas-rgb) / 0.3) 100%);
 }
 
 .admin-main > * > :first-child:has(> h1, > div > h1) > :is(h1, div) {
   position: relative;
+  z-index: 2;
 }
 
 @media (max-width: 767px) {
   .admin-main > * > :first-child:has(> h1, > div > h1) {
     padding: 0.75rem 1rem;
-    background:
-      linear-gradient(to left, rgb(var(--color-canvas-rgb) / 0.96), rgb(var(--color-canvas-rgb) / 0.82)),
-      var(--page-art) center / cover no-repeat,
-      var(--color-canvas);
+  }
+
+  .admin-main > * > :first-child:has(> h1, > div > h1)::after {
+    background: linear-gradient(to left, rgb(var(--color-canvas-rgb) / 0.96), rgb(var(--color-canvas-rgb) / 0.82));
   }
 }
 
@@ -352,6 +369,7 @@ body {
   margin-top: 1.5rem;
   padding-top: 9.9rem;
   background: url("./assets/empty-state.webp") center top / 15rem auto no-repeat;
+  filter: var(--theme-image-filter);
   color: var(--color-primary);
   content: "موردی یافت نشد.";
   font-size: 0.875rem;
