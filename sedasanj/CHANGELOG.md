@@ -1,5 +1,7 @@
 ## 2026-12-06 — AMINAZADI
 
+- Opened playlist details on demand in a mobile dialog and added a playback skeleton to the playlist.
+
 - Centered the empty playlist details artwork and corrected its Persian prompt.
 
 - Added conversation artwork and a selection prompt to the empty playlist details pane.

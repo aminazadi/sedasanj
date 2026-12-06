@@ -249,11 +249,43 @@ export default function CallsPlaylist({
   const [requestedId, setRequestedId] = useState<string | null>(null);
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [autoNext, setAutoNext] = useState(false);
+  const [desktop, setDesktop] = useState(() => window.matchMedia("(min-width: 1280px)").matches);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const media = window.matchMedia("(min-width: 1280px)");
+    function updateLayout() {
+      setDesktop(media.matches);
+      if (media.matches) setDialogOpen(false);
+    }
+    media.addEventListener("change", updateLayout);
+    updateLayout();
+    return () => media.removeEventListener("change", updateLayout);
+  }, []);
+
+  const showDialog = !desktop && dialogOpen && Boolean(call);
+  useEffect(() => {
+    const element = dialog.current;
+    if (showDialog && element && !element.open) element.showModal();
+  }, [showDialog]);
+
+  const detailId = desktop || showDialog ? call?.id : undefined;
   const detail = useResource<CallDetail | undefined>(
-    (signal) => call ? request<CallDetail>(`/v1/calls/${call.id}`, { signal }) : Promise.resolve(undefined),
-    [call?.id, call?.updated_at],
+    (signal) => detailId ? request<CallDetail>(`/v1/calls/${detailId}`, { signal }) : Promise.resolve(undefined),
+    [detailId, detailId ? call?.updated_at : undefined],
   );
   const currentDetail = detail.data?.id === call?.id ? detail.data : undefined;
+
+  const detailStatus = (<>
+    {call && detail.loading && !currentDetail && <p role="status" className="px-4 pb-4 text-sm text-[var(--color-neutral)] sm:px-6">در حال دریافت جزئیات…</p>}
+    {call && detail.error && (
+      <div role="alert" className="mx-4 mb-4 flex flex-wrap items-center gap-2 border border-[color:var(--line)] p-3 sm:mx-6">
+        <p className="text-sm">دریافت جزئیات ممکن نبود. اتصال را بررسی کنید و دوباره تلاش کنید.</p>
+        <button type="button" className={buttonClass} onClick={() => detail.reload()}>تلاش دوباره</button>
+      </div>
+    )}
+  </>);
 
   function choose(item: CallSummary, play = false) {
     setRequestedId(play ? item.id : null);
@@ -270,12 +302,12 @@ export default function CallsPlaylist({
         </header>
         <ul ref={list} className="max-h-64 flex-1 divide-y divide-[color:var(--line)] overflow-y-auto xl:max-h-none">
           {!call && (loading ? Array.from({ length: 5 }, (_, index) => (
-            <li key={index} aria-hidden="true" className="flex items-center justify-between gap-3 p-3">
+            <li key={index} aria-hidden="true" className="flex items-center justify-between gap-3 border-s-2 border-transparent px-3 py-2.5">
               <div className="space-y-2">
                 <Skeleton className="h-4 w-28" />
                 <Skeleton className="h-3 w-36" />
               </div>
-              <Skeleton className="h-10 w-10" />
+              <span className="grid h-10 w-10 place-items-center border border-[color:var(--line)] text-[var(--color-neutral)]"><PlayIcon /></span>
             </li>
           )) : (
             <li className="p-4 text-sm text-[var(--color-neutral)]">موردی در فهرست پخش نیست.</li>
@@ -292,7 +324,11 @@ export default function CallsPlaylist({
                   className="min-w-0 flex-1 px-3 py-2.5 text-start text-ink focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--color-primary)]"
                   aria-current={selected ? "true" : undefined}
                   disabled={loading}
-                  onClick={() => choose(item)}
+                  aria-haspopup={desktop ? undefined : "dialog"}
+                  onClick={() => {
+                    choose(item);
+                    if (!desktop) setDialogOpen(true);
+                  }}
                 >
                   <span className="block truncate text-sm font-medium"><bdi>{title}</bdi></span>
                   <span className="mt-1 block text-xs text-[var(--color-neutral)]">
@@ -316,6 +352,13 @@ export default function CallsPlaylist({
           )}
         </ul>
         <div className="space-y-3 border-t border-[color:var(--line)] p-3">
+          {loading && !call && canHear && (
+            <div aria-hidden="true" className="flex h-12 items-center gap-1 border border-[color:var(--line)] px-3">
+              {Array.from({ length: 28 }, (_, index) => (
+                <Skeleton key={index} className="min-w-0 flex-1" style={{ height: 6 + (index * 13) % 28 }} />
+              ))}
+            </div>
+          )}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex gap-1.5">
               <button type="button" className={buttonClass} disabled={!call || loading || index === 0} onClick={() => choose(items[index - 1], Boolean(playingId === call?.id && canQueueCall(items[index - 1])))}>قبلی</button>
@@ -332,7 +375,7 @@ export default function CallsPlaylist({
             <PlaylistAudio
               key={call.id}
               call={call}
-              available={canQueueCall(call) ? currentDetail?.audio_available : false}
+              available={canQueueCall(call) ? currentDetail?.audio_available ?? (desktop || showDialog ? undefined : true) : false}
               requested={requestedId === call.id}
               onRequestHandled={() => setRequestedId(null)}
               onPlayingChange={(playing) => setPlayingId(playing ? call.id : null)}
@@ -344,7 +387,7 @@ export default function CallsPlaylist({
           )}
         </div>
       </aside>
-      <section className={`min-h-0 min-w-0 xl:overflow-y-auto ${call ? "" : "flex flex-col"}`} aria-label="جزئیات مورد انتخاب‌شده">
+      {desktop && <section className={`min-h-0 min-w-0 xl:overflow-y-auto ${call ? "" : "flex flex-col"}`} aria-label="جزئیات مورد انتخاب‌شده">
         {call ? <PlaylistDetails call={call} detail={currentDetail} /> : (
           <>
             <header className="border-b border-[color:var(--line)] px-4 py-4 sm:px-6">
@@ -353,13 +396,9 @@ export default function CallsPlaylist({
             {loading ? (
               <div className="space-y-6 p-4 sm:p-6" role="status">
                 <span className="sr-only">در حال دریافت فهرست پخش…</span>
-                <div aria-hidden="true" className="grid grid-cols-2 gap-px border border-[color:var(--line)] bg-[color:var(--line)] xl:grid-cols-4">
-                  {Array.from({ length: 4 }, (_, index) => (
-                    <div key={index} className="space-y-2 bg-canvas p-3">
-                      <Skeleton className="h-3 w-12" />
-                      <Skeleton className="h-4 w-3/4" />
-                    </div>
-                  ))}
+                <div aria-hidden="true" className="space-y-3 border-b border-[color:var(--line)] pb-4">
+                  <Skeleton className="h-5 w-40 max-w-full" />
+                  <Skeleton className="h-3 w-28 max-w-full" />
                 </div>
                 <Skeleton className="h-20 w-full" />
                 <Skeleton className="h-4 w-2/3" />
@@ -373,14 +412,23 @@ export default function CallsPlaylist({
             )}
           </>
         )}
-        {call && detail.loading && !currentDetail && <p role="status" className="px-4 pb-4 text-sm text-[var(--color-neutral)] sm:px-6">در حال دریافت جزئیات…</p>}
-        {call && detail.error && (
-          <div role="alert" className="mx-4 mb-4 flex flex-wrap items-center gap-2 border border-[color:var(--line)] p-3 sm:mx-6">
-            <p className="text-sm">دریافت جزئیات ممکن نبود. اتصال را بررسی کنید و دوباره تلاش کنید.</p>
-            <button type="button" className={buttonClass} onClick={() => detail.reload()}>تلاش دوباره</button>
+        {detailStatus}
+      </section>}
+      {showDialog && call && (
+        <dialog
+          ref={dialog}
+          onClose={() => setDialogOpen(false)}
+          className="m-auto max-h-[85dvh] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto border border-[color:var(--line)] bg-canvas p-0 text-ink backdrop:bg-black/50"
+          aria-label="جزئیات مورد انتخاب‌شده"
+          dir="rtl"
+        >
+          <div className="sticky top-0 z-10 flex justify-end border-b border-[color:var(--line)] bg-canvas p-2">
+            <button type="button" className={buttonClass} onClick={() => dialog.current?.close()}>بستن</button>
           </div>
-        )}
-      </section>
+          <PlaylistDetails call={call} detail={currentDetail} />
+          {detailStatus}
+        </dialog>
+      )}
     </div>
   );
 }
