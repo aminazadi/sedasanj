@@ -25,9 +25,14 @@ from app.models import (
     WebhookDelivery,
 )
 from app.schemas import TenantOut, UserOut
-from app.services import audit, billing
+from app.services import audit, billing, ratelimit
 from app.services.audio_lifecycle import has_audio_reference, retire_audio
-from app.services.storage_inventory import StorageUsage, storage_usage
+from app.services.storage_inventory import (
+    StorageObservation,
+    StorageUsage,
+    storage_observation,
+    storage_usage,
+)
 
 router = APIRouter(prefix="/v1/account", tags=["account"])
 
@@ -36,6 +41,13 @@ router = APIRouter(prefix="/v1/account", tags=["account"])
 async def get_storage_usage(principal: OrgAdminDep) -> StorageUsage:
     assert principal.tenant_id is not None
     return await storage_usage(principal.tenant_id)
+
+
+@router.get("/storage/observation")
+async def get_storage_observation(principal: OrgAdminDep) -> StorageObservation:
+    assert principal.tenant_id is not None
+    await ratelimit.enforce(f"storage-observation:{principal.tenant_id}", 10)
+    return await storage_observation(principal.tenant_id)
 
 
 @router.get("")

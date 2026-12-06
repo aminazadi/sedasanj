@@ -66,6 +66,7 @@ from app.services import (
 from app.services.audio_lifecycle import has_audio_reference, retire_audio
 from app.services.meeting_audio import assembled_meeting_audio_file, diarization_upload_name
 from app.services.phone_identity import mobile_accounts, normalize_mobile
+from app.services.storage_inventory import StorageObservation, storage_observation
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/v1/jalase-negar", tags=["jalase-negar-app"])
@@ -1092,6 +1093,13 @@ async def get_usage_history(
     tenant_id, _ = await _personal(principal)
     async with session_scope(tenant_id) as session:
         return await jalase_billing.history(session, tenant_id, days)
+
+
+@router.get("/storage")
+async def get_storage_observation(principal: MeetingsKeyDep) -> StorageObservation:
+    tenant_id, _ = await _personal(principal)
+    await ratelimit.enforce(f"storage-observation:{tenant_id}", 10)
+    return await storage_observation(tenant_id)
 
 
 @router.get("/token-packages")

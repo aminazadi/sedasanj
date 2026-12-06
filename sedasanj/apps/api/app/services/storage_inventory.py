@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from contextlib import aclosing
 from datetime import UTC, datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel
 from sqlalchemy import func, select, text
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.sql.selectable import Subquery
 
 from app.config import get_settings
-from app.db import control_session_scope, session_scope
+from app.db import TenantDatabaseUnavailable, control_session_scope, session_scope
 from app.errors import ApiError
 from app.models import (
     AssistantExport,
@@ -22,8 +26,10 @@ from app.models import (
     TenantBackup,
     TenantDatabaseRegistry,
 )
+from app.services import storage_gifts
 from app.services.storage import get_storage
 
+logger = logging.getLogger(__name__)
 MAX_SCAN_OBJECTS = 10_000
 SCAN_TIMEOUT_SECONDS = 15
 
@@ -56,6 +62,99 @@ class StaffStorageUsage(StorageUsage):
     database_backup_bytes: int
     duplicate_audio_candidate_bytes: int
     object_store: StorageScan | None
+
+
+class StorageObservation(BaseModel):
+    mode: Literal["observe"] = "observe"
+    product: Literal["sedasanj", "jalase_negar"]
+    policy_revision: int
+    measured_at: datetime
+    gift_bytes: int
+    live_audio_bytes: int
+    pending_audio_cleanup_bytes: int
+    available_gift_bytes: int
+    over_gift_bytes: int
+
+
+def _live_audio_by_key(tenant_id: UUID) -> Subquery:
+    return (
+        select(
+            AudioObject.bucket,
+            AudioObject.object_key,
+            func.max(AudioObject.bytes).label("size"),
+            func.min(AudioObject.bytes).label("min_size"),
+            func.max(AudioObject.sha256).label("digest"),
+            func.min(AudioObject.sha256).label("min_digest"),
+        )
+        .where(AudioObject.tenant_id == tenant_id, AudioObject.deleted_at.is_(None))
+        .group_by(AudioObject.bucket, AudioObject.object_key)
+        .subquery()
+    )
+
+
+async def storage_observation(tenant_id: UUID) -> StorageObservation:
+    try:
+        async with control_session_scope() as session:
+            tenant = await session.get(Tenant, tenant_id)
+            if tenant is None or tenant.status == "deleted":
+                raise ApiError("not_found", "حساب پیدا نشد. حساب فعال را دوباره انتخاب کنید.")
+            product: Literal["sedasanj", "jalase_negar"] = (
+                "jalase_negar" if tenant.product == "jalase_negar" else "sedasanj"
+            )
+            gifts = await storage_gifts.load(session)
+
+        live_audio = _live_audio_by_key(tenant_id)
+        live_bytes = select(func.coalesce(func.sum(live_audio.c.size), 0)).scalar_subquery()
+        has_live_reference = (
+            select(AudioObject.id)
+            .where(
+                AudioObject.tenant_id == tenant_id,
+                AudioObject.bucket == AudioDeletion.bucket,
+                AudioObject.object_key == AudioDeletion.object_key,
+                AudioObject.deleted_at.is_(None),
+            )
+            .exists()
+        )
+        pending_bytes = (
+            select(func.coalesce(func.sum(AudioDeletion.bytes), 0))
+            .where(AudioDeletion.tenant_id == tenant_id, ~has_live_reference)
+            .scalar_subquery()
+        )
+        async with session_scope(tenant_id) as session:
+            await session.execute(text("SET LOCAL statement_timeout = '4s'"))
+            live, pending = (await session.execute(select(live_bytes, pending_bytes))).one()
+    except (TenantDatabaseUnavailable, SQLAlchemyError, OSError) as exc:
+        logger.warning(
+            "Storage observation could not read the database",
+            extra={
+                "extra_fields": {
+                    "event": "storage.observation_unavailable",
+                    "code": "database_unavailable",
+                    "tenant_id": str(tenant_id),
+                    "error_type": type(exc).__name__,
+                }
+            },
+        )
+        raise ApiError(
+            "database_unavailable",
+            "گزارش فضای ذخیره‌سازی موقتاً در دسترس نیست. کمی بعد دوباره تلاش کنید.",
+            retryable=True,
+            retry_after=30,
+        ) from None
+
+    gift_gib = gifts.jalase_negar_gib if product == "jalase_negar" else gifts.sedasanj_gib
+    gift_bytes = gift_gib * storage_gifts.GIB
+    remaining = gift_bytes - int(live) - int(pending)
+    return StorageObservation(
+        product=product,
+        policy_revision=gifts.revision,
+        measured_at=datetime.now(UTC),
+        gift_bytes=gift_bytes,
+        live_audio_bytes=int(live),
+        pending_audio_cleanup_bytes=int(pending),
+        available_gift_bytes=max(remaining, 0),
+        over_gift_bytes=max(-remaining, 0),
+    )
 
 
 async def _scan_object_store(tenant_id: UUID) -> StorageScan:
@@ -116,17 +215,7 @@ async def storage_usage(
     relations: list[RelationUsage] = []
     candidate_bytes = 0
     async with session_scope(tenant_id) as session:
-        live_audio = (
-            select(
-                func.max(AudioObject.bytes).label("size"),
-                func.min(AudioObject.bytes).label("min_size"),
-                func.max(AudioObject.sha256).label("digest"),
-                func.min(AudioObject.sha256).label("min_digest"),
-            )
-            .where(AudioObject.tenant_id == tenant_id, AudioObject.deleted_at.is_(None))
-            .group_by(AudioObject.bucket, AudioObject.object_key)
-            .subquery()
-        )
+        live_audio = _live_audio_by_key(tenant_id)
         audio_bytes = await session.scalar(select(func.coalesce(func.sum(live_audio.c.size), 0)))
         if staff:
             matches = (

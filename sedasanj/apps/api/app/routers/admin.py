@@ -10,7 +10,7 @@ from typing import Annotated, Any, cast
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from fastapi import APIRouter, Query, Request, Response, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import and_, case, func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -106,6 +106,7 @@ from app.services import (
     progress,
     queue,
     ratelimit,
+    storage_gifts,
     token_quota,
 )
 from app.services.audio import DENOISER_MODELS, ENHANCEMENT_MODELS
@@ -132,7 +133,12 @@ from app.services.platform import (
 )
 from app.services.platform_secrets import decrypt_secret, encrypt_secret
 from app.services.provider_errors import ProviderError
-from app.services.storage_inventory import StaffStorageUsage, storage_usage
+from app.services.storage_inventory import (
+    StaffStorageUsage,
+    StorageObservation,
+    storage_observation,
+    storage_usage,
+)
 from app.services.tenant_backup_restore import VERIFIED_RESTORE_ACTION
 from app.services.tenant_backups import backup_error_info
 from app.services.tenant_provisioning import migration_error_info, rollback_tenant
@@ -451,6 +457,12 @@ async def get_tenant_storage_usage(
 ) -> StaffStorageUsage:
     await ratelimit.enforce(f"tenant-storage:{staff.id}", 10)
     return await storage_usage(tenant_id, staff=True, scan=scan)
+
+
+@router.get("/tenants/{tenant_id}/storage/observation")
+async def get_tenant_storage_observation(tenant_id: UUID, staff: StaffDep) -> StorageObservation:
+    await ratelimit.enforce(f"tenant-storage:{staff.id}", 10)
+    return await storage_observation(tenant_id)
 
 
 @router.get("/tenant-databases")
@@ -1508,6 +1520,54 @@ async def get_platform_settings(staff: StaffDep, session: StaffSession) -> dict[
         if "provider secret" not in str(exc) and "PLATFORM_SECRETS_KEY" not in str(exc):
             raise
         raise ApiError("invalid_request", str(exc)) from exc
+
+
+class StorageGiftsUpdate(StaffSensitiveAction):
+    model_config = ConfigDict(extra="forbid")
+
+    settings: storage_gifts.StorageGifts
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=240)]
+
+
+@router.get("/settings/storage-gifts")
+async def get_storage_gifts(
+    staff: SuperAdminDep, session: StaffSession
+) -> storage_gifts.StorageGifts:
+    return await storage_gifts.load(session)
+
+
+@router.put("/settings/storage-gifts")
+async def update_storage_gifts(
+    payload: StorageGiftsUpdate, request: Request, staff: SuperAdminDep, session: StaffSession
+) -> storage_gifts.StorageGifts:
+    await ratelimit.enforce(f"storage-gifts-update:{staff.id}", 10)
+    try:
+        await _verify_sensitive_staff_action(
+            session, staff, payload.current_password, payload.totp_code
+        )
+    except ApiError as exc:
+        if exc.code != "unauthorized":
+            raise
+        raise ApiError(
+            "unauthorized",
+            "گذرواژه یا کد تأیید مدیر معتبر نیست. اطلاعات ورود را دوباره بررسی کنید.",
+        ) from None
+
+    previous, current = await storage_gifts.update(session, payload.settings)
+    if current != previous:
+        await audit.record(
+            session,
+            actor_type="staff",
+            actor_id=staff.id,
+            action="storage.gifts_updated",
+            payload={
+                "before": previous.model_dump(),
+                "after": current.model_dump(),
+                "reason": payload.reason,
+            },
+            ip=client_ip(request),
+        )
+    return current
 
 
 @router.get("/assistant/knowledge-status")

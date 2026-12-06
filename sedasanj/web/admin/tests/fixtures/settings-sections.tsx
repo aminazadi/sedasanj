@@ -53,6 +53,7 @@ const quickDemo = {
 };
 let savedCorrectionTests = 0;
 let rejectWrite = false;
+let gifts = { revision: 0, sedasanj_gib: 10, jalase_negar_gib: 1 };
 window.fetch = async (input, init) => {
   const url = String(input);
   const reply = (value: unknown) => new Response(JSON.stringify(value));
@@ -78,6 +79,15 @@ window.fetch = async (input, init) => {
   const method = init?.method ?? "GET";
   const body = typeof init?.body === "string" ? JSON.parse(init.body) : null;
   actions.push({ path: url, method, body });
+  if (url.endsWith("/settings/storage-gifts")) {
+    if (method === "PUT") {
+      if (body.settings.revision !== gifts.revision) {
+        return new Response(JSON.stringify({ error: { code: "conflict" } }), { status: 409 });
+      }
+      gifts = { ...body.settings, revision: gifts.revision + 1 };
+    }
+    return reply(gifts);
+  }
   if (url.endsWith("/auth/totp")) return reply({ enabled: totpEnabled });
   if (url.endsWith("/auth/totp/setup")) return reply({ secret: "FIXTURE", uri: "otpauth://totp/fixture" });
   if (url.endsWith("/auth/totp/enable")) {
@@ -346,6 +356,37 @@ async function run() {
   navigate("ظاهر برنامه");
   await tick();
   check(document.querySelector('[role="radiogroup"][aria-label="ظاهر برنامه"]'), "Appearance has its own theme controls");
+
+  navigate("فضای هدیه");
+  await tick();
+  check(new URL(location.href).searchParams.get("tab") === "storage-gifts", "Storage gift settings have a canonical URL");
+  const giftSection = document.querySelector('section[aria-labelledby="storage-gifts-heading"]')!;
+  const [organizationGift, personalGift, reason, password, code] = giftSection.querySelectorAll("input");
+  check(organizationGift.value === "10" && personalGift.value === "1", "Server gift values appear independently");
+  edit(organizationGift, "۱۲");
+  edit(reason, "تنظیم ظرفیت آزمایشی");
+  edit(password, "fixture-password");
+  edit(code, "۱۲۳۴۵۶");
+  await tick();
+  button("ذخیرهٔ فضای هدیه").click();
+  await tick();
+  const giftWrite = actions.find(({ path, method }) => path.endsWith("/storage-gifts") && method === "PUT");
+  check(giftWrite && JSON.stringify((giftWrite.body as { settings: unknown }).settings) ===
+    '{"revision":0,"sedasanj_gib":12,"jalase_negar_gib":1}', "Storage saves its own version and capacities");
+  check((giftWrite!.body as { totp_code: string }).totp_code === "123456", "Storage saves normalized proof");
+  check(password.value === "" && code.value === "", "Storage clears verification fields after saving");
+  gifts = { ...gifts, revision: 2, sedasanj_gib: 15 };
+  edit(organizationGift, "13");
+  edit(reason, "تنظیم ظرفیت آزمایشی");
+  edit(password, "fixture-password");
+  await tick();
+  button("ذخیرهٔ فضای هدیه").click();
+  await tick();
+  check(giftSection.querySelector("fieldset")?.disabled, "A stale revision blocks another save until refresh");
+  button("دریافت آخرین تنظیمات").click();
+  await tick();
+  check(giftSection.querySelector("input")?.value === "15", "Refresh adopts the new server revision");
+  check(document.documentElement.scrollWidth <= innerWidth + 1, "Storage gift settings fit the viewport");
 
   navigate("پردازش صوت و تماس");
   await tick();

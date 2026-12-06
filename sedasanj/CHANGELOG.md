@@ -1,5 +1,7 @@
 ## 2026-12-07 — AMINAZADI
 
+- Added observation-only storage reports and audited gift settings for SedaSanj organizations and personal Jalase-Negar accounts.
+
 - Added borders to both sides of the playlist call metadata.
 
 - Added matching loading skeletons for playlist rows, call details, coaching, and the compact audio player.

@@ -20,6 +20,7 @@ export const SETTINGS_GROUPS = [
   { label: "سامانه و سایت", sections: [
     ["security", "امنیت"], ["quick-demo", "تست سریع و پیامک"], ["sms-templates", "قالب‌های پیامک"],
     ["site-contact", "محتوای سایت"], ["site-scripts", "اسکریپت‌های سایت"], ["appearance", "ظاهر برنامه"],
+    ["storage-gifts", "فضای هدیه"],
   ] },
 ] as const;
 
