@@ -220,6 +220,32 @@ services:
       resources:
         limits: { cpus: "0.5", memory: 256M }
 
+  mcp:
+    image: sedasanj/mcp-logs:${MCP_TAG:-dev}
+    build:
+      context: ../mcp/log_server
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports: ["${PUBLISH_ADDRESS:?Set PUBLISH_ADDRESS}:${MCP_PORT:-8765}:${MCP_PORT:-8765}"]
+    environment:
+      MCP_TRANSPORT: http
+      MCP_HOST: "0.0.0.0"
+      MCP_PORT: ${MCP_PORT:-8765}
+      MCP_PASSWORD_HASH: ${MCP_PASSWORD_HASH:?Set MCP_PASSWORD_HASH}
+      SEDASANJ_API_BASE_URL: http://api:8000
+      SEDASANJ_ADMIN_TOKEN: ${SEDASANJ_ADMIN_TOKEN:?Set SEDASANJ_ADMIN_TOKEN}
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "python -c 'import socket; s=socket.create_connection((\"127.0.0.1\", ${MCP_PORT:-8765}), 2); s.close()'"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging: *logging
+    deploy:
+      resources:
+        limits: { cpus: "0.25", memory: 256M }
+
   api:
     <<: *hardening
     build:

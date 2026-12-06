@@ -50,6 +50,7 @@ export API_TAG="$(hash_of pyproject.toml README.md apps scripts deploy/Dockerfil
 export POSTGRES_TAG="$(hash_of deploy/Dockerfile.postgres deploy/postgres/healthcheck.sh deploy/apt-debian-mirrors.sh)-$(printf '%s' "$AGE_COMMIT_VALUE" | "${SUM[@]}" | cut -c1-8)"
 export CLIENT_TAG="$(hash_of web/shared web/client deploy/web-server.mjs deploy/Dockerfile.web)-$(printf '%s' "$SITE_URL_VALUE" | "${SUM[@]}" | cut -c1-8)"
 export ADMIN_TAG="$(hash_of web/shared web/admin deploy/web-server.mjs deploy/Dockerfile.web)"
+export MCP_TAG="$(hash_of mcp)"
 
 REBUILD=0
 BUILD_ONLY=0
@@ -66,6 +67,7 @@ declare -a TARGETS=(
   "sedasanj/postgres:$POSTGRES_TAG postgres"
   "sedasanj/client:$CLIENT_TAG client"
   "sedasanj/admin:$ADMIN_TAG admin"
+  "sedasanj/mcp-logs:$MCP_TAG mcp"
 )
 
 to_build=()
