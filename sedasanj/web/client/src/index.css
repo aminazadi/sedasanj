@@ -2056,6 +2056,7 @@ html {
 }
 
 /* Assistant composer: inset attachments and shared context selection. */
+.assistant-surface { --line: rgb(var(--color-accent-rgb) / 0.13); --line-strong: rgb(var(--color-neutral-rgb) / 0.2); }
 .assistant-composer { background: var(--color-canvas); }
 .assistant-attachment-list { display: flex; flex-wrap: wrap; gap: 8px; padding: 14px 14px 4px; }
 .assistant-attachment-chip { display: inline-flex; max-width: 100%; min-height: 30px; align-items: center; gap: 10px; border: 1px solid var(--line); padding: 5px 10px; background: var(--color-canvas); color: var(--ink); font-size: 11px; font-weight: 300; text-align: right; }

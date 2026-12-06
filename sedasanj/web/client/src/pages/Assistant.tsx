@@ -365,7 +365,7 @@ function AssistantListSkeleton({ label = "گفتگوهای فعال" }: { label?
 /** Same shell as the loaded page (conversation sidebar, message area, composer) with placeholder content. */
 function AssistantSkeleton() {
   return (
-    <div className="grid min-h-[calc(100vh-10rem)] items-start lg:min-h-[calc(100vh-4rem)] lg:grid-cols-[18rem_minmax(0,1fr)] lg:border lg:border-[color:var(--line)]" dir="rtl">
+    <div className="assistant-surface grid min-h-[calc(100vh-10rem)] items-start lg:min-h-[calc(100vh-4rem)] lg:grid-cols-[18rem_minmax(0,1fr)] lg:border lg:border-[color:var(--line)]" dir="rtl">
       <span className="sr-only" role="status">در حال بارگذاری</span>
       <div className="flex w-full items-center justify-between border border-[color:var(--line)] bg-[var(--color-canvas)] px-4 py-3 lg:hidden" aria-hidden="true">
         <Skeleton className="skeleton--line" style={{ width: "8rem" }} />
@@ -1394,7 +1394,7 @@ export default function Assistant() {
     </div>;
   }
   if (loading) return <AssistantSkeleton />;
-  return <div className={`grid min-h-[calc(100vh-10rem)] items-start lg:min-h-[calc(100vh-4rem)] lg:border lg:border-[color:var(--line)] ${memoryPanelOpen ? "lg:grid-cols-[18rem_minmax(0,1fr)_22rem]" : "lg:grid-cols-[18rem_minmax(0,1fr)]"}`} dir="rtl">
+  return <div className={`assistant-surface grid min-h-[calc(100vh-10rem)] items-start lg:min-h-[calc(100vh-4rem)] lg:border lg:border-[color:var(--line)] ${memoryPanelOpen ? "lg:grid-cols-[18rem_minmax(0,1fr)_22rem]" : "lg:grid-cols-[18rem_minmax(0,1fr)]"}`} dir="rtl">
     <button type="button" className="flex w-full items-center justify-between border border-[color:var(--line)] bg-[var(--color-canvas)] px-4 py-3 text-[var(--color-primary)] lg:hidden" onClick={() => setConversationsOpen(true)} aria-expanded={conversationsOpen} aria-controls="assistant-conversations-menu">
       <span className="min-w-0 truncate text-sm font-bold">{ephemeral ? "چت موقت" : conversation?.title || "گفتگوی جدید"}</span>
       <span className="flex shrink-0 items-center gap-2 text-xs"><MenuIcon /> گفتگوها</span>

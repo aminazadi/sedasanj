@@ -130,7 +130,7 @@ export default function PublicAssistantWidget() {
 
   return <div className="quick-assistant-root" dir="rtl">
     {open ? <button type="button" className="fixed inset-0 z-[60] bg-slate-950/25 backdrop-blur-[1px]" onClick={() => setOpen(false)} aria-label="بستن هوشیار" /> : null}
-    <section className={`quick-assistant-panel fixed bottom-5 left-5 z-[70] flex h-[min(38rem,calc(100dvh-2.5rem))] w-[min(27rem,calc(100vw-2.5rem))] origin-bottom-left flex-col overflow-hidden border border-[color:var(--line)] bg-[var(--color-canvas)] shadow-[0_24px_70px_rgba(34,55,32,0.34)] transition-[transform,opacity] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${open ? "scale-100 opacity-100" : "pointer-events-none scale-[0.14] opacity-0"}`} aria-hidden={!open} aria-label="هوشیار">
+    <section className={`assistant-surface quick-assistant-panel fixed bottom-5 left-5 z-[70] flex h-[min(38rem,calc(100dvh-2.5rem))] w-[min(27rem,calc(100vw-2.5rem))] origin-bottom-left flex-col overflow-hidden border border-[color:var(--line)] bg-[var(--color-canvas)] shadow-[0_24px_70px_rgba(34,55,32,0.34)] transition-[transform,opacity] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${open ? "scale-100 opacity-100" : "pointer-events-none scale-[0.14] opacity-0"}`} aria-hidden={!open} aria-label="هوشیار">
       <header className="flex shrink-0 items-center justify-between gap-3 border-b border-[color:var(--line)] bg-[var(--color-primary)] px-4 py-3 text-white">
         <div><h2 className="text-sm font-bold">هوشیار</h2><p className="text-[11px] text-[#D8D3B9]">راهنمای صداسنج و جلسه‌نگار</p></div>
         <button type="button" className="p-1.5 transition hover:bg-white/15" onClick={() => setOpen(false)} aria-label="بستن هوشیار"><CloseIcon /></button>

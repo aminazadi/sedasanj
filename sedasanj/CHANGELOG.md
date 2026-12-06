@@ -1,5 +1,7 @@
 ## 2026-12-06 — AMINAZADI
 
+- Further softened Hooshyar borders in the full page and both chat widgets in light and dark themes.
+
 - Opened playlist details on demand in a mobile dialog and added a playback skeleton to the playlist.
 
 - Centered the empty playlist details artwork and corrected its Persian prompt.
