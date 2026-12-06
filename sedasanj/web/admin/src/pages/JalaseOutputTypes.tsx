@@ -1,3 +1,4 @@
+import { FormDialog } from "../components/FormDialog";
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { ApiError, request, uploadWithProgress } from "../api";
@@ -33,6 +34,7 @@ export default function JalaseOutputTypes() {
   const [items, setItems] = useState<OutputType[] | null>(null);
   const [media, setMedia] = useState<Media[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -68,7 +70,7 @@ export default function JalaseOutputTypes() {
     await run(async () => {
       const made = await request<OutputType>(BASE, { method: "POST", body: creating });
       setCreating({ code: "", title_fa: "", menu_label_fa: "" });
-      setSelected(made.id);
+      setSelected(made.id); setCreateOpen(false);
     }, "دسته ساخته شد؛ پرامپت آن را بنویسید و منتشر کنید.");
   }
 
@@ -81,12 +83,15 @@ export default function JalaseOutputTypes() {
     <div className="card space-y-2">
       <h1 className="text-lg font-bold">دسته‌های تبدیل جلسه‌نگار</h1>
       <p className="text-sm text-slate-500">فقط ادمین دسته می‌سازد. کاربر در هر ارسال یک یا چند دسته‌ی منتشرشده را انتخاب می‌کند. نسخهٔ منتشرشده ویرایش نمی‌شود؛ هر تغییر یک پیش‌نویس جدید است که پس از انتشار جای نسخهٔ قبلی را می‌گیرد.</p>
-      <form className="grid gap-2 md:grid-cols-4" onSubmit={(e) => void create(e)}>
+      <button type="button" className="btn rounded-none" onClick={() => { setError(null); setCreateOpen(true); }}>دسته تبدیل جدید</button>
+      <FormDialog open={createOpen} title="دسته تبدیل جدید" error={error} onClose={() => { if (busy) return; setCreateOpen(false); }}>
+<form className="grid gap-2 md:grid-cols-4" onSubmit={(e) => void create(e)}>
         <input className="input" dir="ltr" placeholder="کد انگلیسی (مثلاً counseling)" pattern="[a-z][a-z0-9_]{1,39}" required value={creating.code} onChange={(e) => setCreating({ ...creating, code: e.target.value })}/>
         <input className="input" placeholder="عنوان فارسی" minLength={2} maxLength={120} required value={creating.title_fa} onChange={(e) => setCreating({ ...creating, title_fa: e.target.value })}/>
         <input className="input" placeholder="برچسب منو" minLength={2} maxLength={60} required value={creating.menu_label_fa} onChange={(e) => setCreating({ ...creating, menu_label_fa: e.target.value })}/>
         <button className="btn" disabled={busy}>دستهٔ جدید</button>
       </form>
+      </FormDialog>
     </div>
 
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">

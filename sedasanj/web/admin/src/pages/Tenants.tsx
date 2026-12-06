@@ -1,3 +1,4 @@
+import { FormDialog } from "../components/FormDialog";
 import { useTablePageSize, useTableOffset } from "../lib/useTablePagination";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
@@ -61,13 +62,13 @@ export default function Tenants() {
       <ErrorBox message={tenantsData.error ?? error} />
       <div className="flex justify-between">
         <h1 className="text-lg font-bold">سازمان‌ها</h1>
-        <button className="btn" onClick={() => setOpen(!open)}>
-          {open ? "بستن" : "سازمان جدید"}
+        <button className="btn" type="button" onClick={() => { setError(null); setOpen(true); }}>
+          سازمان جدید
         </button>
       </div>
 
-      {open ? (
-        <form className="card grid gap-3 md:grid-cols-3" onSubmit={create}>
+        <FormDialog open={open} title="سازمان جدید" error={error} onClose={() => { setOpen(false); }}>
+<form className="card grid gap-3 md:grid-cols-3" onSubmit={create}>
           <div>
             <label className="label">نام سازمان</label>
             <input
@@ -135,7 +136,7 @@ export default function Tenants() {
             <button className="btn w-full">ایجاد</button>
           </div>
         </form>
-      ) : null}
+</FormDialog>
 
       <div className="card">
         {tenantsData.loading ? (

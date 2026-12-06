@@ -1,3 +1,4 @@
+import { FormDialog } from "../components/FormDialog";
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { ApiError, fmt, request } from "../api";
@@ -27,6 +28,7 @@ export default function JalaseAchievements() {
   const [items, setItems] = useState<Achievement[] | null>(null);
   const [editing, setEditing] = useState<{ id: string; draft: Draft } | null>(null);
   const [form, setForm] = useState(EMPTY);
+  const [createOpen, setCreateOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -49,7 +51,7 @@ export default function JalaseAchievements() {
     event.preventDefault();
     void run(async () => {
       await request(BASE, { method: "POST", retry: false, body: form });
-      setForm(EMPTY);
+      setForm(EMPTY); setCreateOpen(false);
     }, "نشان ساخته شد.");
   };
   const patch = (id: string, body: Record<string, unknown>, done: string) =>
@@ -63,7 +65,9 @@ export default function JalaseAchievements() {
     </div>
     <ErrorBox message={error} />
     {notice ? <div className="rounded-lg bg-emerald-50 px-4 py-2 text-sm text-emerald-700">{notice}</div> : null}
-    <form className="card grid gap-3 md:grid-cols-4" onSubmit={create}>
+    <button type="button" className="btn rounded-none" onClick={() => { setError(null); setCreateOpen(true); }}>نشان جدید</button>
+    <FormDialog open={createOpen} title="نشان جدید" error={error} onClose={() => { if (busy) return; setCreateOpen(false); }}>
+<form className="card grid gap-3 md:grid-cols-4" onSubmit={create}>
       <label><span className="label">کد (انگلیسی)</span><input className="input" dir="ltr" required pattern="[a-z0-9_]{2,48}" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} /></label>
       <label><span className="label">عنوان</span><input className="input" required minLength={2} maxLength={80} value={form.title_fa} onChange={(e) => setForm({ ...form, title_fa: e.target.value })} /></label>
       <label className="md:col-span-2"><span className="label">توضیح</span><input className="input" required minLength={2} maxLength={300} value={form.description_fa} onChange={(e) => setForm({ ...form, description_fa: e.target.value })} /></label>
@@ -72,6 +76,7 @@ export default function JalaseAchievements() {
       <label><span className="label">توکن هدیه</span><input className="input" type="number" min={0} required value={form.reward_tokens} onChange={(e) => setForm({ ...form, reward_tokens: Number(fmt.latinDigits(e.target.value)) })} /></label>
       <div className="flex items-end"><button className="btn" disabled={busy}>افزودن نشان</button></div>
     </form>
+    </FormDialog>
     <div className="card overflow-x-auto">
       <table className="table"><thead><tr><th>نشان</th><th>معیار</th><th>حد لازم</th><th>توکن هدیه</th><th>وضعیت</th><th /></tr></thead>
         <tbody>{items.map((item) => {

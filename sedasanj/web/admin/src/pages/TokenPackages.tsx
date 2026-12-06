@@ -1,3 +1,4 @@
+import { FormDialog } from "../components/FormDialog";
 import { useEffect, useState } from "react";
 import { fmt, request } from "../api";
 import { Empty, ErrorBox, Loading } from "../components/Widgets";
@@ -10,6 +11,7 @@ const PRODUCT_LABELS: Record<Product, string> = { sedasanj: "صداسنج", jala
 export default function TokenPackages() {
   const [items, setItems] = useState<TokenPackage[] | null>(null);
   const [form, setForm] = useState(EMPTY);
+  const [createOpen, setCreateOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<{ id: string; tokens: number; price_toman: number } | null>(null);
@@ -26,7 +28,7 @@ export default function TokenPackages() {
     setBusy(true); setError(null);
     try {
       await request("/v1/admin/token-packages", { method: "POST", retry: false, body: { ...form, name: form.name.trim() } });
-      setForm(EMPTY); await reload();
+      setForm(EMPTY); setCreateOpen(false); await reload();
     } catch (reason) { setError((reason as Error).message); } finally { setBusy(false); }
   }
 
@@ -43,13 +45,16 @@ export default function TokenPackages() {
 
   return <div className="space-y-4">
     <ErrorBox message={error}/>
-    <form className="card grid gap-3 md:grid-cols-4" onSubmit={create}>
+    <button type="button" className="btn rounded-none" onClick={() => { setError(null); setCreateOpen(true); }}>بسته توکن جدید</button>
+    <FormDialog open={createOpen} title="بسته توکن جدید" error={error} onClose={() => { if (busy) return; setCreateOpen(false); }}>
+<form className="card grid gap-3 md:grid-cols-4" onSubmit={create}>
       <label className="md:col-span-2"><span className="label">نام بسته</span><input className="input" required minLength={2} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })}/></label>
       <label><span className="label">تعداد توکن</span><input className="input" type="number" required min={1000} value={form.tokens} onChange={(e) => setForm({ ...form, tokens: Number(fmt.latinDigits(e.target.value)) })}/></label>
       <label><span className="label">قیمت (تومان، بدون مالیات)</span><input className="input" type="number" required min={1000} value={form.price_toman} onChange={(e) => setForm({ ...form, price_toman: Number(fmt.latinDigits(e.target.value)) })}/></label>
       <label><span className="label">محصول</span><select className="input" value={form.product} onChange={(e) => setForm({ ...form, product: e.target.value as Product })}><option value="sedasanj">صداسنج</option><option value="jalase_negar">جلسه‌نگار</option></select></label>
       <div className="md:col-span-4"><button className="btn" disabled={busy}>افزودن بسته توکن</button></div>
     </form>
+    </FormDialog>
     <div className="card overflow-x-auto">
       {!items ? <Loading/> : items.length === 0 ? <Empty/> :
         <table className="table"><thead><tr><th>نام</th><th>محصول</th><th>توکن</th><th>قیمت</th><th>وضعیت</th><th/></tr></thead>

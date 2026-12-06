@@ -1,3 +1,4 @@
+import { FormDialog } from "../components/FormDialog";
 import { useTablePageSize, useTableOffset } from "../lib/useTablePagination";
 import { useEffect, useState } from "react";
 import { ApiError, fmt, request } from "../api";
@@ -23,6 +24,7 @@ export default function Staff() {
   const { session } = useAuth();
   const [roleTarget, setRoleTarget] = useState<StaffRoleTarget | null>(null);
   const [page, setPage] = useState<Page<StaffRow> | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [resetTarget, setResetTarget] = useState<ResetTarget | null>(null);
@@ -55,7 +57,7 @@ export default function Staff() {
     setNotice(null);
     try {
       await request("/v1/admin/staff", { method: "POST", body: { ...form, totp_code: form.totp_code || null } });
-      setForm({ ...form, email: "", password: "" });
+      setForm({ ...form, email: "", password: "" }); setCreateOpen(false);
       setNotice("کاربر ادمین با موفقیت ایجاد شد.");
       await load();
     } catch (reason) {
@@ -128,7 +130,9 @@ export default function Staff() {
       <ErrorBox message={error} />
       {notice ? <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</div> : null}
 
-      <form className="card grid gap-3 md:grid-cols-3" onSubmit={create}>
+      <button type="button" className="btn rounded-none" onClick={() => { setError(null); setCreateOpen(true); }}>کاربر ادمین جدید</button>
+      <FormDialog open={createOpen} title="کاربر ادمین جدید" error={error} onClose={() => { setCreateOpen(false); }}>
+<form className="card grid gap-3 md:grid-cols-3" onSubmit={create}>
         <input className="input" type="email" dir="ltr" placeholder="ایمیل" value={form.email} onChange={event => setForm({ ...form, email: event.target.value })} required />
         <input className="input" type="password" dir="ltr" placeholder="رمز کاربر جدید" value={form.password} onChange={event => setForm({ ...form, password: event.target.value })} minLength={8} required />
         <select className="input" value={form.role} onChange={event => setForm({ ...form, role: event.target.value })}><option value="support">پشتیبانی</option><option value="super_admin">مدیر کل</option></select>
@@ -136,6 +140,7 @@ export default function Staff() {
         <input className="input" dir="ltr" inputMode="numeric" placeholder="کد دومرحله‌ای شما" value={form.totp_code} onChange={event => setForm({ ...form, totp_code: fmt.latinDigits(event.target.value) })} />
         <button className="btn">ایجاد کاربر</button>
       </form>
+      </FormDialog>
 
       <div className="card overflow-x-auto">
         {!rows ? <Loading /> : rows.length === 0 ? <Empty /> : (

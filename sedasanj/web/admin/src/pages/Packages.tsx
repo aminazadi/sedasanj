@@ -1,3 +1,4 @@
+import { FormDialog } from "../components/FormDialog";
 import { useTablePageSize } from "../lib/useTablePagination";
 import { useEffect, useState } from "react";
 import { fmt, request } from "../api";
@@ -17,6 +18,7 @@ export default function Packages() {
   const [editing, setEditing] = useState<{ id: string; name: string; minutes: number; price_toman: number } | null>(null);
   const [page, setPage] = useState<Page<Package> | null>(null);
   const [form, setForm] = useState(EMPTY);
+  const [createOpen, setCreateOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function reload() {
@@ -37,7 +39,7 @@ export default function Packages() {
     setError(null);
     try {
       await request<Package>("/v1/admin/packages", { method: "POST", body: form });
-      setForm(EMPTY);
+      setForm(EMPTY); setCreateOpen(false);
       await reload();
     } catch (err) {
       setError((err as Error).message);
@@ -75,7 +77,9 @@ export default function Packages() {
     <div className="space-y-4">
       {dialog}
       <ErrorBox message={error} />
-      <form className="card grid gap-3 md:grid-cols-4" onSubmit={create}>
+      <button type="button" className="btn rounded-none" onClick={() => { setError(null); setCreateOpen(true); }}>بسته اعتبار جدید</button>
+      <FormDialog open={createOpen} title="بسته اعتبار جدید" error={error} onClose={() => { setCreateOpen(false); }}>
+<form className="card grid gap-3 md:grid-cols-4" onSubmit={create}>
         <div className="md:col-span-2">
           <label className="label">نام بسته</label>
           <input
@@ -113,6 +117,7 @@ export default function Packages() {
           <button className="btn">افزودن بسته</button>
         </div>
       </form>
+      </FormDialog>
 
       <div className="card">
         {!packages ? (

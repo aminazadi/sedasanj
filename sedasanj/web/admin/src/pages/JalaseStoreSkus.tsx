@@ -1,3 +1,4 @@
+import { FormDialog } from "../components/FormDialog";
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { ApiError, request } from "../api";
@@ -19,6 +20,7 @@ export default function JalaseStoreSkus() {
   const [store, setStore] = useState<Store>("bazaar");
   const [sku, setSku] = useState("");
   const [target, setTarget] = useState("");
+  const [createOpen, setCreateOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -42,7 +44,7 @@ export default function JalaseStoreSkus() {
     const [kind, value] = target.split(":");
     void run(async () => {
       await request(BASE, { method: "POST", retry: false, body: { store, sku: sku.trim(), ...(kind === "plan" ? { plan_code: value } : { package_id: value }) } });
-      setSku("");
+      setSku(""); setCreateOpen(false);
     }, "محصول ثبت شد.");
   };
 
@@ -57,7 +59,9 @@ export default function JalaseStoreSkus() {
     </div>
     <ErrorBox message={error} />
     {notice ? <div className="rounded-lg bg-emerald-50 px-4 py-2 text-sm text-emerald-700">{notice}</div> : null}
-    <form className="card grid gap-3 md:grid-cols-4" onSubmit={create}>
+    <button type="button" className="btn rounded-none" onClick={() => { setError(null); setCreateOpen(true); }}>ثبت محصول مارکت</button>
+    <FormDialog open={createOpen} title="ثبت محصول مارکت" error={error} onClose={() => { if (busy) return; setCreateOpen(false); }}>
+<form className="card grid gap-3 md:grid-cols-4" onSubmit={create}>
       <label><span className="label">مارکت</span><select className="input" value={store} onChange={(e) => setStore(e.target.value as Store)}>{(Object.keys(STORES) as Store[]).map((key) => <option key={key} value={key}>{STORES[key]}</option>)}</select></label>
       <label><span className="label">شناسهٔ محصول (SKU)</span><input className="input" dir="ltr" required pattern="[A-Za-z0-9_.\-]{1,64}" value={sku} onChange={(e) => setSku(e.target.value)} /></label>
       <label><span className="label">می‌فروشد</span><select className="input" required value={target} onChange={(e) => setTarget(e.target.value)}>
@@ -67,6 +71,7 @@ export default function JalaseStoreSkus() {
       </select></label>
       <div className="flex items-end"><button className="btn" disabled={busy || !target}>افزودن محصول</button></div>
     </form>
+    </FormDialog>
     <div className="card overflow-x-auto">
       <table className="table"><thead><tr><th>مارکت</th><th>SKU</th><th>می‌فروشد</th><th>وضعیت</th><th /></tr></thead>
         <tbody>{data.items.map((item) => <tr key={item.id}>

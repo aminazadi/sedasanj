@@ -1,3 +1,4 @@
+import { FormDialog } from "../components/FormDialog";
 import { DataTable } from "../components/DataTable";
 import { useCallback, useEffect, useState } from "react";
 import { request } from "../api";
@@ -18,6 +19,7 @@ export default function HelpCategories() {
   const [items, setItems] = useState<HelpCategory[] | null>(null);
   const [draft, setDraft] = useState<Draft>(BLANK);
   const [busy, setBusy] = useState(false);
+  const [categoryOpen, setCategoryOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
@@ -48,6 +50,7 @@ export default function HelpCategories() {
         await request("/v1/admin/help/categories", { method: "POST", body });
       }
       setDraft(BLANK);
+      setCategoryOpen(false);
       await reload();
     } catch (err) {
       setError((err as Error).message);
@@ -73,6 +76,9 @@ export default function HelpCategories() {
         <p className="text-sm text-slate-500">مثلاً «نصب»، «خطاهای آپلود»، «به‌روزرسانی».</p>
       </div>
       <ErrorBox message={error} />
+      <button type="button" className="btn rounded-none" onClick={() => { setError(null); setDraft(BLANK); setCategoryOpen(true); }}>دسته جدید</button>
+      <FormDialog open={categoryOpen} title={draft.id ? "ویرایش دسته" : "دسته جدید"} error={error}
+        onClose={() => { if (!busy) setCategoryOpen(false); }}>
       <div className="card grid gap-3 sm:grid-cols-4">
         <div>
           <label className="label">عنوان</label>
@@ -90,17 +96,14 @@ export default function HelpCategories() {
           <button type="button" className="btn" disabled={busy} onClick={() => void save()}>
             {draft.id ? "ذخیرهٔ تغییر" : "افزودن دسته"}
           </button>
-          {draft.id ? (
-            <button type="button" className="btn btn-ghost" onClick={() => setDraft(BLANK)}>
-              انصراف
-            </button>
-          ) : null}
+
         </div>
         <div className="sm:col-span-4">
           <label className="label">توضیح کوتاه</label>
           <input className="input" value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} />
         </div>
       </div>
+      </FormDialog>
       {items === null ? (
         <Loading />
       ) : items.length === 0 ? (
@@ -129,7 +132,7 @@ export default function HelpCategories() {
                       type="button"
                       className="btn btn-ghost btn-sm"
                       onClick={() =>
-                        setDraft({ id: c.id, slug: c.slug, title: c.title, description: c.description, position: String(c.position) })
+                        { setError(null); setDraft({ id: c.id, slug: c.slug, title: c.title, description: c.description, position: String(c.position) }); setCategoryOpen(true); }
                       }
                     >
                       ویرایش

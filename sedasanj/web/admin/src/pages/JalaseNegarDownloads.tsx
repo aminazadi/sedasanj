@@ -1,3 +1,4 @@
+import { FormDialog } from "../components/FormDialog";
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { ApiError, request, uploadWithProgress } from "../api";
@@ -28,6 +29,7 @@ const message = (reason: unknown) =>
 export default function JalaseNegarDownloads() {
   const [links, setLinks] = useState<StoreLinks | null>(null);
   const [builds, setBuilds] = useState<Build[]>([]);
+  const [createOpen, setCreateOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -64,6 +66,7 @@ export default function JalaseNegarDownloads() {
   async function upload(event: FormEvent) {
     event.preventDefault();
     if (!file || !version.trim() || progress !== null) return;
+    const uploadForm = event.currentTarget as HTMLFormElement;
     const form = new FormData();
     form.append("platform", platform);
     form.append("version", version.trim());
@@ -71,7 +74,8 @@ export default function JalaseNegarDownloads() {
     setError(null); setNotice(""); setProgress(0);
     try {
       await uploadWithProgress<Build>(BUILDS, form, setProgress);
-      setFile(null); setVersion("");
+      uploadForm.reset();
+      setFile(null); setVersion(""); setCreateOpen(false);
       setNotice("فایل بارگذاری شد و در پنجرهٔ دانلود صفحهٔ اصلی نمایش داده می‌شود.");
       await reload();
     } catch (reason) {
@@ -113,7 +117,9 @@ export default function JalaseNegarDownloads() {
       <button className="btn-primary" disabled={busy}>{busy ? "در حال ذخیره…" : "ذخیره لینک‌ها"}</button>
     </form>
 
-    <form className="card space-y-4" onSubmit={upload}>
+    <button type="button" className="btn rounded-none" onClick={() => { setError(null); setCreateOpen(true); }}>بارگذاری فایل نصب</button>
+    <FormDialog open={createOpen} title="بارگذاری فایل نصب" error={error} onClose={() => { if (progress !== null) return; setCreateOpen(false); }}>
+<form className="card space-y-4" onSubmit={upload}>
       <div>
         <h2 className="text-lg font-bold">بارگذاری نسخهٔ ویندوز و مک</h2>
         <p className="mt-1 text-sm text-slate-500">جدیدترین فایل هر پلتفرم در پنجرهٔ دانلود نمایش داده می‌شود. ویندوز: exe، msi یا zip. مک: dmg، pkg یا zip.</p>
@@ -131,6 +137,7 @@ export default function JalaseNegarDownloads() {
       {progress !== null && <progress className="w-full" value={progress} max={1} aria-label="پیشرفت بارگذاری"/>}
       <button className="btn-primary" disabled={!file || !version.trim() || progress !== null}>{progress !== null ? "در حال بارگذاری…" : "بارگذاری"}</button>
     </form>
+    </FormDialog>
 
     <div className="card overflow-x-auto">
       <h2 className="mb-3 text-lg font-bold">فایل‌های بارگذاری‌شده</h2>
