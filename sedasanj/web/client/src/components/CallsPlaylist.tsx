@@ -44,7 +44,7 @@ function Party({ number, name }: { number: string | null; name?: string | null }
 
 function PlaylistEmptyState({ section, message, processing = false }: { section: "summary" | "tasks"; message: string; processing?: boolean }) {
   return (
-    <div className="flex min-h-36 flex-col items-center justify-center gap-2 bg-[var(--color-selected)] px-5 py-6 text-center">
+    <div className="flex min-h-36 flex-col items-center justify-center gap-2 px-5 py-6 text-center">
       <CallStateArt section={section} kind={processing ? "processing" : "empty"} compact />
       <p className="max-w-md text-sm leading-6 text-[var(--color-neutral)]" role={processing ? "status" : undefined}>{message}</p>
     </div>

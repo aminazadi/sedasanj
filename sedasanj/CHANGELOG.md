@@ -1,5 +1,7 @@
 ## 2026-12-06 — AMINAZADI
 
+- Removed the background from playlist empty states.
+
 - Refined playlist call details with clearer typography, icons, and geometric accents.
 
 - Aligned empty playlist summaries and follow-up tasks with call detail illustrations.
