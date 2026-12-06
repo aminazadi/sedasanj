@@ -265,7 +265,7 @@ export default function Overview() {
     {incompleteRange ? null : <>
       {operator ? <p className="border border-[color:var(--line)] bg-brand-50 px-4 py-3 text-sm text-brand-800">این داشبورد فقط داده‌های مجاز و منتسب به شما را نشان می‌دهد.</p> : null}
       {data ? <>
-        <ExecutiveSummary data={data} operator={operator} />
+        <ExecutiveSummary data={data} operator={operator} showActions={widgets.has("actions")} />
         <KpiRow data={data} operator={operator} range={selectedRange} />
         <div className="exec-split">
           {widgets.has("actions") ? <AttentionPanel actions={data.actions} expanded={attention} onExpand={(type) => updateViewParam("attention", type, "")} range={selectedRange} /> : null}

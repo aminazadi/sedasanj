@@ -1,5 +1,7 @@
 ## 2026-12-06 — AMINAZADI
 
+- Redesigned the dashboard performance summary with separate period changes, readable metrics, and a shortcut to the highest-priority follow-up.
+
 - Fixed dark-mode contrast for rich editor toolbars, menus, and dialogs in the client and admin panels.
 
 - Added connected chat titles to the messenger destination picker when creating or editing scheduled reports.

@@ -18,13 +18,10 @@ export interface ActionGroup {
   items: DashboardAction[];
 }
 
-export type SummaryTone = "good" | "bad" | "mixed" | "steady" | "unknown" | "empty";
-
 export function relativeChange(current: number | null | undefined, previous: number | null | undefined): number | null;
 export function buildSignals(cards: Cards, options?: { operator?: boolean }): Signal[];
 export function groupActions(actions: DashboardAction[]): ActionGroup[];
 export function summarize(
   cards: Cards,
-  actions: DashboardAction[],
   options?: { operator?: boolean },
-): { tone: SummaryTone; headline: string; detail: string | null; signals: Signal[] };
+): { empty: boolean; message: string | null; highlights: { key: Signal["key"]; direction: "up" | "down"; text: string }[] };

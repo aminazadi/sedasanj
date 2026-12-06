@@ -35,33 +35,46 @@ test("revenue counts only for managers with CRM currency", () => {
   assert.ok(!buildSignals(cards, { operator: true }).some((item) => item.key === "revenue"));
 });
 
-test("summary names the best news and the main concern", () => {
-  const cards = { ...baseCards, explicit_wins: 118, previous_explicit_wins: 100, answer_rate: rate(87, -3.1) };
-  const actions = [
-    { type: "hot_opportunity", severity: "high", call_id: "a", title: "", due_at: null },
-    { type: "hot_opportunity", severity: "high", call_id: "b", title: "", due_at: null },
-  ];
-  const result = summarize(cards, actions);
-  assert.equal(result.tone, "good");
-  assert.match(result.headline, /^دورهٔ خوبی بود؛ فروش ۱۸٪ رشد کرد، اما نرخ پاسخ‌دهی ۳٫۱ واحد افت کرد\.$/);
-  assert.equal(result.detail, "۲ فرصت داغ هنوز پیگیری ندارد.");
+test("summary separates the strongest improvement and decline", () => {
+  const cards = {
+    ...baseCards,
+    explicit_wins: 118,
+    previous_explicit_wins: 100,
+    answer_rate: rate(87, -3.1),
+    satisfaction_rate: rate(81, 6),
+    follow_up_sla_rate: rate(87, -9),
+  };
+  assert.deepEqual(summarize(cards), {
+    empty: false,
+    message: null,
+    highlights: [
+      { key: "wins", direction: "up", text: "فروش ۱۸٪ رشد کرد" },
+      { key: "answer_rate", direction: "down", text: "نرخ پاسخ‌دهی ۳٫۱ واحد افت کرد" },
+    ],
+  });
 });
 
 test("summary reports a steady or unknown period honestly", () => {
-  assert.equal(summarize({ ...baseCards, answer_rate: rate(90, 0.4) }, []).tone, "steady");
-  const unknown = summarize(baseCards, []);
-  assert.equal(unknown.tone, "unknown");
-  assert.match(unknown.headline, /۱۲۰ تماس/);
-  const empty = summarize({ ...baseCards, total_calls: 0 }, []);
-  assert.equal(empty.tone, "empty");
-  assert.equal(empty.headline, "در این بازه هنوز تماسی ثبت نشده است.");
+  const steady = summarize({ ...baseCards, answer_rate: rate(90, 0.4) });
+  assert.match(steady.message, /تغییر چشمگیری/);
+  assert.deepEqual(steady.highlights, []);
+  const unknown = summarize(baseCards);
+  assert.equal(unknown.empty, false);
+  assert.match(unknown.message, /۱۲۰ تماس/);
+  const empty = summarize({ ...baseCards, total_calls: 0, explicit_wins: 0, previous_explicit_wins: 10 });
+  assert.deepEqual(empty, { empty: true, message: "در این بازه هنوز تماسی ثبت نشده است.", highlights: [] });
 });
 
-test("summary leads with bad news when losses outweigh gains", () => {
-  const cards = { ...baseCards, explicit_wins: 70, previous_explicit_wins: 100, follow_up_sla_rate: rate(92, 4) };
-  const result = summarize(cards, []);
-  assert.equal(result.tone, "bad");
-  assert.match(result.headline, /^دورهٔ پرچالشی بود؛ فروش ۳۰٪ کاهش یافت، اما پیگیری به‌موقع ۴ واحد بهتر شد\.$/);
+test("summary handles a single direction and respects the operator scope", () => {
+  const cards = {
+    ...baseCards,
+    answer_rate: rate(87, -3.1),
+    currency: "IRT",
+    revenue: 150,
+    previous_revenue: 100,
+  };
+  assert.deepEqual(summarize(cards).highlights.map(({ key }) => key), ["revenue", "answer_rate"]);
+  assert.deepEqual(summarize(cards, { operator: true }).highlights.map(({ key }) => key), ["answer_rate"]);
 });
 
 test("action groups put urgent types first, then business priority, then size", () => {

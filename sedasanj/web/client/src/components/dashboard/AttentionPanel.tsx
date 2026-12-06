@@ -1,4 +1,5 @@
-import { Link } from "react-router-dom";
+import { useEffect } from "react";
+import { Link, useLocation } from "react-router-dom";
 import { Icon } from "@iconify/react";
 import angryIcon from "@iconify-icons/lucide/angry";
 import chevronLeftIcon from "@iconify-icons/lucide/chevron-left";
@@ -26,7 +27,7 @@ interface GroupMeta {
 
 const GROUPS: Record<string, GroupMeta> = {
   hot_opportunity: { label: "فرصت داغ بدون پیگیری", icon: flameIcon, describe: (item) => item.title || "فرصت فروش با احتمال بالا" },
-  overdue_follow_up: { label: "پیگیری عقب‌افتاده", icon: clockAlertIcon, link: () => "/tasks", describe: (item) => (item.due_at ? `${item.title} · موعد ${fmt.calendarDate(item.due_at)}` : item.title) },
+  overdue_follow_up: { label: "پیگیری عقب‌افتاده", icon: clockAlertIcon, link: () => "/tasks?view=overdue", describe: (item) => (item.due_at ? `${item.title} · موعد ${fmt.calendarDate(item.due_at)}` : item.title) },
   operator_quality_drop: {
     label: "افت کیفیت اپراتور",
     icon: trendingDownIcon,
@@ -49,11 +50,26 @@ const GROUPS: Record<string, GroupMeta> = {
 };
 const FALLBACK: GroupMeta = { label: "نیازمند بازبینی", icon: eyeIcon, describe: (item) => item.title };
 
+export function attentionLabel(type: string) {
+  return (GROUPS[type] ?? FALLBACK).label;
+}
+
+export function attentionRowId(type: string) {
+  return `dashboard-attention-${type}`;
+}
+
+export function singleAttentionDestination(group: ActionGroup, range: { from: string; to: string }) {
+  if (group.count !== 1) return null;
+  const callId = group.items[0].call_id;
+  return callId ? `/calls/${callId}` : GROUPS[group.type]?.link?.(range) ?? null;
+}
+
 function GroupRow({ group, expanded, onToggle, range }: { group: ActionGroup; expanded: boolean; onToggle: () => void; range: { from: string; to: string } }) {
   const meta = GROUPS[group.type] ?? FALLBACK;
   const urgent = group.severity === "high";
   const first = group.items[0];
-  const single = group.count === 1 && first.call_id;
+  const destination = singleAttentionDestination(group, range);
+  const id = attentionRowId(group.type);
   const head = <>
     <i className="exec-attn__sev" style={{ background: urgent ? "var(--color-rust)" : "var(--color-accent)" }} aria-hidden="true" />
     <span className="exec-attn__icon" style={{ color: urgent ? "var(--color-rust)" : "var(--ink-soft)" }} aria-hidden="true"><Icon icon={meta.icon} className="h-[18px] w-[18px]" /></span>
@@ -61,10 +77,9 @@ function GroupRow({ group, expanded, onToggle, range }: { group: ActionGroup; ex
     <span className="exec-attn__count">{fmt.int(group.count)}</span>
     <Icon icon={chevronLeftIcon} className={`h-4 w-4 shrink-0 text-slate-400 transition ${expanded ? "-rotate-90" : ""}`} aria-hidden="true" />
   </>;
-  if (single) return <li><Link className="exec-attn__row" to={`/calls/${first.call_id}`}>{head}</Link></li>;
-  if (group.count === 1 && meta.link) return <li><Link className="exec-attn__row" to={meta.link(range)}>{head}</Link></li>;
+  if (destination) return <li><Link id={id} className="exec-attn__row" to={destination}>{head}</Link></li>;
   return <li>
-    <button type="button" className="exec-attn__row" aria-expanded={expanded} onClick={onToggle}>{head}</button>
+    <button id={id} type="button" className="exec-attn__row" aria-expanded={expanded} onClick={onToggle}>{head}</button>
     {expanded ? <ul className="exec-attn__items">
       {group.items.slice(0, 6).map((item, index) => <li key={`${item.call_id ?? group.type}-${index}`}>{item.call_id ? <Link to={`/calls/${item.call_id}`}>{meta.describe(item)}</Link> : <span>{meta.describe(item)}</span>}</li>)}
       {meta.link ? <li><Link className="font-bold text-brand-700" to={meta.link(range)}>مشاهدهٔ همه ({fmt.int(group.count)})</Link></li> : group.count > 6 ? <li className="text-slate-500">و {fmt.int(group.count - 6)} مورد دیگر</li> : null}
@@ -76,6 +91,15 @@ function GroupRow({ group, expanded, onToggle, range }: { group: ActionGroup; ex
 export function AttentionPanel({ actions, expanded, onExpand, range }: { actions: KpiDashboard["actions"]; expanded: string; onExpand: (type: string) => void; range: { from: string; to: string } }) {
   const groups = groupActions(actions);
   const urgent = groups.filter((group) => group.severity === "high").reduce((sum, group) => sum + group.count, 0);
+  const { hash, key } = useLocation();
+  const targetId = groups.some((group) => group.type === expanded) ? attentionRowId(expanded) : null;
+  useEffect(() => {
+    if (!targetId || hash !== `#${targetId}`) return;
+    const target = document.getElementById(targetId);
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "nearest" });
+  }, [hash, key, targetId]);
+
   return <DashboardCard title="نیازمند توجه شما" hint={groups.length ? `${fmt.int(actions.length)} مورد${urgent ? ` · ${fmt.int(urgent)} فوری` : ""} · مرتب‌شده بر اساس فوریت` : "مواردی که پیگیری یا تصمیم شما را لازم دارند"}>
     {groups.length ? <ul className="exec-attn">{groups.map((group) => <GroupRow key={group.type} group={group} range={range} expanded={expanded === group.type} onToggle={() => onExpand(expanded === group.type ? "" : group.type)} />)}</ul>
       : <PanelEmpty art={ALL_CLEAR_ART} title="موردی برای رسیدگی فوری باقی نمانده است." description="پیگیری عقب‌افتاده، فرصت بدون پیگیری یا افت کیفیتی در این بازه ثبت نشده است." />}

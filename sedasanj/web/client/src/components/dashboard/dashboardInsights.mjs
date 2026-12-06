@@ -1,5 +1,4 @@
-// Pure helpers behind the executive dashboard: period-over-period signals, the plain-language
-// summary sentence and attention grouping. Kept framework-free so node tests can import it.
+// Period-over-period signals and attention grouping for the executive dashboard.
 
 const numberFormat = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 1 });
 const integerFormat = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 0 });
@@ -78,45 +77,27 @@ export function groupActions(actions) {
   return [...groups.values()].sort((a, b) => Number(b.severity === "high") - Number(a.severity === "high") || priority(a.type) - priority(b.type) || b.count - a.count);
 }
 
-const ATTENTION_TEXT = {
-  hot_opportunity: (n) => `${n} فرصت داغ هنوز پیگیری ندارد`,
-  overdue_follow_up: (n) => `${n} پیگیری از موعد گذشته`,
-  operator_quality_drop: (n) => `کیفیت مکالمهٔ ${n} اپراتور افت کرده`,
-  angry_customer: (n) => `${n} مشتری عصبانی بدون پیگیری مانده`,
-};
-
-/**
- * One-line verdict for the period plus a short attention line.
- * tone: good | bad | mixed | steady | unknown (no comparable previous period) | empty (no calls at all).
- */
-export function summarize(cards, actions, options = {}) {
-  const signals = buildSignals(cards, options);
-  const significant = signals.filter((item) => item.significant);
-  const good = significant.filter((item) => item.change > 0).sort((a, b) => b.weight - a.weight || Math.abs(b.change) - Math.abs(a.change));
-  const bad = significant.filter((item) => item.change < 0).sort((a, b) => b.weight - a.weight || Math.abs(b.change) - Math.abs(a.change));
-  const score = good.reduce((sum, item) => sum + item.weight, 0) - bad.reduce((sum, item) => sum + item.weight, 0);
-  let tone;
-  let headline;
+/** Pick the strongest improvement and decline for the selected period. */
+export function summarize(cards, options = {}) {
   if (!cards.total_calls) {
-    tone = "empty";
-    headline = "در این بازه هنوز تماسی ثبت نشده است.";
-  } else if (!signals.length) {
-    tone = "unknown";
-    headline = `${integerFormat.format(cards.total_calls)} تماس در این بازه ثبت شد؛ دورهٔ قبل دادهٔ کافی برای مقایسه ندارد.`;
-  } else if (!significant.length) {
-    tone = "steady";
-    headline = "دورهٔ باثباتی بود؛ شاخص‌های اصلی تقریباً مثل دورهٔ قبل مانده‌اند.";
-  } else {
-    tone = good.length && bad.length ? (score > 0 ? "good" : score < 0 ? "bad" : "mixed") : good.length ? "good" : "bad";
-    const lead = tone === "good" ? "دورهٔ خوبی بود" : tone === "bad" ? "دورهٔ پرچالشی بود" : "دورهٔ دوگانه‌ای بود";
-    const best = tone === "bad" ? bad[0] : good[0] ?? bad[0];
-    const counter = tone === "bad" ? good[0] : bad[0];
-    headline = `${lead}؛ ${phrase(best)}${counter ? `، اما ${phrase(counter)}` : ""}.`;
+    return { empty: true, message: "در این بازه هنوز تماسی ثبت نشده است.", highlights: [] };
   }
-  const attention = groupActions(actions)
-    .filter((group) => ATTENTION_TEXT[group.type])
-    .slice(0, 2)
-    .map((group) => ATTENTION_TEXT[group.type](integerFormat.format(group.count)));
-  const detail = attention.length ? `${attention.join(" و ")}.` : null;
-  return { tone, headline, detail, signals };
+  const signals = buildSignals(cards, options);
+  if (!signals.length) {
+    return {
+      empty: false,
+      message: `${integerFormat.format(cards.total_calls)} تماس ثبت شد. دادهٔ کافی برای مقایسه با دورهٔ قبل وجود ندارد.`,
+      highlights: [],
+    };
+  }
+  const significant = signals.filter((item) => item.significant)
+    .sort((a, b) => b.weight - a.weight || Math.abs(b.change) - Math.abs(a.change));
+  const highlights = [significant.find((item) => item.change > 0), significant.find((item) => item.change < 0)]
+    .filter(Boolean)
+    .map((signal) => ({ key: signal.key, direction: signal.change > 0 ? "up" : "down", text: phrase(signal) }));
+  return {
+    empty: false,
+    message: highlights.length ? null : "شاخص‌های قابل‌مقایسه تغییر چشمگیری نسبت به دورهٔ قبل نداشتند.",
+    highlights,
+  };
 }

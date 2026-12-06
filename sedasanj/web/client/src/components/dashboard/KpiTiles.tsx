@@ -27,12 +27,12 @@ export type Polarity = "higher_better" | "lower_better" | "neutral";
 
 /** Change badge. unit "percent" = relative change, "points" = percentage points, "score" = score points. */
 export function DeltaBadge({ change, unit, polarity = "higher_better" }: { change: number | null; unit: "percent" | "points" | "score"; polarity?: Polarity }) {
-  if (change == null) return <span className="exec-delta is-flat" title="دورهٔ قبل دادهٔ کافی ندارد">بدون مقایسه</span>;
+  if (change == null) return <span className="exec-delta is-flat" title="تغییر نسبت به دورهٔ قبل قابل محاسبه نیست">بدون مقایسه</span>;
   const flat = Math.abs(change) < (unit === "percent" ? 1 : 0.5);
   const good = polarity === "neutral" ? null : (change > 0) === (polarity === "higher_better");
   const tone = flat || good == null ? "is-flat" : good ? "is-good" : "is-bad";
   const suffix = unit === "percent" ? "٪" : unit === "points" ? " واحد" : " امتیاز";
-  return <span className={`exec-delta ${tone}`} title="نسبت به دورهٔ قبل"><span aria-hidden="true">{flat ? "•" : change > 0 ? "▲" : "▼"}</span>{fmt.decimal(Math.abs(change))}{suffix}</span>;
+  return <span className={`exec-delta ${tone}`} title="نسبت به دورهٔ قبل"><span aria-hidden="true">{flat ? "•" : change > 0 ? "▲" : "▼"}</span><span className="sr-only">{change === 0 ? "بدون تغییر: " : change > 0 ? "افزایش: " : "کاهش: "}</span>{fmt.decimal(Math.abs(change))}{suffix}</span>;
 }
 
 export interface KpiTileProps {
