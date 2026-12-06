@@ -1,3 +1,7 @@
+## 2026-12-06 — AMINAZADI
+
+- Softened shared border colors in light and dark themes.
+
 ## 2026-12-02 — AMINAZADI
 
 - Removed the dot pattern from section headings: `SsSectionTitle` now draws only its separator rule, so the band above a card's body (e.g. «نام‌گذاری صداهای ناشناس», the minutes band, help/document bands) no longer has a dotted texture behind the title. The pattern stays where it belongs to the surface: the app bar and the onboarding/splash backgrounds (`lib/app/widgets/ss_widgets.dart`). Test: `test/meeting_upload_card_test.dart` now also asserts no `SsDots` inside a section header; full `flutter test` run. NOT checked on a phone.

@@ -82,9 +82,9 @@ class SsColors extends ThemeExtension<SsColors> {
     success: Color(0xFF5F805B),
     warning: Color(0xFF9C9678),
     // rgb(161 107 120 / 0.5)
-    line: Color(0x80A16B78),
+    line: Color(0x40A16B78),
     // rgb(113 102 113 / 0.5)
-    lineStrong: Color(0x80716671),
+    lineStrong: Color(0x52716671),
   );
 
   static const dark = SsColors(
@@ -101,9 +101,9 @@ class SsColors extends ThemeExtension<SsColors> {
     success: Color(0xFF7FBF78),
     warning: Color(0xFFD8C98B),
     // rgb(214 162 175 / 0.5)
-    line: Color(0x80D6A2AF),
+    line: Color(0x40D6A2AF),
     // rgb(191 176 192 / 0.5)
-    lineStrong: Color(0x80BFB0C0),
+    lineStrong: Color(0x52BFB0C0),
   );
 
   static SsColors of(BuildContext context) =>

@@ -79,8 +79,8 @@
   --color-tan: #a78a6c;
   --color-tan-rgb: 167 138 108;
   --color-chart-grid: #dfd3df;
-  --line: rgb(var(--color-accent-rgb) / 0.5);
-  --line-strong: rgb(var(--color-neutral-rgb) / 0.5);
+  --line: rgb(var(--color-accent-rgb) / 0.25);
+  --line-strong: rgb(var(--color-neutral-rgb) / 0.32);
   /* Multiplier for the dotted-texture backgrounds. Light mode keeps the
      designed alphas; dark mode scales them down so the dots stay a quiet
      texture instead of glowing on the near-black canvas. */

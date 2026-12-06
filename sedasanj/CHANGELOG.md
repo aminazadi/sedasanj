@@ -1,5 +1,7 @@
 ## 2026-12-06 — AMINAZADI
 
+- Softened shared border colors in light and dark themes across the web panels and public pages.
+
 - Matched call illustrations, the assistant mascot, file icons, and public artwork to the plum palette in light and dark mode while preserving status colors and animations.
 
 - Fixed a stylesheet compilation failure in both web panels when a running development server still has the previous Tailwind palette loaded.
