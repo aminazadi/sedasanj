@@ -1,9 +1,9 @@
+import { ErrorToast, useToast } from "../components/Toast";
 import { useTablePageSize } from "../lib/useTablePagination";
-import { useState } from "react";
 import { Link } from "react-router-dom";
 import { fmt, request } from "../api";
 import { useReasonDialog } from "../components/ReasonDialog";
-import { Empty, ErrorBox, Pagination } from "../components/Widgets";
+import { Empty, Pagination } from "../components/Widgets";
 import { toOffset, useUrlParams } from "../lib/useUrlParams";
 import type { Page, SubscriptionAdmin } from "../types";
 import { FilterSelect, useFilterBar } from "@cbi/web-shared/components/FilterBar";
@@ -32,7 +32,7 @@ export default function Subscriptions() {
   const setOffset = (value: number) => setFilters({ offset: String(value) });
   const setStatus = (value: string) => setFilters({ status: value, offset: "0" });
   const setQuery = (value: string) => setFilters({ q: value, offset: "0" });
-  const [error, setError] = useState<string | null>(null);
+  const notify = useToast();
   const [ask, dialog] = useReasonDialog();
   const subscriptions = useResource<Page<SubscriptionAdmin>>((signal) => {
     const params = new URLSearchParams({limit: String(limit), cursor: String(offset)});
@@ -52,8 +52,9 @@ export default function Subscriptions() {
     if (!result) return;
     try {
       await request(`/v1/admin/commerce/subscriptions/${item.id}/actions`, {method: "POST", body: {action: type, reason: result.reason, days: result.days ?? undefined}});
+      notify("تغییر وضعیت اشتراک ثبت شد.");
       subscriptions.reload();
-    } catch (reasonValue) { setError((reasonValue as Error).message); }
+    } catch (reasonValue) { notify((reasonValue as Error).message, "error"); }
   }
 
   const filterBar = useFilterBar({ hasActive: Boolean(query || status || planCode), onClear: () => setFilters({ q: "", status: "", plan: "", offset: "0" }), fields: [ { id: "query", label: "جست‌وجوی سازمان یا پلن", active: Boolean(query), onRemove: () => setQuery(""), className: "sm:w-64", control: <input className="input" value={query} onChange={(event) => setQuery(event.target.value)} /> }, { id: "plan", label: "کد پلن", active: Boolean(planCode), onRemove: () => setFilters({ plan: "", offset: "0" }), className: "sm:w-40", control: <input className="input" dir="ltr" value={planCode} onChange={(event) => setFilters({ plan: event.target.value.trim(), offset: "0" })} /> }, { id: "status", label: "وضعیت", active: Boolean(status), onRemove: () => setStatus(""), control: <FilterSelect value={status} onChange={setStatus} options={Object.entries(STATUS_LABELS).map(([value, label]) => ({ value, label }))} /> }, ] });
@@ -61,7 +62,7 @@ export default function Subscriptions() {
   return <div className="space-y-4">
     {dialog}
     <div className="flex flex-wrap items-end justify-between gap-3"><div><h1 className="text-2xl font-bold">مرکز اشتراک‌ها</h1><p className="mt-1 text-sm text-slate-500">وضعیت، سررسید، ظرفیت و عملیات کنترل‌شده اشتراک سازمان‌ها</p></div>{filterBar.toolbar}</div>
-    <ErrorBox message={subscriptions.error ?? error}/>
+    <ErrorToast message={subscriptions.error} />
     {filterBar.fields}
     <div className="card overflow-x-auto">{subscriptions.loading ? <SkeletonTable columns={COLUMNS} rows={page?.items.length ? Math.min(page.items.length, limit) : 8} /> : !page || page.items.length === 0 ? <Empty/> : <table className="table"><thead><tr><th>سازمان</th><th>پلن</th><th>وضعیت</th><th>دوره</th><th>ظرفیت</th><th>سررسید</th><th>عملیات</th></tr></thead><tbody>{page.items.map((item) => <tr key={item.id}><td><Link className="text-brand-600" to={`/tenants/${item.tenant_id}`}>{item.tenant_name}</Link></td><td>{item.plan_name} / {fmt.int(item.plan_version)}</td><td>{STATUS_LABELS[item.status] ?? item.status}{item.cancel_at_period_end ? <small className="block text-amber-600">لغو در پایان دوره</small> : null}{item.next_plan_version_id ? <small className="block text-slate-500">تنزل زمان‌بندی‌شده</small> : null}</td><td>{item.billing_period === 'annual' ? 'سالانه' : item.billing_period === 'legacy_monthly' ? 'ماهانه (اشتراک قدیمی)' : item.billing_period === 'trial' ? 'آزمایشی' : item.billing_period}</td><td>{fmt.int(item.base_operators + item.extra_operators)}</td><td>{fmt.date(item.period_end)}</td><td><select className="input min-w-44 text-xs" defaultValue="" onChange={(event) => { const value=event.target.value; event.target.value=""; if(value) void action(item,value); }}><option value="">انتخاب عملیات</option><option value="cancel_at_period_end">لغو پایان دوره</option><option value="resume">ادامه اشتراک</option><option value="extend">تمدید دستی</option>{item.status === 'trialing' ? <option value="extend_trial">تمدید آزمایشی</option> : null}<option value="stop_now">توقف فوری</option></select></td></tr>)}</tbody></table>}</div>
     {page?<Pagination offset={offset} limit={limit} total={page.total} onChange={setOffset}/>:null}

@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { useToast } from "./Toast";
+import { ErrorBox } from "./Widgets";
 import { ApiError, fmt, request } from "../api";
 
 const endpoint = "/v1/admin/auth/totp";
@@ -9,50 +11,52 @@ export default function TwoFactorSettings() {
   const [uri, setUri] = useState("");
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const notify = useToast();
   const [busy, setBusy] = useState(false);
 
   async function loadStatus() {
-    setError("");
+    setLoadError(null);
     try {
       const value = await request<{ enabled: boolean }>(endpoint);
       setEnabled(value.enabled);
     } catch {
-      setError("وضعیت ورود دومرحله‌ای دریافت نشد. دوباره تلاش کنید.");
+      setLoadError("وضعیت ورود دومرحله‌ای دریافت نشد. دوباره تلاش کنید.");
     }
   }
 
   useEffect(() => { void loadStatus(); }, []);
 
   async function start() {
-    setBusy(true); setError("");
+    setBusy(true);
     try {
       const result = await request<{ secret: string; uri: string }>(endpoint + "/setup", { method: "POST" });
       setSecret(result.secret); setUri(result.uri);
-    } catch (err) { setError((err as Error).message); }
+    } catch (err) { notify((err as Error).message, "error"); }
     finally { setBusy(false); }
   }
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (busy || !/^[0-9]{6}$/.test(code)) return;
-    setBusy(true); setError("");
+    setBusy(true);
     try {
       const result = await request<{ enabled: boolean }>(endpoint + (enabled ? "/disable" : "/enable"), {
         method: "POST", retry: false, body: enabled ? { password, code } : { code },
       });
+      notify(result.enabled ? "ورود دومرحله‌ای فعال شد." : "ورود دومرحله‌ای غیرفعال شد.");
       setEnabled(result.enabled); setSecret(""); setUri(""); setCode(""); setPassword("");
     } catch (err) {
-      setError(err instanceof ApiError && err.status === 401
+      notify(err instanceof ApiError && err.status === 401
         ? enabled ? "گذرواژه و کد فعلی برنامه را بررسی کنید." : "کد نادرست یا منقضی است. کد جدید برنامه را وارد کنید."
-        : "وضعیت ورود دومرحله‌ای تغییر نکرد. دوباره تلاش کنید.");
+        : "وضعیت ورود دومرحله‌ای تغییر نکرد. دوباره تلاش کنید.", "error");
     } finally { setBusy(false); }
   }
 
   return <section className="card space-y-4 p-5">
     <h2 className="font-bold">ورود دومرحله‌ای با گوگل آتنتیکیتور</h2>
-    {error && <p role="alert" className="text-red-600">{error}</p>}
-    {enabled === null ? error
+    <ErrorBox message={loadError} />
+    {enabled === null ? loadError
       ? <button type="button" className="btn-ghost" onClick={() => void loadStatus()}>تلاش دوباره</button>
       : <p role="status">در حال بارگذاری…</p> : enabled ? <>
       <p>فعال است.</p>
@@ -72,7 +76,7 @@ export default function TwoFactorSettings() {
         <input id="totp-code" className="input" dir="ltr" inputMode="numeric" pattern="[0-9]{6}" autoComplete="one-time-code" value={code} onChange={(e) => setCode(fmt.latinDigits(e.target.value).replace(/\D/g, "").slice(0, 6))} required />
         <button className="btn" disabled={busy || code.length !== 6}>{busy ? "در حال تأیید…" : "تأیید و فعال‌سازی"}</button>
         <button type="button" className="btn-ghost ms-2" disabled={busy}
-          onClick={() => { setSecret(""); setUri(""); setCode(""); setError(""); }}>انصراف</button>
+          onClick={() => { setSecret(""); setUri(""); setCode(""); }}>انصراف</button>
       </form>
     </> : <button className="btn" disabled={busy} onClick={start}>فعال‌سازی ورود دومرحله‌ای</button>}
   </section>;

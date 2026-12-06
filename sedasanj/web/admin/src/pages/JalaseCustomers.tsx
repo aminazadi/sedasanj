@@ -1,3 +1,4 @@
+import { useToast } from "../components/Toast";
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, request } from "../api";
 import { ErrorBox, Loading } from "../components/Widgets";
@@ -86,7 +87,7 @@ export default function JalaseCustomers() {
   const [query, setQuery] = useState("");
   const [applied, setApplied] = useState("");
   const [data, setData] = useState<Listing | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const notify = useToast();
   const [selected, setSelected] = useState<Customer | null>(null);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [detailError, setDetailError] = useState<string | null>(null);
@@ -96,9 +97,8 @@ export default function JalaseCustomers() {
       const params = new URLSearchParams({ limit: "50", offset: "0" });
       if (applied.trim()) params.set("q", applied.trim());
       setData(await request<Listing>(`${BASE}?${params}`));
-      setError(null);
     } catch (reason) {
-      setError(message(reason));
+      notify(message(reason), "error");
     }
   }, [applied]);
 
@@ -125,7 +125,6 @@ export default function JalaseCustomers() {
       <button className="btn">جست‌وجو</button>
       {applied ? <button type="button" className="btn-ghost" onClick={() => { setQuery(""); setApplied(""); }}>پاک‌کردن</button> : null}
     </form>
-    <ErrorBox message={error} />
     {!data ? <Loading /> : <>
       <p className="text-sm text-slate-500">{number.format(data.total)} حساب</p>
       <div className="card overflow-x-auto">

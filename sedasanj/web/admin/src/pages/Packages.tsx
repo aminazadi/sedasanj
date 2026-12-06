@@ -1,9 +1,10 @@
+import { useToast } from "../components/Toast";
 import { FormDialog } from "../components/FormDialog";
 import { useTablePageSize } from "../lib/useTablePagination";
 import { useEffect, useState } from "react";
 import { fmt, request } from "../api";
 import { useReasonDialog } from "../components/ReasonDialog";
-import { Empty, ErrorBox, Loading, Pagination } from "../components/Widgets";
+import { ErrorBox, Empty, Loading, Pagination } from "../components/Widgets";
 import { toOffset, useUrlParams } from "../lib/useUrlParams";
 import type { Package, Page } from "../types";
 
@@ -19,13 +20,15 @@ export default function Packages() {
   const [page, setPage] = useState<Page<Package> | null>(null);
   const [form, setForm] = useState(EMPTY);
   const [createOpen, setCreateOpen] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const notify = useToast();
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   async function reload() {
     try {
+      setLoadError(null);
       setPage(await request<Page<Package>>(`/v1/admin/packages?offset=${offset}&limit=${limit}`));
     } catch (err) {
-      setError((err as Error).message);
+      setLoadError((err as Error).message);
     }
   }
 
@@ -36,13 +39,13 @@ export default function Packages() {
 
   async function create(event: React.FormEvent) {
     event.preventDefault();
-    setError(null);
     try {
       await request<Package>("/v1/admin/packages", { method: "POST", body: form });
+      notify("بستهٔ اعتبار ایجاد شد.");
       setForm(EMPTY); setCreateOpen(false);
       await reload();
     } catch (err) {
-      setError((err as Error).message);
+      notify((err as Error).message, "error");
     }
   }
 
@@ -50,35 +53,34 @@ export default function Packages() {
     if (!editing) return;
     const result = await ask(`ویرایش بستهٔ «${pkg.name}»؛ این تغییر روی خریدهای بعدی اثر می‌گذارد.`);
     if (!result) return;
-    setError(null);
     try {
       await request(`/v1/admin/packages/${pkg.id}`, { method: "PATCH", body: { name: editing.name.trim(), minutes: editing.minutes, price_toman: editing.price_toman, reason: result.reason } });
+      notify("بستهٔ اعتبار به‌روزرسانی شد.");
       setEditing(null);
       await reload();
     } catch (err) {
-      setError((err as Error).message);
+      notify((err as Error).message, "error");
     }
   }
 
   async function toggle(pkg: Package) {
     const result = await ask(pkg.active ? `بستهٔ «${pkg.name}» غیرفعال می‌شود.` : `بستهٔ «${pkg.name}» دوباره فعال می‌شود.`);
     if (!result) return;
-    setError(null);
     try {
       if (pkg.active) await request(`/v1/admin/packages/${pkg.id}`, { method: "DELETE" });
       else await request(`/v1/admin/packages/${pkg.id}`, { method: "PATCH", body: { active: true, reason: result.reason } });
+      notify(pkg.active ? "بستهٔ اعتبار غیرفعال شد." : "بستهٔ اعتبار فعال شد.");
       await reload();
     } catch (err) {
-      setError((err as Error).message);
+      notify((err as Error).message, "error");
     }
   }
 
   return (
     <div className="space-y-4">
       {dialog}
-      <ErrorBox message={error} />
-      <button type="button" className="btn rounded-none" onClick={() => { setError(null); setCreateOpen(true); }}>بسته اعتبار جدید</button>
-      <FormDialog open={createOpen} title="بسته اعتبار جدید" error={error} onClose={() => { setCreateOpen(false); }}>
+      <button type="button" className="btn rounded-none" onClick={() => setCreateOpen(true)}>بسته اعتبار جدید</button>
+      <FormDialog open={createOpen} title="بسته اعتبار جدید" onClose={() => { setCreateOpen(false); }}>
 <form className="card grid gap-3 md:grid-cols-4" onSubmit={create}>
         <div className="md:col-span-2">
           <label className="label">نام بسته</label>
@@ -120,7 +122,7 @@ export default function Packages() {
       </FormDialog>
 
       <div className="card">
-        {!packages ? (
+        {loadError ? <ErrorBox message={loadError} /> : !packages ? (
           <Loading />
         ) : packages.length === 0 ? (
           <Empty />

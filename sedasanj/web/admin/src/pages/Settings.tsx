@@ -1,4 +1,5 @@
 import SiteScriptsSettings from "../components/SiteScriptsSettings";
+import { ErrorToast, useToast } from "../components/Toast";
 import TwoFactorSettings from "../components/TwoFactorSettings";
 import QuickDemoSettings from "../components/QuickDemoSettings";
 import SiteContactSettings from "../components/SiteContactSettings";
@@ -320,6 +321,7 @@ function parseChain(raw: string | undefined): ChainStep[] {
 }
 
 export default function Settings() {
+  const notify = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = resolveSettingsSection(searchParams);
   const activeGroup = SETTINGS_GROUPS.find((group) => group.sections.some(([id]) => id === activeTab))!;
@@ -349,10 +351,6 @@ export default function Settings() {
   const [testingBifrost, setTestingBifrost] = useState(false);
   const [testingNineRouter, setTestingNineRouter] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [errors, setErrors] = useState<Partial<Record<SettingsSection, string | null>>>({});
-  const [notices, setNotices] = useState<Partial<Record<SettingsSection, string | null>>>({});
-  const setError = (message: string | null) => setErrors((current) => ({ ...current, [activeTab]: message }));
-  const setNotice = (message: string | null) => setNotices((current) => ({ ...current, [activeTab]: message }));
   const [loadingModels, setLoadingModels] = useState(false);
   const [loadingNineRouterModels, setLoadingNineRouterModels] = useState(false);
   const [loadingBifrostModels, setLoadingBifrostModels] = useState(false);
@@ -368,17 +366,17 @@ export default function Settings() {
     try {
       setKnowledge(await request<AssistantKnowledgeStatus>("/v1/admin/assistant/knowledge-status"));
     } catch (err) {
-      setError((err as Error).message);
+      notify((err as Error).message, "error");
     }
   }
 
   async function checkRoutes() {
     setCheckingRoutes(true);
-    setError(null);
     try {
       setRouteCheck(await request<RouteCheckResult>("/v1/admin/route-check", { method: "POST" }));
+      notify("بررسی مسیرها انجام شد. نتیجه را در جدول ببینید.", "info");
     } catch (err) {
-      setError((err as Error).message);
+      notify((err as Error).message, "error");
     } finally {
       setCheckingRoutes(false);
     }
@@ -417,7 +415,7 @@ export default function Settings() {
       ));
       const received = results.flatMap((result) => result.status === "fulfilled" ? result.value : []);
       if (!useDraft) setNineRouterModels(received);
-      else setNotice(`${fmt.int(received.length)} مدل با تنظیمات فعلی فرم دریافت شد. انتخاب‌گرهای مدل از اتصال ذخیره‌شده استفاده می‌کنند.`);
+      else notify(`${fmt.int(received.length)} مدل با تنظیمات فعلی فرم دریافت شد. انتخاب‌گرهای مدل از اتصال ذخیره‌شده استفاده می‌کنند.`);
       const failures = results.flatMap((result, index) => result.status === "rejected"
         ? [`${kinds[index]}: ${(result.reason as Error).message}`] : []);
       if (failures.length) setNineRouterCatalogueError(failures.join("؛ "));
@@ -428,12 +426,11 @@ export default function Settings() {
 
   async function testNineRouter() {
     setTestingNineRouter(true);
-    setError(null);
     try {
       await request("/v1/admin/ninerouter/test", { method: "POST", body: connectionDraft() });
-      setNotice("اتصال مستقیم 9Router با موفقیت بررسی شد.");
+      notify("اتصال مستقیم 9Router با موفقیت بررسی شد.");
     } catch (err) {
-      setError((err as Error).message);
+      notify((err as Error).message, "error");
     } finally {
       setTestingNineRouter(false);
     }
@@ -459,7 +456,7 @@ export default function Settings() {
       ));
       const received = results.flatMap((result) => result.status === "fulfilled" ? result.value : []);
       if (!useDraft) setBifrostModels(received);
-      else setNotice(`${fmt.int(received.length)} مدل با تنظیمات فعلی فرم دریافت شد. انتخاب‌گرهای مدل از اتصال ذخیره‌شده استفاده می‌کنند.`);
+      else notify(`${fmt.int(received.length)} مدل با تنظیمات فعلی فرم دریافت شد. انتخاب‌گرهای مدل از اتصال ذخیره‌شده استفاده می‌کنند.`);
       const failures = results.flatMap((result, index) => result.status === "rejected"
         ? [`bifrost ${kinds[index]}: ${(result.reason as Error).message}`] : []);
       if (failures.length) setBifrostCatalogueError(failures.join("؛ "));
@@ -470,12 +467,11 @@ export default function Settings() {
 
   async function testBifrost() {
     setTestingBifrost(true);
-    setError(null);
     try {
       await request("/v1/admin/bifrost/test", { method: "POST", body: bifrostDraft() });
-      setNotice("اتصال Bifrost با موفقیت بررسی شد.");
+      notify("اتصال Bifrost با موفقیت بررسی شد.");
     } catch (err) {
-      setError((err as Error).message);
+      notify((err as Error).message, "error");
     } finally {
       setTestingBifrost(false);
     }
@@ -548,8 +544,6 @@ export default function Settings() {
   async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!settings) return;
-    setError(null);
-    setNotice(null);
     if (saving) return;
     // Hidden tab fields must not block the active tab's submission.
     const invalidField = Array.from(event.currentTarget.elements).find((element) =>
@@ -557,7 +551,7 @@ export default function Settings() {
       && element.getClientRects().length > 0 && !element.checkValidity(),
     ) as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | undefined;
     if (invalidField) {
-      setError(invalidField.validationMessage || "مقدار واردشده معتبر نیست. مقدار فیلد را بررسی کنید و دوباره ذخیره کنید.");
+      notify(invalidField.validationMessage || "مقدار واردشده معتبر نیست. مقدار فیلد را بررسی کنید و دوباره ذخیره کنید.", "error");
       invalidField.focus();
       return;
     }
@@ -568,7 +562,7 @@ export default function Settings() {
       if (activeTab === "ninerouter" && nineRouterKeyDraft.trim()) body.ninerouter_api_key = normalizeApiKey(nineRouterKeyDraft);
       if (activeTab === "bifrost" && bifrostKeyDraft.trim()) body.bifrost_api_key = normalizeApiKey(bifrostKeyDraft);
       if (Object.hasOwn(body, "extract_prompt") && settings.prompt_version !== "extract-fa-v3") {
-        setError("برای ذخیره پرامپت ویرایش‌شده، نسخه extract-fa-v3 را انتخاب کنید یا متن را به مقدار ذخیره‌شده برگردانید.");
+        notify("برای ذخیره پرامپت ویرایش‌شده، نسخه extract-fa-v3 را انتخاب کنید یا متن را به مقدار ذخیره‌شده برگردانید.", "error");
         return;
       }
       const chainKey = activeTab === "asr" ? "asr_chain" : activeTab === "analysis" ? "analysis_chain" : null;
@@ -576,19 +570,19 @@ export default function Settings() {
         const steps = parseChain(settings[chainKey]);
         const unique = new Set(steps.map(({ provider, model }) => JSON.stringify([provider, model.trim()])));
         if (unique.size < steps.length) {
-          setError("مسیر تکراری در زنجیره وجود دارد. مدل یا سرویس مسیر را تغییر دهید.");
+          notify("مسیر تکراری در زنجیره وجود دارد. مدل یا سرویس مسیر را تغییر دهید.", "error");
           return;
         }
       }
       if (Object.hasOwn(body, "call_asr_telephony_threshold")) {
         const threshold = settings.call_asr_telephony_threshold;
         if (threshold !== null && !(threshold > 0 && threshold < 1)) {
-          setError("برای آستانه تلفنی عددی بزرگ‌تر از صفر و کوچک‌تر از یک وارد کنید یا فیلد را برای استفاده از پیش‌فرض خالی بگذارید.");
+          notify("برای آستانه تلفنی عددی بزرگ‌تر از صفر و کوچک‌تر از یک وارد کنید یا فیلد را برای استفاده از پیش‌فرض خالی بگذارید.", "error");
           return;
         }
       }
       if (!Object.keys(body).length) {
-        setNotice("تغییری برای ذخیره وجود ندارد.");
+        notify("تغییری برای ذخیره وجود ندارد.", "info");
         return;
       }
       const saved = await request<PlatformSettings>("/v1/admin/settings", {
@@ -608,9 +602,9 @@ export default function Settings() {
         if (saved.bifrost_api_key_configured) void loadBifrostModels(false);
       }
       setRouteCheck(null);
-      setNotice("ذخیره شد.");
+      notify("ذخیره شد.");
     } catch (err) {
-      setError((err as Error).message);
+      notify((err as Error).message, "error");
     } finally {
       setSaving(false);
     }
@@ -618,8 +612,6 @@ export default function Settings() {
 
   async function testCorrection() {
     setTestingCorrection(true);
-    setError(null);
-    setNotice(null);
     try {
       const result = await request<{ status: string; stages: Array<{ stage: string; status: string }> }>("/v1/admin/settings/test-correction", { method: "POST" });
       const stageLabels: Record<string, string> = { submit: "ارسال درخواست", provider: "پاسخ مدل", validation: "اعتبارسنجی پاسخ" };
@@ -631,9 +623,11 @@ export default function Settings() {
       const summary = result.status === "running"
         ? "آزمون هنوز در سرویس در حال اجراست. وضعیت کار را در سرویس بررسی کنید."
         : `نتیجه آزمون: ${statusLabels[result.status] ?? result.status}`;
-      setNotice([summary, ...stages].join(" · "));
+      const tone = result.status === "succeeded" ? "success"
+        : result.status === "failed" ? "error" : "warning";
+      notify([summary, ...stages].join(" · "), tone);
     } catch (err) {
-      setError((err as Error).message);
+      notify((err as Error).message, "error");
     } finally {
       setTestingCorrection(false);
     }
@@ -641,13 +635,12 @@ export default function Settings() {
 
   async function retryKnowledge() {
     setRetryingKnowledge(true);
-    setError(null);
     try {
       const result = await request<{ processed: number }>("/v1/admin/assistant/knowledge-retry", { method: "POST", body: { failed_only: true } });
-      setNotice(`${fmt.int(result.processed)} رکورد دوباره پردازش شد.`);
+      notify(`${fmt.int(result.processed)} رکورد دوباره پردازش شد.`);
       await loadKnowledge();
     } catch (err) {
-      setError((err as Error).message);
+      notify((err as Error).message, "error");
     } finally {
       setRetryingKnowledge(false);
     }
@@ -660,14 +653,6 @@ export default function Settings() {
   const sectionIsDirty = (id: SettingsSection) =>
     Boolean(secretDrafts[id]?.trim()) || Object.keys(settingsPatch(id, settings, savedSettings)).length > 0;
   const dirty = sectionIsDirty(activeTab);
-  const showFeedback = Boolean(errors[activeTab] || notices[activeTab]);
-  const feedback = (
-    <>
-      <ErrorBox message={errors[activeTab] ?? null} />
-      {notices[activeTab] && <p role="status" className="text-sm text-emerald-700">{notices[activeTab]}</p>}
-    </>
-  );
-
   return (
     <div className="w-full min-w-0 space-y-5">
       <header>
@@ -733,7 +718,6 @@ export default function Settings() {
     {activeTab === "site-scripts" ? <SiteScriptsSettings /> : null}
     <form aria-label={sectionLabel} className={hasSettingsForm(activeTab) ? "card space-y-5" : "hidden"}
       noValidate onSubmit={save}>
-      {activeTab === "routes" && showFeedback && feedback}
 
       <div className={activeTab === "connection" ? "" : "hidden"}>
         <h2 className="mb-3 font-bold">اتصال AISERVICE</h2>
@@ -796,7 +780,7 @@ export default function Settings() {
           به‌روزرسانی مدل‌ها
         </button>
       </div>
-      {(activeTab === "connection") && modelsError ? <ErrorBox message={modelsError} /> : null}
+      <ErrorToast message={modelsError} />
       {(activeTab === "connection") && models.length ? (
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
           {Object.entries(KIND_LABELS).map(([kind, label]) => (
@@ -832,7 +816,7 @@ export default function Settings() {
           <button type="button" className="btn-ghost" disabled={(!settings.ninerouter_api_key_configured && !nineRouterKeyDraft.trim()) || testingNineRouter} onClick={() => void testNineRouter()}>{testingNineRouter ? "در حال آزمایش…" : "آزمایش اتصال مستقیم"}</button>
           <button type="button" className="btn-ghost" disabled={(!settings.ninerouter_api_key_configured && !nineRouterKeyDraft.trim()) || loadingNineRouterModels} onClick={() => void loadNineRouterModels()}>بازیابی مدل‌های 9Router</button>
         </div>
-        <ErrorBox message={nineRouterCatalogueError} />
+        <ErrorToast message={nineRouterCatalogueError} />
         <p className="field-hint">{fmt.int(nineRouterModels.length)} مدل از اتصال ذخیره‌شده 9Router دریافت شده است.</p>
       </section>
 
@@ -860,7 +844,7 @@ export default function Settings() {
           <button type="button" className="btn-ghost" disabled={(!settings.bifrost_api_key_configured && !bifrostKeyDraft.trim()) || testingBifrost} onClick={() => void testBifrost()}>{testingBifrost ? "در حال آزمایش…" : "آزمایش اتصال Bifrost"}</button>
           <button type="button" className="btn-ghost" disabled={(!settings.bifrost_api_key_configured && !bifrostKeyDraft.trim()) || loadingBifrostModels} onClick={() => void loadBifrostModels()}>بازیابی مدل‌های Bifrost</button>
         </div>
-        <ErrorBox message={bifrostCatalogueError} />
+        <ErrorToast message={bifrostCatalogueError} />
         <p className="field-hint">{fmt.int(bifrostModels.length)} مدل از اتصال ذخیره‌شده Bifrost دریافت شده است.</p>
       </section>
 
@@ -1694,7 +1678,6 @@ export default function Settings() {
 
       {activeTab !== "routes" && (
         <div className={`settings-save-bar z-10 space-y-2 border-t border-slate-200 pt-3 ${dirty || saving ? "sticky bottom-0" : ""}`}>
-          {showFeedback && feedback}
           <div className="flex flex-wrap items-center gap-3">
             <button className="btn rounded-none" disabled={saving || !dirty}>
               {saving ? "در حال ذخیره…" : `ذخیره ${sectionLabel}`}

@@ -1,8 +1,10 @@
+import { useCopyToast } from "../lib/useCopyToast";
+import { useToast } from "../components/Toast";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { ApiError, fmt, request, tokens } from "../api";
 import { useSensitiveAction } from "../components/SensitiveActionDialog";
-import { Empty, ErrorBox, Loading } from "../components/Widgets";
+import { Empty, Loading } from "../components/Widgets";
 import { modelErrorMessage } from "../lib/mlModelErrors";
 import { formatBytes } from "../sanitize";
 import type { MlModelChannel, MlModelRelease, MlModelReleasePage, MlModelStatus } from "../types";
@@ -47,20 +49,15 @@ function metricsSummary(metrics: Record<string, unknown>): string {
 }
 
 function CopyHash({ value }: { value: string }) {
-  const [copied, setCopied] = useState(false);
+  const copy = useCopyToast();
   return (
     <button
       className="font-mono text-xs text-slate-600 hover:text-brand-600"
       dir="ltr"
       title="کپی SHA-256"
-      onClick={() => {
-        void navigator.clipboard?.writeText(value).then(() => {
-          setCopied(true);
-          window.setTimeout(() => setCopied(false), 1500);
-        });
-      }}
+      onClick={() => void copy(value, "هش مدل")}
     >
-      {copied ? "کپی شد ✓" : `${value.slice(0, 12)}…`}
+      {`${value.slice(0, 12)}…`}
     </button>
   );
 }
@@ -78,7 +75,7 @@ export default function ModelReleases() {
   const [page, setPage] = useState<MlModelReleasePage | null>(null);
   const [latest, setLatest] = useState<MlModelRelease[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const notify = useToast();
   const [askProof, proofDialog] = useSensitiveAction();
 
   const reload = useCallback(async () => {
@@ -91,9 +88,8 @@ export default function ModelReleases() {
       ]);
       setPage(all);
       setLatest(current.items);
-      setError(null);
     } catch (err) {
-      setError(modelErrorMessage(err));
+      notify(modelErrorMessage(err), "error");
     }
   }, [filter]);
 
@@ -124,7 +120,7 @@ export default function ModelReleases() {
       if (answer === null) return;
       const percent = Number(fmt.latinDigits(answer));
       if (!Number.isInteger(percent) || percent < 0 || percent > 100) {
-        setError("درصد انتشار باید عدد صحیح بین ۰ تا ۱۰۰ باشد.");
+        notify("درصد انتشار باید عدد صحیح بین ۰ تا ۱۰۰ باشد.", "error");
         return;
       }
       extra = { rollout_percent: percent };
@@ -135,9 +131,10 @@ export default function ModelReleases() {
     setBusy(model.id);
     try {
       await request(`/v1/admin/ml/models/${model.id}/${action}`, { method: "POST", body: { ...proof, ...extra } });
+      notify("تغییرات انتشار مدل ثبت شد.");
       await reload();
     } catch (err) {
-      setError(modelErrorMessage(err));
+      notify(modelErrorMessage(err), "error");
     } finally {
       setBusy(null);
     }
@@ -146,7 +143,6 @@ export default function ModelReleases() {
   return (
     <div className="space-y-4">
       {proofDialog}
-      <ErrorBox message={error} />
 
       <div className="card">
         <div className="mb-3 text-sm font-bold text-slate-700">آخرین مدل در حال آموزش</div>
@@ -168,7 +164,7 @@ export default function ModelReleases() {
                 <div className="mt-2 font-mono text-xs text-slate-600" dir="ltr">{metricsSummary(model.metrics)}</div>
                 <div className="mt-3 flex items-center justify-between gap-2">
                   <CopyHash value={model.sha256} />
-                  <button className="btn text-sm" onClick={() => downloadModel(model).catch((err) => setError(modelErrorMessage(err)))}>
+                  <button className="btn text-sm" onClick={() => downloadModel(model).catch((err) => notify(modelErrorMessage(err), "error"))}>
                     دانلود مدل
                   </button>
                 </div>
@@ -239,7 +235,7 @@ export default function ModelReleases() {
                         <td className="whitespace-nowrap">
                           {model.status === "ready" ? (
                             <>
-                              <button className="btn-ghost text-xs" onClick={() => downloadModel(model).catch((err) => setError(modelErrorMessage(err)))}>دانلود</button>{" "}
+                              <button className="btn-ghost text-xs" onClick={() => downloadModel(model).catch((err) => notify(modelErrorMessage(err), "error"))}>دانلود</button>{" "}
                               {model.channel === "latest" ? (
                                 <button className="btn-ghost text-xs" disabled={busy === model.id} onClick={() => act(model, "promote")}>ارتقا</button>
                               ) : null}{" "}

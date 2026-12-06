@@ -1,3 +1,4 @@
+import { useToast } from "../components/Toast";
 import { lazy, Suspense, useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import ReleaseTimeline from "@cbi/web-shared/components/ReleaseTimeline";
@@ -17,26 +18,26 @@ function UploadStep() {
   const input = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const notify = useToast();
 
   async function upload(file: File) {
     if (!/\.apk$/i.test(file.name)) {
-      setError("فایل APK جلسه‌نگار را انتخاب کنید (پسوند .apk).");
+      notify("فایل APK جلسه‌نگار را انتخاب کنید (پسوند .apk).", "error");
       return;
     }
     if (file.size > MAX_APK_BYTES) {
-      setError("حجم APK از ۲۰۰ مگابایت بیشتر است. حجم برنامه را کم کنید و دوباره انتخاب کنید.");
+      notify("حجم APK از ۲۰۰ مگابایت بیشتر است. حجم برنامه را کم کنید و دوباره انتخاب کنید.", "error");
       return;
     }
-    setError(null);
     setProgress(0);
     const form = new FormData();
     form.append("file", file);
     try {
       const release = await uploadWithProgress<JalaseNegarRelease>("/v1/admin/jalase-negar/releases", form, setProgress);
+      notify("فایل نصب بارگذاری شد و پیش‌نویس نسخه ایجاد شد.");
       navigate(`/jalase-negar-releases/${release.id}`, { replace: true });
     } catch (err) {
-      setError(releaseErrorMessage(err));
+      notify(releaseErrorMessage(err), "error");
       setProgress(null);
     }
   }
@@ -50,7 +51,6 @@ function UploadStep() {
 
   return (
     <div className="space-y-4">
-      <ErrorBox message={error} />
       <div
         className={`card flex min-h-64 cursor-pointer flex-col items-center justify-center gap-3 border-2 border-dashed text-center transition ${dragging ? "border-brand-500 bg-brand-50" : "border-slate-300"}`}
         onClick={() => progress === null && input.current?.click()}
@@ -103,8 +103,8 @@ export default function JalaseNegarReleaseEditor() {
   const setTab = (value: "edit" | "preview") => setParams((old) => { const next = new URLSearchParams(old); next.set("tab", value); return next; });
   const [saving, setSaving] = useState(false);
   const [askProof, proofDialog] = useSensitiveAction();
-  const [notice, setNotice] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const notify = useToast();
+  const [loadError, setLoadError] = useState<string | null>(null);
   const navigate = useNavigate();
 
   function adopt(loaded: JalaseNegarRelease) {
@@ -120,7 +120,7 @@ export default function JalaseNegarReleaseEditor() {
     if (!releaseId || releaseId === "new") return;
     request<JalaseNegarRelease>(`/v1/admin/jalase-negar/releases/${releaseId}`)
       .then(adopt)
-      .catch((err) => setError(releaseErrorMessage(err)));
+      .catch((err) => setLoadError(releaseErrorMessage(err)));
   }, [releaseId]);
 
   if (!releaseId || releaseId === "new") {
@@ -131,7 +131,7 @@ export default function JalaseNegarReleaseEditor() {
       </div>
     );
   }
-  if (!release) return error ? <ErrorBox message={error} /> : <Loading />;
+  if (!release) return loadError ? <ErrorBox message={loadError} /> : <Loading />;
 
   const dirty =
     title !== release.title ||
@@ -143,17 +143,17 @@ export default function JalaseNegarReleaseEditor() {
   async function save(): Promise<JalaseNegarRelease | null> {
     if (!release) return null;
     setSaving(true);
-    setError(null);
+
     try {
       const saved = await request<JalaseNegarRelease>(`/v1/admin/jalase-negar/releases/${release.id}`, {
         method: "PATCH",
         body: { title, changelog_html: notes, rollout_percent: rollout, min_supported_version_code: minSupported, channel },
       });
       adopt(saved);
-      setNotice("تغییرات ذخیره شد.");
+      notify("تغییرات ذخیره شد.");
       return saved;
     } catch (err) {
-      setError(releaseErrorMessage(err));
+      notify(releaseErrorMessage(err), "error");
       return null;
     } finally {
       setSaving(false);
@@ -174,9 +174,9 @@ export default function JalaseNegarReleaseEditor() {
     try {
       const updated = await request<JalaseNegarRelease>(`/v1/admin/jalase-negar/releases/${saved.id}/${action}`, { method: "POST", body: proof });
       adopt(updated);
-      setNotice(action === "publish" ? `نسخهٔ ${updated.version_name} منتشر شد.` : `انتشار نسخهٔ ${updated.version_name} لغو شد.`);
+      notify(action === "publish" ? `نسخهٔ ${updated.version_name} منتشر شد.` : `انتشار نسخهٔ ${updated.version_name} لغو شد.`);
     } catch (err) {
-      setError(releaseErrorMessage(err));
+      notify(releaseErrorMessage(err), "error");
     } finally {
       setSaving(false);
     }
@@ -187,9 +187,10 @@ export default function JalaseNegarReleaseEditor() {
     setSaving(true);
     try {
       await request(`/v1/admin/jalase-negar/releases/${release.id}`, { method: "DELETE" });
+      notify("پیش‌نویس نسخه حذف شد.");
       navigate("/jalase-negar-releases", { replace: true });
     } catch (err) {
-      setError(releaseErrorMessage(err));
+      notify(releaseErrorMessage(err), "error");
       setSaving(false);
     }
   }
@@ -198,15 +199,13 @@ export default function JalaseNegarReleaseEditor() {
     <div className="space-y-4">
       {proofDialog}
       <Header version={release.version_name} status={release.status} />
-      <ErrorBox message={error} />
-      {notice ? <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm text-emerald-800">{notice}</div> : null}
 
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="space-y-4 lg:col-span-2">
           <div className="card space-y-3">
             <div>
               <label className="label">عنوان نسخه</label>
-              <input className="input" value={title} maxLength={200} onChange={(e) => { setNotice(null); setTitle(e.target.value); }} />
+              <input className="input" value={title} maxLength={200} onChange={(e) => {  setTitle(e.target.value); }} />
             </div>
             <div className="flex gap-1 border-b border-slate-200">
               {(["edit", "preview"] as const).map((key) => (
@@ -221,7 +220,7 @@ export default function JalaseNegarReleaseEditor() {
             </div>
             {tab === "edit" ? (
               <Suspense fallback={<Loading />}>
-                <RichTextEditor value={notes} onChange={(html) => { setNotice(null); setNotes(html); }} />
+                <RichTextEditor value={notes} onChange={(html) => {  setNotes(html); }} />
               </Suspense>
             ) : (
               <div className="space-y-4">
@@ -260,7 +259,7 @@ export default function JalaseNegarReleaseEditor() {
               <label className="label">درصد انتشار (۰ تا ۱۰۰)</label>
               <input
                 className="input" type="number" min={0} max={100} dir="ltr" value={rollout}
-                onChange={(e) => { setNotice(null); setRollout(Math.min(100, Math.max(0, Math.round(Number(e.target.value) || 0)))); }}
+                onChange={(e) => {  setRollout(Math.min(100, Math.max(0, Math.round(Number(e.target.value) || 0)))); }}
               />
               <div className="mt-1 text-xs text-slate-500">هر نصب با شناسهٔ تصادفی خودش در یک گروه ثابت قرار دارد؛ با افزایش درصد، گروه‌های بیشتری پیشنهاد را می‌گیرند. ۰ یعنی فعلاً به هیچ نصبی پیشنهاد نمی‌شود.</div>
             </div>
@@ -268,13 +267,13 @@ export default function JalaseNegarReleaseEditor() {
               <label className="label">حداقل شماره ساخت پشتیبانی‌شده</label>
               <input
                 className="input" type="number" min={0} max={release.version_code} dir="ltr" value={minSupported}
-                onChange={(e) => { setNotice(null); setMinSupported(Math.max(0, Math.round(Number(e.target.value) || 0))); }}
+                onChange={(e) => {  setMinSupported(Math.max(0, Math.round(Number(e.target.value) || 0))); }}
               />
               <div className="mt-1 text-xs text-slate-500">نصب‌هایی با شماره ساخت کمتر از این عدد، بدون توجه به درصد انتشار، به‌روزرسانی را اجباری می‌بینند. فقط برای ناسازگاری پروتکل استفاده کنید؛ ۰ یعنی غیرفعال.</div>
             </div>
             <div>
               <label className="label">کانال</label>
-              <select className="input" value={channel} onChange={(e) => { setNotice(null); setChannel(e.target.value as JalaseNegarReleaseChannel); }}>
+              <select className="input" value={channel} onChange={(e) => {  setChannel(e.target.value as JalaseNegarReleaseChannel); }}>
                 <option value="stable">پایدار (همه)</option>
                 <option value="beta">آزمایشی (فقط نصب‌های آزمایشی)</option>
               </select>
@@ -293,7 +292,7 @@ export default function JalaseNegarReleaseEditor() {
             {release.revoked_at ? <Row label="لغو">{fmt.dateTime(release.revoked_at)}</Row> : null}
             <Hash label="SHA-256 فایل" value={release.artifact_sha256} />
             <Hash label="SHA-256 گواهی امضا" value={release.signing_cert_sha256} />
-            <button className="btn-ghost w-full text-sm" onClick={() => downloadApk(release).catch((err) => setError(releaseErrorMessage(err)))}>دانلود APK</button>
+            <button className="btn-ghost w-full text-sm" onClick={() => downloadApk(release).catch((err) => notify(releaseErrorMessage(err), "error"))}>دانلود APK</button>
           </div>
         </div>
       </div>

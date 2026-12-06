@@ -1,3 +1,4 @@
+import { useToast } from "../components/Toast";
 import { useEffect, useState } from "react";
 import ToggleSwitch from "@cbi/web-shared/components/ToggleSwitch";
 import { fmt, request } from "../api";
@@ -26,23 +27,29 @@ const SETUP_HINTS: Record<string, string> = {
 function GatewayCard({ gateway, onSaved }: { gateway: Gateway; onSaved: (value: Gateway) => void }) {
   const [values, setValues] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [test, setTest] = useState<TestResult | null>(null);
+  const notify = useToast();
 
   async function save(patch: { enabled?: boolean; sandbox?: boolean }) {
-    setBusy(true); setError(null); setNotice(null);
+    setBusy(true);
     try {
       const credentials = Object.fromEntries(Object.entries(values).filter(([, value]) => value.trim()));
       const saved = await request<Gateway>(`/v1/admin/commerce/gateways/${gateway.code}`, { method: "PATCH", body: { ...patch, credentials } });
-      setValues({}); setNotice("ذخیره شد."); onSaved(saved);
-    } catch (reason) { setError((reason as Error).message); } finally { setBusy(false); }
+      setValues({}); notify("ذخیره شد."); onSaved(saved);
+    } catch (reason) { notify((reason as Error).message, "error"); } finally { setBusy(false); }
   }
 
   async function runTest() {
-    setBusy(true); setError(null); setTest(null);
-    try { setTest(await request<TestResult>(`/v1/admin/commerce/gateways/${gateway.code}/test`, { method: "POST" })); }
-    catch (reason) { setError((reason as Error).message); } finally { setBusy(false); }
+    setBusy(true);
+    try {
+      const test = await request<TestResult>(`/v1/admin/commerce/gateways/${gateway.code}/test`, { method: "POST" });
+      if (test.ok) {
+        const mode = test.mode === "sandbox" ? "آزمایشی" : "واقعی";
+        notify(`اتصال برقرار شد (${mode}، ${fmt.int(test.latency_ms ?? 0)} میلی‌ثانیه).`);
+      } else {
+        notify(`${test.message} (${test.code})`, "error");
+      }
+    }
+    catch (reason) { notify((reason as Error).message, "error"); } finally { setBusy(false); }
   }
 
   return (
@@ -57,8 +64,7 @@ function GatewayCard({ gateway, onSaved }: { gateway: Gateway; onSaved: (value: 
           {gateway.usable ? "فعال و نمایش داده می‌شود" : gateway.configured ? "پیکربندی شده، غیرفعال" : "پیکربندی نشده"}
         </span>
       </header>
-      <details className="border-t border-slate-200 pt-3"><summary className="cursor-pointer font-bold">تنظیم و آزمایش درگاه</summary><div className="mt-3 space-y-4"><ErrorBox message={error} />
-      {notice ? <div className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</div> : null}
+      <details className="border-t border-slate-200 pt-3"><summary className="cursor-pointer font-bold">تنظیم و آزمایش درگاه</summary><div className="mt-3 space-y-4">
       <p className="text-xs leading-6 text-slate-500">{SETUP_HINTS[gateway.code]}</p>
       <div className="grid gap-3 md:grid-cols-2">
         {gateway.fields.map((field) => (
@@ -90,7 +96,6 @@ function GatewayCard({ gateway, onSaved }: { gateway: Gateway; onSaved: (value: 
       <div className="flex flex-wrap items-center gap-2">
         <button className="btn" disabled={busy || Object.values(values).every((value) => !value.trim())} onClick={() => void save({})}>ذخیره اطلاعات</button>
         <button className="btn-ghost" disabled={busy || !gateway.configured} onClick={() => void runTest()}>تست اتصال</button>
-        {test ? <span className={`text-sm ${test.ok ? "text-emerald-700" : "text-rose-700"}`}>{test.ok ? `اتصال موفق (${test.mode === "sandbox" ? "آزمایشی" : "واقعی"}، ${fmt.int(test.latency_ms ?? 0)} میلی‌ثانیه)` : `ناموفق: ${test.message} — کد ${test.code}`}</span> : null}
       </div>
     </div></details></section>
   );
@@ -98,16 +103,15 @@ function GatewayCard({ gateway, onSaved }: { gateway: Gateway; onSaved: (value: 
 
 export default function PaymentGateways() {
   const [gateways, setGateways] = useState<Gateway[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => { request<Gateway[]>("/v1/admin/commerce/gateways").then(setGateways).catch((reason) => setError(reason.message)); }, []);
-  if (!gateways) return error ? <ErrorBox message={error} /> : <Loading />;
+  const [loadError, setLoadError] = useState<string | null>(null);
+  useEffect(() => { request<Gateway[]>("/v1/admin/commerce/gateways").then(setGateways).catch((reason) => setLoadError(reason.message)); }, []);
+  if (!gateways) return loadError ? <ErrorBox message={loadError} /> : <Loading />;
   return (
     <div className="w-full min-w-0 space-y-4">
       <div>
         <h1 className="text-2xl font-bold">درگاه‌های پرداخت</h1>
         <p className="mt-1 text-sm text-slate-500">فقط درگاه‌های فعال و کامل‌شده در صفحه‌ی پرداخت مشتریان نمایش داده می‌شوند. اطلاعات حساس رمزنگاری ذخیره می‌شود و دوباره نمایش داده نمی‌شود.</p>
       </div>
-      <ErrorBox message={error} />
       {gateways.map((gateway) => (
         <GatewayCard key={gateway.code} gateway={gateway} onSaved={(saved) => setGateways(gateways.map((item) => (item.code === saved.code ? saved : item)))} />
       ))}

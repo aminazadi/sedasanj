@@ -1,3 +1,4 @@
+import { ErrorToast } from "./Toast";
 import { PageSizeSelect, PagerArrow } from "@cbi/web-shared/components/PageSizeSelect";
 import { useTablePageSize } from "../lib/useTablePagination";
 import type { ReactNode } from "react";
@@ -49,10 +50,11 @@ export function Stat({ title, value, tone }: { title: string; value: string; ton
   );
 }
 
-export function ErrorBox({ message }: { message: string | null }) {
+export function ErrorBox({ message }: { message: string | null | undefined }) {
   if (!message) return null;
   return (
     <div className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2 text-sm text-rose-700">
+      <ErrorToast message={message} />
       {message}
     </div>
   );

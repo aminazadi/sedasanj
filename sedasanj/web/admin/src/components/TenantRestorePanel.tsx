@@ -1,6 +1,7 @@
+import { useToast } from "./Toast";
 import { useCallback, useEffect, useState } from "react";
 import { request } from "../api";
-import { ErrorBox, Loading } from "./Widgets";
+import { Loading } from "./Widgets";
 import { formatBytes } from "../sanitize";
 
 type ErrorInfo = { code: string; message: string; action: string; detail: string };
@@ -48,7 +49,7 @@ function Credentials({ password, totp, setPassword, setTotp }: {
 
 export default function TenantRestorePanel({ tenantId, tenantName, onClose }: { tenantId: string; tenantName: string; onClose: () => void }) {
   const [options, setOptions] = useState<Options | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const notify = useToast();
   const [busy, setBusy] = useState(false);
   const [password, setPassword] = useState("");
   const [totp, setTotp] = useState("");
@@ -58,7 +59,7 @@ export default function TenantRestorePanel({ tenantId, tenantName, onClose }: { 
     try {
       setOptions(await request<Options>(`/v1/admin/tenants/${tenantId}/restore-options`));
     } catch (reason) {
-      setError((reason as Error).message);
+      notify((reason as Error).message, "error");
     }
   }, [tenantId]);
 
@@ -72,15 +73,15 @@ export default function TenantRestorePanel({ tenantId, tenantName, onClose }: { 
 
   async function act(path: string, body?: Record<string, unknown>) {
     setBusy(true);
-    setError(null);
     try {
       await request(path, { method: "POST", body });
+      notify("درخواست بازیابی ثبت شد.");
       setPassword("");
       setTotp("");
       setConfirmName("");
       await load();
     } catch (reason) {
-      setError((reason as Error).message);
+      notify((reason as Error).message, "error");
     } finally {
       setBusy(false);
     }
@@ -99,7 +100,6 @@ export default function TenantRestorePanel({ tenantId, tenantName, onClose }: { 
         </div>
         <button className="btn-ghost" type="button" onClick={onClose}>بستن</button>
       </div>
-      <ErrorBox message={error} />
       {!options ? <Loading /> : <>
         {!options.database_ready && <p className="text-rose-700">دیتابیس این سازمان آماده نیست؛ بازیابی ممکن نیست.</p>}
 

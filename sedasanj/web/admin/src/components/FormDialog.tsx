@@ -1,10 +1,8 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
-import { ErrorBox } from "./Widgets";
 
-export function FormDialog({ open, title, error, onClose, children }: {
+export function FormDialog({ open, title, onClose, children }: {
   open: boolean;
   title: string;
-  error: string | null;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -24,7 +22,6 @@ export function FormDialog({ open, title, error, onClose, children }: {
           <h2 id={titleId} className="text-lg font-bold">{title}</h2>
           <button type="button" className="btn-ghost rounded-none" onClick={onClose}>بستن</button>
         </header>
-        <ErrorBox message={error} />
         {children}
     </dialog>
   );

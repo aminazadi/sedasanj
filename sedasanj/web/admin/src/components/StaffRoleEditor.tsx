@@ -1,6 +1,6 @@
+import { useToast } from "./Toast";
 import { useState } from "react";
 import { ApiError, fmt, request } from "../api";
-import { ErrorBox } from "./Widgets";
 
 export interface StaffRoleTarget { id: string; email: string; role: string }
 
@@ -13,13 +13,12 @@ export default function StaffRoleEditor({ target, onClose, onSaved }: {
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const notify = useToast();
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
     if (busy || role === target.role) return;
     setBusy(true);
-    setError(null);
     try {
       await request(`/v1/admin/staff/${encodeURIComponent(target.id)}/role`, {
         method: "PATCH",
@@ -34,8 +33,8 @@ export default function StaffRoleEditor({ target, onClose, onSaved }: {
         not_found: "کاربر پیدا نشد؛ پنجره را ببندید و فهرست کاربران را تازه کنید.",
         invalid_request: "نقش و کد دومرحله‌ای را بررسی کنید؛ تغییر نقش حساب خودتان مجاز نیست.",
       };
-      setError(reason instanceof ApiError && messages[reason.code]
-        ? messages[reason.code] : "ذخیرهٔ نقش ممکن نشد؛ دوباره تلاش کنید.");
+      notify(reason instanceof ApiError && messages[reason.code]
+        ? messages[reason.code] : "ذخیرهٔ نقش ممکن نشد؛ دوباره تلاش کنید.", "error");
     } finally {
       setBusy(false);
     }
@@ -49,7 +48,6 @@ export default function StaffRoleEditor({ target, onClose, onSaved }: {
         <h2 id="staff-role-title" className="text-xl font-bold">ویرایش سطح دسترسی</h2>
         <p className="my-3" dir="ltr">{target.email}</p>
         <form className="space-y-4" onSubmit={event => void save(event)}>
-          <ErrorBox message={error} />
           <label className="block"><span className="mb-1 block">نقش</span>
             <select className="input" value={role} disabled={busy} onChange={event => setRole(event.target.value)}>
               <option value="support">پشتیبانی</option><option value="super_admin">مدیر کل</option>

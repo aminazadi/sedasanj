@@ -1,8 +1,9 @@
+import { ErrorToast, useToast } from "../components/Toast";
 import { useUrlParams } from "../lib/useUrlParams";
 import { useTablePageSize, useTableOffset } from "../lib/useTablePagination";
 import { useState } from "react";
 import { fmt, formatJobError, request } from "../api";
-import { Empty, ErrorBox, Pagination } from "../components/Widgets";
+import { Empty, Pagination } from "../components/Widgets";
 import type { Job, Page } from "../types";
 import FilterBar, { FilterSelect } from "@cbi/web-shared/components/FilterBar";
 import { SkeletonTable, type SkeletonColumn } from "@cbi/web-shared/components/Skeleton";
@@ -55,8 +56,7 @@ export default function Jobs() {
   const status = filters.status;
   const setKind = (value: string) => setFilters({ kind: value, offset: "0" });
   const setStatus = (value: string) => setFilters({ status: value, offset: "0" });
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const notify = useToast();
   const [reconciling, setReconciling] = useState(false);
   const [requeuingBulk, setRequeuingBulk] = useState(false);
   const jobsData = useResource<{ page: Page<Job>; operations: Operations }>(async (signal) => {
@@ -76,9 +76,10 @@ export default function Jobs() {
   async function requeue(jobId: string) {
     try {
       await request(`/v1/admin/jobs/${jobId}/requeue`, { method: "POST" });
+      notify("کار دوباره در صف قرار گرفت.");
       jobsData.reload();
     } catch (err) {
-      setError((err as Error).message);
+      notify((err as Error).message, "error");
     }
   }
 
@@ -88,7 +89,6 @@ export default function Jobs() {
     const scope = kind ? `از نوع «${kindLabel}» و ` : "";
     if (!window.confirm(`همه کارهای «${statusLabel}» ${scope}دوباره در صف قرار بگیرند؟ قدیمی‌ترین‌ها اول و حداکثر ۲۰۰ کار اعمال می‌شود.`)) return;
     setRequeuingBulk(true);
-    setError(null);
     try {
       const body: Record<string, unknown> = { status, limit: 200 };
       if (kind) body.kind = kind;
@@ -96,10 +96,10 @@ export default function Jobs() {
       const parts = [`${fmt.int(result.requeued.length)} کار دوباره در صف قرار گرفت`];
       if (result.skipped.length) parts.push(`${fmt.int(result.skipped.length)} کار رد شد`);
       if (result.errors.length) parts.push(`${fmt.int(result.errors.length)} خطا در آماده‌سازی`);
-      setNotice(`اجرای مجدد گروهی: ${parts.join("، ")}.`);
+      notify(`اجرای مجدد گروهی: ${parts.join("، ")}.`);
       jobsData.reload();
     } catch (err) {
-      setError((err as Error).message);
+      notify((err as Error).message, "error");
     } finally {
       setRequeuingBulk(false);
     }
@@ -107,13 +107,12 @@ export default function Jobs() {
 
   async function reconcileStuck() {
     setReconciling(true);
-    setError(null);
     try {
       const result = await request<{ requeued: number }>("/v1/admin/operations/reconcile", { method: "POST" });
-      setNotice(`بازیابی انجام شد؛ ${fmt.int(result.requeued)} کار دوباره در صف قرار گرفت.`);
+      notify(`بازیابی انجام شد؛ ${fmt.int(result.requeued)} کار دوباره در صف قرار گرفت.`);
       jobsData.reload();
     } catch (err) {
-      setError((err as Error).message);
+      notify((err as Error).message, "error");
     } finally {
       setReconciling(false);
     }
@@ -122,8 +121,7 @@ export default function Jobs() {
   return (
     <div className="space-y-4">
       <h1 className="text-2xl font-bold">عملیات پردازش</h1>
-      <ErrorBox message={jobsData.error ?? error} />
-      {notice ? <p className="text-sm text-emerald-700" role="status">{notice}</p> : null}
+      <ErrorToast message={jobsData.error} />
       <FilterBar
         hasActive={Boolean(kind) || status !== DEFAULT_STATUS}
         onClear={() => { setFilters({ kind: "", status: DEFAULT_STATUS, offset: "0" }); }}

@@ -1,8 +1,10 @@
+import { useCopyToast } from "../lib/useCopyToast";
+import { useToast } from "./Toast";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fmt, request, uploadWithProgress } from "../api";
 import { formatBytes } from "../sanitize";
 import type { HelpMedia } from "../types";
-import { Empty, ErrorBox, Loading } from "./Widgets";
+import { Empty, Loading } from "./Widgets";
 
 /** Builds the HTML inserted into an article for a media item. */
 export function mediaHtml(media: HelpMedia): string {
@@ -30,13 +32,14 @@ export default function HelpMediaLibrary({ onPick, imagesOnly = false }: { onPic
   const [items, setItems] = useState<HelpMedia[] | null>(null);
   const [alt, setAlt] = useState("");
   const [progress, setProgress] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const notify = useToast();
+  const copy = useCopyToast();
 
   const reload = useCallback(async () => {
     try {
       setItems(await request<HelpMedia[]>("/v1/admin/help/media"));
     } catch (err) {
-      setError((err as Error).message);
+      notify((err as Error).message, "error");
     }
   }, []);
 
@@ -45,18 +48,18 @@ export default function HelpMediaLibrary({ onPick, imagesOnly = false }: { onPic
   }, [reload]);
 
   async function upload(file: File) {
-    setError(null);
     setProgress(0);
     const form = new FormData();
     form.append("file", file);
     form.append("alt", alt);
     try {
       const media = await uploadWithProgress<HelpMedia>("/v1/admin/help/media", form, setProgress);
+      notify("رسانه بارگذاری شد.");
       setAlt("");
       await reload();
       if (onPick && (!imagesOnly || media.kind === "image")) onPick(media);
     } catch (err) {
-      setError((err as Error).message);
+      notify((err as Error).message, "error");
     } finally {
       setProgress(null);
     }
@@ -66,15 +69,15 @@ export default function HelpMediaLibrary({ onPick, imagesOnly = false }: { onPic
     if (!window.confirm(`«${media.filename}» حذف شود؟`)) return;
     try {
       await request(`/v1/admin/help/media/${media.id}`, { method: "DELETE" });
+      notify("رسانه حذف شد.");
       await reload();
     } catch (err) {
-      setError((err as Error).message);
+      notify((err as Error).message, "error");
     }
   }
 
   return (
     <div className="space-y-4">
-      <ErrorBox message={error} />
       <div className="card space-y-3">
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
@@ -124,7 +127,7 @@ export default function HelpMediaLibrary({ onPick, imagesOnly = false }: { onPic
                   <button
                     type="button"
                     className="btn btn-ghost btn-sm"
-                    onClick={() => void navigator.clipboard?.writeText(`${window.location.origin}${media.url}`)}
+                    onClick={() => void copy(`${window.location.origin}${media.url}`, "پیوند رسانه")}
                   >
                     کپی نشانی
                   </button>

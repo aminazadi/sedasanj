@@ -1,3 +1,4 @@
+import { useToast } from "../components/Toast";
 import { FormDialog } from "../components/FormDialog";
 import { DataTable } from "../components/DataTable";
 import { useCallback, useEffect, useState } from "react";
@@ -20,13 +21,15 @@ export default function HelpCategories() {
   const [draft, setDraft] = useState<Draft>(BLANK);
   const [busy, setBusy] = useState(false);
   const [categoryOpen, setCategoryOpen] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const notify = useToast();
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
+    setLoadError(null);
     try {
       setItems(await request<HelpCategory[]>("/v1/admin/help/categories"));
     } catch (err) {
-      setError((err as Error).message);
+      setLoadError((err as Error).message);
     }
   }, []);
 
@@ -36,7 +39,6 @@ export default function HelpCategories() {
 
   async function save() {
     setBusy(true);
-    setError(null);
     try {
       const body = {
         slug: draft.slug.trim().toLowerCase(),
@@ -49,11 +51,12 @@ export default function HelpCategories() {
       } else {
         await request("/v1/admin/help/categories", { method: "POST", body });
       }
+      notify(draft.id ? "دستهٔ راهنما به‌روزرسانی شد." : "دستهٔ راهنما ایجاد شد.");
       setDraft(BLANK);
       setCategoryOpen(false);
       await reload();
     } catch (err) {
-      setError((err as Error).message);
+      notify((err as Error).message, "error");
     } finally {
       setBusy(false);
     }
@@ -63,9 +66,10 @@ export default function HelpCategories() {
     if (!window.confirm(`دستهٔ «${category.title}» حذف شود؟ مقاله‌های آن بدون دسته می‌مانند.`)) return;
     try {
       await request(`/v1/admin/help/categories/${category.id}`, { method: "DELETE" });
+      notify("دستهٔ راهنما حذف شد.");
       await reload();
     } catch (err) {
-      setError((err as Error).message);
+      notify((err as Error).message, "error");
     }
   }
 
@@ -75,10 +79,9 @@ export default function HelpCategories() {
         <h1 className="text-xl font-extrabold text-slate-900">دسته‌های راهنما</h1>
         <p className="text-sm text-slate-500">مثلاً «نصب»، «خطاهای آپلود»، «به‌روزرسانی».</p>
       </div>
-      <ErrorBox message={error} />
-      <button type="button" className="btn rounded-none" onClick={() => { setError(null); setDraft(BLANK); setCategoryOpen(true); }}>دسته جدید</button>
-      <FormDialog open={categoryOpen} title={draft.id ? "ویرایش دسته" : "دسته جدید"} error={error}
-        onClose={() => { if (!busy) setCategoryOpen(false); }}>
+      <button type="button" className="btn rounded-none" onClick={() => {  setDraft(BLANK); setCategoryOpen(true); }}>دسته جدید</button>
+      <FormDialog open={categoryOpen} title={draft.id ? "ویرایش دسته" : "دسته جدید"}
+ onClose={() => { if (!busy) setCategoryOpen(false); }}>
       <div className="card grid gap-3 sm:grid-cols-4">
         <div>
           <label className="label">عنوان</label>
@@ -104,7 +107,7 @@ export default function HelpCategories() {
         </div>
       </div>
       </FormDialog>
-      {items === null ? (
+      {loadError ? <ErrorBox message={loadError} /> : items === null ? (
         <Loading />
       ) : items.length === 0 ? (
         <Empty>هنوز دسته‌ای نیست.</Empty>
@@ -132,7 +135,7 @@ export default function HelpCategories() {
                       type="button"
                       className="btn btn-ghost btn-sm"
                       onClick={() =>
-                        { setError(null); setDraft({ id: c.id, slug: c.slug, title: c.title, description: c.description, position: String(c.position) }); setCategoryOpen(true); }
+                        {  setDraft({ id: c.id, slug: c.slug, title: c.title, description: c.description, position: String(c.position) }); setCategoryOpen(true); }
                       }
                     >
                       ویرایش

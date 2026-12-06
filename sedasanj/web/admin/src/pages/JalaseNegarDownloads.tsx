@@ -1,3 +1,4 @@
+import { useToast } from "../components/Toast";
 import { FormDialog } from "../components/FormDialog";
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
@@ -30,8 +31,8 @@ export default function JalaseNegarDownloads() {
   const [links, setLinks] = useState<StoreLinks | null>(null);
   const [builds, setBuilds] = useState<Build[]>([]);
   const [createOpen, setCreateOpen] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState("");
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const notify = useToast();
   const [busy, setBusy] = useState(false);
   const [platform, setPlatform] = useState<keyof typeof PLATFORMS>("windows");
   const [version, setVersion] = useState("");
@@ -39,12 +40,13 @@ export default function JalaseNegarDownloads() {
   const [progress, setProgress] = useState<number | null>(null);
 
   const reload = useCallback(async () => {
+    setLoadError(null);
     try {
       const [l, b] = await Promise.all([request<StoreLinks>(LINKS), request<{ items: Build[] }>(BUILDS)]);
       setLinks(l);
       setBuilds(b.items);
     } catch (reason) {
-      setError(message(reason));
+      setLoadError(message(reason));
     }
   }, []);
   useEffect(() => { void reload(); }, [reload]);
@@ -52,12 +54,12 @@ export default function JalaseNegarDownloads() {
   async function saveLinks(event: FormEvent) {
     event.preventDefault();
     if (!links || busy) return;
-    setBusy(true); setError(null); setNotice("");
+    setBusy(true);
     try {
       setLinks(await request<StoreLinks>(LINKS, { method: "PUT", body: links }));
-      setNotice("لینک فروشگاه‌ها ذخیره شد.");
+      notify("لینک فروشگاه‌ها ذخیره شد.");
     } catch (reason) {
-      setError(message(reason));
+      notify(message(reason), "error");
     } finally {
       setBusy(false);
     }
@@ -71,15 +73,15 @@ export default function JalaseNegarDownloads() {
     form.append("platform", platform);
     form.append("version", version.trim());
     form.append("file", file);
-    setError(null); setNotice(""); setProgress(0);
+    ;  setProgress(0);
     try {
       await uploadWithProgress<Build>(BUILDS, form, setProgress);
       uploadForm.reset();
       setFile(null); setVersion(""); setCreateOpen(false);
-      setNotice("فایل بارگذاری شد و در پنجرهٔ دانلود صفحهٔ اصلی نمایش داده می‌شود.");
+      notify("فایل بارگذاری شد و در پنجرهٔ دانلود صفحهٔ اصلی نمایش داده می‌شود.");
       await reload();
     } catch (reason) {
-      setError(message(reason));
+      notify(message(reason), "error");
     } finally {
       setProgress(null);
     }
@@ -89,20 +91,19 @@ export default function JalaseNegarDownloads() {
     if (!window.confirm(`فایل ${build.file_name} برای همیشه حذف شود؟`)) return;
     try {
       await request<void>(`${BUILDS}/${build.id}`, { method: "DELETE" });
+      notify("فایل نصب حذف شد.");
       await reload();
     } catch (reason) {
-      setError(message(reason));
+      notify(message(reason), "error");
     }
   }
 
-  if (!links) return error ? <ErrorBox message={error} /> : <Loading />;
+  if (!links) return loadError ? <ErrorBox message={loadError} /> : <Loading />;
   const latest = new Set(
     (["windows", "macos"] as const).map((p) => builds.find((b) => b.platform === p)?.id).filter(Boolean),
   );
 
   return <div className="space-y-5">
-    <ErrorBox message={error} />
-    {notice && <p className="text-sm text-emerald-700" role="status">{notice}</p>}
     <form className="card space-y-4" onSubmit={saveLinks}>
       <div>
         <h1 className="text-lg font-bold">دانلود جلسه‌نگار: لینک فروشگاه‌ها</h1>
@@ -117,8 +118,8 @@ export default function JalaseNegarDownloads() {
       <button className="btn-primary" disabled={busy}>{busy ? "در حال ذخیره…" : "ذخیره لینک‌ها"}</button>
     </form>
 
-    <button type="button" className="btn rounded-none" onClick={() => { setError(null); setCreateOpen(true); }}>بارگذاری فایل نصب</button>
-    <FormDialog open={createOpen} title="بارگذاری فایل نصب" error={error} onClose={() => { if (progress !== null) return; setCreateOpen(false); }}>
+    <button type="button" className="btn rounded-none" onClick={() => { ; setCreateOpen(true); }}>بارگذاری فایل نصب</button>
+    <FormDialog open={createOpen} title="بارگذاری فایل نصب" onClose={() => { if (progress !== null) return; setCreateOpen(false); }}>
 <form className="card space-y-4" onSubmit={upload}>
       <div>
         <h2 className="text-lg font-bold">بارگذاری نسخهٔ ویندوز و مک</h2>

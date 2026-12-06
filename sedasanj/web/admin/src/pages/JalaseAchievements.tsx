@@ -1,3 +1,4 @@
+import { useToast } from "../components/Toast";
 import { FormDialog } from "../components/FormDialog";
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
@@ -29,21 +30,22 @@ export default function JalaseAchievements() {
   const [editing, setEditing] = useState<{ id: string; draft: Draft } | null>(null);
   const [form, setForm] = useState(EMPTY);
   const [createOpen, setCreateOpen] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState("");
+  const notify = useToast();
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const reload = useCallback(async () => {
-    try { setItems(await request<Achievement[]>(BASE)); setError(null); }
-    catch (reason) { setError(message(reason)); }
+    setLoadError(null);
+    try { setItems(await request<Achievement[]>(BASE)); }
+    catch (reason) { setLoadError(message(reason)); }
   }, []);
   useEffect(() => { void reload(); }, [reload]);
 
   async function run(action: () => Promise<unknown>, done: string) {
     if (busy) return;
-    setBusy(true); setError(null); setNotice("");
-    try { await action(); setNotice(done); await reload(); }
-    catch (reason) { setError(message(reason)); }
+    setBusy(true);
+    try { await action(); notify(done); await reload(); }
+    catch (reason) { notify(message(reason), "error"); }
     finally { setBusy(false); }
   }
 
@@ -57,17 +59,16 @@ export default function JalaseAchievements() {
   const patch = (id: string, body: Record<string, unknown>, done: string) =>
     run(async () => { await request(`${BASE}/${id}`, { method: "PATCH", body }); setEditing(null); }, done);
 
-  if (!items) return <div className="space-y-4"><ErrorBox message={error} /><Loading /></div>;
+  if (!items) return loadError ? <ErrorBox message={loadError} /> : <Loading />;
   return <div className="space-y-4">
+    <ErrorBox message={loadError} />
     <div>
       <h1 className="text-2xl font-bold">نشان‌های جلسه‌نگار</h1>
       <p className="mt-1 text-sm text-slate-500">رسیدن به هر نشان، مقداری توکن هدیه می‌دهد (۶۰ روز اعتبار). مجموع هدیهٔ نشان‌ها در هر ماه به درصدی از سهمیهٔ پلن محدود است؛ این درصد و توکن دعوت دوستان در تنظیمات مدل‌ها هستند. نشانی که کاربر گرفته با تغییر مقدار هدیه دوباره پرداخت نمی‌شود.</p>
     </div>
-    <ErrorBox message={error} />
-    {notice ? <div className="rounded-lg bg-emerald-50 px-4 py-2 text-sm text-emerald-700">{notice}</div> : null}
-    <button type="button" className="btn rounded-none" onClick={() => { setError(null); setCreateOpen(true); }}>نشان جدید</button>
-    <FormDialog open={createOpen} title="نشان جدید" error={error} onClose={() => { if (busy) return; setCreateOpen(false); }}>
-<form className="card grid gap-3 md:grid-cols-4" onSubmit={create}>
+    <button type="button" className="btn rounded-none" onClick={() => setCreateOpen(true)}>نشان جدید</button>
+    <FormDialog open={createOpen} title="نشان جدید" onClose={() => { if (busy) return; setCreateOpen(false); }}>
+      <form className="card grid gap-3 md:grid-cols-4" onSubmit={create}>
       <label><span className="label">کد (انگلیسی)</span><input className="input" dir="ltr" required pattern="[a-z0-9_]{2,48}" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} /></label>
       <label><span className="label">عنوان</span><input className="input" required minLength={2} maxLength={80} value={form.title_fa} onChange={(e) => setForm({ ...form, title_fa: e.target.value })} /></label>
       <label className="md:col-span-2"><span className="label">توضیح</span><input className="input" required minLength={2} maxLength={300} value={form.description_fa} onChange={(e) => setForm({ ...form, description_fa: e.target.value })} /></label>

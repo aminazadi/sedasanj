@@ -1,3 +1,5 @@
+import { ErrorBox } from "../components/Widgets";
+import { useToast } from "../components/Toast";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -124,8 +126,7 @@ function Compose({ query }: { query: Query }) {
   const [preview, setPreview] = useState<{ signature: string; count: number }>();
   const [confirm, setConfirm] = useState(false);
   const [askProof, proofDialog] = useSensitiveAction();
-  const [feedback, setFeedback] = useState("");
-  const [error, setError] = useState("");
+  const notify = useToast();
   const [busy, setBusy] = useState(false);
   const pending = useRef<{ signature: string; id: string }>();
   const orgs = useLoad<Page<Tenant>>(audience === "organization" || audience === "user"
@@ -157,8 +158,6 @@ function Compose({ query }: { query: Query }) {
 
   async function action(mode: "preview" | "test" | "send") {
     if (busy) return;
-    setError("");
-    setFeedback("");
     setBusy(true);
     try {
       const message = buildMessage();
@@ -189,9 +188,9 @@ function Compose({ query }: { query: Query }) {
       pending.current = undefined;
       setPreview(undefined);
       setConfirm(false);
-      setFeedback("ارسال در صف ثبت شد. نتیجه را در تاریخچه ببینید.");
+      notify(mode === "test" ? "ارسال آزمایشی در صف ثبت شد." : "ارسال در صف ثبت شد. نتیجه را در تاریخچه ببینید.");
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : errorText(failure));
+      notify(failure instanceof Error ? failure.message : errorText(failure), "error");
     } finally {
       setBusy(false);
     }
@@ -213,7 +212,7 @@ function Compose({ query }: { query: Query }) {
           {orgs?.data?.items.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select></Field>
         <Pager offset={orgOffset} more={(orgs?.data?.items.length ?? 0) === 50} onChange={setOrgOffset} />
-        {orgs?.error && <p role="alert">{orgs.error}</p>}
+        <ErrorBox message={orgs?.error} />
       </>}
       {audience === "user" && organization && <>
         <Field title="کاربر"><select value={user} onChange={event => change({ user: event.target.value })}>
@@ -222,7 +221,7 @@ function Compose({ query }: { query: Query }) {
           {users?.data?.items.map(item => <option key={item.id} value={item.id}>{item.email}</option>)}
         </select></Field>
         <Pager offset={userOffset} more={(users?.data?.items.length ?? 0) === 50} onChange={setUserOffset} />
-        {users?.error && <p role="alert">{users.error}</p>}
+        <ErrorBox message={users?.error} />
       </>}
       <ChannelVersion query={query} prefix="send" />
       {audience === "devices" && <fieldset className="push-devices">
@@ -255,8 +254,6 @@ function Compose({ query }: { query: Query }) {
       </div>
       {audience === "all" && canSend && <Check value={confirm} onChange={setConfirm}>ارسال سراسری برای مخاطبان انتخاب‌شده را تأیید می‌کنم</Check>}
       <button type="submit" className="btn-primary" disabled={busy || !canSend || (audience === "all" && !confirm)}>{schedule ? "ثبت ارسال زمان‌بندی‌شده" : "ارسال فوری"}</button>
-      {error && <p role="alert">{error}</p>}
-      {feedback && <p role="status">{feedback}</p>}
     </form>
     <aside className="push-card">
       <h2>پیش‌نمایش گوشی</h2>
@@ -273,7 +270,7 @@ function Compose({ query }: { query: Query }) {
         {devices?.data?.items.map(device => <option key={device.id} value={device.id}>{deviceName(device)}</option>)}
       </select></Field>
       <Pager offset={deviceOffset} more={!!devices?.data?.more} onChange={setDeviceOffset} />
-      {devices?.error && <p role="alert">{devices.error}</p>}
+      <ErrorBox message={devices?.error} />
       <button type="button" className="btn-ghost" disabled={!testDevice || busy} onClick={() => void action("test")}>ارسال به دستگاه آزمایش</button>
     </aside>
     {proofDialog}
@@ -287,7 +284,7 @@ function Devices({ query }: { query: Query }) {
   })}`);
   return <section className="push-card">
     <ChannelVersion query={query} prefix="device" />
-    {result?.error && <p role="alert">{result.error}</p>}
+    <ErrorBox message={result?.error} />
     {result?.data?.items.length === 0 && <p>دستگاه فعالی برای این فیلتر پیدا نشد.</p>}
     {result?.data?.items.map(device => <div key={device.id} className="push-row">
       <div><strong>{deviceName(device)}</strong><div dir="ltr" className="push-id">{device.id}</div></div>
@@ -299,7 +296,7 @@ function Devices({ query }: { query: Query }) {
 
 function History({ query }: { query: Query }) {
   const [refresh, setRefresh] = useState(0);
-  const [error, setError] = useState("");
+  const notify = useToast();
   const [busy, setBusy] = useState(false);
   const offset = Math.max(0, Number(query.params.get("historyOffset")) || 0);
   const status = query.params.get("status") ?? "";
@@ -307,9 +304,12 @@ function History({ query }: { query: Query }) {
   async function cancel(id: string) {
     if (!window.confirm("ارسال به گیرندگان باقی‌مانده متوقف شود؟")) return;
     setBusy(true);
-    setError("");
-    try { await post(`/campaigns/${id}/cancel`); setRefresh(value => value + 1); }
-    catch (failure) { setError(errorText(failure)); }
+    try {
+      await post(`/campaigns/${id}/cancel`);
+      notify("ارسال به گیرندگان باقی‌مانده لغو شد.");
+      setRefresh(value => value + 1);
+    }
+    catch (failure) { notify(errorText(failure), "error"); }
     finally { setBusy(false); }
   }
   return <section className="push-card">
@@ -317,7 +317,7 @@ function History({ query }: { query: Query }) {
       <Field title="وضعیت"><select aria-label="وضعیت" value={status} onChange={event => query.change({ status: event.target.value, historyOffset: "" })}><Options values={statuses} /></select></Field>
       <button className="btn-ghost" onClick={() => setRefresh(value => value + 1)}>به‌روزرسانی</button>
     </div>
-    {(error || result?.error) && <p role="alert">{error || result?.error}</p>}
+    <ErrorBox message={result?.error} />
     {result?.data?.items.length === 0 && <p>ارسالی برای این فیلتر ثبت نشده است.</p>}
     {result?.data?.items.map(row => <article key={row.id} className="push-row">
       <div>
@@ -340,17 +340,14 @@ function Settings({ initial }: { initial: Config }) {
   const [config, setConfig] = useState(initial);
   const [askProof, proofDialog] = useSensitiveAction();
   const [credentials, setCredentials] = useState("");
-  const [error, setError] = useState("");
-  const [feedback, setFeedback] = useState("");
+  const notify = useToast();
   const [busy, setBusy] = useState(false);
   async function run(check: boolean) {
     setBusy(true);
-    setError("");
-    setFeedback("");
     try {
       if (check) {
         await post("/settings/check");
-        setFeedback("اتصال و مجوز ارسال Firebase تأیید شد.");
+        notify("اتصال و مجوز ارسال Firebase تأیید شد.");
       } else {
         const proof = await askProof("برای تغییر تنظیمات پوش، هویت خود را تأیید کنید.");
         if (!proof) return;
@@ -359,9 +356,9 @@ function Settings({ initial }: { initial: Config }) {
         });
         setConfig(saved);
         setCredentials("");
-        setFeedback("تنظیمات ذخیره شد.");
+        notify("تنظیمات ذخیره شد.");
       }
-    } catch (failure) { setError(errorText(failure)); }
+    } catch (failure) { notify(errorText(failure), "error"); }
     finally { setBusy(false); }
   }
   return <><form className="push-card push-settings" onSubmit={event => { event.preventDefault(); void run(false); }}>
@@ -375,8 +372,6 @@ function Settings({ initial }: { initial: Config }) {
       <button type="submit" className="btn-primary" disabled={busy}>ذخیره</button>
       <button type="button" className="btn-ghost" disabled={busy || !config.configured} onClick={() => void run(true)}>آزمون تنظیمات ذخیره‌شده</button>
     </div>
-    {error && <p role="alert">{error}</p>}
-    {feedback && <p role="status">{feedback}</p>}
   </form>{proofDialog}</>;
 }
 
@@ -395,6 +390,6 @@ export default function JalasePush() {
     {tab === "devices" && <Devices query={query} />}
     {tab === "history" && <History query={query} />}
     {tab === "settings" && (config?.data ? <Settings initial={config.data} /> : config?.error
-      ? <p role="alert">{config.error}</p> : <p role="status">در حال بارگذاری تنظیمات…</p>)}
+      ? <ErrorBox message={config.error} /> : <p role="status">در حال بارگذاری تنظیمات…</p>)}
   </div>;
 }

@@ -1,9 +1,10 @@
+import { useToast } from "../components/Toast";
 import { useTablePageSize, useTableOffset } from "../lib/useTablePagination";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import JalaliDatePicker from "@cbi/web-shared/components/JalaliDatePicker";
 import { fmt, request } from "../api";
-import { Empty, ErrorBox, Loading, Pagination } from "../components/Widgets";
+import { ErrorBox, Empty, Loading, Pagination } from "../components/Widgets";
 import type { Page } from "../types";
 
 interface Installation {
@@ -48,13 +49,15 @@ export default function Installations() {
   const [offset, setOffset] = useTableOffset("offset");
   const [page, setPage] = useState<Page<Installation> | null>(null);
   const [edit, setEdit] = useState<InstallationEdit | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const notify = useToast();
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   async function load() {
     try {
+      setLoadError(null);
       setPage(await request<Page<Installation>>(`/v1/admin/commerce/installations?limit=${limit}&cursor=${offset}`));
     } catch (reason) {
-      setError((reason as Error).message);
+      setLoadError((reason as Error).message);
     }
   }
 
@@ -69,7 +72,7 @@ export default function Installations() {
   async function update() {
     if (!edit) return;
     if (edit.status === "scheduled" && !edit.scheduledAt) {
-      setError("زمان اجرای نصب را انتخاب کنید.");
+      notify("زمان اجرای نصب را انتخاب کنید.", "error");
       return;
     }
     try {
@@ -81,20 +84,19 @@ export default function Installations() {
           ...(edit.status === "scheduled" ? { scheduled_at: new Date(edit.scheduledAt).toISOString() } : {}),
         },
       });
+      notify("وضعیت درخواست نصب به‌روزرسانی شد.");
       setEdit(null);
-      setError(null);
       await load();
     } catch (reason) {
-      setError((reason as Error).message);
+      notify((reason as Error).message, "error");
     }
   }
 
   return (
     <div className="space-y-4">
       <div><h1 className="text-2xl font-bold">نصب و استقرار</h1><p className="mt-1 text-sm text-slate-500">جزئیات فنی، سفارش مرتبط و زمان‌بندی اجرا</p></div>
-      <ErrorBox message={error} />
       <div className="card overflow-x-auto">
-        {!page ? <Loading /> : page.items.length === 0 ? <Empty /> : (
+        {loadError ? <ErrorBox message={loadError} /> : !page ? <Loading /> : page.items.length === 0 ? <Empty /> : (
           <table className="table">
             <thead><tr><th>سازمان</th><th>نوع</th><th>PBX</th><th>داخلی</th><th>مسئول فنی</th><th>زمان‌بندی</th><th>وضعیت</th></tr></thead>
             <tbody>{page.items.map((item) => (

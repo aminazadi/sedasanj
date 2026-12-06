@@ -1,3 +1,4 @@
+import { ErrorToast, useToast } from "../components/Toast";
 import { FormDialog } from "../components/FormDialog";
 import { useTablePageSize } from "../lib/useTablePagination";
 import { useEffect, useMemo, useState } from "react";
@@ -109,8 +110,7 @@ export default function Plans() {
   const [form, setForm] = useState<VersionForm>(EMPTY_VERSION);
   const [createOpen, setCreateOpen] = useState(false);
   const [versionOpen, setVersionOpen] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const notify = useToast();
   const [planForm, setPlanForm] = useState({ code: "", name: "", public: true, sellable: true, is_trial: false, sort_order: 0, product: "sedasanj" });
   const [ask, dialog] = useReasonDialog();
   const plans = useResource<Page<PlanVersion>>(
@@ -129,15 +129,13 @@ export default function Plans() {
   }, [selected, plans.data]);
 
   async function run(action: () => Promise<unknown>, done: string) {
-    setError(null);
-    setNotice(null);
     try {
       await action();
-      setNotice(done);
+      notify(done);
       plans.reload();
       return true;
     } catch (reason) {
-      setError((reason as Error).message);
+      notify((reason as Error).message, "error");
       return false;
     }
   }
@@ -146,7 +144,7 @@ export default function Plans() {
     event.preventDefault();
     const problem = validate(form, selectedPlan?.is_trial ?? false, selectedPlan?.sellable ?? true, selectedPlan?.product);
     if (problem) {
-      setError(problem);
+      notify(problem, "error");
       return;
     }
     const saved = await run(
@@ -212,11 +210,10 @@ export default function Plans() {
   return <div className="space-y-5">
     {dialog}
     <div className="flex flex-wrap items-end justify-between gap-3"><div><h1 className="text-2xl font-bold">پلن‌ها و نسخه‌ها</h1><p className="mt-1 text-sm text-slate-500">نسخه‌های منتشرشده تغییر نمی‌کنند؛ تغییرات ابتدا به‌صورت پیش‌نویس ساخته می‌شوند. برای تغییر قیمت یا سهمیه، نسخهٔ جدید بسازید و منتشر کنید.</p></div><div><label className="label">محصول</label><select className="input min-w-36" value={filters.product} onChange={(event) => setFilters({ product: event.target.value, plan: "", offset: "0" })}><option value="">همه</option><option value="sedasanj">صداسنج</option><option value="jalase_negar">جلسه‌نگار</option></select></div></div>
-    <ErrorBox message={error ?? plans.error} />
-    {notice ? <div className="rounded-lg bg-emerald-50 px-4 py-2 text-sm text-emerald-700">{notice}</div> : null}
+    <ErrorToast message={plans.error} />
     <div><label className="label">پلن</label><select className="input min-w-40" value={selected} onChange={(event) => setFilters({ plan: event.target.value })}>{codes.map((code) => <option key={code}>{code}</option>)}</select></div>
-    <button type="button" className="btn rounded-none" onClick={() => { setError(null); setCreateOpen(true); }}>پلن جدید</button>
-    <FormDialog open={createOpen} title="پلن جدید" error={error} onClose={() => { setCreateOpen(false); }}>
+    <button type="button" className="btn rounded-none" onClick={() => setCreateOpen(true)}>پلن جدید</button>
+    <FormDialog open={createOpen} title="پلن جدید" onClose={() => { setCreateOpen(false); }}>
 <form className="card grid gap-3 md:grid-cols-4" onSubmit={createPlan}>
       <input className="input" dir="ltr" placeholder="کد پلن" pattern="[a-z0-9_]{2,32}" value={planForm.code} onChange={(event) => setPlanForm({ ...planForm, code: event.target.value })} required />
       <input className="input" placeholder="نام پلن" value={planForm.name} onChange={(event) => setPlanForm({ ...planForm, name: event.target.value })} required />
@@ -228,8 +225,8 @@ export default function Plans() {
       <ToggleSwitch checked={planForm.is_trial} onChange={(checked) => setPlanForm({ ...planForm, is_trial: checked, sellable: checked ? false : planForm.sellable })} label="پلن آزمایشی" labelClassName="text-sm" />
     </form>
     </FormDialog>
-    <button type="button" className="btn rounded-none" onClick={() => { setError(null); setVersionOpen(true); }}>نسخه پیش‌نویس جدید</button>
-    <FormDialog open={versionOpen} title="نسخه پیش‌نویس جدید" error={error} onClose={() => { setVersionOpen(false); }}>
+    <button type="button" className="btn rounded-none" onClick={() => setVersionOpen(true)}>نسخه پیش‌نویس جدید</button>
+    <FormDialog open={versionOpen} title="نسخه پیش‌نویس جدید" onClose={() => { setVersionOpen(false); }}>
 <form className="card space-y-4" onSubmit={createVersion}>
       <div className="flex flex-wrap items-end gap-3"><div><label className="label">پلن</label><select className="input min-w-40" value={selected} onChange={(event) => setFilters({ plan: event.target.value })}>{codes.map((code) => <option key={code}>{code}</option>)}</select></div><button className="btn" disabled={!selected}>ساخت نسخه پیش‌نویس</button><p className="text-xs text-slate-500">مقادیر از آخرین نسخهٔ این پلن آمده‌اند.</p></div>
       <div className="grid gap-3 md:grid-cols-4">

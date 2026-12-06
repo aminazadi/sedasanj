@@ -1,3 +1,4 @@
+import { useToast } from "../components/Toast";
 import { MessengerNav } from "../components/MessengerNav";
 import { useEffect, useState } from "react";
 import ToggleSwitch from "@cbi/web-shared/components/ToggleSwitch";
@@ -43,9 +44,7 @@ function ProxyCard({ route, onSaved }: { route: ProxyRoute; onSaved: (value: Pro
     password: "",
   });
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [probe, setProbe] = useState<ProbeResult | null>(null);
+  const notify = useToast();
 
   function reset(next: ProxyRoute) {
     setValues({
@@ -58,7 +57,7 @@ function ProxyCard({ route, onSaved }: { route: ProxyRoute; onSaved: (value: Pro
   }
 
   async function save(patch: { enabled?: boolean }) {
-    setBusy(true); setError(null); setNotice(null); setProbe(null);
+    setBusy(true);
     try {
       const body: Record<string, unknown> = {
         scheme: values.scheme,
@@ -71,19 +70,21 @@ function ProxyCard({ route, onSaved }: { route: ProxyRoute; onSaved: (value: Pro
       // stored secret, and an explicit empty string clears it.
       if (values.password !== "") body.password = values.password;
       const saved = await request<ProxyRoute>(`/v1/admin/messenger/proxy/${route.route}`, { method: "PATCH", body });
-      setNotice("ذخیره شد."); reset(saved); onSaved(saved);
-    } catch (reason) { setError((reason as Error).message); } finally { setBusy(false); }
+      notify("ذخیره شد."); reset(saved); onSaved(saved);
+    } catch (reason) { notify((reason as Error).message, "error"); } finally { setBusy(false); }
   }
 
   async function test() {
-    setBusy(true); setError(null); setProbe(null);
+    setBusy(true);
     try {
       // A route covers several platforms; the first one is the one that actually needs it.
-      setProbe(await request<ProbeResult>(`/v1/admin/messenger/proxy/${route.route}/test`, {
+      const result = await request<ProbeResult>(`/v1/admin/messenger/proxy/${route.route}/test`, {
         method: "POST",
         body: { platform: route.platforms[0] },
-      }));
-    } catch (reason) { setError((reason as Error).message); } finally { setBusy(false); }
+      });
+      const detail = result.ok ? `${result.detail} (${fmt.int(result.latency_ms)} میلی‌ثانیه)` : result.detail;
+      notify(detail, result.ok ? "success" : "error");
+    } catch (reason) { notify((reason as Error).message, "error"); } finally { setBusy(false); }
   }
 
   const status = route.usable ? "فعال" : route.configured ? "پیکربندی شده، غیرفعال" : "پیکربندی نشده";
@@ -101,8 +102,6 @@ function ProxyCard({ route, onSaved }: { route: ProxyRoute; onSaved: (value: Pro
         <span className={`rounded-full px-3 py-1 text-xs font-bold ${tone}`}>{status}</span>
       </header>
       <details><summary className="cursor-pointer font-bold">تنظیم پروکسی</summary><div className="mt-3 space-y-4">
-      <ErrorBox message={error} />
-      {notice ? <div className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</div> : null}
       <div className="grid gap-3 md:grid-cols-2">
         <label>
           <span className="label">نوع پروکسی</span>
@@ -141,11 +140,6 @@ function ProxyCard({ route, onSaved }: { route: ProxyRoute; onSaved: (value: Pro
         <button className="btn" disabled={busy} onClick={() => void save({})}>ذخیره</button>
         <button className="btn-ghost" disabled={busy || !route.configured} onClick={() => void test()}>تست اتصال</button>
         <ToggleSwitch checked={route.enabled} disabled={busy} onChange={(checked) => void save({ enabled: checked })} label="فعال" />
-        {probe ? (
-          <span className={`text-sm ${probe.ok ? "text-emerald-700" : "text-rose-700"}`}>
-            {probe.detail} {probe.ok ? `(${fmt.int(probe.latency_ms)} میلی‌ثانیه)` : ""}
-          </span>
-        ) : null}
       </div>
       {route.hint ? <p className="text-xs text-slate-500">مسیر فعلی: <bdi dir="ltr" className="font-mono">{route.hint}</bdi></p> : null}
       </div></details>
@@ -155,18 +149,17 @@ function ProxyCard({ route, onSaved }: { route: ProxyRoute; onSaved: (value: Pro
 
 export default function MessengerSettings() {
   const [routes, setRoutes] = useState<ProxyRoute[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   useEffect(() => {
-    request<ProxyRoute[]>("/v1/admin/messenger/proxy").then(setRoutes).catch((reason) => setError(reason.message));
+    request<ProxyRoute[]>("/v1/admin/messenger/proxy").then(setRoutes).catch((reason) => setLoadError(reason.message));
   }, []);
-  if (!routes) return error ? <ErrorBox message={error} /> : <Loading />;
+  if (!routes) return loadError ? <ErrorBox message={loadError} /> : <Loading />;
   return (
     <div className="w-full min-w-0 space-y-4">
       <div>
         <h1 className="text-2xl font-bold">پیام‌رسان‌ها</h1>
       </div>
       <MessengerNav />
-      <ErrorBox message={error} />
       {routes.map((route) => (
         <ProxyCard key={route.route} route={route}
           onSaved={(saved) => setRoutes(routes.map((item) => (item.route === saved.route ? saved : item)))} />

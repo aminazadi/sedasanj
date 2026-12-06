@@ -1,8 +1,9 @@
+import { useToast } from "../components/Toast";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ApiError, fmt, request, tokens } from "../api";
 import { useSensitiveAction } from "../components/SensitiveActionDialog";
-import { Empty, ErrorBox, Loading, Pagination } from "../components/Widgets";
+import { Empty, Loading, Pagination } from "../components/Widgets";
 import { releaseErrorMessage } from "../lib/jalaseNegarErrors";
 import { useTablePageSize } from "../lib/useTablePagination";
 import { formatBytes } from "../sanitize";
@@ -51,7 +52,7 @@ export default function JalaseNegarReleases() {
     });
   const [page, setPage] = useState<JalaseNegarReleasePage | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const notify = useToast();
   const [askProof, proofDialog] = useSensitiveAction();
 
   const reload = useCallback(async () => {
@@ -59,9 +60,8 @@ export default function JalaseNegarReleases() {
       const query = new URLSearchParams({ offset: String(offset), limit: String(limit) });
       if (filter) query.set("status", filter);
       setPage(await request<JalaseNegarReleasePage>(`/v1/admin/jalase-negar/releases?${query}`));
-      setError(null);
     } catch (err) {
-      setError(releaseErrorMessage(err));
+      notify(releaseErrorMessage(err), "error");
     }
   }, [limit, offset, filter]);
 
@@ -89,9 +89,14 @@ export default function JalaseNegarReleases() {
       } else {
         await request(`/v1/admin/jalase-negar/releases/${release.id}/${action}`, { method: "POST", body: proof });
       }
+      notify({
+        publish: "نسخه منتشر شد.",
+        revoke: "انتشار نسخه لغو شد.",
+        delete: "پیش‌نویس نسخه حذف شد.",
+      }[action]);
       await reload();
     } catch (err) {
-      setError(releaseErrorMessage(err));
+      notify(releaseErrorMessage(err), "error");
     } finally {
       setBusy(null);
     }
@@ -100,7 +105,6 @@ export default function JalaseNegarReleases() {
   return (
     <div className="space-y-4">
       {proofDialog}
-      <ErrorBox message={error} />
 
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="card">
@@ -172,7 +176,7 @@ export default function JalaseNegarReleases() {
                       ) : release.status === "published" ? (
                         <button className="btn-ghost text-xs text-rose-700" disabled={busy === release.id} onClick={() => act(release, "revoke")}>لغو انتشار</button>
                       ) : null}{" "}
-                      <button className="btn-ghost text-xs" onClick={() => downloadApk(release).catch((err) => setError(releaseErrorMessage(err)))}>دانلود</button>
+                      <button className="btn-ghost text-xs" onClick={() => downloadApk(release).catch((err) => notify(releaseErrorMessage(err), "error"))}>دانلود</button>
                     </td>
                   </tr>
                 ))}

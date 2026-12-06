@@ -1,9 +1,10 @@
+import { useToast } from "../components/Toast";
 import { FormDialog } from "../components/FormDialog";
 import { useTablePageSize, useTableOffset } from "../lib/useTablePagination";
 import { useEffect, useState } from "react";
 import { ApiError, fmt, request } from "../api";
 import { useAuth } from "../auth";
-import { Empty, ErrorBox, Loading, Pagination } from "../components/Widgets";
+import { ErrorBox, Empty, Loading, Pagination } from "../components/Widgets";
 import type { Page } from "../types";
 import StaffRoleEditor, { type StaffRoleTarget } from "../components/StaffRoleEditor";
 
@@ -25,20 +26,19 @@ export default function Staff() {
   const [roleTarget, setRoleTarget] = useState<StaffRoleTarget | null>(null);
   const [page, setPage] = useState<Page<StaffRow> | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const notify = useToast();
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [resetTarget, setResetTarget] = useState<ResetTarget | null>(null);
   const [resetBusy, setResetBusy] = useState(false);
-  const [resetError, setResetError] = useState<string | null>(null);
   const [resetForm, setResetForm] = useState({ current_password: "", totp_code: "", password: "", confirm_password: "" });
   const [form, setForm] = useState({ email: "", password: "", role: "support", current_password: "", totp_code: "" });
 
   async function load() {
     try {
+      setLoadError(null);
       setPage(await request<Page<StaffRow>>(`/v1/admin/staff?offset=${offset}&limit=${limit}`));
-      setError(null);
     } catch (reason) {
-      setError(apiMessage(reason));
+      setLoadError(apiMessage(reason));
     }
   }
 
@@ -47,21 +47,18 @@ export default function Staff() {
   function closeReset() {
     if (resetBusy) return;
     setResetTarget(null);
-    setResetError(null);
     setResetForm({ current_password: "", totp_code: "", password: "", confirm_password: "" });
   }
 
   async function create(event: React.FormEvent) {
     event.preventDefault();
-    setError(null);
-    setNotice(null);
     try {
       await request("/v1/admin/staff", { method: "POST", body: { ...form, totp_code: form.totp_code || null } });
       setForm({ ...form, email: "", password: "" }); setCreateOpen(false);
-      setNotice("کاربر ادمین با موفقیت ایجاد شد.");
+      notify("کاربر ادمین با موفقیت ایجاد شد.");
       await load();
     } catch (reason) {
-      setError(apiMessage(reason));
+      notify(apiMessage(reason), "error");
     }
   }
 
@@ -69,12 +66,12 @@ export default function Staff() {
     const password = window.prompt("رمز فعلی خودتان را وارد کنید");
     if (!password) return;
     const code = window.prompt("کد دومرحله‌ای، در صورت فعال بودن");
-    setError(null);
     try {
       await request(`/v1/admin/staff/${item.id}/${item.disabled_at ? "activate" : "disable"}`, { method: "POST", body: { current_password: password, totp_code: code || null } });
+      notify(item.disabled_at ? "حساب ادمین فعال شد." : "حساب ادمین غیرفعال شد.");
       await load();
     } catch (reason) {
-      setError(apiMessage(reason));
+      notify(apiMessage(reason), "error");
     }
   }
 
@@ -82,25 +79,24 @@ export default function Staff() {
     event.preventDefault();
     if (!resetTarget) return;
     if (resetForm.password.length < 8) {
-      setResetError("رمز جدید باید حداقل ۸ نویسه داشته باشد.");
+      notify("رمز جدید باید حداقل ۸ نویسه داشته باشد.", "error");
       return;
     }
     if (resetForm.password !== resetForm.confirm_password) {
-      setResetError("تکرار رمز جدید با رمز واردشده یکسان نیست.");
+      notify("تکرار رمز جدید با رمز واردشده یکسان نیست.", "error");
       return;
     }
     setResetBusy(true);
-    setResetError(null);
     try {
       await request(`/v1/admin/staff/${resetTarget.id}/reset-password`, {
         method: "POST",
         body: { current_password: resetForm.current_password, totp_code: resetForm.totp_code || null, password: resetForm.password },
       });
-      setNotice(`رمز عبور ${resetTarget.email} با موفقیت بازنشانی شد.`);
+      notify(`رمز عبور ${resetTarget.email} با موفقیت بازنشانی شد.`);
       closeReset();
       await load();
     } catch (reason) {
-      setResetError(apiMessage(reason));
+      notify(apiMessage(reason), "error");
     } finally {
       setResetBusy(false);
     }
@@ -110,13 +106,12 @@ export default function Staff() {
     const current = window.prompt("رمز فعلی خودتان را وارد کنید");
     if (!current) return;
     const code = window.prompt("کد دومرحله‌ای، در صورت فعال بودن");
-    setError(null);
     try {
       await request(`/v1/admin/staff/${item.id}/reset-totp`, { method: "POST", body: { current_password: current, totp_code: code || null } });
-      setNotice(`ورود دومرحله‌ای ${item.email} حذف شد.`);
+      notify(`ورود دومرحله‌ای ${item.email} حذف شد.`);
       await load();
     } catch (reason) {
-      setError(apiMessage(reason));
+      notify(apiMessage(reason), "error");
     }
   }
 
@@ -127,11 +122,9 @@ export default function Staff() {
         <h1 className="text-2xl font-bold">کاربران ادمین</h1>
         <p className="mt-1 text-sm text-slate-500">مدیر کل تنظیمات سامانه را مدیریت می‌کند؛ پشتیبانی به عملیات روزمرهٔ سازمان‌ها دسترسی دارد.</p>
       </header>
-      <ErrorBox message={error} />
-      {notice ? <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</div> : null}
 
-      <button type="button" className="btn rounded-none" onClick={() => { setError(null); setCreateOpen(true); }}>کاربر ادمین جدید</button>
-      <FormDialog open={createOpen} title="کاربر ادمین جدید" error={error} onClose={() => { setCreateOpen(false); }}>
+      <button type="button" className="btn rounded-none" onClick={() => setCreateOpen(true)}>کاربر ادمین جدید</button>
+      <FormDialog open={createOpen} title="کاربر ادمین جدید" onClose={() => { setCreateOpen(false); }}>
 <form className="card grid gap-3 md:grid-cols-3" onSubmit={create}>
         <input className="input" type="email" dir="ltr" placeholder="ایمیل" value={form.email} onChange={event => setForm({ ...form, email: event.target.value })} required />
         <input className="input" type="password" dir="ltr" placeholder="رمز کاربر جدید" value={form.password} onChange={event => setForm({ ...form, password: event.target.value })} minLength={8} required />
@@ -143,7 +136,7 @@ export default function Staff() {
       </FormDialog>
 
       <div className="card overflow-x-auto">
-        {!rows ? <Loading /> : rows.length === 0 ? <Empty /> : (
+        {loadError ? <ErrorBox message={loadError} /> : !rows ? <Loading /> : rows.length === 0 ? <Empty /> : (
           <table className="table">
             <thead><tr><th>ایمیل</th><th>نقش</th><th>ورود دومرحله‌ای</th><th>وضعیت</th><th>ایجاد</th><th>عملیات</th></tr></thead>
             <tbody>{rows.map(item => (
@@ -152,7 +145,7 @@ export default function Staff() {
                 <td><div className="flex flex-wrap items-center gap-2">
                   {session?.role === "super_admin" && item.id !== session.staffId ? <button className="btn-ghost text-xs" onClick={() => setRoleTarget(item)}>ویرایش سطح دسترسی</button> : null}
                   {item.id !== session?.staffId ? <button className="btn-ghost text-xs" onClick={() => void toggle(item)}>{item.disabled_at ? "فعال‌سازی" : "غیرفعال‌سازی"}</button> : <span className="text-xs text-slate-400">حساب شما</span>}
-                  <button className="btn-ghost text-xs" onClick={() => { setNotice(null); setResetError(null); setResetTarget({ id: item.id, email: item.email }); }}>بازنشانی رمز</button>
+                  <button className="btn-ghost text-xs" onClick={() => setResetTarget({ id: item.id, email: item.email })}>بازنشانی رمز</button>
                   {item.two_factor_enabled ? <button className="btn-ghost text-xs text-rose-700" onClick={() => void resetTotp(item)}>حذف ورود دومرحله‌ای</button> : null}
                 </div></td>
               </tr>
@@ -163,7 +156,7 @@ export default function Staff() {
       </div>
 
       {roleTarget ? <StaffRoleEditor key={roleTarget.id} target={roleTarget}
-        onClose={() => setRoleTarget(null)} onSaved={async () => { await load(); setNotice("سطح دسترسی کاربر به‌روزرسانی شد."); }} /> : null}
+        onClose={() => setRoleTarget(null)} onSaved={async () => { await load(); notify("سطح دسترسی کاربر به‌روزرسانی شد."); }} /> : null}
 
       {resetTarget ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/55 p-4 backdrop-blur-sm" onMouseDown={event => { if (event.target === event.currentTarget) closeReset(); }}>
@@ -175,7 +168,6 @@ export default function Staff() {
             </div>
             <form className="space-y-4 px-6 py-5" onSubmit={resetPassword}>
               <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-900">پس از ثبت رمز جدید، نشست‌های فعال این کاربر باطل می‌شوند و باید دوباره وارد شود.</div>
-              <ErrorBox message={resetError} />
               <label className="block"><span className="mb-1.5 block text-sm font-medium text-slate-700">رمز فعلی شما</span><input className="input" type="password" dir="ltr" autoComplete="current-password" value={resetForm.current_password} onChange={event => setResetForm({ ...resetForm, current_password: event.target.value })} required /></label>
               <label className="block"><span className="mb-1.5 block text-sm font-medium text-slate-700">کد دومرحله‌ای شما <span className="font-normal text-slate-400">(در صورت فعال بودن)</span></span><input className="input" type="text" inputMode="numeric" dir="ltr" autoComplete="one-time-code" value={resetForm.totp_code} onChange={event => setResetForm({ ...resetForm, totp_code: fmt.latinDigits(event.target.value).replace(/\D/g, "").slice(0, 6) })} /></label>
               <label className="block"><span className="mb-1.5 block text-sm font-medium text-slate-700">رمز جدید کاربر</span><input className="input" type="password" dir="ltr" autoComplete="new-password" minLength={8} value={resetForm.password} onChange={event => setResetForm({ ...resetForm, password: event.target.value })} required /><span className="mt-1 block text-xs text-slate-500">حداقل ۸ نویسه</span></label>

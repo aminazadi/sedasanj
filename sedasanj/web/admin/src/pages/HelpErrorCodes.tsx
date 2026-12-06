@@ -1,3 +1,4 @@
+import { useToast } from "../components/Toast";
 import { useUrlParams } from "../lib/useUrlParams";
 import { DataTable } from "../components/DataTable";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -22,15 +23,15 @@ export default function HelpErrorCodes() {
   const setOnlyMissing = (value: boolean) => setFilters({ missing: value ? "true" : "", helperrorcodes_0_offset: "0" });
   const setFilter = (value: string) => setFilters({ q: value, helperrorcodes_0_offset: "0" });
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const notify = useToast();
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
+    setLoadError(null);
     try {
       setCodes(await request<HelpErrorCode[]>("/v1/admin/help/error-codes"));
-      setError(null);
     } catch (err) {
-      setError((err as Error).message);
+      setLoadError((err as Error).message);
     }
   }, []);
 
@@ -49,15 +50,14 @@ export default function HelpErrorCodes() {
 
   async function seed() {
     setBusy(true);
-    setMessage(null);
     try {
       const result = await request<{ created: number; updated: number }>("/v1/admin/help/error-codes/seed-module", {
         method: "POST",
       });
-      setMessage(`${result.created} کد جدید اضافه و ${result.updated} کد به‌روزرسانی شد.`);
+      notify(`${result.created} کد جدید اضافه و ${result.updated} کد به‌روزرسانی شد.`);
       await reload();
     } catch (err) {
-      setError((err as Error).message);
+      notify((err as Error).message, "error");
     } finally {
       setBusy(false);
     }
@@ -79,9 +79,10 @@ export default function HelpErrorCodes() {
           error_codes: [code.code],
         },
       });
+      notify("پیش‌نویس مقالهٔ خطا ایجاد شد.");
       navigate(`/help/articles/${article.id}`);
     } catch (err) {
-      setError((err as Error).message);
+      notify((err as Error).message, "error");
       setBusy(false);
     }
   }
@@ -101,10 +102,6 @@ export default function HelpErrorCodes() {
           افزودن کدهای ماژول
         </button>
       </div>
-      <ErrorBox message={error} />
-      {message ? (
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm text-emerald-800">{message}</div>
-      ) : null}
       <div className="card flex flex-wrap items-end gap-3">
         <div>
           <label className="label">جستجو</label>
@@ -116,7 +113,7 @@ export default function HelpErrorCodes() {
         </label>
         <div className="text-sm text-slate-500">{missing} کد هنوز مقالهٔ منتشرشده ندارد.</div>
       </div>
-      {codes === null ? (
+      {loadError ? <ErrorBox message={loadError} /> : codes === null ? (
         <Loading />
       ) : visible.length === 0 ? (
         <Empty>کدی یافت نشد. برای شروع «افزودن کدهای ماژول» را بزنید.</Empty>

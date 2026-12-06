@@ -1,4 +1,5 @@
 import { syncEditorTheme } from "@cbi/web-shared/lib/editorTheme";
+import { useToast } from "./Toast";
 import editorTheme from "@cbi/web-shared/styles/theme-vars.css?raw";
 // Self-hosted TinyMCE (GPL licence key); bundled by Vite so the admin panel never loads a CDN.
 import "tinymce/tinymce";
@@ -129,11 +130,12 @@ export default function RichTextEditor({
                 text: "ویدئوی یوتیوب / آپارات",
                 tooltip: "درج ویدئو از یوتیوب یا آپارات با لینک صفحه",
                 onAction: () => {
-                  const raw = window.prompt("لینک صفحهٔ ویدئو در یوتیوب یا آپارات:");
+                  const notify = useToast();
+  const raw = window.prompt("لینک صفحهٔ ویدئو در یوتیوب یا آپارات:");
                   if (!raw) return;
                   const src = toEmbedUrl(raw);
                   if (!src) {
-                    window.alert("فقط لینک یوتیوب یا آپارات پذیرفته می‌شود.");
+                    notify("لینک ویدیو را از یوتیوب یا آپارات وارد کنید.", "warning");
                     return;
                   }
                   editor.insertContent(`<p><iframe src="${src}" title="ویدئو" width="640" height="360"></iframe></p>`);

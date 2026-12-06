@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useToast } from "./Toast";
 import { fmt, request } from "../api";
 import { ErrorBox, Loading } from "./Widgets";
 
@@ -41,6 +42,7 @@ function parseParameters(text: string, allowed: string[]): Record<string, string
 }
 
 export default function SmsTemplateSettings() {
+  const notify = useToast();
   const [templates, setTemplates] = useState<Template[] | null>(null);
   const [rows, setRows] = useState<Record<string, Row>>({});
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
@@ -49,7 +51,6 @@ export default function SmsTemplateSettings() {
   const [testMobile, setTestMobile] = useState("");
   const [deliveryError, setDeliveryError] = useState<string | null>(null);
   const [loadingDeliveries, setLoadingDeliveries] = useState(false);
-  const [rowFeedback, setRowFeedback] = useState<{ key: string; error?: string; notice?: string } | null>(null);
 
   async function refreshDeliveries() {
     setLoadingDeliveries(true);
@@ -83,7 +84,7 @@ export default function SmsTemplateSettings() {
   async function save(template: Template) {
     if (busy) return;
     const key = template.event_key;
-    setBusy(key); setRowFeedback(null);
+    setBusy(key);
     try {
       const row = rows[key];
       const saved = await request<Template>(`/v1/admin/sms/templates/${key}`, {
@@ -92,17 +93,17 @@ export default function SmsTemplateSettings() {
       });
       setTemplates((current) => current?.map((item) => item.event_key === key ? saved : item) ?? current);
       patch(key, toRow(saved));
-      setRowFeedback({ key, notice: "قالب ذخیره شد." });
-    } catch (reason) { setRowFeedback({ key, error: (reason as Error).message }); } finally { setBusy(""); }
+      notify("قالب ذخیره شد.");
+    } catch (reason) { notify((reason as Error).message, "error"); } finally { setBusy(""); }
   }
 
   async function test(key: string) {
     if (busy || !testMobile) return;
-    setBusy(key); setRowFeedback(null);
+    setBusy(key);
     try {
       await request(`/v1/admin/sms/templates/${key}/test`, { method: "POST", retry: false, body: { mobile: testMobile } });
-      setRowFeedback({ key, notice: "سرویس پیامک، درخواست آزمایشی را پذیرفت." });
-    } catch (reason) { setRowFeedback({ key, error: (reason as Error).message }); } finally { setBusy(""); }
+      notify("سرویس پیامک، درخواست آزمایشی را پذیرفت.");
+    } catch (reason) { notify((reason as Error).message, "error"); } finally { setBusy(""); }
   }
 
   if (!templates) return error ? <div className="space-y-3"><ErrorBox message={error}/>
@@ -142,10 +143,6 @@ export default function SmsTemplateSettings() {
           </div>
           {dirty && <p className="field-hint">برای آزمایش این تغییرات، ابتدا قالب را ذخیره کنید.</p>}
           </fieldset>
-          {rowFeedback?.key === template.event_key && <>
-            <ErrorBox message={rowFeedback.error ?? null}/>
-            {rowFeedback.notice && <p role="status" className="text-sm text-emerald-700">{rowFeedback.notice}</p>}
-          </>}
         </form>;
       })}
     </div>

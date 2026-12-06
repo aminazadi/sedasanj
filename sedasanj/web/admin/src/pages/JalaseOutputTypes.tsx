@@ -1,3 +1,4 @@
+import { useToast } from "../components/Toast";
 import { FormDialog } from "../components/FormDialog";
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
@@ -35,31 +36,32 @@ export default function JalaseOutputTypes() {
   const [media, setMedia] = useState<Media[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState("");
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const notify = useToast();
   const [busy, setBusy] = useState(false);
   const [creating, setCreating] = useState({ code: "", title_fa: "", menu_label_fa: "" });
 
   const reload = useCallback(async () => {
+    setLoadError(null);
     try {
       const [types, library] = await Promise.all([request<OutputType[]>(BASE), request<Media[]>(MEDIA)]);
       setItems(types);
       setMedia(library.filter((m) => m.kind === "image"));
     } catch (reason) {
-      setError(message(reason));
+      setLoadError(message(reason));
     }
   }, []);
   useEffect(() => { void reload(); }, [reload]);
 
   async function run(action: () => Promise<unknown>, done: string) {
     if (busy) return;
-    setBusy(true); setError(null); setNotice("");
+    setBusy(true);
     try {
       await action();
-      setNotice(done);
+      notify(done);
       await reload();
     } catch (reason) {
-      setError(message(reason));
+      notify(message(reason), "error");
     } finally {
       setBusy(false);
     }
@@ -74,17 +76,16 @@ export default function JalaseOutputTypes() {
     }, "دسته ساخته شد؛ پرامپت آن را بنویسید و منتشر کنید.");
   }
 
-  if (!items) return error ? <ErrorBox message={error} /> : <Loading />;
+  if (!items) return loadError ? <ErrorBox message={loadError} /> : <Loading />;
   const current = items.find((item) => item.id === selected) ?? null;
 
   return <div className="space-y-5">
-    <ErrorBox message={error} />
-    {notice && <p className="text-sm text-emerald-700" role="status">{notice}</p>}
+    <ErrorBox message={loadError} />
     <div className="card space-y-2">
       <h1 className="text-lg font-bold">دسته‌های تبدیل جلسه‌نگار</h1>
       <p className="text-sm text-slate-500">فقط ادمین دسته می‌سازد. کاربر در هر ارسال یک یا چند دسته‌ی منتشرشده را انتخاب می‌کند. نسخهٔ منتشرشده ویرایش نمی‌شود؛ هر تغییر یک پیش‌نویس جدید است که پس از انتشار جای نسخهٔ قبلی را می‌گیرد.</p>
-      <button type="button" className="btn rounded-none" onClick={() => { setError(null); setCreateOpen(true); }}>دسته تبدیل جدید</button>
-      <FormDialog open={createOpen} title="دسته تبدیل جدید" error={error} onClose={() => { if (busy) return; setCreateOpen(false); }}>
+      <button type="button" className="btn rounded-none" onClick={() => setCreateOpen(true)}>دسته تبدیل جدید</button>
+      <FormDialog open={createOpen} title="دسته تبدیل جدید" onClose={() => { if (busy) return; setCreateOpen(false); }}>
 <form className="grid gap-2 md:grid-cols-4" onSubmit={(e) => void create(e)}>
         <input className="input" dir="ltr" placeholder="کد انگلیسی (مثلاً counseling)" pattern="[a-z][a-z0-9_]{1,39}" required value={creating.code} onChange={(e) => setCreating({ ...creating, code: e.target.value })}/>
         <input className="input" placeholder="عنوان فارسی" minLength={2} maxLength={120} required value={creating.title_fa} onChange={(e) => setCreating({ ...creating, title_fa: e.target.value })}/>
@@ -110,14 +111,14 @@ export default function JalaseOutputTypes() {
       </button>)}
     </div>
 
-    {current && <Editor key={current.id + current.versions.map((v) => v.id + v.state).join()} item={current} media={media} busy={busy} run={run} onMediaChange={reload} setError={setError}/>}
+    {current && <Editor key={current.id + current.versions.map((v) => v.id + v.state).join()} item={current} media={media} busy={busy} run={run} onMediaChange={reload}/>}
   </div>;
 }
 
-function Editor({ item, media, busy, run, onMediaChange, setError }: {
+function Editor({ item, media, busy, run, onMediaChange }: {
   item: OutputType; media: Media[]; busy: boolean;
   run: (action: () => Promise<unknown>, done: string) => Promise<void>;
-  onMediaChange: () => Promise<void>; setError: (message: string | null) => void;
+  onMediaChange: () => Promise<void>;
 }) {
   const draft = item.versions.find((v) => v.state === "draft");
   const base = draft ?? item.versions[0];
@@ -130,6 +131,7 @@ function Editor({ item, media, busy, run, onMediaChange, setError }: {
   const [model, setModel] = useState(base?.llm_model ?? "");
   const [progress, setProgress] = useState<number | null>(null);
   const url = `${BASE}/${item.id}`;
+  const notify = useToast();
 
   const updateField = (index: number, patch: Partial<Field>) =>
     setFields(fields.map((f, i) => (i === index ? { ...f, ...patch } : f)));
@@ -142,9 +144,10 @@ function Editor({ item, media, busy, run, onMediaChange, setError }: {
     try {
       const uploaded = await uploadWithProgress<Media>(MEDIA, form, setProgress);
       await request(url, { method: "PATCH", body: { thumbnail_media_id: uploaded.id } });
+      notify("تصویر دسته تغییر کرد.");
       await onMediaChange();
     } catch (reason) {
-      setError(message(reason));
+      notify(message(reason), "error");
     } finally {
       setProgress(null);
     }

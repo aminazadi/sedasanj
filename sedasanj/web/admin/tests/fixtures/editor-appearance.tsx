@@ -1,3 +1,4 @@
+import { ToastProvider } from "../../src/components/Toast";
 import React from "react";
 import tinymce from "tinymce";
 import { createRoot } from "react-dom/client";
@@ -66,7 +67,7 @@ function App() {
     </MemoryRouter>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(<ToastProvider><App /></ToastProvider>);
 
 const timer = setInterval(async () => {
   const frames = Array.from(document.querySelectorAll<HTMLIFrameElement>("iframe.tox-edit-area__iframe"));

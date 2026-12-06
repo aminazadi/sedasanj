@@ -1,3 +1,4 @@
+import { useToast } from "./Toast";
 import { useEffect, useRef, useState } from "react";
 import { fmt, request } from "../api";
 import { ErrorBox, Loading } from "./Widgets";
@@ -26,57 +27,56 @@ export default function QuickDemoSettings() {
   const fileInput = useRef<HTMLInputElement>(null);
   const [apiKey, setApiKey] = useState("");
   const [file, setFile] = useState<File | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState("");
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const notify = useToast();
   const [busy, setBusy] = useState(false);
   const [testMobile, setTestMobile] = useState("");
   const [version, setVersion] = useState(Date.now());
   async function load() {
-    setError(null);
+    setLoadError(null);
     try {
       const value = await request<DemoSettings>("/v1/admin/quick-demo/settings");
       setSettings(value);
       setBaseline(value);
     } catch {
-      setError("تنظیمات تست سریع دریافت نشد. دوباره تلاش کنید.");
+      setLoadError("تنظیمات تست سریع دریافت نشد. دوباره تلاش کنید.");
     }
   }
   useEffect(() => { void load(); }, []);
   async function save(event: React.FormEvent) {
     event.preventDefault(); if (!settings || busy) return;
-    setBusy(true); setError(null); setNotice("");
+    setBusy(true);
     try {
       const { smsir_api_key_configured, smsir_api_key_hint, prompt_configured, prompt_url, ...values } = settings;
       void smsir_api_key_configured; void smsir_api_key_hint; void prompt_configured; void prompt_url;
       const result = await request<DemoSettings>("/v1/admin/quick-demo/settings", { method: "PATCH",
         body: { ...values, smsir_template_id: values.smsir_template_id || undefined, smsir_api_key: apiKey.trim() || undefined } });
-      setSettings(result); setBaseline(result); setApiKey(""); setNotice("تنظیمات ذخیره شد.");
-    } catch (reason) { setError((reason as Error).message); } finally { setBusy(false); }
+      setSettings(result); setBaseline(result); setApiKey(""); notify("تنظیمات ذخیره شد.");
+    } catch (reason) { notify((reason as Error).message, "error"); } finally { setBusy(false); }
   }
   async function upload() {
     if (!file || busy) return;
-    setBusy(true); setError(null); setNotice("");
+    setBusy(true);
     try {
       const body = new FormData(); body.append("file", file);
       const result = await request<DemoSettings>("/v1/admin/quick-demo/prompt", { method: "POST", body });
       setSettings((current) => current ? { ...current, prompt_configured: result.prompt_configured, prompt_url: result.prompt_url } : result);
       setFile(null);
       if (fileInput.current) fileInput.current.value = "";
-      setVersion(Date.now()); setNotice("صدای آغازین ذخیره شد.");
-    } catch (reason) { setError((reason as Error).message); } finally { setBusy(false); }
+      setVersion(Date.now()); notify("صدای آغازین ذخیره شد.");
+    } catch (reason) { notify((reason as Error).message, "error"); } finally { setBusy(false); }
   }
   async function testSms(event: React.FormEvent) {
     event.preventDefault();
     if (busy || !testMobile.trim() || !baseline?.smsir_api_key_configured || !baseline.smsir_template_id) return;
-    setBusy(true); setError(null); setNotice("");
-    try { await request("/v1/admin/quick-demo/sms-test", { method: "POST", retry: false, body: { mobile: testMobile } }); setNotice("سرویس پیامک، درخواست آزمایشی با قالب ذخیره‌شده را پذیرفت."); }
-    catch (reason) { setError((reason as Error).message); } finally { setBusy(false); }
+    setBusy(true);
+    try { await request("/v1/admin/quick-demo/sms-test", { method: "POST", retry: false, body: { mobile: testMobile } }); notify("سرویس پیامک، درخواست آزمایشی با قالب ذخیره‌شده را پذیرفت."); }
+    catch (reason) { notify((reason as Error).message, "error"); } finally { setBusy(false); }
   }
-  if (!settings) return error ? <div className="space-y-3"><ErrorBox message={error}/>
+  if (!settings) return loadError ? <div className="space-y-3"><ErrorBox message={loadError}/>
     <button className="btn-ghost" type="button" onClick={() => void load()}>تلاش دوباره</button></div> : <Loading/>;
   const canTestSms = Boolean(baseline?.smsir_api_key_configured && baseline.smsir_template_id);
   return <section className="card space-y-6" aria-labelledby="quick-demo-heading">
-    <ErrorBox message={error}/>{notice && <p className="text-sm text-emerald-700" role="status">{notice}</p>}
     <form onSubmit={save} className="space-y-5">
       <h2 id="quick-demo-heading" className="text-lg font-bold">تست سریع و ورود پیامکی</h2>
       <fieldset disabled={busy} className="space-y-5">

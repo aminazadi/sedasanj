@@ -1,10 +1,11 @@
+import { useToast } from "../components/Toast";
 import { useTablePageSize } from "../lib/useTablePagination";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import ReleaseTimeline, { SeverityBadge } from "@cbi/web-shared/components/ReleaseTimeline";
 import { ApiError, fmt, request, tokens } from "../api";
 import { useSensitiveAction } from "../components/SensitiveActionDialog";
-import { Empty, ErrorBox, Loading, Pagination } from "../components/Widgets";
+import { Empty, Loading, Pagination } from "../components/Widgets";
 import { formatBytes, sanitizeHtml } from "../sanitize";
 import type { ModuleInstallationStats, ModuleRelease, ModuleReleaseStatus, Page } from "../types";
 
@@ -56,7 +57,7 @@ export default function ModuleReleases() {
   const [stats, setStats] = useState<ModuleInstallationStats | null>(null);
   const [published, setPublished] = useState<ModuleRelease[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const notify = useToast();
   const [askProof, proofDialog] = useSensitiveAction();
 
   const reload = useCallback(async () => {
@@ -71,9 +72,8 @@ export default function ModuleReleases() {
       setPage(list);
       setStats(fleet);
       setPublished(live.items);
-      setError(null);
     } catch (err) {
-      setError((err as Error).message);
+      notify((err as Error).message, "error");
     }
   }, [limit, offset, filter, product]);
 
@@ -101,9 +101,14 @@ export default function ModuleReleases() {
       } else {
         await request(`/v1/admin/module-releases/${release.id}/${action}`, { method: "POST", body: proof });
       }
+      notify({
+        publish: "نسخه منتشر شد.",
+        revoke: "انتشار نسخه لغو شد.",
+        delete: "پیش‌نویس نسخه حذف شد.",
+      }[action]);
       await reload();
     } catch (err) {
-      setError((err as Error).message);
+      notify((err as Error).message, "error");
     } finally {
       setBusy(null);
     }
@@ -116,7 +121,6 @@ export default function ModuleReleases() {
   return (
     <div className="space-y-4">
       {proofDialog}
-      <ErrorBox message={error} />
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard label="آخرین نسخهٔ منتشرشده" value={latest ? `v${latest}` : "—"} />
@@ -200,7 +204,7 @@ export default function ModuleReleases() {
                       ) : release.status === "published" ? (
                         <button className="btn-ghost text-xs text-rose-700" disabled={busy === release.id} onClick={() => act(release, "revoke")}>لغو انتشار</button>
                       ) : null}{" "}
-                      <button className="btn-ghost text-xs" onClick={() => downloadRelease(release).catch((err) => setError(err.message))}>دانلود</button>
+                      <button className="btn-ghost text-xs" onClick={() => downloadRelease(release).catch((err) => notify(err.message, "error"))}>دانلود</button>
                     </td>
                   </tr>
                 ))}

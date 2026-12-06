@@ -1,3 +1,4 @@
+import { useToast } from "../components/Toast";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { request } from "../api";
@@ -63,8 +64,8 @@ export default function HelpArticleEditor() {
   const [categories, setCategories] = useState<HelpCategory[]>([]);
   const [loading, setLoading] = useState(!isNew);
   const [busy, setBusy] = useState(false);
-  const [saved, setSaved] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const notify = useToast();
   const [pickThumbnail, setPickThumbnail] = useState(false);
   const [preview, setPreview] = useState(false);
   const [insertMedia, setInsertMedia] = useState<((html: string) => void) | null>(null);
@@ -75,13 +76,14 @@ export default function HelpArticleEditor() {
 
   useEffect(() => {
     if (isNew) return;
+    setLoadError(null);
     setLoading(true);
     request<HelpArticle>(`/v1/admin/help/articles/${articleId}`)
       .then((a) => {
         setArticle(a);
         setForm(toForm(a));
       })
-      .catch((err) => setError((err as Error).message))
+      .catch((err) => setLoadError((err as Error).message))
       .finally(() => setLoading(false));
   }, [articleId, isNew]);
 
@@ -102,10 +104,8 @@ export default function HelpArticleEditor() {
     };
   }
 
-  async function save(): Promise<HelpArticle | null> {
+  async function save(announce = true): Promise<HelpArticle | null> {
     setBusy(true);
-    setError(null);
-    setSaved(null);
     try {
       const body = payload();
       const result = isNew
@@ -113,11 +113,11 @@ export default function HelpArticleEditor() {
         : await request<HelpArticle>(`/v1/admin/help/articles/${articleId}`, { method: "PATCH", body });
       setArticle(result);
       setForm(toForm(result));
-      setSaved("ذخیره شد.");
+      if (announce) notify("مقاله ذخیره شد.");
       if (isNew) navigate(`/help/articles/${result.id}`, { replace: true });
       return result;
     } catch (err) {
-      setError((err as Error).message);
+      notify((err as Error).message, "error");
       return null;
     } finally {
       setBusy(false);
@@ -125,16 +125,16 @@ export default function HelpArticleEditor() {
   }
 
   async function togglePublish() {
-    const current = await save();
+    const current = await save(false);
     if (!current) return;
     setBusy(true);
     try {
       const action = current.status === "published" ? "unpublish" : "publish";
       const result = await request<HelpArticle>(`/v1/admin/help/articles/${current.id}/${action}`, { method: "POST" });
       setArticle(result);
-      setSaved(result.status === "published" ? "منتشر شد." : "به پیش‌نویس برگشت.");
+      notify(result.status === "published" ? "منتشر شد." : "به پیش‌نویس برگشت.");
     } catch (err) {
-      setError((err as Error).message);
+      notify((err as Error).message, "error");
     } finally {
       setBusy(false);
     }
@@ -144,13 +144,15 @@ export default function HelpArticleEditor() {
     if (!article || !window.confirm("این مقاله حذف شود؟ کدهای خطای متصل به آن بدون مقاله می‌مانند.")) return;
     try {
       await request(`/v1/admin/help/articles/${article.id}`, { method: "DELETE" });
+      notify("مقاله حذف شد.");
       navigate("/help/articles");
     } catch (err) {
-      setError((err as Error).message);
+      notify((err as Error).message, "error");
     }
   }
 
   if (loading) return <Loading />;
+  if (loadError) return <ErrorBox message={loadError} />;
 
   const published = article?.status === "published";
   return (
@@ -189,10 +191,6 @@ export default function HelpArticleEditor() {
           ) : null}
         </div>
       </div>
-      <ErrorBox message={error} />
-      {saved ? (
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm text-emerald-800">{saved}</div>
-      ) : null}
 
       <div className="grid gap-4 lg:grid-cols-[1fr_20rem]">
         <div className="space-y-4">

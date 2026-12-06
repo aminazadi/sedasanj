@@ -1,3 +1,4 @@
+import { useToast } from "../components/Toast";
 import { FormDialog } from "../components/FormDialog";
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
@@ -21,21 +22,22 @@ export default function JalaseStoreSkus() {
   const [sku, setSku] = useState("");
   const [target, setTarget] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState("");
+  const notify = useToast();
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const reload = useCallback(async () => {
-    try { setData(await request<Listing>(BASE)); setError(null); }
-    catch (reason) { setError(message(reason)); }
+    setLoadError(null);
+    try { setData(await request<Listing>(BASE)); }
+    catch (reason) { setLoadError(message(reason)); }
   }, []);
   useEffect(() => { void reload(); }, [reload]);
 
   async function run(action: () => Promise<unknown>, done: string) {
     if (busy) return;
-    setBusy(true); setError(null); setNotice("");
-    try { await action(); setNotice(done); await reload(); }
-    catch (reason) { setError(message(reason)); }
+    setBusy(true);
+    try { await action(); notify(done); await reload(); }
+    catch (reason) { notify(message(reason), "error"); }
     finally { setBusy(false); }
   }
 
@@ -48,20 +50,19 @@ export default function JalaseStoreSkus() {
     }, "محصول ثبت شد.");
   };
 
-  if (!data) return <div className="space-y-4"><ErrorBox message={error} /><Loading /></div>;
+  if (!data) return loadError ? <ErrorBox message={loadError} /> : <Loading />;
   const label = (item: Item) => item.kind === "plan"
     ? `پلن ${data.plans.find((plan) => plan.code === item.plan_code)?.name ?? item.plan_code}`
     : `بستهٔ ${data.packs.find((pack) => pack.id === item.package_id)?.name ?? "توکن"}`;
   return <div className="space-y-4">
+    <ErrorBox message={loadError} />
     <div>
       <h1 className="text-2xl font-bold">محصولات مارکت جلسه‌نگار</h1>
       <p className="mt-1 text-sm text-slate-500">شناسهٔ محصولی که در پنل کافه‌بازار یا مایکت ساخته‌اید را به یک پلن ماهانه یا یک بستهٔ توکن وصل کنید. محصول در مارکت باید «یک‌بار مصرف» (مصرف‌شدنی) باشد. بدون این فهرست، خرید درون‌برنامه‌ای در نسخهٔ مارکت کار نمی‌کند.</p>
     </div>
-    <ErrorBox message={error} />
-    {notice ? <div className="rounded-lg bg-emerald-50 px-4 py-2 text-sm text-emerald-700">{notice}</div> : null}
-    <button type="button" className="btn rounded-none" onClick={() => { setError(null); setCreateOpen(true); }}>ثبت محصول مارکت</button>
-    <FormDialog open={createOpen} title="ثبت محصول مارکت" error={error} onClose={() => { if (busy) return; setCreateOpen(false); }}>
-<form className="card grid gap-3 md:grid-cols-4" onSubmit={create}>
+    <button type="button" className="btn rounded-none" onClick={() => setCreateOpen(true)}>ثبت محصول مارکت</button>
+    <FormDialog open={createOpen} title="ثبت محصول مارکت" onClose={() => { if (busy) return; setCreateOpen(false); }}>
+      <form className="card grid gap-3 md:grid-cols-4" onSubmit={create}>
       <label><span className="label">مارکت</span><select className="input" value={store} onChange={(e) => setStore(e.target.value as Store)}>{(Object.keys(STORES) as Store[]).map((key) => <option key={key} value={key}>{STORES[key]}</option>)}</select></label>
       <label><span className="label">شناسهٔ محصول (SKU)</span><input className="input" dir="ltr" required pattern="[A-Za-z0-9_.\-]{1,64}" value={sku} onChange={(e) => setSku(e.target.value)} /></label>
       <label><span className="label">می‌فروشد</span><select className="input" required value={target} onChange={(e) => setTarget(e.target.value)}>

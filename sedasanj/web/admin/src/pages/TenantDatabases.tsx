@@ -1,3 +1,4 @@
+import { useToast } from "../components/Toast";
 import { useTablePageSize } from "../lib/useTablePagination";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -27,7 +28,8 @@ export default function TenantDatabases() {
   const parsedOffset = Number.parseInt(searchParams.get("offset") || "0", 10);
   const offset = Number.isSafeInteger(parsedOffset) && parsedOffset >= 0 ? parsedOffset : 0;
   const [page, setPage] = useState<TenantDatabasePage | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const notify = useToast();
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [retrying, setRetrying] = useState<string | null>(null);
   const [restoreTenant, setRestoreTenant] = useState<{ id: string; name: string } | null>(null);
   const storageParam = searchParams.get("storage");
@@ -41,9 +43,9 @@ export default function TenantDatabases() {
   async function load() {
     try {
       setPage(await request<TenantDatabasePage>(`/v1/admin/tenant-databases?offset=${offset}&limit=${limit}`));
-      setError(null);
+      setLoadError(null);
     } catch (reason) {
-      setError((reason as Error).message);
+      setLoadError((reason as Error).message);
     }
   }
 
@@ -79,9 +81,10 @@ export default function TenantDatabases() {
       await request(`/v1/admin/tenants/${tenantId}/database-migration/retry`, {
         method: "POST",
       });
+      notify("درخواست اجرای دوبارهٔ مهاجرت ثبت شد.");
       await load();
     } catch (reason) {
-      setError((reason as Error).message);
+      notify((reason as Error).message, "error");
     } finally {
       setRetrying(null);
     }
@@ -91,9 +94,10 @@ export default function TenantDatabases() {
     setRetrying("all");
     try {
       await request("/v1/admin/tenant-databases/retry-failed", { method: "POST" });
+      notify("درخواست اجرای دوبارهٔ مهاجرت‌های ناموفق ثبت شد.");
       await load();
     } catch (reason) {
-      setError((reason as Error).message);
+      notify((reason as Error).message, "error");
     } finally {
       setRetrying(null);
     }
@@ -103,9 +107,10 @@ export default function TenantDatabases() {
     setRetrying(tenantId);
     try {
       await request(`/v1/admin/tenants/${tenantId}/backup`, { method: "POST" });
+      notify("درخواست پشتیبان‌گیری ثبت شد.");
       await load();
     } catch (reason) {
-      setError((reason as Error).message);
+      notify((reason as Error).message, "error");
     } finally {
       setRetrying(null);
     }
@@ -117,9 +122,10 @@ export default function TenantDatabases() {
       await request(`/v1/admin/tenants/${tenantId}/database-migration/rollback`, {
         method: "POST",
       });
+      notify("درخواست بازگشت امن ثبت شد.");
       await load();
     } catch (reason) {
-      setError((reason as Error).message);
+      notify((reason as Error).message, "error");
     } finally {
       setRetrying(null);
     }
@@ -134,7 +140,7 @@ export default function TenantDatabases() {
     });
   }
 
-  if (!page) return error ? <ErrorBox message={error} /> : <Loading />;
+  if (!page) return loadError ? <ErrorBox message={loadError} /> : <Loading />;
   const rows = page.items;
   return (
     <div className="space-y-4">
@@ -147,7 +153,6 @@ export default function TenantDatabases() {
           </p>
         ) : null}
       </div>
-      <ErrorBox message={error} />
       {restoreTenant ? <TenantRestorePanel tenantId={restoreTenant.id} tenantName={restoreTenant.name} onClose={() => setRestoreTenant(null)} /> : null}
       {rows.some((row) => row.migration_status === "failed") ? (
         <button className="btn-ghost" type="button" disabled={retrying === "all"} onClick={() => void retryAllFailed()}>

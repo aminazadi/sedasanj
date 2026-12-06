@@ -1,3 +1,4 @@
+import { useToast } from "../components/Toast";
 import { SectionNav, useSection } from "../components/SectionNav";
 import { DataTable } from "../components/DataTable";
 import { useTablePageSize, useTableOffset } from "../lib/useTablePagination";
@@ -9,6 +10,7 @@ import { Empty, ErrorBox, Loading, Pagination, Stat } from "../components/Widget
 import type { LedgerEntry, Page, TenantDetail, TenantUser } from "../types";
 
 function TenantAiInstructions({ tenantId }: { tenantId: string }) {
+  const notify = useToast();
   const path = `/v1/admin/tenants/${tenantId}/ai-instructions`;
   const load = useCallback(() => request<AiInstructions>(path), [path]);
   const save = useCallback(
@@ -16,7 +18,7 @@ function TenantAiInstructions({ tenantId }: { tenantId: string }) {
       request<AiInstructions>(path, { method: "PUT", body: changes }),
     [path],
   );
-  return <AiInstructionsEditor load={load} save={save} audience="staff" />;
+  return <AiInstructionsEditor load={load} save={save} audience="staff" onFeedback={notify} />;
 }
 
 const SECTIONS = [
@@ -38,8 +40,8 @@ export default function TenantDetailPage() {
   const { tenantId } = useParams<{ tenantId: string }>();
   const [tenant, setTenant] = useState<TenantDetail | null>(null);
   const [ledger, setLedger] = useState<LedgerEntry[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const notify = useToast();
   const [topup, setTopup] = useState({ minutes: 100, toman: "", note: "" });
   const [tokenBudget, setTokenBudget] = useState<{ unlimited: boolean; limit: number; used: number; plan_remaining: number; topup_remaining: number; unavailable_events: number } | null>(null);
   const [tokenGrant, setTokenGrant] = useState({ tokens: "", note: "" });
@@ -71,7 +73,7 @@ export default function TenantDetailPage() {
         call_asr_profile: detail.call_asr_profile,
       });
     } catch (err) {
-      setError((err as Error).message);
+      setLoadError((err as Error).message);
     }
   }
 
@@ -82,33 +84,34 @@ export default function TenantDetailPage() {
   async function setStatus(action: "suspend" | "activate") {
     try {
       await request(`/v1/admin/tenants/${tenantId}/${action}`, { method: "POST" });
+      notify(action === "suspend" ? "سازمان تعلیق شد." : "سازمان دوباره فعال شد.");
       await reload();
     } catch (err) {
-      setError((err as Error).message);
+      notify((err as Error).message, "error");
     }
   }
 
   async function submitTokenGrant(event: React.FormEvent) {
     event.preventDefault();
-    setError(null);
+
     try {
       await request(`/v1/admin/tenants/${tenantId}/token-grants`, {
         method: "POST",
         retry: false,
         body: { tokens: Number(fmt.latinDigits(tokenGrant.tokens)), note: tokenGrant.note, idempotency_key: tokenKey },
       });
-      setNotice("توکن اضافه شد.");
+      notify("توکن اضافه شد.");
       setTokenGrant({ tokens: "", note: "" });
       setTokenKey(crypto.randomUUID());
       await reload();
     } catch (err) {
-      setError((err as Error).message);
+      notify((err as Error).message, "error");
     }
   }
 
   async function submitTopup(event: React.FormEvent) {
     event.preventDefault();
-    setError(null);
+
     try {
       await request(`/v1/admin/tenants/${tenantId}/topups`, {
         method: "POST",
@@ -119,38 +122,32 @@ export default function TenantDetailPage() {
           idempotency_key: `admin-topup:${tenantId}:${Date.now()}`,
         },
       });
-      setNotice("شارژ اعمال شد.");
+      notify("شارژ اعمال شد.");
       setTopup({ minutes: 100, toman: "", note: "" });
       await reload();
     } catch (err) {
-      setError((err as Error).message);
+      notify((err as Error).message, "error");
     }
   }
 
   async function patchTenant(body: Record<string, unknown>) {
     setSavingSettings(true);
-    setError(null);
+
     try {
       await request(`/v1/admin/tenants/${tenantId}`, { method: "PATCH", body });
-      setNotice("تنظیمات سازمان ذخیره شد.");
+      notify("تنظیمات سازمان ذخیره شد.");
       await reload();
     } catch (err) {
-      setError((err as Error).message);
+      notify((err as Error).message, "error");
     } finally {
       setSavingSettings(false);
     }
   }
 
-  if (!tenant) return error ? <ErrorBox message={error} /> : <Loading />;
+  if (!tenant) return loadError ? <ErrorBox message={loadError} /> : <Loading />;
 
   return (
     <div className="space-y-4">
-      <ErrorBox message={error} />
-      {notice ? (
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm text-emerald-700">
-          {notice}
-        </div>
-      ) : null}
 
       <div className="flex items-center justify-between">
         <h1 className="text-lg font-bold">{tenant.name}</h1>

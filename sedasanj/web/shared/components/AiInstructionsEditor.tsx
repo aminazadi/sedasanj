@@ -11,6 +11,7 @@ interface AiInstructionsEditorProps {
   save: (changes: Partial<Pick<AiInstructions, "coach" | "meeting">>) => Promise<AiInstructions>;
   /** Who is editing: the text names the place where the organization can see the same fields. */
   audience: "organization" | "staff";
+  onFeedback?: (message: string, tone: "success" | "error") => void;
 }
 
 const FIELDS = [
@@ -28,7 +29,7 @@ const FIELDS = [
 
 type Field = (typeof FIELDS)[number]["key"];
 
-export default function AiInstructionsEditor({ load, save, audience }: AiInstructionsEditorProps) {
+export default function AiInstructionsEditor({ load, save, audience, onFeedback }: AiInstructionsEditorProps) {
   const [saved, setSaved] = useState<AiInstructions | null>(null);
   const [draft, setDraft] = useState<Record<Field, string>>({ meeting: "", coach: "" });
   const [error, setError] = useState<string | null>(null);
@@ -43,11 +44,15 @@ export default function AiInstructionsEditor({ load, save, audience }: AiInstruc
         setSaved(value);
         setDraft({ meeting: value.meeting, coach: value.coach });
       })
-      .catch((err: Error) => active && setError(err.message));
+      .catch((err: Error) => {
+        if (!active) return;
+        setError(err.message);
+        onFeedback?.(err.message, "error");
+      });
     return () => {
       active = false;
     };
-  }, [load]);
+  }, [load, onFeedback]);
 
   if (!saved) return error ? <p role="alert" className="text-sm text-red-600">{error}</p> : <p className="text-sm text-slate-500">در حال بارگذاری…</p>;
 
@@ -64,9 +69,12 @@ export default function AiInstructionsEditor({ load, save, audience }: AiInstruc
       const next = await save(changes);
       setSaved(next);
       setDraft({ meeting: next.meeting, coach: next.coach });
-      setNotice("ذخیره شد.");
+      if (onFeedback) onFeedback("ذخیره شد.", "success");
+      else setNotice("ذخیره شد.");
     } catch (err) {
-      setError((err as Error).message);
+      const message = (err as Error).message;
+      if (onFeedback) onFeedback(message, "error");
+      else setError(message);
     } finally {
       setBusy(false);
     }

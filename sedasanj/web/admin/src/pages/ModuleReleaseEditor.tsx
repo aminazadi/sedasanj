@@ -1,3 +1,4 @@
+import { useToast } from "../components/Toast";
 import { lazy, Suspense, useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import ReleaseTimeline, { SEVERITY_META } from "@cbi/web-shared/components/ReleaseTimeline";
@@ -43,22 +44,22 @@ function UploadStep() {
   const input = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const notify = useToast();
 
   async function upload(file: File) {
     if (!/\.(zip|tgz|tar\.gz)$/i.test(file.name)) {
-      setError("فایل ZIP فری‌پی‌بی‌ایکس یا TGZ ایزابل را انتخاب کنید.");
+      notify("فایل ZIP فری‌پی‌بی‌ایکس یا TGZ ایزابل را انتخاب کنید.", "error");
       return;
     }
-    setError(null);
     setProgress(0);
     const form = new FormData();
     form.append("file", file);
     try {
       const release = await uploadWithProgress<ModuleRelease>("/v1/admin/module-releases", form, setProgress);
+      notify("بسته بارگذاری شد و پیش‌نویس نسخه ایجاد شد.");
       navigate(`/module-releases/${release.id}`, { replace: true });
     } catch (err) {
-      setError((err as Error).message);
+      notify((err as Error).message, "error");
       setProgress(null);
     }
   }
@@ -72,7 +73,6 @@ function UploadStep() {
 
   return (
     <div className="space-y-4">
-      <ErrorBox message={error} />
       <div
         className={`card flex min-h-64 cursor-pointer flex-col items-center justify-center gap-3 border-2 border-dashed text-center transition ${dragging ? "border-brand-500 bg-brand-50" : "border-slate-300"}`}
         onClick={() => progress === null && input.current?.click()}
@@ -125,8 +125,8 @@ export default function ModuleReleaseEditor() {
   const [labEvidence, setLabEvidence] = useState("");
   const [saving, setSaving] = useState(false);
   const [askProof, proofDialog] = useSensitiveAction();
-  const [notice, setNotice] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const notify = useToast();
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!releaseId || releaseId === "new") return;
@@ -135,7 +135,7 @@ export default function ModuleReleaseEditor() {
         setRelease(loaded);
         setForm(toForm(loaded));
       })
-      .catch((err) => setError(err.message));
+      .catch((err) => setLoadError(err.message));
   }, [releaseId]);
 
   if (!releaseId || releaseId === "new") {
@@ -146,14 +146,14 @@ export default function ModuleReleaseEditor() {
       </div>
     );
   }
-  if (!release || !form) return error ? <ErrorBox message={error} /> : <Loading />;
+  if (!release || !form) return loadError ? <ErrorBox message={loadError} /> : <Loading />;
 
   const dirty = JSON.stringify(form) !== JSON.stringify(toForm(release));
 
   async function save(): Promise<ModuleRelease | null> {
     if (!release || !form) return null;
     setSaving(true);
-    setError(null);
+
     try {
       const saved = await request<ModuleRelease>(`/v1/admin/module-releases/${release.id}`, {
         method: "PATCH",
@@ -172,10 +172,10 @@ export default function ModuleReleaseEditor() {
       });
       setRelease(saved);
       setForm(toForm(saved));
-      setNotice("تغییرات ذخیره شد.");
+      notify("تغییرات ذخیره شد.");
       return saved;
     } catch (err) {
-      setError((err as Error).message);
+      notify((err as Error).message, "error");
       return null;
     } finally {
       setSaving(false);
@@ -193,16 +193,15 @@ export default function ModuleReleaseEditor() {
       const published = await request<ModuleRelease>(`/v1/admin/module-releases/${saved.id}/publish`, { method: "POST", body: proof });
       setRelease(published);
       setForm(toForm(published));
-      setNotice(`نسخهٔ ${published.version} منتشر شد.`);
+      notify(`نسخهٔ ${published.version} منتشر شد.`);
     } catch (err) {
-      setError((err as Error).message);
+      notify((err as Error).message, "error");
     } finally {
       setSaving(false);
     }
   }
 
   const set = <K extends keyof Form>(key: K, value: Form[K]) => {
-    setNotice(null);
     setForm({ ...form, [key]: value });
   };
 
@@ -210,8 +209,6 @@ export default function ModuleReleaseEditor() {
     <div className="space-y-4">
       {proofDialog}
       <Header version={release.version} status={release.status} />
-      <ErrorBox message={error} />
-      {notice ? <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm text-emerald-800">{notice}</div> : null}
 
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="space-y-4 lg:col-span-2">
@@ -306,8 +303,8 @@ export default function ModuleReleaseEditor() {
               const proof = await askProof("نتایج نصب، تماس و بازگردانی همین بسته روی ایزابل ۴ و ۵ تأیید شود؟");
               if (!proof) return;
               setSaving(true);
-              try { const saved = await request<ModuleRelease>(`/v1/admin/module-releases/${release.id}/certify`, { method: "POST", body: { ...proof, evidence: labEvidence || release.lab_evidence } }); setRelease(saved); }
-              catch (error) { setError((error as Error).message); }
+              try { const saved = await request<ModuleRelease>(`/v1/admin/module-releases/${release.id}/certify`, { method: "POST", body: { ...proof, evidence: labEvidence || release.lab_evidence } }); setRelease(saved); notify("نسخه تأیید شد."); }
+              catch (error) { notify((error as Error).message, "error"); }
               finally { setSaving(false); }
             }}>ثبت تأیید آزمایش</button>
           </div> : null}
@@ -322,7 +319,7 @@ export default function ModuleReleaseEditor() {
               <div className="text-slate-500">SHA-256</div>
               <code className="block break-all rounded bg-slate-50 p-2 text-xs" dir="ltr">{release.artifact_sha256}</code>
             </div>
-            <button className="btn-ghost w-full text-sm" onClick={() => downloadRelease(release).catch((err) => setError(err.message))}>دانلود بسته</button>
+            <button className="btn-ghost w-full text-sm" onClick={() => downloadRelease(release).catch((err) => notify(err.message, "error"))}>دانلود بسته</button>
           </div>
         </div>
       </div>

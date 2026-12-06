@@ -1,3 +1,4 @@
+import { useToast } from "./Toast";
 import { useEffect, useState } from "react";
 import { ApiError, fmt, request } from "../api";
 import { ErrorBox, Loading } from "./Widgets";
@@ -7,8 +8,8 @@ import FooterSettingsEditor from "./FooterSettingsEditor";
 export default function SiteContactSettings() {
   const [value, setValue] = useState<SiteContactSettingsValue | null>(null);
   const [baseline, setBaseline] = useState<SiteContactSettingsValue | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState("");
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const notify = useToast();
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -18,15 +19,13 @@ export default function SiteContactSettings() {
         setValue(loaded);
         setBaseline(loaded);
       })
-      .catch((reason) => setError(reason.message));
+      .catch((reason) => setLoadError(reason.message));
   }, []);
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
     if (!value || busy) return;
     setBusy(true);
-    setError(null);
-    setNotice("");
     try {
       const saved = await request<SiteContactSettingsValue>("/v1/admin/site-contact-settings", {
         method: "PATCH",
@@ -35,23 +34,21 @@ export default function SiteContactSettings() {
       const normalized = { ...saved, footer: saved.footer ?? defaultFooter, phone: fmt.digits(saved.phone) };
       setValue(normalized);
       setBaseline(normalized);
-      setNotice("تنظیمات سایت ذخیره شد.");
+      notify("تنظیمات سایت ذخیره شد.");
     } catch (reason) {
-      setError(reason instanceof ApiError && reason.code === "invalid_request"
+      notify(reason instanceof ApiError && reason.code === "invalid_request"
         ? "اطلاعات فوتر معتبر نیست. عنوان، تعداد و نشانی لینک‌ها و طول متن‌ها را بررسی کنید. نشانی شبکه‌های اجتماعی باید با https:// شروع شود. سپس دوباره ذخیره کنید."
-        : (reason as Error).message);
+        : (reason as Error).message, "error");
     } finally {
       setBusy(false);
     }
   }
 
-  if (!value) return error ? <ErrorBox message={error} /> : <Loading />;
+  if (!value) return loadError ? <ErrorBox message={loadError} /> : <Loading />;
 
   const dirty = JSON.stringify(value) !== JSON.stringify(baseline);
   return <section aria-labelledby="site-contact-heading" className="card space-y-5">
     <div><h2 id="site-contact-heading" className="text-lg font-bold">فوتر صفحات عمومی</h2><p className="mt-1 text-sm text-slate-500">متن‌ها، لینک‌ها، شماره تماس و نمادهای اعتماد فوتر تمام صفحات عمومی را مدیریت کنید.</p></div>
-    <ErrorBox message={error}/>
-    {notice && <p className="text-sm text-emerald-700" role="status">{notice}</p>}
     <form className="space-y-5" onSubmit={save}>
       <fieldset disabled={busy} className="space-y-5">
         <label className="block"><span className="label">شماره تماس فوتر</span><input className="input" type="tel" inputMode="tel" dir="ltr" required minLength={10} maxLength={15} value={value.phone} onChange={(event) => setValue({ ...value, phone: fmt.digits(fmt.latinDigits(event.target.value).replace(/\D/g, "")) })}/></label>

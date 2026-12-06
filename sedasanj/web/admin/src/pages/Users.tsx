@@ -1,8 +1,9 @@
+import { ErrorToast, useToast } from "../components/Toast";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { ApiError, fmt, request, tokens } from "../api";
 import { useReasonDialog } from "../components/ReasonDialog";
-import { Empty, ErrorBox, Pagination } from "../components/Widgets";
+import { Empty, Pagination } from "../components/Widgets";
 import { useTablePageSize } from "../lib/useTablePagination";
 import { toOffset, useUrlParams } from "../lib/useUrlParams";
 import type { Page, UserAdmin } from "../types";
@@ -33,8 +34,7 @@ export default function Users() {
   const offset = toOffset(filters.offset);
   const setOffset = (value: number) => setFilters({ offset: String(value) });
   const patch = (value: Partial<typeof filters>) => setFilters({ ...value, offset: "0" });
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const notify = useToast();
   const [action, setAction] = useState<BulkAction>("grant_credit");
   const [minutes, setMinutes] = useState("30");
   const [message, setMessage] = useState("");
@@ -77,7 +77,6 @@ export default function Users() {
   });
 
   async function exportFile(format: "csv" | "xlsx") {
-    setError(null);
     try {
       const response = await fetch(`/v1/admin/users/export?${new URLSearchParams([...query(), ["format", format]])}`, {
         headers: { Authorization: `Bearer ${tokens.access() ?? ""}` },
@@ -90,7 +89,7 @@ export default function Users() {
       link.click();
       URL.revokeObjectURL(url);
     } catch (err) {
-      setError((err as Error).message);
+      notify((err as Error).message, "error");
     }
   }
 
@@ -114,21 +113,19 @@ export default function Users() {
   }
 
   async function runBulk() {
-    setError(null);
-    setNotice(null);
     try {
       const preview = await request<{ count: number }>("/v1/admin/users/bulk", { method: "POST", body: bulkBody(true) });
       if (preview.count === 0) {
-        setNotice("هیچ کاربر جلسه‌نگاری با این فیلترها پیدا نشد.");
+        notify("هیچ کاربر جلسه‌نگاری با این فیلترها پیدا نشد.", "info");
         return;
       }
       const result = await ask(`«${ACTIONS[action]}» روی ${fmt.int(preview.count)} کاربر جلسه‌نگار اجرا می‌شود. دلیل را بنویسید.`, { confirmLabel: "اجرا", destructive: action === "suspend" });
       if (!result) return;
       const done = await request<{ count: number; done: number }>("/v1/admin/users/bulk", { method: "POST", body: bulkBody(false, result.reason) });
-      setNotice(`${fmt.int(done.done)} از ${fmt.int(done.count)} کاربر انجام شد.`);
+      notify(`${fmt.int(done.done)} از ${fmt.int(done.count)} کاربر انجام شد.`);
       await users.reload();
     } catch (err) {
-      setError((err as Error).message);
+      notify((err as Error).message, "error");
     }
   }
 
@@ -146,8 +143,7 @@ export default function Users() {
           {filterBar.toolbar}
         </div>
       </div>
-      <ErrorBox message={users.error ?? error} />
-      {notice ? <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p> : null}
+      <ErrorToast message={users.error} />
       {filterBar.fields}
 
       {filters.product === "jalase_negar" ? (

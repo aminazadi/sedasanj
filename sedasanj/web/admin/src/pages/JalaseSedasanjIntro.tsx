@@ -1,3 +1,4 @@
+import { useToast } from "../components/Toast";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { ApiError, request } from "../api";
@@ -24,31 +25,30 @@ const message = (reason: unknown) =>
 
 export default function JalaseSedasanjIntro() {
   const [value, setValue] = useState<Intro | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState("");
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const notify = useToast();
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    request<Intro>(path).then(setValue, (reason) => setError(message(reason)));
+    request<Intro>(path).then(setValue, (reason) => setLoadError(message(reason)));
   }, []);
 
   async function save(event: FormEvent) {
     event.preventDefault();
     if (!value || busy) return;
     setBusy(true);
-    setError(null);
-    setNotice("");
+
     try {
       setValue(await request<Intro>(path, { method: "PUT", body: value }));
-      setNotice("تنظیمات ذخیره شد.");
+      notify("تنظیمات ذخیره شد.");
     } catch (reason) {
-      setError(message(reason));
+      notify(message(reason), "error");
     } finally {
       setBusy(false);
     }
   }
 
-  if (!value) return error ? <ErrorBox message={error} /> : <Loading />;
+  if (!value) return loadError ? <ErrorBox message={loadError} /> : <Loading />;
   const set = (patch: Partial<Intro>) => setValue({ ...value, ...patch });
 
   return <section className="card space-y-5">
@@ -56,8 +56,6 @@ export default function JalaseSedasanjIntro() {
       <h1 className="text-lg font-bold">معرفی صداسنج در جلسه‌نگار</h1>
       <p className="mt-1 text-sm text-slate-500">اگر کاربر پس از مدتی استفاده هنوز به صداسنج وصل نشده باشد، این معرفی در یک دراور به او نشان داده می‌شود.</p>
     </div>
-    <ErrorBox message={error} />
-    {notice && <p className="text-sm text-emerald-700" role="status">{notice}</p>}
     <form className="space-y-5" onSubmit={save}>
       <fieldset disabled={busy} className="space-y-5">
         <label className="flex items-center gap-2"><input type="checkbox" checked={value.enabled} onChange={(e) => set({ enabled: e.target.checked })} /><span>نمایش معرفی در جلسه‌نگار فعال باشد</span></label>

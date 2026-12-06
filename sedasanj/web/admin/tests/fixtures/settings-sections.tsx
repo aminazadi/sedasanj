@@ -1,3 +1,4 @@
+import { ToastProvider } from "../../src/components/Toast";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import { ThemeProvider } from "@cbi/web-shared/lib/theme";
@@ -141,7 +142,7 @@ async function run() {
   localStorage.setItem("sedasanj:theme-mode", innerWidth < 600 ? "dark" : "light");
   tokens.save({ access_token: `fixture.${btoa(JSON.stringify({ sub: "fixture", role: "super_admin" }))}.fixture`,
     refresh_token: "", token_type: "bearer", expires_in: 0 });
-  createRoot(document.getElementById("root")!).render(<ThemeProvider><AuthProvider><BrowserRouter><div className="panel-shell min-h-screen"><main className="admin-main p-4"><Settings /></main></div></BrowserRouter></AuthProvider></ThemeProvider>);
+  createRoot(document.getElementById("root")!).render(<ThemeProvider><AuthProvider><BrowserRouter><div className="panel-shell min-h-screen"><main className="admin-main p-4"><ToastProvider><Settings /></ToastProvider></main></div></BrowserRouter></AuthProvider></ThemeProvider>);
   await tick();
   const meeting = form("صورت‌جلسه");
   const meetingPrompt = Array.from(meeting.querySelectorAll("textarea")).find(visible)!;
@@ -186,7 +187,7 @@ async function run() {
   rejectWrite = true;
   button("ذخیره تصحیح متن").click();
   await tick();
-  check(correction.textContent?.includes("شناسه مدل را بررسی کنید."), "Save errors appear in the active section");
+  check(document.querySelector('.admin-toast-stack [role="alert"]')?.textContent?.includes("شناسه مدل را بررسی کنید."), "Save errors appear in a toast");
   check(prompt.value === "Updated shared correction prompt", "Rejected save preserves the correction draft");
   rejectWrite = false;
   button("ذخیره تصحیح متن").click();

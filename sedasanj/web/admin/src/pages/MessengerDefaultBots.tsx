@@ -1,3 +1,4 @@
+import { useToast } from "../components/Toast";
 import { MessengerNav } from "../components/MessengerNav";
 import { useEffect, useState } from "react";
 import ToggleSwitch from "@cbi/web-shared/components/ToggleSwitch";
@@ -146,8 +147,7 @@ function OnboardingCard() {
   const [url, setUrl] = useState("");
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const notify = useToast();
 
   useEffect(() => {
     request<{ tutorial_url: string | null }>("/v1/admin/messenger/onboarding")
@@ -156,24 +156,22 @@ function OnboardingCard() {
         setLoaded(true);
       })
       .catch((reason) => {
-        setError(messageOf(reason));
+        notify(messageOf(reason), "error");
         setLoaded(true);
       });
   }, []);
 
   async function save(next: string) {
     setBusy(true);
-    setError(null);
-    setNotice(null);
     try {
       const saved = await request<{ tutorial_url: string | null }>(
         "/v1/admin/messenger/onboarding",
         { method: "PUT", body: { tutorial_url: next.trim() } },
       );
       setUrl(saved.tutorial_url ?? "");
-      setNotice(saved.tutorial_url ? "لینک آموزش ذخیره شد." : "لینک آموزش حذف شد.");
+      notify(saved.tutorial_url ? "لینک آموزش ذخیره شد." : "لینک آموزش حذف شد.");
     } catch (exc) {
-      setError(messageOf(exc));
+      notify(messageOf(exc), "error");
     } finally {
       setBusy(false);
     }
@@ -220,8 +218,6 @@ function OnboardingCard() {
           </div>
         </div>
       )}
-      {error ? <p className="text-sm text-rose-700">{error}</p> : null}
-      {notice ? <p className="text-sm text-emerald-700">{notice}</p> : null}
     </section>
   );
 }
@@ -236,20 +232,17 @@ function PlatformCard({
   const [token, setToken] = useState("");
   const [label, setLabel] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const notify = useToast();
   const [diagnosis, setDiagnosis] = useState<Diagnosis | null>(null);
 
   async function run(action: () => Promise<DefaultBot | void>) {
     setBusy(true);
-    setError(null);
-    setNotice(null);
     setDiagnosis(null);
     try {
       const next = await action();
       if (next) onChanged({ ...bot, ...next });
     } catch (exc) {
-      setError(messageOf(exc));
+      notify(messageOf(exc), "error");
     } finally {
       setBusy(false);
     }
@@ -263,7 +256,7 @@ function PlatformCard({
       });
       setToken("");
       setLabel("");
-      setNotice("توکن ذخیره شد. اکنون وبهوک را تنظیم کنید.");
+      notify("توکن ذخیره شد. اکنون وبهوک را تنظیم کنید.");
       return saved;
     });
   }
@@ -274,7 +267,7 @@ function PlatformCard({
         method: "PUT",
         body: { enabled },
       });
-      setNotice(enabled ? "این پیام‌رسان برای سازمان‌ها فعال شد." : "این پیام‌رسان غیرفعال شد.");
+      notify(enabled ? "این پیام‌رسان برای سازمان‌ها فعال شد." : "این پیام‌رسان غیرفعال شد.");
       return { ...bot, enabled };
     });
   }
@@ -282,17 +275,16 @@ function PlatformCard({
   async function diagnose() {
     if (!bot.id) return;
     setBusy(true);
-    setError(null);
-    setNotice(null);
     setDiagnosis(null);
     try {
-      setDiagnosis(
-        await request<Diagnosis>(`/v1/admin/messenger/default-bots/${bot.id}/diagnose`, {
-          method: "POST",
-        }),
-      );
+      const result = await request<Diagnosis>(`/v1/admin/messenger/default-bots/${bot.id}/diagnose`, {
+        method: "POST",
+      });
+      setDiagnosis(result);
+      const healthy = result.token.ok && (!result.webhook.supported || result.webhook.ok);
+      notify("بررسی ربات انجام شد. نتیجه را در جزئیات ببینید.", healthy ? "info" : "warning");
     } catch (exc) {
-      setError(messageOf(exc));
+      notify(messageOf(exc), "error");
     } finally {
       setBusy(false);
     }
@@ -388,7 +380,7 @@ function PlatformCard({
                   `/v1/admin/messenger/default-bots/${bot.id}/set-webhook`,
                   { method: "POST" },
                 );
-                setNotice(`وبهوک ثبت شد: ${result.path}`);
+                notify(`وبهوک ثبت شد: ${result.path}`);
               })
             }
           >
@@ -410,7 +402,7 @@ function PlatformCard({
                   `/v1/admin/messenger/default-bots/${bot.id}`,
                   { method: "DELETE" },
                 );
-                setNotice("ربات غیرفعال شد و وبهوک آن حذف شد.");
+                notify("ربات غیرفعال شد و وبهوک آن حذف شد.");
                 return next;
               })
             }
@@ -420,23 +412,21 @@ function PlatformCard({
         ) : null}
       </div>
       {diagnosis ? <DiagnosisBox result={diagnosis} /> : null}
-      {error ? <p className="text-sm text-rose-700">{error}</p> : null}
-      {notice ? <p className="text-sm text-emerald-700">{notice}</p> : null}
     </div></details></section>
   );
 }
 
 export default function MessengerDefaultBots() {
   const [bots, setBots] = useState<DefaultBot[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     request<DefaultBot[]>("/v1/admin/messenger/default-bots")
       .then(setBots)
-      .catch((reason) => setError(messageOf(reason)));
+      .catch((reason) => setLoadError(messageOf(reason)));
   }, []);
 
-  if (!bots) return error ? <ErrorBox message={error} /> : <Loading />;
+  if (!bots) return loadError ? <ErrorBox message={loadError} /> : <Loading />;
 
   return (
     <div className="w-full min-w-0 space-y-4">
@@ -444,7 +434,6 @@ export default function MessengerDefaultBots() {
         <h1 className="text-2xl font-bold">پیام‌رسان‌ها</h1>
       </div>
       <MessengerNav />
-      <ErrorBox message={error} />
 <details className="border-t border-slate-200 pt-3"><summary className="cursor-pointer font-bold">پیام خوش‌آمد</summary><div className="mt-3 space-y-4">      <OnboardingCard />
 </div></details>      {bots.map((bot) => (
         <PlatformCard

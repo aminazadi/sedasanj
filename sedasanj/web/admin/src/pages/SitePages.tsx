@@ -1,3 +1,4 @@
+import { useToast } from "../components/Toast";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { request, uploadWithProgress } from "../api";
 import { ErrorBox, Loading } from "../components/Widgets";
@@ -94,9 +95,8 @@ const MEDIA_ACCEPT = { image: "image/gif,image/png,image/jpeg,image/webp", video
 
 function MediaField({ label, hint, kind, value, onChange }: { label: string; hint?: string; kind: "image" | "video"; value: string; onChange: (id: string) => void }) {
   const [progress, setProgress] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const notify = useToast();
   async function upload(file: File) {
-    setError(null);
     setProgress(0);
     const form = new FormData();
     form.append("file", file);
@@ -105,7 +105,7 @@ function MediaField({ label, hint, kind, value, onChange }: { label: string; hin
       if (media.kind !== kind) throw new Error(kind === "image" ? "فقط فایل تصویر یا GIF مجاز است." : "فقط فایل ویدئو (MP4 یا WebM) مجاز است.");
       onChange(media.id);
     } catch (reason) {
-      setError((reason as Error).message);
+      notify((reason as Error).message, "error");
     } finally {
       setProgress(null);
     }
@@ -120,7 +120,6 @@ function MediaField({ label, hint, kind, value, onChange }: { label: string; hin
       {progress !== null && <span className="text-xs text-slate-500" role="status">در حال بارگذاری… {Math.round(progress * 100)}٪</span>}
       {value && progress === null && <button type="button" className="btn-ghost text-red-700" onClick={() => onChange("")}>حذف</button>}
     </div>
-    {error && <p className="text-sm text-red-700" role="alert">{error}</p>}
   </fieldset>;
 }
 
@@ -202,8 +201,8 @@ export default function SitePages() {
   const [pages, setPages] = useState<Record<string, PageView> | null>(null);
   const [active, setActive] = useState("about");
   const [draft, setDraft] = useState<Content | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState("");
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const notify = useToast();
   const [busy, setBusy] = useState(false);
 
   const adopt = useCallback((view: PageView) => {
@@ -217,7 +216,7 @@ export default function SitePages() {
         setPages(Object.fromEntries(list.map((view) => [view.slug, view])));
         setDraft(structuredClone(list.find((view) => view.slug === "about")?.content ?? {}));
       })
-      .catch((reason) => setError((reason as Error).message));
+      .catch((reason) => setLoadError((reason as Error).message));
   }, []);
 
   const view = pages?.[active];
@@ -227,8 +226,7 @@ export default function SitePages() {
     if (slug === active) return;
     if (dirty && !window.confirm("تغییرات ذخیره‌نشده از بین می‌رود. ادامه می‌دهید؟")) return;
     setActive(slug);
-    setNotice("");
-    setError(null);
+
     setDraft(pages ? structuredClone(pages[slug].content) : null);
   }
 
@@ -236,13 +234,12 @@ export default function SitePages() {
     event.preventDefault();
     if (!draft || busy) return;
     setBusy(true);
-    setError(null);
-    setNotice("");
+
     try {
       adopt(await request<PageView>(`/v1/admin/site-pages/${active}`, { method: "PUT", body: { content: draft } }));
-      setNotice("تغییرات ذخیره شد و همین حالا در سایت نمایش داده می‌شود.");
+      notify("تغییرات ذخیره شد و همین حالا در سایت نمایش داده می‌شود.");
     } catch (reason) {
-      setError((reason as Error).message);
+      notify((reason as Error).message, "error");
     } finally {
       setBusy(false);
     }
@@ -251,19 +248,18 @@ export default function SitePages() {
   async function reset() {
     if (busy || !window.confirm("محتوای این صفحه به متن پیش‌فرض برمی‌گردد و متن فعلی از بین می‌رود. ادامه می‌دهید؟")) return;
     setBusy(true);
-    setError(null);
-    setNotice("");
+
     try {
       adopt(await request<PageView>(`/v1/admin/site-pages/${active}`, { method: "DELETE" }));
-      setNotice("متن پیش‌فرض بازگردانده شد.");
+      notify("متن پیش‌فرض بازگردانده شد.");
     } catch (reason) {
-      setError((reason as Error).message);
+      notify((reason as Error).message, "error");
     } finally {
       setBusy(false);
     }
   }
 
-  if (!pages || !draft || !view) return error ? <ErrorBox message={error} /> : <Loading />;
+  if (!pages || !draft || !view) return loadError ? <ErrorBox message={loadError} /> : <Loading />;
   const schema = SCHEMAS[active];
 
   return <div className="space-y-5">
@@ -276,8 +272,6 @@ export default function SitePages() {
         <div><h2 className="text-lg font-bold">{schema.label}</h2><p className="text-xs text-slate-500">{view.is_default ? "در حال نمایش متن پیش‌فرض" : "متن سفارشی منتشر شده است"}{dirty ? " — تغییرات ذخیره‌نشده دارید" : ""}</p></div>
         <code className="text-xs text-slate-500" dir="ltr">{schema.path}</code>
       </div>
-      <ErrorBox message={error} />
-      {notice && <p className="text-sm text-emerald-700" role="status">{notice}</p>}
       <form className="space-y-5" onSubmit={save}>
         {schema.fields.map((field) => <FieldEditor key={`${active}-${field.key}`} field={field} value={draft[field.key]} onChange={(next) => setDraft({ ...draft, [field.key]: next })} />)}
         <div className="flex flex-wrap gap-3"><button className="btn" disabled={busy || !dirty}>{busy ? "در حال ذخیره…" : "ذخیره و انتشار"}</button><button type="button" className="btn-ghost" disabled={busy || view.is_default} onClick={reset}>بازگرداندن متن پیش‌فرض</button></div>

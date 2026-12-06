@@ -1,3 +1,5 @@
+import { useCopyToast } from "../lib/useCopyToast";
+import { useToast } from "../components/Toast";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fmt, request, requestBlob } from "../api";
 import { ErrorBox } from "../components/Widgets";
@@ -143,33 +145,6 @@ function containerColor(name: string): string {
   return CONTAINER_COLORS[Math.abs(hash) % CONTAINER_COLORS.length];
 }
 
-function copyText(text: string, label: string, onDone: (message: string) => void) {
-  if (!text) {
-    onDone("متنی برای کپی وجود ندارد.");
-    return;
-  }
-  const fallback = () => {
-    const area = document.createElement("textarea");
-    area.value = text;
-    area.style.position = "fixed";
-    area.style.opacity = "0";
-    document.body.appendChild(area);
-    area.select();
-    try {
-      document.execCommand("copy");
-      onDone(`${label} کپی شد.`);
-    } catch {
-      onDone("کپی ناموفق بود.");
-    }
-    document.body.removeChild(area);
-  };
-  if (navigator.clipboard && window.isSecureContext) {
-    void navigator.clipboard.writeText(text).then(() => onDone(`${label} کپی شد.`), fallback);
-  } else {
-    fallback();
-  }
-}
-
 export default function Logs() {
   const [meta, setMeta] = useState<LogsMeta | null>(null);
   const [metaError, setMetaError] = useState<string | null>(null);
@@ -182,7 +157,8 @@ export default function Logs() {
   const [levels, setLevels] = useState<Set<string>>(new Set(LEVELS));
   const [records, setRecords] = useState<LogItem[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const notify = useToast();
+  const copy = useCopyToast();
   const [loading, setLoading] = useState(false);
   const [paused, setPaused] = useState(false);
   const [intervalMs, setIntervalMs] = useState(5000);
@@ -326,7 +302,7 @@ export default function Logs() {
     seen.current = new Set();
     setRecords([]);
     setLastPayload(null);
-    setNotice("بافر مرورگر پاک شد.");
+    notify("بافر مرورگر پاک شد.");
   };
 
   const saveBlob = (blob: Blob, filename: string) => {
@@ -358,9 +334,9 @@ export default function Logs() {
         blob,
         filename ?? `sedasanj-logs-${new Date().toISOString().replace(/[:.]/g, "-")}.txt`,
       );
-      setNotice("فایل خروجی کامل ساخته شد.");
+      notify("فایل خروجی کامل ساخته شد.");
     } catch (err) {
-      setError((err as Error).message);
+      notify((err as Error).message, "error");
     } finally {
       setExporting(false);
     }
@@ -373,9 +349,9 @@ export default function Logs() {
         `/v1/admin/logs/diagnostics?source=${encodeURIComponent(source)}&minutes=${minutes}`,
       );
       setDiagnostics(payload);
-      setNotice("عکس فوری عیب‌یابی ساخته شد.");
+      notify("عکس فوری عیب‌یابی ساخته شد.");
     } catch (err) {
-      setError((err as Error).message);
+      notify((err as Error).message, "error");
     } finally {
       setDiagnosing(false);
     }
@@ -395,7 +371,6 @@ export default function Logs() {
   return (
     <div className="space-y-4">
       <ErrorBox message={metaError ?? error} />
-      {notice ? <p className="text-sm text-emerald-700" role="status">{notice}</p> : null}
       {metaIssue ? (
         <div className="rounded border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" role="alert">
           <p className="font-bold">منبع Loki در دسترس نیست</p>
@@ -493,8 +468,8 @@ export default function Logs() {
         </div>
 
         <div className="flex flex-wrap gap-2">
-          <button type="button" className="btn min-h-[38px]" onClick={() => copyText(toText(records), "همه خطوط", setNotice)}>کپی همه</button>
-          <button type="button" className="btn min-h-[38px]" onClick={() => copyText(toText(visible), "خطوط نمایش‌داده‌شده", setNotice)}>کپی نمایش</button>
+          <button type="button" className="btn min-h-[38px]" onClick={() => void copy(toText(records), "همه خطوط")}>کپی همه</button>
+          <button type="button" className="btn min-h-[38px]" onClick={() => void copy(toText(visible), "خطوط نمایش‌داده‌شده")}>کپی نمایش</button>
           <button type="button" className="btn min-h-[38px]" onClick={download}>دانلود نمایش <span dir="ltr">(.txt)</span></button>
           <button type="button" className="btn min-h-[38px]" disabled={exporting} onClick={() => void exportFull()}>
             {exporting ? "در حال ساخت فایل…" : "خروجی کامل (.txt)"}
@@ -511,7 +486,7 @@ export default function Logs() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-bold">عکس فوری عیب‌یابی — {fmt.int(diagnostics.minutes)} دقیقه گذشته</h2>
             <div className="flex gap-2">
-              <button type="button" className="btn min-h-[38px]" onClick={() => copyText(diagnostics.markdown, "گزارش", setNotice)}>کپی گزارش</button>
+              <button type="button" className="btn min-h-[38px]" onClick={() => void copy(diagnostics.markdown, "گزارش")}>کپی گزارش</button>
               <button type="button" className="btn-ghost text-xs" onClick={() => setDiagnostics(null)}>بستن</button>
             </div>
           </div>

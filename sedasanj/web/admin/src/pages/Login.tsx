@@ -1,9 +1,9 @@
+import { useToast } from "../components/Toast";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { isCompleteOtp, normalizeOtp } from "@cbi/web-shared/lib/otp";
 import { ApiError, fmt, request } from "../api";
 import { useAuth } from "../auth";
-import { ErrorBox } from "../components/Widgets";
 import logo from "../assets/logo-small-fa.webp";
 
 export default function Login() {
@@ -11,7 +11,7 @@ export default function Login() {
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const notify = useToast();
   const [busy, setBusy] = useState(false);
   const [totp, setTotp] = useState("");
   const [step, setStep] = useState<"password" | "totp">("password");
@@ -20,7 +20,6 @@ export default function Login() {
   async function authenticate() {
     if (busy) return;
     setBusy(true);
-    setError(null);
     try {
       if (step === "password") {
         const result = await request<{ requires_totp: boolean }>("/v1/admin/auth/check", {
@@ -32,9 +31,10 @@ export default function Login() {
         }
       }
       await login(email, password, totp);
+      notify("وارد پنل مدیریت شدید.");
       navigate("/");
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "ورود ناموفق بود");
+      notify(err instanceof ApiError ? err.message : "ورود ناموفق بود. اتصال را بررسی کنید و دوباره تلاش کنید.", "error");
     } finally {
       setBusy(false);
     }
@@ -69,7 +69,6 @@ export default function Login() {
         <div className="mb-6 border-r-4 border-brand-500 pr-3">
           <h1 className="text-2xl font-bold text-slate-900">ورود به پنل مدیریت</h1>
         </div>
-        <ErrorBox message={error} />
         {step === "password" ? <><label className="label font-medium text-slate-700" htmlFor="email">
           ایمیل
         </label>
@@ -110,7 +109,7 @@ export default function Login() {
           autoFocus
           required
         />
-        <button type="button" className="mb-4 text-sm text-brand-600" onClick={() => { setStep("password"); setTotp(""); setError(null); }}>بازگشت و ویرایش ایمیل یا گذرواژه</button>
+        <button type="button" className="mb-4 text-sm text-brand-600" onClick={() => { setStep("password"); setTotp(""); }}>بازگشت و ویرایش ایمیل یا گذرواژه</button>
         </>}
         <button className="btn w-full py-3 font-bold shadow-lg shadow-brand-500/25" disabled={busy}>
           {busy ? "…" : step === "totp" ? "تأیید و ورود" : "ادامه"}

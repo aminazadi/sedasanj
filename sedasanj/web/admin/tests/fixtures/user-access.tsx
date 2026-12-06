@@ -1,3 +1,4 @@
+import { ToastProvider } from "../../src/components/Toast";
 import React from "react";
 import accessOptions from "./panel-access-options.json";
 import { createRoot } from "react-dom/client";
@@ -80,8 +81,8 @@ async function run() {
   check(document.body.textContent?.includes("ظرفیت اپراتورهای پلن"), "Quota errors must give an actionable Persian message");
   writeFailure = false;
 
-  root.render(<StaffRoleEditor target={{ id: "staff", email: "staff@example.com", role: "support" }}
-    onClose={() => {}} onSaved={async () => { saved++; }} />);
+  root.render(<ToastProvider><StaffRoleEditor target={{ id: "staff", email: "staff@example.com", role: "support" }}
+    onClose={() => {}} onSaved={async () => { saved++; }} /></ToastProvider>);
   await tick();
   check(document.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled, "Unchanged staff role must not submit");
   set(document.querySelector("select")!, "super_admin");

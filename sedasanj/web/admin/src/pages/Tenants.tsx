@@ -1,9 +1,10 @@
+import { ErrorToast, useToast } from "../components/Toast";
 import { FormDialog } from "../components/FormDialog";
 import { useTablePageSize, useTableOffset } from "../lib/useTablePagination";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { fmt, request } from "../api";
-import { Empty, ErrorBox, Pagination } from "../components/Widgets";
+import { Empty, Pagination } from "../components/Widgets";
 import type { Page, Tenant } from "../types";
 import { SkeletonTable, type SkeletonColumn } from "@cbi/web-shared/components/Skeleton";
 import { useResource } from "@cbi/web-shared/lib/useResource";
@@ -29,7 +30,7 @@ const EMPTY_FORM = {
 export default function Tenants() {
   const [limit] = useTablePageSize();
   const [offset, setOffset] = useTableOffset("offset");
-  const [error, setError] = useState<string | null>(null);
+  const notify = useToast();
   const [form, setForm] = useState(EMPTY_FORM);
   const [open, setOpen] = useState(false);
   const [planCodes, setPlanCodes] = useState<Array<{code:string;name:string}>>([]);
@@ -44,14 +45,14 @@ export default function Tenants() {
 
   async function create(event: React.FormEvent) {
     event.preventDefault();
-    setError(null);
     try {
       await request<Tenant>("/v1/admin/tenants", { method: "POST", body: {...form, billing_period: "annual"} });
+      notify("سازمان ایجاد شد.");
       setForm(EMPTY_FORM);
       setOpen(false);
       await reload();
     } catch (err) {
-      setError((err as Error).message);
+      notify((err as Error).message, "error");
     }
   }
 
@@ -59,15 +60,15 @@ export default function Tenants() {
 
   return (
     <div className="space-y-4">
-      <ErrorBox message={tenantsData.error ?? error} />
+      <ErrorToast message={tenantsData.error} />
       <div className="flex justify-between">
         <h1 className="text-lg font-bold">سازمان‌ها</h1>
-        <button className="btn" type="button" onClick={() => { setError(null); setOpen(true); }}>
+        <button className="btn" type="button" onClick={() => setOpen(true)}>
           سازمان جدید
         </button>
       </div>
 
-        <FormDialog open={open} title="سازمان جدید" error={error} onClose={() => { setOpen(false); }}>
+        <FormDialog open={open} title="سازمان جدید" onClose={() => { setOpen(false); }}>
 <form className="card grid gap-3 md:grid-cols-3" onSubmit={create}>
           <div>
             <label className="label">نام سازمان</label>

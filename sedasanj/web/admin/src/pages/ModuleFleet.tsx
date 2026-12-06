@@ -1,9 +1,10 @@
+import { useToast } from "../components/Toast";
 import { DataTable } from "../components/DataTable";
 import { useTablePageSize } from "../lib/useTablePagination";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { fmt, request } from "../api";
-import { Empty, ErrorBox, Loading, Pagination } from "../components/Widgets";
+import { Empty, Loading, Pagination } from "../components/Widgets";
 import type { ModuleInstallation, ModuleInstallationStats, Page } from "../types";
 
 interface DiagnosticReport {
@@ -38,7 +39,7 @@ export default function ModuleFleet() {
   const setOutdatedOnly = (value: boolean) => setParams((old) => { const next = new URLSearchParams(old); next.set("outdated", String(value)); next.delete("offset"); return next; });
   const [page, setPage] = useState<Page<ModuleInstallation> | null>(null);
   const [stats, setStats] = useState<ModuleInstallationStats | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const notify = useToast();
   const [diag, setDiag] = useState<{ item: ModuleInstallation; reports: DiagnosticReport[] } | null>(null);
 
   async function openDiagnostics(item: ModuleInstallation) {
@@ -46,7 +47,7 @@ export default function ModuleFleet() {
       const reports = await request<DiagnosticReport[]>(`/v1/admin/module-installations/${item.id}/diagnostics`);
       setDiag({ item, reports });
     } catch (err) {
-      setError((err as Error).message);
+      notify((err as Error).message, "error");
     }
   }
 
@@ -60,9 +61,8 @@ export default function ModuleFleet() {
       ]);
       setPage(list);
       setStats(summary);
-      setError(null);
     } catch (err) {
-      setError((err as Error).message);
+      notify((err as Error).message, "error");
     }
   }, [limit, offset, outdatedOnly, product]);
 
@@ -74,7 +74,6 @@ export default function ModuleFleet() {
 
   return (
     <div className="space-y-4">
-      <ErrorBox message={error} />
       <div className="flex items-center justify-between">
         <Link to="/module-releases" className="text-sm text-slate-500 hover:text-slate-800">→ نسخه‌های ماژول</Link>
       </div>
