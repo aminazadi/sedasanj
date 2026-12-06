@@ -142,8 +142,12 @@ const CallsTableSection = memo(function CallsTableSection({
   const [bulkBusy, setBulkBusy] = useState(false);
   const { selected, setSelected, toggle } = useBulkSelection(`${appliedKey}:${pageIndex}:${PAGE_SIZE}`);
 
-  const listScope = `${appliedKey}:${pageIndex}:${PAGE_SIZE}`;
+  const playlist = view === "playlist";
+  const listScope = playlist ? `playlist:${appliedKey}` : `${appliedKey}:${pageIndex}:${PAGE_SIZE}`;
+  const loadPlaylistPage = useCallback((cursor: string | null, signal: AbortSignal) =>
+    request<CallPage>(`/v1/calls${query({ ...applied, cursor, limit: 25 })}`, { signal }), [applied]);
   const calls = useResource<CallPage & { scope: string }>(async (signal) => {
+    if (playlist) return { ...await loadPlaylistPage(null, signal), scope: listScope };
     const response = await request<CallPage>(`/v1/calls${query({ ...applied, offset: pageIndex * PAGE_SIZE, limit: PAGE_SIZE })}`, { signal });
     if (response.total > 0 && pageIndex >= response.pages) {
       // Past the last page: move to it; this request is superseded by the one the new URL triggers.
@@ -241,8 +245,10 @@ const CallsTableSection = memo(function CallsTableSection({
         ]} /> : null}
         {view === "playlist" ? (
           <CallsPlaylist
-            key={listScope}
-            items={calls.data?.scope === listScope ? items : []}
+            key={`${listScope}:${reloadKey}:${calls.data?.next_cursor ?? ""}`}
+            cursor={calls.data?.scope === listScope ? calls.data.next_cursor : null}
+            loadPage={loadPlaylistPage}
+            initialItems={calls.data?.scope === listScope ? items : []}
             loading={calls.loading || (!calls.error && calls.data?.scope !== listScope)}
             selectedId={callId}
             onSelect={onSelectCall}
@@ -315,7 +321,7 @@ const CallsTableSection = memo(function CallsTableSection({
             </tbody>
           </table>
         )}
-        <Pagination
+        {!playlist && <Pagination
           page={pageIndex + 1}
           hasPrevious={pageIndex > 0}
           hasNext={pageIndex + 1 < pages}
@@ -323,7 +329,7 @@ const CallsTableSection = memo(function CallsTableSection({
           loading={bulkBusy || calls.loading}
           onPrevious={() => onPage(pageIndex)}
           onNext={() => onPage(pageIndex + 2)}
-        />
+        />}
       </div>
       <ConfirmDialog
         open={Boolean(deleteCandidate)}

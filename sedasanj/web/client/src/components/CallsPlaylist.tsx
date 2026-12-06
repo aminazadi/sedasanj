@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Skeleton } from "@cbi/web-shared/components/Skeleton";
 import { useResource } from "@cbi/web-shared/lib/useResource";
 import { fmt, INTENT_LABELS, request } from "../api";
 import { CAN_HEAR_AUDIO, useAuth } from "../auth";
 import { canQueueCall, nextPlaylistRecording, selectedPlaylistIndex } from "../lib/callsView.mjs";
-import type { CallDetail, CallSummary } from "../types";
+import type { CallDetail, CallPage, CallSummary } from "../types";
 import AudioWaveformPlayer from "./AudioWaveformPlayer";
 import { SentimentBadge, StatusBadge, TrajectoryBadge } from "./Widgets";
 
@@ -176,15 +176,73 @@ function PlaylistAudio({
 }
 
 export default function CallsPlaylist({
-  items, loading, selectedId, onSelect,
+  initialItems, cursor, loadPage, loading, selectedId, onSelect,
 }: {
-  items: CallSummary[];
+  initialItems: CallSummary[];
+  cursor: string | null;
+  loadPage: (cursor: string, signal: AbortSignal) => Promise<CallPage>;
   loading: boolean;
   selectedId: string | null;
   onSelect: (id: string) => void;
 }) {
   const { session } = useAuth();
   const canHear = Boolean(session && CAN_HEAR_AUDIO.includes(session.role));
+  const [extra, setExtra] = useState<{ items: CallSummary[]; cursor: string | null }>();
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const pending = useRef<AbortController | null>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const sentinel = useRef<HTMLLIElement>(null);
+  const nextCursor = extra ? extra.cursor : cursor;
+  const items = useMemo(() => {
+    const calls = new Map(initialItems.map((item) => [item.id, item]));
+    for (const item of extra?.items ?? []) {
+      if (!calls.has(item.id)) calls.set(item.id, item);
+    }
+    return Array.from(calls.values());
+  }, [initialItems, extra]);
+
+  const loadMore = useCallback(async () => {
+    if (!nextCursor || pending.current || loading) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    setLoadingMore(true);
+    setLoadError(false);
+    try {
+      const page = await loadPage(nextCursor, controller.signal);
+      if (controller.signal.aborted) return;
+      setExtra((current) => ({
+        items: [...(current?.items ?? []), ...page.items],
+        cursor: page.next_cursor === nextCursor ? null : page.next_cursor,
+      }));
+    } catch {
+      if (!controller.signal.aborted) setLoadError(true);
+    } finally {
+      if (!controller.signal.aborted) {
+        pending.current = null;
+        setLoadingMore(false);
+      }
+    }
+  }, [loadPage, loading, nextCursor]);
+
+  useEffect(() => () => {
+    pending.current?.abort();
+    pending.current = null;
+  }, []);
+
+  useEffect(() => {
+    if (!nextCursor || loadingMore || loadError || !sentinel.current) return;
+    if (selectedId && !items.some((item) => item.id === selectedId)) {
+      void loadMore();
+      return;
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) void loadMore();
+    }, { root: list.current, rootMargin: "0px 0px 120px 0px" });
+    observer.observe(sentinel.current);
+    return () => observer.disconnect();
+  }, [items, loadError, loadMore, loadingMore, nextCursor, selectedId]);
+
   const index = selectedPlaylistIndex(items, selectedId);
   const call = items[index];
   const [requestedId, setRequestedId] = useState<string | null>(null);
@@ -209,7 +267,7 @@ export default function CallsPlaylist({
           <h2 className="text-base font-medium text-ink">فهرست پخش</h2>
           <span className="text-xs tabular-nums text-[var(--color-neutral)]">{fmt.int(call ? index + 1 : 0)} / {fmt.int(items.length)}</span>
         </header>
-        <ul className="max-h-64 flex-1 divide-y divide-[color:var(--line)] overflow-y-auto xl:max-h-none">
+        <ul ref={list} className="max-h-64 flex-1 divide-y divide-[color:var(--line)] overflow-y-auto xl:max-h-none">
           {!call && (loading ? Array.from({ length: 5 }, (_, index) => (
             <li key={index} aria-hidden="true" className="flex items-center justify-between gap-3 p-3">
               <div className="space-y-2">
@@ -249,6 +307,12 @@ export default function CallsPlaylist({
               </li>
             );
           })}
+          {nextCursor && (
+            <li ref={sentinel} className="min-h-px">
+              {loadingMore && <p role="status" className="p-3 text-xs text-[var(--color-neutral)]">در حال دریافت موارد بیشتر…</p>}
+              {loadError && <button type="button" className={buttonClass} onClick={() => void loadMore()}>تلاش دوباره برای دریافت موارد بیشتر</button>}
+            </li>
+          )}
         </ul>
         <div className="space-y-3 border-t border-[color:var(--line)] p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">

@@ -1,5 +1,7 @@
 ## 2026-12-06 — AMINAZADI
 
+- Replaced playlist pagination with cursor-based infinite scrolling for calls and voicemail.
+
 - Preserved the two-pane calls and voicemail playlist layout while loading and when empty.
 
 - Added icons to the calls and voicemail view selector.
