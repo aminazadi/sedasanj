@@ -1,3 +1,7 @@
+## 2026-12-06 — AMINAZADI
+
+- Added `sedasanj/mcp/log_server/`, a read-only MCP server that exposes the admin log console (`logs_meta`, `query_logs`, `recent_errors`, `diagnostics`) to AI agents over stdio, so an agent can pull real container logs and the queue/DB diagnostics snapshot while debugging. It authenticates with a super-admin JWT (`SEDASANJ_ADMIN_TOKEN`) against `SEDASANJ_API_BASE_URL` and performs no writes, restarts or code changes; remediation still requires human review.
+
 ## 2026-12-05 — AMINAZADI
 
 - Fixed saving a scheduled report that sends to a messenger chat. The `delivery` document went to the JSONB column with `link_id` still a `UUID` object — `ReportInput.delivery.model_dump()` does not convert it — and psycopg's JSON serializer rejects it, so every `POST`/`PUT /v1/scheduled-reports` naming a linked chat answered `500` (`Object of type UUID is not JSON serializable`) and the panel showed an internal server error. Both save paths now store `delivery.model_dump(mode="json")`, the same shape `DeliveryConfig.parse` reads back before a run. Tests: `tests/test_scheduled_reports.py` (create and edit persist a JSON-serializable delivery and re-parse it).

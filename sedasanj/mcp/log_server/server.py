@@ -1,0 +1,138 @@
+"""MCP server exposing SedaSanj admin log console + diagnostics to AI agents.
+
+Read-only by design: it wraps the existing `/v1/admin/logs/*` endpoints and never mutates
+state. The agent uses these tools to *investigate* errors; fixes still go through the
+normal code-review / deploy flow.
+
+Configuration (environment):
+  SEDASANJ_API_BASE_URL   base URL of the SedaSanj API (default http://localhost:8000)
+  SEDASANJ_ADMIN_TOKEN    super-admin JWT (actor=staff, role=super_admin)
+  SEDASANJ_HTTP_TIMEOUT   request timeout seconds (default 30)
+"""
+
+from __future__ import annotations
+
+import os
+from typing import Any
+
+import httpx
+from mcp.server.fastmcp import FastMCP
+
+mcp = FastMCP("sedasanj-logs")
+
+
+def _config() -> tuple[str, str, float]:
+    base = (os.environ.get("SEDASANJ_API_BASE_URL") or "http://localhost:8000").rstrip("/")
+    token = os.environ.get("SEDASANJ_ADMIN_TOKEN") or ""
+    timeout = float(os.environ.get("SEDASANJ_HTTP_TIMEOUT") or "30")
+    return base, token, timeout
+
+
+def _headers() -> dict[str, str]:
+    _, token, _ = _config()
+    if not token:
+        raise RuntimeError(
+            "SEDASANJ_ADMIN_TOKEN is not set; obtain a super-admin JWT first"
+        )
+    return {"Authorization": f"Bearer {token}", "Accept": "application/json"}
+
+
+async def _request(method: str, path: str, params: dict[str, Any] | None = None) -> Any:
+    base, _, timeout = _config()
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        response = await client.request(
+            method, f"{base}{path}", params=params, headers=_headers()
+        )
+    if response.status_code >= 400:
+        # Surface the API's error body verbatim so the agent can react to error codes.
+        try:
+            detail = response.json()
+        except ValueError:
+            detail = response.text
+        raise RuntimeError(f"HTTP {response.status_code}: {detail}")
+    return response.json()
+
+
+@mcp.tool()
+async def logs_meta() -> dict[str, Any]:
+    """Describe which log sources/containers this deployment can read (Loki + AI service)."""
+    return await _request("GET", "/v1/admin/logs/meta")
+
+
+@mcp.tool()
+async def query_logs(
+    source: str = "platform",
+    container: list[str] | None = None,
+    level: list[str] | None = None,
+    q: str | None = None,
+    minutes: int = 15,
+    limit: int = 200,
+    direction: str = "backward",
+    start: str | None = None,
+    end: str | None = None,
+) -> dict[str, Any]:
+    """Read a bounded slice of container logs.
+
+    source: platform | aiservice | aiservice_loki
+    level: trace/debug/info/notice/warn/error/fatal (or empty for all)
+    q: free-text search (max 500 chars)
+    minutes: window size when start/end not given (1..1440)
+    direction: backward (newest first) | forward
+    """
+    params: dict[str, Any] = {
+        "source": source,
+        "minutes": minutes,
+        "limit": limit,
+        "direction": direction,
+    }
+    if container:
+        params["container"] = container
+    if level:
+        params["level"] = level
+    if q:
+        params["q"] = q
+    if start:
+        params["start"] = start
+    if end:
+        params["end"] = end
+    return await _request("GET", "/v1/admin/logs/query", params=params)
+
+
+@mcp.tool()
+async def diagnostics(source: str = "platform", minutes: int = 15) -> dict[str, Any]:
+    """Queue/DB snapshot + suspicious log findings + a copyable report.
+
+    Use this first when investigating "something is broken": it correlates stuck jobs/calls
+    with recent error lines.
+    """
+    return await _request(
+        "GET", "/v1/admin/logs/diagnostics", params={"source": source, "minutes": minutes}
+    )
+
+
+@mcp.tool()
+async def recent_errors(
+    source: str = "platform",
+    minutes: int = 15,
+    limit: int = 100,
+) -> dict[str, Any]:
+    """Convenience: only error/fatal lines from the last window."""
+    return await _request(
+        "GET",
+        "/v1/admin/logs/query",
+        params={
+            "source": source,
+            "minutes": minutes,
+            "limit": limit,
+            "level": ["error", "fatal"],
+            "direction": "backward",
+        },
+    )
+
+
+def main() -> None:
+    mcp.run()
+
+
+if __name__ == "__main__":
+    main()

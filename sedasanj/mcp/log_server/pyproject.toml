@@ -1,0 +1,15 @@
+[project]
+name = "sedasanj-mcp-logs"
+version = "0.1.0"
+description = "MCP server exposing SedaSanj admin log console and diagnostics to AI agents."
+requires-python = ">=3.12"
+dependencies = [
+  "mcp>=1.0,<2.0",
+  "httpx>=0.27",
+]
+
+[project.scripts]
+sedasanj-mcp-logs = "server:main"
+
+[tool.uv]
+package = false
