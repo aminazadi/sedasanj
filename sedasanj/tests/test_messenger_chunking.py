@@ -17,8 +17,11 @@ import pytest
 
 from app.services.messenger.chunking import (
     ZWNJ,
+    UnbreakableText,
     first_paragraphs,
+    preview_text,
     split_text,
+    text_length,
     to_parts,
     to_plain_text,
 )
@@ -83,12 +86,10 @@ def test_headings_and_paragraphs_become_plain_text() -> None:
     assert "متن گزارش است." in plain
 
 
-def test_a_table_becomes_tab_separated_rows() -> None:
-    """A messenger has no table layout; tabs keep a row readable as a row."""
+def test_a_table_has_readable_columns_without_tab_stops() -> None:
     plain = to_plain_text("| شاخص | مقدار |\n| --- | --- |\n| تماس | ۱۲ |\n")
 
-    assert "\t" in plain
-    assert "شاخص" in plain and "۱۲" in plain
+    assert plain == "شاخص  —  مقدار\nتماس  —  ۱۲"
 
 
 def test_a_link_keeps_its_label_and_its_address() -> None:
@@ -112,6 +113,21 @@ def test_a_list_becomes_bulleted_lines() -> None:
 
     assert "• یک" in plain
     assert "• دو" in plain
+
+
+def test_ordered_lists_and_panel_links_keep_their_meaning() -> None:
+    plain = to_plain_text(
+        "3. **گزارش**\n4. [مشاهدهٔ تماس](/calls/123)",
+        base_url="https://panel.example",
+    )
+    assert plain == "3. گزارش\n4. مشاهدهٔ تماس (https://panel.example/calls/123)"
+
+
+def test_html_markup_and_corrupt_characters_are_removed_without_breaking_persian() -> None:
+    plain = to_plain_text(
+        "\ufeff<strong>می\u200cشود</strong><br>\r\n\ufffd👩\u200d💻 \x00\u202e۱۲۴۰ و `<span>`"
+    )
+    assert plain == "می\u200cشود\n\n👩\u200d💻 ۱۲۴۰ و <span>"
 
 
 def test_html_entities_are_decoded() -> None:
@@ -170,12 +186,20 @@ def test_a_url_is_never_split() -> None:
     assert not any("9f2c1a4e-77b3" in part for part in parts if url not in part)
 
 
-def test_a_single_enormous_word_is_still_cut() -> None:
-    """A base64 blob has no whitespace to break on; something must give, and it must not loop."""
-    parts = split_text("x" * 1000, 100)
+def test_a_single_oversized_url_is_never_cut() -> None:
+    url = "https://panel.example/" + "x" * 1000
 
-    assert sum(len(part) for part in parts) == 1000
-    assert all(len(part) <= 100 for part in parts)
+    with pytest.raises(UnbreakableText):
+        split_text(url, 100)
+    assert preview_text(f"نتیجه\n\n{url}", 100).text == "نتیجه"
+
+
+def test_emoji_clusters_fit_the_utf16_budget_and_remain_whole() -> None:
+    emoji = "👩\u200d💻"
+    parts = split_text(" ".join([emoji] * 30), 100)
+
+    assert all(text_length(part) <= 100 for part in parts)
+    assert [word for part in parts for word in part.split()] == [emoji] * 30
 
 
 def test_a_tiny_cap_is_rejected() -> None:

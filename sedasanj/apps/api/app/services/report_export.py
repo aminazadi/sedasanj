@@ -10,8 +10,7 @@ Three formats, three different jobs:
   datasets, and a report is markdown prose. This one puts the report's text into a single RTL sheet
   with a header block, so an accountant can open it in Excel rather than parse a chat message.
 - `markdown` — deliberately *not* a file. A `.md` attachment is useless on a phone; this flattens
-  the report to plain text for `sendMessage` instead. `text()` produces that, and the delivery
-  layer chunks it with the platform's own cap.
+  the report to plain text for `sendMessage` and reserves room for the full report link.
 
 Every entry point here is pure: bytes in, bytes out, no database, no network, no clock.
 """
@@ -28,6 +27,7 @@ from markdown_it.tree import SyntaxTreeNode
 
 from app.services import document_pdf
 from app.services.export_cells import safe_cell
+from app.services.messenger.chunking import to_plain_text, with_footer
 
 MEDIA_TYPES = {
     "pdf": "application/pdf",
@@ -158,15 +158,22 @@ def view_link(url: str) -> str:
     return f"مشاهدهٔ گزارش کامل و نمودارها:\n{url}"
 
 
-def text(*, title: str, window: str, content: str, report_url: str) -> str:
+def text(
+    *,
+    title: str,
+    window: str,
+    content: str,
+    report_url: str,
+    max_chars: int = 3800,
+    base_url: str = "",
+) -> str:
     """The chat-sized form: a plain-text rendering with the shared report link at the end.
 
     No `*.md` attachment. A phone cannot open one usefully, and Rubika does not auto-link a URL in
     a caption, so the link has to be in the body text where it can be tapped.
     """
-    body = _flatten(SyntaxTreeNode(MARKDOWN.parse(document_pdf.without_title(content, title))))
-    tail = f"\n\n{view_link(report_url)}"
-    return f"{title}\n{window}\n\n{body.strip()}{tail}"
+    body = to_plain_text(document_pdf.without_title(content, title), base_url=base_url)
+    return with_footer(f"{title}\n{window}\n\n{body}", view_link(report_url), max_chars)
 
 
 def failure_digest(

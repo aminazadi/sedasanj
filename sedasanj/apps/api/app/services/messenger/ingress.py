@@ -54,6 +54,7 @@ from app.services.messenger import bots as bot_service
 from app.services.messenger import links as link_service
 from app.services.messenger import onboarding, registry
 from app.services.messenger.base import (
+    SEND_FAILED,
     SEND_PLATFORM_UNSUPPORTED,
     Capabilities,
     InboundUpdate,
@@ -61,6 +62,7 @@ from app.services.messenger.base import (
     OutboundFile,
     SendResult,
 )
+from app.services.messenger.chunking import clean_text
 
 logger = logging.getLogger(__name__)
 
@@ -323,6 +325,9 @@ async def deliver_file(
 
 
 async def _send_once(adapter: Any, chat_id: str, text: str) -> tuple[bool, str]:
+    text = clean_text(text)
+    if not text:
+        return False, SEND_FAILED
     try:
         result = await adapter.send_text(chat_id, text)
     except MessengerSendError as exc:
@@ -712,13 +717,6 @@ async def open_chat_by_link(control_link_id: UUID) -> ChatTarget | None:
     if capabilities is None:
         return None
     return ChatTarget(link=link, bot=bot, token=token, capabilities=capabilities)
-
-
-def chunk_for(target: ChatTarget, text: str) -> list[str]:
-    """Split a text message to the platform's own cap, leaving headroom for pagination markers."""
-    from app.services.messenger.chunking import to_parts
-
-    return to_parts(text, target.capabilities.summary_text_chars, supports_markdown=False)
 
 
 async def deliver(

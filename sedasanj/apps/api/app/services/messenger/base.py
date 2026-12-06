@@ -109,7 +109,7 @@ class Capabilities:
 
     @property
     def summary_text_chars(self) -> int:
-        """The cap actually used: a margin is left for the pagination marker and escaping."""
+        """Conservative text budget shared by the report previews and assistant replies."""
         return max(200, self.max_text_chars - 300)
 
 

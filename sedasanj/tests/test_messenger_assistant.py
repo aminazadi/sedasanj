@@ -293,19 +293,46 @@ async def test_the_turn_asks_for_one_conversation_of_history(fake_session, monke
 # --------------------------------------------------------------------------------- chunking
 
 
-def test_a_long_answer_is_split_for_the_platform_cap() -> None:
-    body = "\n\n".join(["خط " + str(index) for index in range(500)])
-    parts = messenger_assistant._parts(body, 1000)
-    assert len(parts) > 1
-    assert all(len(part) <= 1000 for part in parts)
-    # Only the parts that actually split carry a marker.
-    assert all(part.endswith(part.split("\n")[-1]) for part in parts)
-    assert "(1/" in parts[0]
+@pytest.mark.asyncio
+@pytest.mark.parametrize("long_answer", [False, True])
+async def test_an_answer_is_one_message_with_the_full_text_attached_if_needed(
+    fake_session, monkeypatch, long_answer
+) -> None:
+    url = "https://example.com/" + "a" * 150
+    body = "**سلام** [لینک](https://example.com)"
+    full_text = "سلام لینک (https://example.com)"
+    if long_answer:
+        body += f"\n\n{url}"
+        full_text += f"\n\n{url}"
 
+    monkeypatch.setattr(
+        messenger_assistant, "_reserve", lambda *_a: _async((_entitlement(), uuid4()))
+    )
+    monkeypatch.setattr(messenger_assistant.platform, "effective_models", lambda *_a: _async({}))
+    monkeypatch.setattr(
+        messenger_assistant.platform, "resolve_provider_settings", lambda *_a, **_kw: _async(None)
+    )
+    monkeypatch.setattr(messenger_assistant, "_answer", lambda *_a, **_kw: _async(body))
+    turn = await messenger_assistant.run_turn(
+        fake_session,
+        principal=_principal(),
+        conversation=_conversation(),
+        question="سلام",
+        platform_name="telegram",
+        chat_id="1001",
+        max_chars=120,
+        client_factory=lambda *_a, **_kw: _client(),
+    )
 
-def test_a_short_answer_loses_its_markdown_but_stays_one_part() -> None:
-    parts = messenger_assistant._parts("**سلام** [لینک](https://example.com)", 3800)
-    assert parts == ["سلام لینک (https://example.com)"]
+    assert turn.status == "succeeded"
+    if long_answer:
+        assert turn.parts == ["سلام لینک (https://example.com)\n\nمتن کامل پاسخ در فایل پیوست است."]
+        assert len(turn.files) == 1
+        assert turn.files[0].filename.endswith(".txt")
+        assert turn.files[0].content.decode("utf-8") == full_text
+    else:
+        assert turn.parts == [full_text]
+        assert not turn.files
 
 
 async def _async(value):

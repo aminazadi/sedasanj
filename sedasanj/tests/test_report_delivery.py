@@ -241,9 +241,15 @@ async def test_a_sent_markdown_report_records_its_time_and_clears_the_error(monk
         return _target()
 
     run = _run()
+    run.content = "# گزارش روزانه\n\nنویسهٔ `#` و علامت `*` حفظ می‌شوند.\n\n" + (
+        "این جمله در متن اصلی گزارش آمده است. " * 300
+    )
 
     async def deliver(_target, parts):
-        assert parts and "گزارش روزانه" in parts[0]
+        assert len(parts) == 1
+        assert len(parts[0]) <= 3800
+        assert parts[0].startswith("گزارش روزانه")
+        assert "نویسهٔ # و علامت * حفظ می‌شوند." in parts[0]
         assert parts[-1].endswith(report_share.url(run.tenant_id, run.id))
         return True, "ok"
 

@@ -1,260 +1,180 @@
-"""Turn a markdown report into messenger messages that do not break words or links.
-
-A scheduled report is markdown with tables and Persian prose. A messenger gets plain text and a
-hard character cap, so something has to give — but it must give in the right place:
-
-1. **Never inside a word.** Persian words carry ZWNJ (U+200C) and are otherwise unbroken; cutting
-   between two letters produces two nonsense words.
-2. **Never inside a URL.** A link split across two messages is two dead links.
-3. **As late as possible.** Blank line, then line, then sentence end, then a hard cut.
-
-`parse_mode` is deliberately not used in v1. MarkdownV2 requires escaping roughly a dozen
-characters, and a Persian report full of numbers, dots and parentheses breaks it in ways that only
-appear at the recipient. Plain text always arrives.
-
-The pagination marker is added only when a message actually splits, so a short report reads as one
-clean message instead of "1 of 1".
-"""
+"""Render readable plain text and fit it to messenger message limits."""
 
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from urllib.parse import urljoin
 
 from markdown_it import MarkdownIt
+from markdown_it.tree import SyntaxTreeNode
 
-ZWNJ = "‌"
-# Sentence terminators in both scripts. The Persian question mark is U+061F.
-_SENTENCE_END = re.compile(r"(?<=[.!?؟٪])\s+")
-# A token that must never be split: a URL, or a run of non-space characters.
-_URL = re.compile(r"https?://\S+", re.IGNORECASE)
-
-
-def _renderer() -> MarkdownIt:
-    return MarkdownIt("commonmark", {"html": False, "linkify": False}).enable("table")
-
-
-def to_plain_text(markdown: str) -> str:
-    """Flatten markdown to text a messenger can show, keeping the words and losing the markup.
-
-    `[label](url)` becomes `label (url)` because Rubika does not auto-link, so a bare label would
-    make the destination unreachable. Images are dropped: their alt text is rarely meaningful in a
-    report and a broken image marker is worse than nothing.
-    """
-    if not markdown.strip():
-        return ""
-    text = _renderer().render(markdown)
-    # Links first, while the anchor is still intact.
-    text = re.sub(
-        r'<a href="([^"]*)"[^>]*>(.*?)</a>',
-        lambda match: _flatten_link(match.group(2), match.group(1)),
-        text,
-        flags=re.DOTALL,
-    )
-    text = re.sub(r"<img\b[^>]*>", "", text, flags=re.IGNORECASE)
-    # Table cells become tab-separated so a row still reads as a row.
-    text = re.sub(r"</t[dh]>\s*<t[dh][^>]*>", "\t", text)
-    text = re.sub(r"</tr>", "\n", text)
-    text = re.sub(r"<li[^>]*>", "\n• ", text)
-    text = re.sub(r"</(p|div|h[1-6]|table|thead|tbody|ul|ol|blockquote|pre)>", "\n\n", text)
-    text = re.sub(r"<br\s*/?>", "\n", text)
-    text = re.sub(r"<[^>]+>", "", text)
-    text = _unescape(text)
-    text = re.sub(r"[ \t]+\n", "\n", text)
-    text = re.sub(r"\n{3,}", "\n\n", text)
-    return text.strip()
+ZWNJ = "\u200c"
+_MARKDOWN = (
+    MarkdownIt("commonmark", {"html": True, "linkify": False})
+    .disable("html_block")
+    .enable(["table", "strikethrough"])
+)
+_TOKEN = re.compile(r"\S+")
+_SENTENCE_END = re.compile(r"""[.!?؟…]["'»”)]*$""")
+_LIST_MARKER = re.compile(r"(?:•|\d+\.)")
+_HTML_LINE_BREAK = re.compile(r"<(?:br\b[^>]*|/(?:p|div|li|tr))>", re.IGNORECASE)
+# Preserve Persian ZWNJ, emoji joiners, and intentional direction marks.
+_INVALID_CHARACTERS = re.compile(
+    r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202a-\u202e\ud800-\udfff\ufeff\ufffd]"
+)
+_BLANK_LINES = re.compile(r"\n(?:[ \t]*\n){2,}")
 
 
-def _flatten_link(label: str, href: str) -> str:
-    plain = re.sub(r"<[^>]+>", "", label).strip()
-    if not href or href == plain:
-        return plain
-    return f"{plain} ({href})"
+class UnbreakableText(ValueError):
+    """A single token exceeds the text budget and needs a different delivery format."""
 
 
-def _unescape(text: str) -> str:
-    return (
-        text.replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", '"')
-        .replace("&#39;", "'")
-        .replace("&amp;", "&")
-    )
+def clean_text(text: str) -> str:
+    """Normalize line endings and remove invalid display characters from plain text."""
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    return _INVALID_CHARACTERS.sub("", text).strip()
 
 
-def _wrap(text: str, max_chars: int) -> list[str]:
-    """Greedy wrap that breaks on the last space at or before the limit."""
-    parts: list[str] = []
+def to_plain_text(markdown: str, *, base_url: str = "") -> str:
+    """Render Markdown once, keeping the structure and the destinations of links."""
+    source = clean_text(markdown)
+    root = SyntaxTreeNode(_MARKDOWN.parse(source))
+    rendered = _render(root, base_url)
+    rendered = re.sub(r"[ \t]+$", "", rendered, flags=re.MULTILINE)
+    return clean_text(_BLANK_LINES.sub("\n\n", rendered))
+
+
+def _render(node: SyntaxTreeNode, base_url: str) -> str:
+    match node.type:
+        case "text" | "text_special" | "code_inline" | "fence" | "code_block":
+            return node.content
+        case "html_inline":
+            return "\n" if _HTML_LINE_BREAK.fullmatch(node.content) else ""
+        case "softbreak" | "hardbreak":
+            return "\n"
+        case "image" | "hr":
+            return ""
+        case "link":
+            label = "".join(_render(child, base_url) for child in node.children).strip()
+            href = str(node.attrGet("href") or "")
+            if base_url and href.startswith("/") and not href.startswith("//"):
+                href = urljoin(base_url, href)
+            if not label or not href or href == label:
+                return label or href
+            return f"{label} ({href})"
+        case "bullet_list" | "ordered_list":
+            first = int(node.attrGet("start") or 1)
+            items = []
+            for index, child in enumerate(node.children, start=first):
+                marker = "•" if node.type == "bullet_list" else f"{index}."
+                body = _render(child, base_url).strip().replace("\n", "\n  ")
+                if body:
+                    items.append(f"{marker} {body}")
+            return "\n".join(items)
+        case "tr":
+            return "  —  ".join(_render(child, base_url).strip() for child in node.children)
+        case "table" | "thead" | "tbody":
+            return "\n".join(_render(child, base_url) for child in node.children)
+        case "root" | "blockquote" | "list_item":
+            blocks = (_render(child, base_url).strip("\n") for child in node.children)
+            separator = "\n" if node.type == "list_item" else "\n\n"
+            return separator.join(block for block in blocks if block.strip())
+        case _:
+            return "".join(_render(child, base_url) for child in node.children)
+
+
+def text_length(text: str) -> int:
+    """Count UTF-16 units conservatively for platforms that count emoji as two characters."""
+    return len(text.encode("utf-16-le")) // 2
+
+
+def _split_point(text: str, max_chars: int) -> int:
+    """Prefer nearby paragraph, line, and sentence breaks over word boundaries."""
+    if max_chars <= 0:
+        return 0
+    prefix = text[:max_chars].encode("utf-16-le")[: max_chars * 2]
+    char_limit = len(prefix.decode("utf-16-le", errors="ignore"))
+    best = (0, 0)
+    for token in _TOKEN.finditer(text, 0, char_limit + 1):
+        end = token.end()
+        if end > char_limit or not text[end].isspace():
+            break
+        if _LIST_MARKER.fullmatch(token.group()):
+            continue
+        if end < char_limit * 3 // 4:
+            best = (0, end)
+            continue
+        next_token = _TOKEN.search(text, end)
+        separator = text[end : next_token.start()] if next_token else text[end:]
+        if separator.count("\n") > 1:
+            rank = 3
+        elif "\n" in separator:
+            rank = 2
+        else:
+            rank = int(bool(_SENTENCE_END.search(token.group())))
+        best = max(best, (rank, end))
+    return best[1]
+
+
+def _split_text(text: str, max_chars: int) -> list[str]:
+    parts = []
     remaining = text
-    while len(remaining) > max_chars:
-        window = remaining[:max_chars]
-        cut = window.rfind(" ")
-        # A single 5000-character word (a base64 blob, an unbroken id) still has to be cut.
-        if cut <= 0:
-            cut = max_chars
-        parts.append(remaining[:cut].rstrip())
+    while text_length(remaining) > max_chars:
+        cut = _split_point(remaining, max_chars)
+        if not cut:
+            raise UnbreakableText("a token exceeds the messenger text budget")
+        parts.append(remaining[:cut])
         remaining = remaining[cut:].lstrip()
     if remaining:
         parts.append(remaining)
     return parts
-
-
-def _split_paragraph(paragraph: str, max_chars: int) -> list[str]:
-    """Split one paragraph on line, then sentence, then whitespace boundaries."""
-    if len(paragraph) <= max_chars:
-        return [paragraph]
-    chunks: list[str] = []
-    buffer = ""
-    for line in paragraph.split("\n"):
-        candidate = f"{buffer}\n{line}" if buffer else line
-        if len(candidate) <= max_chars:
-            buffer = candidate
-            continue
-        if buffer:
-            chunks.append(buffer)
-            buffer = ""
-        if len(line) <= max_chars:
-            buffer = line
-            continue
-        for sentence in _SENTENCE_END.split(line):
-            candidate = f"{buffer} {sentence}".strip() if buffer else sentence
-            if len(candidate) <= max_chars:
-                buffer = candidate
-                continue
-            if buffer:
-                chunks.append(buffer)
-            if len(sentence) <= max_chars:
-                buffer = sentence
-            else:
-                wrapped = _wrap(sentence, max_chars)
-                chunks.extend(wrapped[:-1])
-                buffer = wrapped[-1] if wrapped else ""
-    if buffer:
-        chunks.append(buffer)
-    return chunks
-
-
-def _hard_split(text: str, max_chars: int) -> list[str]:
-    """Last resort: cut on whitespace but never inside a URL or a ZWNJ-joined word."""
-    if len(text) <= max_chars:
-        return [text]
-    urls = {match.group(0) for match in _URL.finditer(text)}
-    parts: list[str] = []
-    remaining = text
-    while len(remaining) > max_chars:
-        window = remaining[:max_chars]
-        cut = -1
-        for index in range(len(window) - 1, 0, -1):
-            if window[index].isspace():
-                cut = index
-                break
-        if cut <= 0:
-            cut = max_chars
-        candidate = remaining[:cut]
-        # Never end a part in the middle of a URL or on a ZWNJ.
-        offender = next(
-            (url for url in urls if url in remaining and not _whole(candidate, url)), None
-        )
-        if offender is not None:
-            start = remaining.index(offender)
-            if 0 < start < cut:
-                cut = start
-        if candidate.endswith(ZWNJ):
-            cut -= 1
-        if cut <= 0:
-            cut = max_chars
-        parts.append(remaining[:cut].rstrip())
-        remaining = remaining[cut:].lstrip()
-    if remaining:
-        parts.append(remaining)
-    return parts
-
-
-def _whole(candidate: str, url: str) -> bool:
-    """True when the candidate either omits the URL or contains all of it."""
-    position = candidate.find(url)
-    if position < 0:
-        return True
-    return position + len(url) <= len(candidate)
 
 
 def split_text(text: str, max_chars: int) -> list[str]:
-    """Split plain text into parts of at most `max_chars`, preserving paragraph structure."""
+    """Split at semantic boundaries without cutting a word, link, or joined emoji."""
     if max_chars < 100:
         raise ValueError("max_chars is too small to be useful")
-    text = text.strip()
-    if not text:
-        return []
-    if len(text) <= max_chars:
-        return [text]
-    parts: list[str] = []
-    for paragraph in re.split(r"\n{2,}", text):
-        if not paragraph.strip():
-            continue
-        parts.extend(_split_paragraph(paragraph.strip(), max_chars))
-    # A paragraph split can still leave an oversized piece when a single line is enormous.
-    final: list[str] = []
-    for part in parts:
-        final.extend(_hard_split(part, max_chars) if len(part) > max_chars else [part])
-    return [part for part in final if part.strip()]
-
-
-def _paginate(parts: list[str], max_chars: int) -> list[str]:
-    """Add `(i/n)` when a message actually splits.
-
-    The marker has to be reserved *before* splitting, otherwise the marker itself can push a full
-    part over the platform's cap. So a long body is re-split against a budget that already excludes
-    it, and the numbering is done once over the final list.
-    """
-    if len(parts) <= 1:
-        return parts
-    # The marker is at most "(99/99)" — reserve conservatively for up to three digits.
-    reserve = len("(999/999)") + 1
-    budget = max(50, max_chars - reserve)
-    bodies = [part for part in parts if len(part) <= budget]
-    if len(bodies) != len(parts):
-        bodies = []
-        for part in parts:
-            bodies.extend(split_text(part, budget))
-    total = len(bodies)
-    if total <= 1:
-        return bodies
-    return [f"{body}\n({index}/{total})" for index, body in enumerate(bodies, start=1)]
+    return _split_text(clean_text(text), max_chars)
 
 
 def to_parts(markdown: str, max_chars: int, *, supports_markdown: bool = False) -> list[str]:
-    """The entry point every caller uses: markdown report in, sendable messages out."""
+    """Render Markdown and number the messages if the text needs more than one."""
     rendered = markdown if supports_markdown else to_plain_text(markdown)
     parts = split_text(rendered, max_chars)
-    return _paginate(parts, max_chars)
+    while len(parts) > 1:
+        total = len(parts)
+        budget = max_chars - len(f"\n({total}/{total})")
+        parts = _split_text(clean_text(rendered), budget)
+        if len(parts) <= total:
+            return [f"{body}\n({index}/{len(parts)})" for index, body in enumerate(parts, 1)]
+    return parts
 
 
 @dataclass(frozen=True)
 class Trimmed:
-    """A text that was shortened to a cap, plus what was left out."""
+    """An excerpt and whether any of the original text was omitted."""
 
     text: str
     truncated: bool
 
 
-def first_paragraphs(markdown: str, max_chars: int) -> Trimmed:
-    """Take the opening of a report up to `max_chars`, cut on a paragraph boundary.
+def preview_text(text: str, max_chars: int) -> Trimmed:
+    """Fit the opening into one message without cutting any token."""
+    text = clean_text(text)
+    if text_length(text) <= max_chars:
+        return Trimmed(text, False)
+    return Trimmed(text[: _split_point(text, max_chars)].rstrip(), True)
 
-    Used for the markdown *format* of a delivery: a summary that says the full text is in the panel,
-    rather than an arbitrary character cut in the middle of a sentence.
-    """
-    plain = to_plain_text(markdown)
-    if len(plain) <= max_chars:
-        return Trimmed(plain, False)
-    paragraphs = [block for block in re.split(r"\n{2,}", plain) if block.strip()]
-    collected: list[str] = []
-    size = 0
-    for paragraph in paragraphs:
-        if size + len(paragraph) + 2 > max_chars:
-            break
-        collected.append(paragraph)
-        size += len(paragraph) + 2
-    if not collected:
-        # A single enormous first paragraph: fall back to a sentence-aware cut.
-        collected = split_text(paragraphs[0], max_chars)[:1]
-    return Trimmed("\n\n".join(collected), True)
+
+def with_footer(text: str, footer: str, max_chars: int) -> str:
+    """Reserve space for a complete link or attachment notice before taking the excerpt."""
+    excerpt = preview_text(text, max_chars - text_length(footer) - 2)
+    if not excerpt.text:
+        return footer
+    return f"{excerpt.text}\n\n{footer}"
+
+
+def first_paragraphs(markdown: str, max_chars: int) -> Trimmed:
+    """Render Markdown and fit the opening into one message."""
+    return preview_text(to_plain_text(markdown), max_chars)

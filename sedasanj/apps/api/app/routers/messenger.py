@@ -37,6 +37,7 @@ from app.services.messenger import bots as bot_service
 from app.services.messenger import ingress, registry
 from app.services.messenger import links as link_service
 from app.services.messenger.base import code_for
+from app.services.messenger.chunking import clean_text
 
 router = APIRouter(prefix="/v1/messenger", tags=["messenger"])
 
@@ -495,7 +496,7 @@ async def _dispatch_test_send(
             "ربات غیرفعال است؛ ابتدا آن را فعال کنید و بعد ارسال آزمایشی بزنید",
         )
     adapter = bot_service.adapter_for(bot.platform, bot_service.unseal(bot.token_secret))
-    body = (text or "").strip() or "پیام آزمایشی از صداسنج: اتصال ربات درست کار می‌کند."
+    body = clean_text(text or "") or "پیام آزمایشی از صداسنج: اتصال ربات درست کار می‌کند."
     result = await adapter.send_text(chat_id, body)
     await audit.record(
         control,

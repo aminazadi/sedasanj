@@ -16,8 +16,8 @@ window that can render a chart; a bot message is none of those. What changes, an
   nothing here can draw.
 - **Quota is reserved here.** `assistant_quota.reserve_message` promises both transports go through
   it; this is the second transport, so a bot cannot spend an org's month from a path that forgot.
-- **The answer is text.** Markdown is flattened and split by `chunking.to_parts`, because the
-  Telegram-family cap is 4096 characters and Rubika's is undocumented.
+- **The answer is text.** A reply fits in one chat message. Longer answers include an excerpt
+  and the full text as a UTF-8 attachment.
 
 Nothing in this module sends anything. It returns a `BotTurn`; `ingress.deliver` puts it on the
 wire, so the send path and its failure handling stay in one place.
@@ -35,6 +35,7 @@ from uuid import UUID
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.db import session_scope
 from app.errors import ApiError
 from app.models import AssistantExport, AssistantUsage, ChatConversation, ChatMessage
@@ -88,6 +89,7 @@ _SUBSCRIPTION_INACTIVE = (
 )
 _RATE_LIMITED = "تعداد پیام‌ها زیاد بود؛ یک دقیقه صبر کنید و دوباره بپرسید."
 _FAILED = "پاسخ سرویس هوش مصنوعی آماده نشد؛ لطفاً دوباره تلاش کنید."
+_FULL_ANSWER = "متن کامل پاسخ در فایل پیوست است."
 
 
 @dataclass(frozen=True)
@@ -235,7 +237,7 @@ async def run_turn(
         message = _friendly(exc)
         if message is None:
             raise
-        return BotTurn(parts=_parts(message, max_chars), status="refused")
+        return BotTurn(parts=[message], status="refused")
 
     user_message = ChatMessage(
         conversation_id=conversation.id,
@@ -263,7 +265,7 @@ async def run_turn(
         usage.status = "succeeded"
         usage.message_id = answer.id
         await session.flush()
-        return BotTurn(parts=_parts(answer.content, max_chars), status="refused")
+        return BotTurn(parts=[answer.content], status="refused")
 
     models = await platform.effective_models(session)
     runtime = await platform.resolve_provider_settings(session, capability="assistant")
@@ -271,7 +273,6 @@ async def run_turn(
     cutoff = datetime.now(UTC)
     client: LlmClient | None = None
     status_value = "succeeded"
-    files: list[OutboundFile] = []
     try:
         client = client_factory(runtime, request_namespace=str(user_message.id), purpose="chat")
         answer_text = await _answer(
@@ -302,11 +303,16 @@ async def run_turn(
         if client is not None:
             await client.close()
 
+    rendered = chunking.to_plain_text(answer_text, base_url=get_settings().public_app_url)
+    if not rendered:
+        answer_text = rendered = _FAILED
+        status_value = "failed"
+
     answer = ChatMessage(
         conversation_id=conversation.id,
         tenant_id=principal.tenant_id,
         role="assistant",
-        content=answer_text.strip() or _FAILED,
+        content=answer_text.strip(),
         status=status_value,
         model=model,
     )
@@ -315,9 +321,20 @@ async def run_turn(
     await session.flush()
     usage.status = "succeeded" if status_value == "succeeded" else "failed"
     usage.message_id = answer.id
+    files = []
     if status_value == "succeeded":
         files = await _attachments(session, principal.tenant_id, conversation.id, cutoff)
-    return BotTurn(parts=_parts(answer.content, max_chars), files=files, status=status_value)
+    if chunking.text_length(rendered) > max_chars:
+        files.insert(
+            0,
+            OutboundFile(
+                filename="پاسخ کامل صداسنج.txt",
+                content=rendered.encode("utf-8"),
+                mime_type="text/plain; charset=utf-8",
+            ),
+        )
+        rendered = chunking.with_footer(rendered, _FULL_ANSWER, max_chars)
+    return BotTurn(parts=[rendered], files=files, status=status_value)
 
 
 async def _answer(
@@ -430,10 +447,6 @@ def _choose_model(models: dict[str, str], entitlement: entitlements.Entitlements
     if is_direct(models.get("assistant_provider", "")):
         return platform.capability_model(models, "assistant")
     return entitlement.assistant_model or platform.capability_model(models, "assistant")
-
-
-def _parts(text: str, max_chars: int) -> list[str]:
-    return chunking.to_parts(text, max_chars, supports_markdown=False)
 
 
 def _mask(chat_id: str) -> str:

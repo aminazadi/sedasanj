@@ -51,6 +51,7 @@ from app.services.call_export import TEHRAN, to_jalali
 from app.services.messenger import health as messenger_health
 from app.services.messenger import ingress as messenger_ingress
 from app.services.messenger.base import SEND_OK, code_for
+from app.services.messenger.chunking import clean_text, text_length, with_footer
 from app.services.report_delivery_config import DeliveryConfig
 from app.services.storage import get_storage
 
@@ -507,8 +508,14 @@ async def _deliver_one(row: ScheduledReportDelivery, run: ScheduledReportRun) ->
         except Exception:  # noqa: BLE001 - a digest whose text is gone is a failed send
             outcome = (False, "messenger_send_failed")
         else:
-            parts = messenger_ingress.chunk_for(target, body)
-            sent, reason = await messenger_ingress.deliver(target, parts)
+            body = clean_text(body)
+            if text_length(body) > target.capabilities.summary_text_chars:
+                body = with_footer(
+                    body,
+                    f"جزئیات گزارش در پنل:\n{_panel_url(run)}",
+                    target.capabilities.summary_text_chars,
+                )
+            sent, reason = await messenger_ingress.deliver(target, [body])
             outcome = (sent, SEND_OK if sent else reason)
     elif row.format == "markdown":
         zone = _zone(run.timezone)
@@ -517,9 +524,10 @@ async def _deliver_one(row: ScheduledReportDelivery, run: ScheduledReportRun) ->
             window=_window(zone, run),
             content=(run.content or "").strip(),
             report_url=report_share.url(run.tenant_id, run.id),
+            max_chars=target.capabilities.summary_text_chars,
+            base_url=get_settings().public_app_url,
         )
-        parts = messenger_ingress.chunk_for(target, text_body)
-        sent, reason = await messenger_ingress.deliver(target, parts)
+        sent, reason = await messenger_ingress.deliver(target, [text_body])
         outcome = (sent, SEND_OK if sent else reason)
     else:
         try:
