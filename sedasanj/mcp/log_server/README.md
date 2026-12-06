@@ -3,7 +3,7 @@
 MCP server that exposes the SedaSanj admin log console (`/v1/admin/logs/*`) and the
 diagnostics snapshot to AI agents (OpenCode, Claude Desktop, etc.). Read-only.
 
-## Run
+## Run (stdio, default)
 
 ```bash
 cd sedasanj/mcp/log_server
@@ -11,6 +11,35 @@ uv sync
 SEDASANJ_API_BASE_URL=https://api.example.com \
 SEDASANJ_ADMIN_TOKEN=<super-admin JWT> \
 uv run python server.py
+```
+
+## Run (HTTP on a domain)
+
+```bash
+cd sedasanj/mcp/log_server
+MCP_TRANSPORT=http \
+MCP_PORT=8765 \
+MCP_PASSWORD_HASH=$(printf '%s' 'your-password' | sha256sum | cut -d' ' -f1) \
+SEDASANJ_API_BASE_URL=http://127.0.0.1:8000 \
+SEDASANJ_ADMIN_TOKEN=<super-admin JWT> \
+uv run python server.py --http
+```
+
+Then reverse-proxy `https://mcp.yourdomain/mcp` -> `http://127.0.0.1:8765/mcp`.
+Clients send `Authorization: Bearer your-password`.
+
+## OpenCode config (HTTP)
+
+```json
+{
+  "mcp": {
+    "sedasanj-logs": {
+      "type": "remote",
+      "url": "https://mcp.yourdomain/mcp",
+      "headers": { "Authorization": "Bearer your-password" }
+    }
+  }
+}
 ```
 
 ## OpenCode config example

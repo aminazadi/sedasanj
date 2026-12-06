@@ -12,11 +12,17 @@ Configuration (environment):
 
 from __future__ import annotations
 
+import argparse
+import hashlib
+import hmac
 import os
 from typing import Any
 
 import httpx
+import uvicorn
 from mcp.server.fastmcp import FastMCP
+from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.responses import JSONResponse
 
 mcp = FastMCP("sedasanj-logs")
 
@@ -130,8 +136,50 @@ async def recent_errors(
     )
 
 
+class _MCPAuthMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request, call_next):
+        configured_hash = (os.environ.get("MCP_PASSWORD_HASH") or "").strip().lower()
+        configured_token = os.environ.get("MCP_ACCESS_TOKEN") or ""
+        supplied = None
+        auth = request.headers.get("authorization", "")
+        if auth.lower().startswith("bearer "):
+            supplied = auth.split(" ", 1)[1].strip()
+        if supplied is None:
+            supplied = request.headers.get("x-mcp-password")
+        if configured_hash:
+            if not supplied:
+                return JSONResponse({"error": "unauthorized"}, status_code=401)
+            if not hmac.compare_digest(
+                hashlib.sha256(supplied.encode("utf-8")).hexdigest(), configured_hash
+            ):
+                return JSONResponse({"error": "unauthorized"}, status_code=401)
+        elif configured_token:
+            if not supplied or not hmac.compare_digest(supplied, configured_token):
+                return JSONResponse({"error": "unauthorized"}, status_code=401)
+        else:
+            return JSONResponse(
+                {"error": "server not configured: set MCP_PASSWORD_HASH or MCP_ACCESS_TOKEN"},
+                status_code=503,
+            )
+        return await call_next(request)
+
+
+def _run_http() -> None:
+    host = os.environ.get("MCP_HOST", "0.0.0.0")
+    port = int(os.environ.get("MCP_PORT", "8765"))
+    app = mcp.streamable_http_app()
+    app.add_middleware(_MCPAuthMiddleware)
+    uvicorn.run(app, host=host, port=port, log_level="info")
+
+
 def main() -> None:
-    mcp.run()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--http", action="store_true", help="run streamable HTTP transport")
+    args = parser.parse_args()
+    if args.http or os.environ.get("MCP_TRANSPORT", "").lower() == "http":
+        _run_http()
+    else:
+        mcp.run()
 
 
 if __name__ == "__main__":
