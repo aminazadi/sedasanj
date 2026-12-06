@@ -1,5 +1,7 @@
 ## 2026-12-06 — AMINAZADI
 
+- Replaced the Jalase Negar demo arrows with a large angled pointing emoji and a continuous button pulse during the preview.
+
 - Added a launcher pulse timed to the demo arrow and softened the preview content behind the button.
 
 - Centered the Jalase Negar demo launcher and animated a looping arrow toward its center.

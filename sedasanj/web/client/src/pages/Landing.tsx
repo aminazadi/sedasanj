@@ -1015,17 +1015,10 @@ function AppDownload() {
                 onScreen={(next) => setDemoView(PH_DEMO_ENTRY[next])}/>
             : <PhDeck screen={screen} running={previewRunning}/>}
         </div>
-        {!demoActive && <button ref={demoLauncher} type="button" className="site-demo-launch" onClick={() => switchDemo("setup")} data-pointer-motion={previewRunning ? "true" : undefined}>
+        {!demoActive && <button ref={demoLauncher} type="button" className="site-demo-launch" onClick={() => switchDemo("setup")} data-pulse={previewRunning ? "true" : undefined}>
           <span className="site-demo-launch-label">
-            <svg className="site-demo-pointer" viewBox="0 0 86 70" width="78" height="64" fill="none" stroke="currentColor" strokeWidth="2.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M14 18C24 5 56 3 67 17C80 34 56 52 40 42C27 34 31 19 43 17C53 15 60 23 58 33C56 45 43 47 43 64m-9-9 9 9 9-9"/>
-            </svg>
-            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M8 12V9a1.5 1.5 0 0 1 3 0v4l1-.5a1.5 1.5 0 0 1 2 .5l1-.2a1.5 1.5 0 0 1 1.8 1.2H18a1.5 1.5 0 0 1 1.5 1.5V17a5 5 0 0 1-5 5h-1.3a5 5 0 0 1-4-2l-3.6-4.5a1.5 1.5 0 0 1 2.2-2L8 14"/>
-              <path d="M5 8a4.5 4.5 0 0 1 8.8-1.1"/>
-            </svg>
+            <span className="site-demo-finger" aria-hidden="true">👇</span>
             <span>دموی جلسه‌نگار را امتحان کنید</span>
-            <Icon name="arrow" size={17}/>
           </span>
         </button>}
       </div>

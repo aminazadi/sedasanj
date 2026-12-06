@@ -70,5 +70,8 @@ test("the preview has one keyboard-accessible launcher and keeps playback separa
   assert.match(page, /!demoActive && <button[^>]+className="site-demo-launch" onClick=\{\(\) => switchDemo\("setup"\)\}/);
   assert.match(page, /onClick=\{\(\) => setPreviewPaused\(!previewPaused\)\}/);
   assert.doesNotMatch(page, /site-demo-dialog/);
-  assert.match(css, /\.site-demo-launch-label \.site-demo-pointer/);
+  assert.doesNotMatch(page, /site-demo-pointer/);
+  assert.match(page, /className="site-demo-finger" aria-hidden="true">👇/);
+  assert.match(css, /\.site-demo-launch\[data-pulse="true"\] \.site-demo-finger \{\s+animation: site-demo-tap/);
+  assert.match(css, /\.site-demo-launch\[data-pulse="true"\] \.site-demo-launch-label::after \{\s+animation: site-demo-pulse/);
 });
