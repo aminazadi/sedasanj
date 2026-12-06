@@ -27,11 +27,20 @@ export type MessengerLink = {
   bot_id: string;
   bot_label: string | null;
   title?: string | null;
+  user_display_name?: string | null;
   chat_id_masked: string;
   chat_type: string;
   status: string;
   linked_at: string | null;
 };
+
+export function messengerLinkLabel(link: MessengerLink, platformLabel: string): string {
+  const userName = link.user_display_name?.trim();
+  const title = link.title?.trim();
+  return [userName, title === userName ? null : title, platformLabel, link.bot_label, link.chat_id_masked]
+    .filter(Boolean)
+    .join(" · ");
+}
 
 export type PairingCode = {
   code: string;

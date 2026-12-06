@@ -36,6 +36,9 @@ class _Rows:
     def scalars(self):
         return self
 
+    def tuples(self):
+        return self
+
     def __iter__(self):
         return iter(self._rows)
 
@@ -309,7 +312,7 @@ def test_chat_ids_are_masked_to_their_last_four_characters() -> None:
     assert link_service.masked_chat_id("12") == "12"
 
 
-async def test_list_links_includes_titles_from_the_tenant_mirror(monkeypatch) -> None:
+async def test_list_links_includes_tenant_user_names_and_chat_titles(monkeypatch) -> None:
     from app.routers import messenger as routes
 
     tenant_id = uuid4()
@@ -317,6 +320,7 @@ async def test_list_links_includes_titles_from_the_tenant_mirror(monkeypatch) ->
     rows = [
         SimpleNamespace(
             id=uuid4(),
+            user_id=uuid4(),
             bot_id=bot.id,
             platform="bale",
             chat_id=chat_id,
@@ -324,7 +328,7 @@ async def test_list_links_includes_titles_from_the_tenant_mirror(monkeypatch) ->
             status="linked",
             linked_at=None,
         )
-        for chat_id in ("112345", "226789")
+        for chat_id in ("112345", "226789", "339876", "443210")
     ]
     monkeypatch.setattr(routes.link_service, "list_links", AsyncMock(return_value=rows))
     control = FakeControl(existing_bot=bot)
@@ -333,9 +337,18 @@ async def test_list_links_includes_titles_from_the_tenant_mirror(monkeypatch) ->
     async def execute(statement):
         parameters = statement.compile().params
         assert parameters["tenant_id_1"] == tenant_id
+        if "FROM users" in str(statement):
+            assert set(parameters["id_1"]) == {row.user_id for row in rows}
+            return _Rows(
+                [
+                    (rows[0].user_id, "  سارا احمدی  "),
+                    (rows[1].user_id, "علی رضایی"),
+                    (rows[2].user_id, "  "),
+                ]
+            )
         assert parameters["control_link_id_1"] == [row.id for row in rows]
         assert parameters["status_1"] == "linked"
-        return SimpleNamespace(tuples=lambda: [(rows[0].id, "گفتگوی گزارش روزانه")])
+        return _Rows([(rows[0].id, "گفتگوی گزارش روزانه"), (rows[2].id, "علی")])
 
     tenant = SimpleNamespace(execute=execute)
 
@@ -347,10 +360,11 @@ async def test_list_links_includes_titles_from_the_tenant_mirror(monkeypatch) ->
     links = await routes.list_links(SimpleNamespace(tenant_id=tenant_id))
 
     assert [link["id"] for link in links] == [str(row.id) for row in rows]
-    assert [link["title"] for link in links] == ["گفتگوی گزارش روزانه", None]
-    assert [link["chat_id_masked"] for link in links] == ["…2345", "…6789"]
+    assert [link["title"] for link in links] == ["گفتگوی گزارش روزانه", None, "علی", None]
+    assert [link["user_display_name"] for link in links] == ["سارا احمدی", "علی رضایی", None, None]
+    assert [link["chat_id_masked"] for link in links] == ["…2345", "…6789", "…9876", "…3210"]
     assert links[0]["bot_label"] == bot.label
-    assert all("chat_id" not in link for link in links)
+    assert all(not {"chat_id", "user_id", "email"}.intersection(link) for link in links)
 
 
 @pytest.mark.asyncio

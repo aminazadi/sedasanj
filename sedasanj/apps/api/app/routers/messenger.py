@@ -31,7 +31,7 @@ from app.config import get_settings
 from app.db import control_session_scope, session_scope
 from app.deps import OrgAdminDep, UserDep, client_ip
 from app.errors import ApiError
-from app.models import MessengerBot, MessengerChatLink, MessengerLink
+from app.models import MessengerBot, MessengerChatLink, MessengerLink, User
 from app.services import audit, ratelimit
 from app.services.messenger import bots as bot_service
 from app.services.messenger import ingress, registry
@@ -378,8 +378,20 @@ async def list_links(principal: OrgAdminDep) -> list[dict[str, Any]]:
             )
         )
         titles = dict(title_rows.tuples())
+        user_rows = await tenant.execute(
+            select(User.id, User.display_name).where(
+                User.tenant_id == tenant_id,
+                User.id.in_({row.user_id for row in rows}),
+            )
+        )
+        user_names = {user_id: (name or "").strip() or None for user_id, name in user_rows.tuples()}
     return [
-        link_service.link_view(row, labels.get(row.bot_id), title=titles.get(row.id))
+        link_service.link_view(
+            row,
+            labels.get(row.bot_id),
+            title=titles.get(row.id),
+            user_display_name=user_names.get(row.user_id),
+        )
         for row in rows
     ]
 

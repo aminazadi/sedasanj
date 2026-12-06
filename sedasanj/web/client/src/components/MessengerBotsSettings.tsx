@@ -10,6 +10,7 @@ import {
   listBots,
   listLinks,
   listPlatforms,
+  messengerLinkLabel,
   sendTest,
   setWebhook,
   unlinkChat,
@@ -375,11 +376,7 @@ export default function MessengerBotsSettings() {
                   className="flex flex-wrap items-center justify-between gap-2 py-3 text-xs first:pt-0 last:pb-0"
                 >
                   <span>
-                    <strong>{platformLabel(platforms, link.platform)}</strong>
-                    {link.bot_label ? ` · ${link.bot_label}` : ""}
-                    <span className="ms-2 text-slate-500" dir="ltr">
-                      {link.chat_id_masked}
-                    </span>
+                    {messengerLinkLabel(link, platformLabel(platforms, link.platform))}
                   </span>
                   <span className="flex items-center gap-2">
                     <button

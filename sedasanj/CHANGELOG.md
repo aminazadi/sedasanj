@@ -1,5 +1,7 @@
 ## 2026-12-07 — AMINAZADI
 
+- Added linked users' display names to messenger bot settings and the delivery picker when creating or editing scheduled reports.
+
 - Moved audio and video player loading indicators into their play controls using the shared processing animation.
 
 - Softened playlist status borders in light mode while keeping status text readable.

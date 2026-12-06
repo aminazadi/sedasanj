@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import ToggleSwitch from "@cbi/web-shared/components/ToggleSwitch";
 import { fmt } from "../api";
-import { listLinks, type MessengerLink } from "../lib/messenger";
+import { listLinks, messengerLinkLabel, type MessengerLink } from "../lib/messenger";
 import type {
   DeliveryChannel,
   DeliveryConfig,
@@ -165,9 +165,7 @@ export default function ReportDeliveryFields({ value, onChange, open }: ReportDe
             key={link.id}
             checked={selected.has(key(channel))}
             onChange={() => toggleChannel(channel)}
-            label={[link.title?.trim(), platformLabel(link.platform), link.chat_id_masked, link.bot_label]
-              .filter(Boolean)
-              .join(" · ")}
+            label={messengerLinkLabel(link, platformLabel(link.platform))}
           />;
         })}
       </div> : null}
