@@ -47,14 +47,6 @@ body {
   @apply bg-slate-50 text-slate-900 antialiased;
 }
 
-select {
-  appearance: none;
-  padding-left: 2.75rem;
-  background-image: url("../../shared/assets/chevron-down.svg");
-  background-repeat: no-repeat;
-  background-position: left 0.875rem center;
-  background-size: 1.25rem;
-}
 
 .panel-shell {
   background: var(--color-canvas);
@@ -300,11 +292,17 @@ select {
 .panel-shell select:not([multiple], [size]) {
   appearance: none;
   -webkit-appearance: none;
-  padding-left: 2.5rem;
-  background-image: url("../../shared/assets/chevron-down.svg");
+  padding-inline-end: 2.5rem;
+  background-image:
+    linear-gradient(45deg, transparent 50%, currentColor 50%),
+    linear-gradient(135deg, currentColor 50%, transparent 50%);
   background-repeat: no-repeat;
-  background-position: left 0.75rem center;
-  background-size: 1.25rem;
+  background-position: left 1rem center, left 1.3rem center;
+  background-size: 0.3rem 0.3rem;
+}
+
+.panel-shell select[dir="ltr"]:not([multiple], [size]) {
+  background-position: right 1.3rem center, right 1rem center;
 }
 
 /* No nested strokes: cards that hold fields or other cards are plain sections (no frame, fill or padding); the fields keep their own border */
@@ -443,4 +441,40 @@ select {
 
 .panel-shell ::placeholder {
   color: var(--color-neutral);
+}
+
+
+.settings-heading {
+  background-image: repeating-linear-gradient(
+    135deg,
+    transparent 0 8px,
+    rgb(var(--color-primary-rgb) / 0.13) 8px 9px,
+    transparent 9px 13px
+  );
+  background-repeat: no-repeat;
+  background-size: min(28%, 9rem) 100%;
+  background-position: left center;
+}
+
+.settings-nav-link {
+  min-height: 2.75rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.5rem 0.75rem;
+  text-align: center;
+  overflow-wrap: anywhere;
+  outline-offset: 2px;
+}
+
+.settings-nav-link[aria-current] {
+  background: rgb(var(--color-primary-rgb) / 0.15);
+  border-color: var(--color-primary);
+  color: var(--color-primary-dark);
+  font-weight: 700;
+}
+
+.settings-save-bar {
+  background: var(--color-canvas, white);
+  padding-block-end: max(0.75rem, env(safe-area-inset-bottom));
 }

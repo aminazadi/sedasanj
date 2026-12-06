@@ -6,7 +6,7 @@ import SmsTemplateSettings from "../components/SmsTemplateSettings";
 import ToggleSwitch from "@cbi/web-shared/components/ToggleSwitch";
 import ThemeSwitch from "@cbi/web-shared/components/ThemeSwitch";
 import { useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { fmt, request } from "../api";
 import { hasSettingsForm, mergeSettingsDraft, resolveSettingsSection, settingsPatch, SETTINGS_GROUPS, type SettingsSection } from "./settings/sections";
 import { ErrorBox, Loading } from "../components/Widgets";
@@ -84,7 +84,7 @@ function ModelSelect({
     <div>
       <label className="label" htmlFor={id}>{label}</label>
       {customMode ? (
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
           <input
             id={id}
             className="input"
@@ -94,6 +94,7 @@ function ModelSelect({
             placeholder="شناسه مدل (model-id)"
             onChange={(event) => onChange(event.target.value.trim())}
             required={required}
+            pattern={String.raw`[^\s]+`}
           />
           <button type="button" className="btn-ghost shrink-0" onClick={() => setCustomMode(false)}>
             انتخاب از فهرست
@@ -180,9 +181,10 @@ function ModelPriorityList({
   return (
     <div className="space-y-2">
       <label className="label" htmlFor={id}>{label}</label>
+      {value.length === 0 && <p className="field-hint">مدلی در این فهرست انتخاب نشده است.</p>}
       <ol className="space-y-2">
         {value.map((modelId, index) => (
-          <li key={modelId} className="flex items-center gap-2 border border-slate-200 bg-canvas p-2">
+          <li key={modelId} className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-2 border border-slate-200 bg-canvas p-2 sm:flex">
             <span className="w-6 text-center text-xs text-slate-500">{fmt.int(index + 1)}</span>
             <span className="min-w-0 flex-1 text-sm">
               <span className="block break-all" dir="ltr">{modelId}</span>
@@ -191,9 +193,11 @@ function ModelPriorityList({
                 {!models.some((model) => model.id === modelId) ? " · تأییدنشده در کاتالوگ" : ""}
               </span>
             </span>
-            <button type="button" className="btn-ghost px-2" disabled={index === 0} onClick={() => move(index, -1)} aria-label="انتقال به بالا">↑</button>
-            <button type="button" className="btn-ghost px-2" disabled={index === value.length - 1} onClick={() => move(index, 1)} aria-label="انتقال به پایین">↓</button>
-            <button type="button" className="btn-ghost px-2 text-rose-700" disabled={value.length <= min} onClick={() => onChange(value.filter((item) => item !== modelId))}>حذف</button>
+            <div className="col-span-2 flex flex-wrap justify-end gap-2">
+              <button type="button" className="btn-ghost px-2" disabled={index === 0} onClick={() => move(index, -1)} aria-label={`انتقال ${modelId} به بالا`}>↑</button>
+              <button type="button" className="btn-ghost px-2" disabled={index === value.length - 1} onClick={() => move(index, 1)} aria-label={`انتقال ${modelId} به پایین`}>↓</button>
+              <button type="button" className="btn-ghost px-2 text-rose-700" disabled={value.length <= min} onClick={() => onChange(value.filter((item) => item !== modelId))} aria-label={`حذف ${modelId}`}>حذف</button>
+            </div>
           </li>
         ))}
       </ol>
@@ -201,9 +205,10 @@ function ModelPriorityList({
         <option value="">افزودن مدل</option>
         {available.map((model) => <option key={model.id} value={model.id}>{modelOptionLabel(model)}</option>)}
       </select>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
         <input
-          className="input"
+          className="input min-w-0 sm:flex-1"
+          aria-label="شناسه مدل سفارشی"
           dir="ltr"
           value={customId}
           maxLength={200}
@@ -319,12 +324,18 @@ export default function Settings() {
   const activeTab = resolveSettingsSection(searchParams);
   const activeGroup = SETTINGS_GROUPS.find((group) => group.sections.some(([id]) => id === activeTab))!;
   const sectionLabel = activeGroup.sections.find(([id]) => id === activeTab)?.[1];
-  function openSection(section: SettingsSection) {
+  function sectionParams(section: SettingsSection) {
     const next = new URLSearchParams(searchParams);
     next.set("tab", section);
     next.delete("capability");
-    setSearchParams(next);
+    return next;
   }
+  function openSection(section: SettingsSection) {
+    setSearchParams(sectionParams(section));
+  }
+  useEffect(() => {
+    if (window.scrollY > 0) window.scrollTo(0, 0);
+  }, [activeTab]);
   const [settings, setSettings] = useState<PlatformSettings | null>(null);
   const [savedSettings, setSavedSettings] = useState<PlatformSettings | null>(null);
   const [saving, setSaving] = useState(false);
@@ -595,8 +606,16 @@ export default function Settings() {
     setNotice(null);
     try {
       const result = await request<{ status: string; stages: Array<{ stage: string; status: string }> }>("/v1/admin/settings/test-correction", { method: "POST" });
-      const stages = result.stages.map((item) => `${item.stage}: ${item.status}`).join("، ");
-      setNotice(`نتیجه آزمایش مسیر: ${result.status} — ${stages}`);
+      const stageLabels: Record<string, string> = { submit: "ارسال درخواست", provider: "پاسخ مدل", validation: "اعتبارسنجی پاسخ" };
+      const statusLabels: Record<string, string> = {
+        succeeded: "موفق", partially_succeeded: "موفقیت جزئی", running: "در حال پردازش",
+        pending: "در انتظار", queued: "در صف", failed: "ناموفق", cancelled: "لغوشده",
+      };
+      const stages = result.stages.map(({ stage, status }) => `${stageLabels[stage] ?? stage} (${statusLabels[status] ?? status})`);
+      const summary = result.status === "running"
+        ? "آزمون هنوز در سرویس در حال اجراست. وضعیت کار را در سرویس بررسی کنید."
+        : `نتیجه آزمون: ${statusLabels[result.status] ?? result.status}`;
+      setNotice([summary, ...stages].join(" · "));
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -619,34 +638,65 @@ export default function Settings() {
   }
 
   if (!settings) return loadError ? <ErrorBox message={loadError} /> : <Loading />;
-  const dirty = Object.keys(settingsPatch(activeTab, settings, savedSettings)).length > 0
-    || Boolean(
-      (activeTab === "connection" && apiKeyDraft.trim()) ||
-      (activeTab === "ninerouter" && nineRouterKeyDraft.trim()) ||
-      (activeTab === "bifrost" && bifrostKeyDraft.trim()),
-    );
+  const secretDrafts: Partial<Record<SettingsSection, string>> = {
+    connection: apiKeyDraft, ninerouter: nineRouterKeyDraft, bifrost: bifrostKeyDraft,
+  };
+  const sectionIsDirty = (id: SettingsSection) =>
+    Boolean(secretDrafts[id]?.trim()) || Object.keys(settingsPatch(id, settings, savedSettings)).length > 0;
+  const dirty = sectionIsDirty(activeTab);
+  const showFeedback = Boolean(errors[activeTab] || notices[activeTab]);
+  const feedback = (
+    <>
+      <ErrorBox message={errors[activeTab] ?? null} />
+      {notices[activeTab] && <p role="status" className="text-sm text-emerald-700">{notices[activeTab]}</p>}
+    </>
+  );
 
   return (
-    <div className="max-w-6xl space-y-5">
+    <div className="settings-workspace mx-auto max-w-6xl space-y-5">
       <div className="card space-y-4">
-        <div>
-          <h1 className="text-lg font-bold text-slate-900">تنظیمات سامانه</h1>
-          <p className="mt-1 text-sm text-slate-500">اتصال، مدل‌ها، پردازش و امنیت را از بخش مربوط مدیریت کنید.</p>
+        <header className="settings-heading border-s-4 border-[var(--color-primary)] ps-3">
+          <h1 className="text-xl font-bold text-slate-900">تنظیمات سامانه</h1>
+        </header>
+        <div className="space-y-3 sm:hidden">
+          <div>
+            <label className="label" htmlFor="mobile-settings-group">گروه تنظیمات</label>
+            <select id="mobile-settings-group" className="input" value={activeGroup.sections[0][0]}
+              onChange={(event) => openSection(event.target.value as SettingsSection)}>
+              {SETTINGS_GROUPS.map((group) => (
+                <option key={group.label} value={group.sections[0][0]}>{group.label}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="label" htmlFor="mobile-settings-section">بخش تنظیمات</label>
+            <select id="mobile-settings-section" className="input" value={activeTab}
+              onChange={(event) => openSection(event.target.value as SettingsSection)}>
+              {activeGroup.sections.map(([id, label]) => (
+                <option key={id} value={id}>{label}{sectionIsDirty(id) ? " · ذخیره‌نشده" : ""}</option>
+              ))}
+            </select>
+          </div>
         </div>
-        <nav aria-label="گروه‌های تنظیمات" className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+        <nav aria-label="گروه‌های تنظیمات" className="hidden gap-2 border-b border-slate-200 pb-4 sm:grid sm:grid-cols-3 xl:grid-cols-5">
           {SETTINGS_GROUPS.map((group) => (
-            <button key={group.label} type="button"
+            <Link key={group.label} to={{ search: `?${sectionParams(group.sections[0][0])}` }}
               aria-current={group === activeGroup ? "true" : undefined}
-              className={group === activeGroup ? "btn rounded-none" : "btn-ghost rounded-none"}
-              onClick={() => openSection(group.sections[0][0])}>{group.label}</button>
+              className="settings-nav-link border border-slate-200 text-sm font-medium hover:border-[var(--color-primary)]">
+              {group.label}
+            </Link>
           ))}
         </nav>
-        <nav aria-label="بخش‌های تنظیمات" className="flex flex-wrap gap-2">
+        <nav aria-label="بخش‌های تنظیمات" className="hidden flex-wrap gap-1 sm:flex">
           {activeGroup.sections.map(([id, label]) => (
-            <button key={id} type="button"
+            <Link key={id} to={{ search: `?${sectionParams(id)}` }}
               aria-current={id === activeTab ? "page" : undefined}
-              className={id === activeTab ? "btn rounded-none" : "btn-ghost rounded-none"}
-              onClick={() => openSection(id)}>{label}</button>
+              className="settings-nav-link gap-2 text-sm hover:underline">
+              {label}
+              {sectionIsDirty(id) && (
+                <span aria-label="تغییرات ذخیره‌نشده" role="img" className="size-2 bg-amber-500" />
+              )}
+            </Link>
           ))}
         </nav>
       </div>
@@ -667,13 +717,12 @@ export default function Settings() {
     {activeTab === "site-scripts" ? <SiteScriptsSettings /> : null}
     <form aria-label={sectionLabel} className={hasSettingsForm(activeTab) ? "card space-y-5" : "hidden"}
       noValidate onSubmit={save}>
-      <ErrorBox message={errors[activeTab] ?? null} />
-      {notices[activeTab] ? <div role="status" className="text-sm text-emerald-700">{notices[activeTab]}</div> : null}
+      {activeTab === "routes" && showFeedback && feedback}
 
       <div className={activeTab === "connection" ? "" : "hidden"}>
         <h2 className="mb-3 font-bold">اتصال AISERVICE</h2>
-        <label className="label">کلید API مشترک AISERVICE</label>
-        <input
+        <label className="label" htmlFor="aiservice-api-key">کلید API مشترک AISERVICE</label>
+        <input id="aiservice-api-key"
           className="input"
           dir="ltr"
           type="password"
@@ -759,8 +808,8 @@ export default function Settings() {
           <p className="mt-1 text-xs text-slate-500">کلید با PLATFORM_SECRETS_KEY رمزگذاری می‌شود و مقدار کامل آن هرگز به مرورگر بازگردانده نمی‌شود.</p>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
-          <div><label className="label">مهلت اتصال (ثانیه)</label><input className="input" type="number" min="1" max="60" value={settings.ninerouter_connect_timeout_seconds} onChange={(event) => setSettings({ ...settings, ninerouter_connect_timeout_seconds: Number(event.target.value) })} /></div>
-          <div><label className="label">مهلت پاسخ (ثانیه)</label><input className="input" type="number" min="10" max="3600" value={settings.ninerouter_read_timeout_seconds} onChange={(event) => setSettings({ ...settings, ninerouter_read_timeout_seconds: Number(event.target.value) })} /></div>
+          <div><label className="label" htmlFor="ninerouter-connect-timeout-seconds">مهلت اتصال (ثانیه)</label><input id="ninerouter-connect-timeout-seconds" className="input" type="number" min="1" max="60" value={settings.ninerouter_connect_timeout_seconds} onChange={(event) => setSettings({ ...settings, ninerouter_connect_timeout_seconds: Number(event.target.value) })} /></div>
+          <div><label className="label" htmlFor="ninerouter-read-timeout-seconds">مهلت پاسخ (ثانیه)</label><input id="ninerouter-read-timeout-seconds" className="input" type="number" min="10" max="3600" value={settings.ninerouter_read_timeout_seconds} onChange={(event) => setSettings({ ...settings, ninerouter_read_timeout_seconds: Number(event.target.value) })} /></div>
         </div>
         <p className="field-hint">آزمایش و بازیابی مدل با مقادیر فعلی همین فرم انجام می‌شوند.</p>
         <div className="flex flex-wrap gap-2">
@@ -787,8 +836,8 @@ export default function Settings() {
           <p className="mt-1 text-xs text-slate-500">کلید با PLATFORM_SECRETS_KEY رمزگذاری می‌شود و مقدار کامل آن هرگز به مرورگر بازگردانده نمی‌شود.</p>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
-          <div><label className="label">مهلت اتصال (ثانیه)</label><input className="input" type="number" min="1" max="60" value={settings.bifrost_connect_timeout_seconds} onChange={(event) => setSettings({ ...settings, bifrost_connect_timeout_seconds: Number(event.target.value) })} /></div>
-          <div><label className="label">مهلت پاسخ (ثانیه)</label><input className="input" type="number" min="10" max="3600" value={settings.bifrost_read_timeout_seconds} onChange={(event) => setSettings({ ...settings, bifrost_read_timeout_seconds: Number(event.target.value) })} /></div>
+          <div><label className="label" htmlFor="bifrost-connect-timeout-seconds">مهلت اتصال (ثانیه)</label><input id="bifrost-connect-timeout-seconds" className="input" type="number" min="1" max="60" value={settings.bifrost_connect_timeout_seconds} onChange={(event) => setSettings({ ...settings, bifrost_connect_timeout_seconds: Number(event.target.value) })} /></div>
+          <div><label className="label" htmlFor="bifrost-read-timeout-seconds">مهلت پاسخ (ثانیه)</label><input id="bifrost-read-timeout-seconds" className="input" type="number" min="10" max="3600" value={settings.bifrost_read_timeout_seconds} onChange={(event) => setSettings({ ...settings, bifrost_read_timeout_seconds: Number(event.target.value) })} /></div>
         </div>
         <p className="field-hint">آزمایش و بازیابی مدل با مقادیر فعلی همین فرم انجام می‌شوند.</p>
         <div className="flex flex-wrap gap-2">
@@ -861,7 +910,7 @@ export default function Settings() {
           onChange={(value) => setSettings({ ...settings, ...directPatch(settings.asr_ai_provider, "bifrost_asr_model", "ninerouter_asr_model", "asr_model", value) })}
         />
         {isDirectProvider(settings.asr_ai_provider) ? (
-          <div><label className="label">پرامپت مستقیم ASR</label><textarea className="input min-h-32" value={settings.ninerouter_direct_asr_prompt} onChange={(event) => setSettings({ ...settings, ninerouter_direct_asr_prompt: event.target.value })} /></div>
+          <div><label className="label" htmlFor="ninerouter-direct-asr-prompt">پرامپت مستقیم ASR</label><textarea id="ninerouter-direct-asr-prompt" className="input min-h-32 resize-y" maxLength={20000} value={settings.ninerouter_direct_asr_prompt} onChange={(event) => setSettings({ ...settings, ninerouter_direct_asr_prompt: event.target.value })} /></div>
         ) : null}
         <div className="flex items-center justify-between gap-3">
           <span className="text-xs text-slate-500" dir="ltr">/v1/audio/transcriptions</span>
@@ -895,8 +944,8 @@ export default function Settings() {
 
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <label className="label">مدل حذف نویز</label>
-            <select
+            <label className="label" htmlFor="audio-denoiser-model">مدل حذف نویز</label>
+            <select id="audio-denoiser-model"
               className="input"
               dir="ltr"
               disabled={!settings.audio_preprocessing_enabled}
@@ -919,8 +968,8 @@ export default function Settings() {
           </div>
 
           <div>
-            <label className="label">مدل بهبود کیفیت</label>
-            <select
+            <label className="label" htmlFor="audio-enhancement-model">مدل بهبود کیفیت</label>
+            <select id="audio-enhancement-model"
               className="input"
               dir="ltr"
               disabled={!settings.audio_preprocessing_enabled}
@@ -945,8 +994,8 @@ export default function Settings() {
           {settings.audio_enhancement_model === "speech-telephony-adaptive" && (
             <>
               <div>
-                <label className="label">بلندی هدف هر کانال (LUFS)</label>
-                <input
+                <label className="label" htmlFor="audio-target-loudness-lufs">بلندی هدف هر کانال (LUFS)</label>
+                <input id="audio-target-loudness-lufs"
                   className="input"
                   dir="ltr"
                   type="number"
@@ -967,8 +1016,8 @@ export default function Settings() {
                 </p>
               </div>
               <div>
-                <label className="label">حداکثر تقویت (dB)</label>
-                <input
+                <label className="label" htmlFor="audio-max-gain-db">حداکثر تقویت (dB)</label>
+                <input id="audio-max-gain-db"
                   className="input"
                   dir="ltr"
                   type="number"
@@ -994,9 +1043,9 @@ export default function Settings() {
             <ToggleSwitch checked={settings.mono_diarization_enabled} onChange={(mono_diarization_enabled) => setSettings({ ...settings, mono_diarization_enabled })} label="تفکیک mono" />
           </div>
           <div className="mt-4 grid gap-4 md:grid-cols-3">
-            <div><label className="label">حداقل نوبت (ثانیه)</label><input className="input" type="number" min="0.1" max="3" step="0.1" value={settings.turn_min_seconds} onChange={(event) => setSettings({ ...settings, turn_min_seconds: Number(event.target.value) })} /></div>
-            <div><label className="label">حاشیه نوبت (ثانیه)</label><input className="input" type="number" min="0" max="1" step="0.05" value={settings.turn_padding_seconds} onChange={(event) => setSettings({ ...settings, turn_padding_seconds: Number(event.target.value) })} /></div>
-            <div><label className="label">فاصله ادغام (میلی‌ثانیه)</label><input className="input" type="number" min="0" max="5000" step="100" value={settings.turn_merge_gap_ms} onChange={(event) => setSettings({ ...settings, turn_merge_gap_ms: Number(event.target.value) })} /></div>
+            <div><label className="label" htmlFor="turn-min-seconds">حداقل نوبت (ثانیه)</label><input id="turn-min-seconds" className="input" type="number" min="0.1" max="3" step="0.1" value={settings.turn_min_seconds} onChange={(event) => setSettings({ ...settings, turn_min_seconds: Number(event.target.value) })} /></div>
+            <div><label className="label" htmlFor="turn-padding-seconds">حاشیه نوبت (ثانیه)</label><input id="turn-padding-seconds" className="input" type="number" min="0" max="1" step="0.05" value={settings.turn_padding_seconds} onChange={(event) => setSettings({ ...settings, turn_padding_seconds: Number(event.target.value) })} /></div>
+            <div><label className="label" htmlFor="turn-merge-gap-ms">فاصله ادغام (میلی‌ثانیه)</label><input id="turn-merge-gap-ms" className="input" type="number" min="0" max="5000" step="100" value={settings.turn_merge_gap_ms} onChange={(event) => setSettings({ ...settings, turn_merge_gap_ms: Number(event.target.value) })} /></div>
           </div>
         </div>
       </section>
@@ -1057,12 +1106,12 @@ export default function Settings() {
         {settings.analysis_provider === "aiservice" ? (
           <p className="mt-2 text-xs text-slate-500">تحلیل روی AISERVICE در صف پایدار <span dir="ltr">/v1/chat/tasks</span> اجرا می‌شود؛ در اجرای مستقیم از 9Router، درخواست هم‌زمان به 9Router می‌رود.</p>
         ) : null}
-        {isDirectProvider(settings.analysis_provider) ? <div className="mt-3"><label className="label">پرامپت مستقیم تحلیل</label><textarea className="input min-h-40" value={settings.ninerouter_direct_analysis_prompt} onChange={(event) => setSettings({ ...settings, ninerouter_direct_analysis_prompt: event.target.value })} /></div> : null}
+        {isDirectProvider(settings.analysis_provider) ? <div className="mt-3"><label className="label" htmlFor="ninerouter-direct-analysis-prompt">پرامپت مستقیم تحلیل</label><textarea id="ninerouter-direct-analysis-prompt" className="input min-h-40 resize-y" maxLength={20000} value={settings.ninerouter_direct_analysis_prompt} onChange={(event) => setSettings({ ...settings, ninerouter_direct_analysis_prompt: event.target.value })} /></div> : null}
       </div>
 
       <section className={`${activeTab === "analysis" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>
         <div>
-          <h2 className="font-bold text-slate-900">پرامپت اصلی تحلیل</h2>
+          <h2 id="extract-prompt-heading" className="font-bold text-slate-900">پرامپت اصلی تحلیل</h2>
           <p className="mt-1 text-xs leading-6 text-slate-500">
             هر تحلیل با نسخهٔ پرامپت ذخیره‌شده خودش اجرا می‌شود؛ نسخهٔ فعال برای تحلیل‌های جدید این‌جا انتخاب می‌شود.
           </p>
@@ -1078,7 +1127,7 @@ export default function Settings() {
           )}
           <p className="mt-1 text-xs text-slate-500">نسخه‌ها از سرویس خوانده می‌شوند؛ نسخهٔ نامعتبر ذخیره نمی‌شود.</p>
         </div>
-        <textarea
+        <textarea aria-labelledby="extract-prompt-heading"
           className="input min-h-96 resize-y font-mono text-sm leading-6"
           dir="rtl"
           spellCheck={false}
@@ -1107,8 +1156,8 @@ export default function Settings() {
           const steps = parseChain(settings[`${capability}_chain`]);
           const update = (next: ChainStep[]) => setSettings({ ...settings, [`${capability}_chain`]: JSON.stringify(next) });
           return (
-            <div key={capability} className="rounded-none border border-slate-200 p-3">
-              <div className="mb-2 flex items-center justify-between">
+            <div key={capability} className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-sm font-medium text-slate-700">{routeCheckLabels[capability] ?? capability}</span>
                 {steps.length < 3 ? (
                   <button
@@ -1128,15 +1177,18 @@ export default function Settings() {
                     <div key={`${capability}-${index}`} className="flex flex-wrap items-center gap-2">
                       <span className={`w-14 text-xs ${index === 0 ? "font-medium text-slate-700" : "text-slate-500"}`}>{index === 0 ? "اصلی" : "پشتیبان"}</span>
                       <select
-                        className="input w-44"
+                        className="input sm:w-44"
+                        aria-label={`سرویس مسیر ${fmt.int(index + 1)}`}
                         value={step.provider}
                         onChange={(event) => update(steps.map((item, position) => position === index ? { ...item, provider: event.target.value as ChainStep["provider"] } : item))}
                       >
                         {CHAIN_PROVIDERS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                       </select>
                       <input
-                        className="input flex-1"
+                        className="input min-w-0 sm:flex-1"
+                        aria-label={`مدل مسیر ${fmt.int(index + 1)}`}
                         dir="ltr"
+                        maxLength={200}
                         value={step.model}
                         placeholder={step.provider === "bifrost_direct" ? "openai/gpt-4o-mini" : step.provider === "ninerouter_direct" ? "Claude-free-opencode" : "—"}
                         disabled={step.provider === "aiservice"}
@@ -1189,7 +1241,7 @@ export default function Settings() {
             <ModelPriorityList id="direct-correction-models" label="مدل‌های مستقیم تصحیح به‌ترتیب اولویت" value={isBifrostProvider(settings.correction_provider) ? settings.bifrost_correction_models : settings.ninerouter_correction_models} models={isBifrostProvider(settings.correction_provider) ? bifrostLlmModels : nineRouterLlmModels} onChange={(models) => setSettings(isBifrostProvider(settings.correction_provider) ? { ...settings, bifrost_correction_models: models } : { ...settings, ninerouter_correction_models: models })} />
             <div>
               <label className="label" htmlFor="ninerouter-direct-correction-prompt">پرامپت مستقیم تصحیح</label>
-              <textarea id="ninerouter-direct-correction-prompt" className="input min-h-48 resize-y" value={settings.ninerouter_direct_correction_prompt} onChange={(event) => setSettings({ ...settings, ninerouter_direct_correction_prompt: event.target.value })} />
+              <textarea id="ninerouter-direct-correction-prompt" className="input min-h-48 resize-y" maxLength={20000} value={settings.ninerouter_direct_correction_prompt} onChange={(event) => setSettings({ ...settings, ninerouter_direct_correction_prompt: event.target.value })} />
             </div>
           </>
         ) : (
@@ -1199,9 +1251,9 @@ export default function Settings() {
         </div>
         )}
         <div className="grid gap-4 md:grid-cols-3">
-          <div><label className="label">آستانه هشدار موارد مشکوک</label><input className="input" type="number" min="0" max="1" step="0.01" value={settings.correction_max_uncertain_ratio} onChange={(event) => setSettings({ ...settings, correction_max_uncertain_ratio: Number(event.target.value) })} /></div>
-          <div><label className="label">مهلت کل پردازش (ثانیه)</label><input className="input" type="number" min="60" max="3600" value={settings.correction_timeout_seconds} onChange={(event) => setSettings({ ...settings, correction_timeout_seconds: Number(event.target.value) })} /></div>
-          <div><label className="label">تعداد تلاش</label><input className="input" type="number" min="1" max="5" value={settings.correction_max_retries} onChange={(event) => setSettings({ ...settings, correction_max_retries: Number(event.target.value) })} /></div>
+          <div><label className="label" htmlFor="correction-max-uncertain-ratio">آستانه هشدار موارد مشکوک</label><input id="correction-max-uncertain-ratio" className="input" type="number" min="0" max="1" step="0.01" value={settings.correction_max_uncertain_ratio} onChange={(event) => setSettings({ ...settings, correction_max_uncertain_ratio: Number(event.target.value) })} /></div>
+          <div><label className="label" htmlFor="correction-timeout-seconds">مهلت کل پردازش (ثانیه)</label><input id="correction-timeout-seconds" className="input" type="number" min="60" max="3600" value={settings.correction_timeout_seconds} onChange={(event) => setSettings({ ...settings, correction_timeout_seconds: Number(event.target.value) })} /></div>
+          <div><label className="label" htmlFor="correction-max-retries">تعداد تلاش</label><input id="correction-max-retries" className="input" type="number" min="1" max="5" value={settings.correction_max_retries} onChange={(event) => setSettings({ ...settings, correction_max_retries: Number(event.target.value) })} /></div>
         </div>
         <div>
           <label className="label" htmlFor="correction-failure-policy">رفتار هنگام شکست همه مدل‌ها</label>
@@ -1221,12 +1273,12 @@ export default function Settings() {
         <p className={dirty ? "text-sm text-amber-700" : "text-sm text-slate-600"}>
           آزمایش با تنظیمات ذخیره‌شده، نمونه متنی و مدل اول انجام می‌شود. {dirty ? "برای آزمایش تغییرات فعلی، ابتدا آن‌ها را ذخیره کنید." : ""}
         </p>
-        <button type="button" className="btn-ghost" disabled={testingCorrection} onClick={() => void testCorrection()}>{testingCorrection ? "در حال آزمایش submit، provider و validation…" : "آزمایش واقعی مسیر تصحیح"}</button>
+        <button type="button" className="btn-ghost" disabled={testingCorrection} onClick={() => void testCorrection()}>{testingCorrection ? "در حال ارسال نمونه و بررسی پاسخ…" : "آزمایش واقعی مسیر تصحیح"}</button>
       </section>
 
       <div id="capability-assistant" className={activeTab === "assistant" ? "" : "hidden"}>
         <h2 className="mb-2 font-bold text-slate-900">دستیار سازمانی</h2>
-        <label className="label">مسیر دستیار سازمانی</label><select className="input mb-2" value={settings.assistant_provider} onChange={(event) => setSettings({ ...settings, assistant_provider: event.target.value as PlatformSettings["assistant_provider"] })}><option value="aiservice">AISERVICE</option><option value="ninerouter_direct">9Router مستقیم</option><option value="bifrost_direct">Bifrost مستقیم</option></select>
+        <label className="label" htmlFor="assistant-provider">مسیر دستیار سازمانی</label><select id="assistant-provider" className="input mb-2" value={settings.assistant_provider} onChange={(event) => setSettings({ ...settings, assistant_provider: event.target.value as PlatformSettings["assistant_provider"] })}><option value="aiservice">AISERVICE</option><option value="ninerouter_direct">9Router مستقیم</option><option value="bifrost_direct">Bifrost مستقیم</option></select>
         <ModelSelect
           id="assistant-model"
           label="مدل دستیار سازمانی"
@@ -1245,17 +1297,17 @@ export default function Settings() {
             در مسیر «پاسخ مستقیم»، مدل‌های محلی روی CPU ممکن است از مهلت بیشتر طول بکشند و پاسخ در پنل نرسد. برای مدل‌های محلی مسیر durable پیشنهاد می‌شود.
           </p>
         ) : null}
-        {isDirectProvider(settings.assistant_provider) ? <div className="mt-3"><label className="label">پرامپت مستقیم دستیار</label><textarea className="input min-h-40" value={settings.ninerouter_direct_assistant_prompt} onChange={(event) => setSettings({ ...settings, ninerouter_direct_assistant_prompt: event.target.value })} /></div> : null}
+        {isDirectProvider(settings.assistant_provider) ? <div className="mt-3"><label className="label" htmlFor="ninerouter-direct-assistant-prompt">پرامپت مستقیم دستیار</label><textarea id="ninerouter-direct-assistant-prompt" className="input min-h-40 resize-y" maxLength={20000} value={settings.ninerouter_direct_assistant_prompt} onChange={(event) => setSettings({ ...settings, ninerouter_direct_assistant_prompt: event.target.value })} /></div> : null}
       </div>
 
       <section className={`${activeTab === "assistant" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>
         <div>
-          <h2 className="font-bold text-slate-900">دستورها و اطلاعات دستیار</h2>
+          <h2 id="assistant-instructions-heading" className="font-bold text-slate-900">دستورها و اطلاعات دستیار</h2>
           <p className="mt-1 text-xs leading-6 text-slate-500">
             این متن در تمام پیام‌های دستیار همراه با اطلاعات زمینهٔ گفتگو ارسال می‌شود.
           </p>
         </div>
-        <textarea
+        <textarea aria-labelledby="assistant-instructions-heading" maxLength={100000}
           className="input min-h-56 resize-y font-mono text-sm leading-6"
           dir="rtl"
           spellCheck={false}
@@ -1270,15 +1322,28 @@ export default function Settings() {
           <p className="mt-1 text-xs leading-6 text-slate-500">دسترسی به داده‌ها و ساخت فایل خروجی در سرور کنترل می‌شود؛ ابزارها و مهلت اعتبار فایل را در این بخش مدیریت کنید.</p>
         </div>
         <div className="grid gap-4 md:grid-cols-3">
-          <div><label className="label">حالت فراخوانی ابزار</label><select className="input" value={settings.assistant_tool_mode} onChange={(event) => setSettings({ ...settings, assistant_tool_mode: event.target.value as PlatformSettings["assistant_tool_mode"] })}><option value="auto">خودکار</option><option value="native">Native</option><option value="structured">Structured JSON</option></select></div>
-          <div><label className="label">حداکثر ابزار در هر پیام</label><input className="input" type="number" min="1" max="4" value={settings.assistant_max_tool_calls} onChange={(event) => setSettings({ ...settings, assistant_max_tool_calls: Number(event.target.value) })} /></div>
-          <div><label className="label">مراحل جست‌وجوی خودکار ابزار</label><input className="input" type="number" min="0" max="2" value={settings.assistant_max_discovery_rounds} onChange={(event) => setSettings({ ...settings, assistant_max_discovery_rounds: Number(event.target.value) })} /><p className="mt-1 text-xs text-slate-500">صفر: انتخاب مستقیم؛ یک یا دو: امکان جست‌وجو در ابزارهای فعال پیش از انتخاب.</p></div>
-          <div><label className="label">حداکثر اجرای هم‌زمان</label><input className="input" type="number" min="1" max="2" value={settings.assistant_parallel_tools} onChange={(event) => setSettings({ ...settings, assistant_parallel_tools: Number(event.target.value) })} /></div>
+          <div><label className="label" htmlFor="assistant-tool-mode">حالت فراخوانی ابزار</label><select id="assistant-tool-mode" className="input" value={settings.assistant_tool_mode} onChange={(event) => setSettings({ ...settings, assistant_tool_mode: event.target.value as PlatformSettings["assistant_tool_mode"] })}><option value="auto">خودکار</option><option value="native">Native</option><option value="structured">Structured JSON</option></select></div>
+          <div><label className="label" htmlFor="assistant-max-tool-calls">حداکثر ابزار در هر پیام</label><input id="assistant-max-tool-calls" className="input" type="number" min="1" max="4" value={settings.assistant_max_tool_calls} onChange={(event) => setSettings({ ...settings, assistant_max_tool_calls: Number(event.target.value) })} /></div>
+          <div><label className="label" htmlFor="assistant-max-discovery-rounds">مراحل جست‌وجوی خودکار ابزار</label><input id="assistant-max-discovery-rounds" className="input" type="number" min="0" max="2" value={settings.assistant_max_discovery_rounds} onChange={(event) => setSettings({ ...settings, assistant_max_discovery_rounds: Number(event.target.value) })} /><p className="mt-1 text-xs text-slate-500">صفر: انتخاب مستقیم؛ یک یا دو: امکان جست‌وجو در ابزارهای فعال پیش از انتخاب.</p></div>
+          <div><label className="label" htmlFor="assistant-parallel-tools">حداکثر اجرای هم‌زمان</label><input id="assistant-parallel-tools" className="input" type="number" min="1" max="2" value={settings.assistant_parallel_tools} onChange={(event) => setSettings({ ...settings, assistant_parallel_tools: Number(event.target.value) })} /></div>
         </div>
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          <div><label className="label">اعتبار فایل خروجی دستیار (دقیقه)</label><input className="input" type="number" min="1" max="1440" value={settings.assistant_export_ttl_minutes} onChange={(event) => setSettings({ ...settings, assistant_export_ttl_minutes: Number(event.target.value) })} /></div>
-          {ASSISTANT_TOOLS.map(([id, label]) => <ToggleSwitch key={id} checked={settings.assistant_enabled_tools.includes(id)} onChange={(checked) => setSettings({ ...settings, assistant_enabled_tools: checked ? [...settings.assistant_enabled_tools, id] : settings.assistant_enabled_tools.filter((item) => item !== id) })} label={label} />)}
+          <div><label className="label" htmlFor="assistant-export-ttl-minutes">اعتبار فایل خروجی دستیار (دقیقه)</label><input id="assistant-export-ttl-minutes" className="input" type="number" min="1" max="1440" value={settings.assistant_export_ttl_minutes} onChange={(event) => setSettings({ ...settings, assistant_export_ttl_minutes: Number(event.target.value) })} /></div>
+          {ASSISTANT_TOOLS.map(([id, label]) => {
+            const enabled = settings.assistant_enabled_tools.includes(id);
+            return (
+              <ToggleSwitch key={id} checked={enabled} label={label}
+                disabled={enabled && settings.assistant_enabled_tools.length === 1}
+                onChange={(checked) => setSettings({
+                  ...settings,
+                  assistant_enabled_tools: checked
+                    ? [...settings.assistant_enabled_tools, id]
+                    : settings.assistant_enabled_tools.filter((item) => item !== id),
+                })} />
+            );
+          })}
         </div>
+        <p className="field-hint">حداقل یک ابزار باید فعال باشد. برای غیرفعال‌کردن آخرین ابزار، ابتدا ابزار دیگری را فعال کنید.</p>
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
           <div className="border border-slate-200 bg-canvas p-3"><span className="text-xs text-slate-500">آماده</span><strong className="mt-1 block text-lg">{fmt.int(knowledge?.ready || 0)}</strong></div>
           <div className="border border-slate-200 bg-canvas p-3"><span className="text-xs text-slate-500">در انتظار</span><strong className="mt-1 block text-lg">{fmt.int(knowledge?.pending || 0)}</strong></div>
@@ -1291,7 +1356,7 @@ export default function Settings() {
 
       <section className={`${activeTab === "public" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>
         <div>
-          <h2 className="font-bold text-slate-900">پرامپت هوشیار برای صفحات عمومی (خارج از پنل)</h2>
+          <h2 id="public-assistant-instructions-heading" className="font-bold text-slate-900">پرامپت هوشیار برای صفحات عمومی (خارج از پنل)</h2>
           <p className="mt-1 text-xs leading-6 text-slate-500">
             این متن به هوشیار در ویجت صفحات عمومی (بدون لاگین) داده می‌شود. در این حالت هوشیار به
             هیچ داده سازمانی دسترسی ندارد و فقط باید دربارهٔ صداسنج و جلسه‌نگار پاسخ دهد؛ خالی
@@ -1302,7 +1367,7 @@ export default function Settings() {
             <button type="button" className="btn-ghost px-2" onClick={() => openSection("assistant")}>مدل و مسیر مشترک</button>
           </p>
         </div>
-        <textarea
+        <textarea aria-labelledby="public-assistant-instructions-heading" maxLength={100000}
           className="input min-h-56 resize-y font-mono text-sm leading-6"
           dir="rtl"
           spellCheck={false}
@@ -1318,8 +1383,8 @@ export default function Settings() {
         </div>
         <ToggleSwitch checked={settings.coach_enabled} onChange={(coach_enabled) => setSettings({ ...settings, coach_enabled })} label="فعال بودن مربی" />
         <div>
-          <label className="label">مسیر مربی</label>
-          <select className="input mb-2" value={settings.coach_provider} onChange={(event) => setSettings({ ...settings, coach_provider: event.target.value as PlatformSettings["coach_provider"] })}><option value="aiservice">AISERVICE</option><option value="ninerouter_direct">9Router مستقیم</option><option value="bifrost_direct">Bifrost مستقیم</option></select>
+          <label className="label" htmlFor="coach-provider">مسیر مربی</label>
+          <select id="coach-provider" className="input mb-2" value={settings.coach_provider} onChange={(event) => setSettings({ ...settings, coach_provider: event.target.value as PlatformSettings["coach_provider"] })}><option value="aiservice">AISERVICE</option><option value="ninerouter_direct">9Router مستقیم</option><option value="bifrost_direct">Bifrost مستقیم</option></select>
           <ModelSelect
             id="coach-model"
             label="مدل مربی"
@@ -1334,7 +1399,7 @@ export default function Settings() {
             <option value="synchronous">پاسخ هم‌زمان — /v1/chat/completions</option>
           </select>
         </div>
-        {isDirectProvider(settings.coach_provider) ? <div><label className="label">پرامپت مستقیم مربی</label><textarea className="input min-h-40" value={settings.ninerouter_direct_coach_prompt} onChange={(event) => setSettings({ ...settings, ninerouter_direct_coach_prompt: event.target.value })} /></div> : null}
+        {isDirectProvider(settings.coach_provider) ? <div><label className="label" htmlFor="ninerouter-direct-coach-prompt">پرامپت مستقیم مربی</label><textarea id="ninerouter-direct-coach-prompt" className="input min-h-40 resize-y" maxLength={20000} value={settings.ninerouter_direct_coach_prompt} onChange={(event) => setSettings({ ...settings, ninerouter_direct_coach_prompt: event.target.value })} /></div> : null}
         <div className="grid gap-3 md:grid-cols-2">
           <div>
             <label className="label" htmlFor="coach-history-limit">تعداد سابقهٔ مربیگری اپراتور برای هر تحلیل</label>
@@ -1351,14 +1416,14 @@ export default function Settings() {
       <section className={`${activeTab === "coach" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h2 className="font-bold text-slate-900">پرامپت مربی ارتباط با مشتری</h2>
+            <h2 id="coach-prompt-heading" className="font-bold text-slate-900">پرامپت مربی ارتباط با مشتری</h2>
             <p className="mt-1 text-xs leading-6 text-slate-500">
               نقش، قواعد و نکاتی که مربی باید بررسی کند. قالب خروجی JSON توسط سیستم ثابت اضافه می‌شود و با ویرایش این متن خراب نمی‌شود. خالی‌کردن متن و ذخیره، پرامپت پیش‌فرض را برمی‌گرداند.
             </p>
           </div>
           <button type="button" className="btn-ghost shrink-0 text-xs" onClick={() => setSettings({ ...settings, coach_prompt: "" })}>بازگردانی پیش‌فرض</button>
         </div>
-        <textarea
+        <textarea aria-labelledby="coach-prompt-heading"
           className="input min-h-96 resize-y font-mono text-sm leading-6"
           dir="rtl"
           spellCheck={false}
@@ -1374,8 +1439,8 @@ export default function Settings() {
           <p className="mt-1 text-xs leading-6 text-slate-500">اپ جلسه‌نگار فقط متن جلسه را می‌فرستد و صورت‌جلسهٔ حرفه‌ای از روی همان متن ساخته می‌شود. مسیر و مدل آن را اینجا انتخاب کنید.</p>
         </div>
         <div>
-          <label className="label">مسیر صورت‌جلسه</label>
-          <select className="input mb-2" value={settings.meeting_provider} onChange={(event) => setSettings({ ...settings, meeting_provider: event.target.value as PlatformSettings["meeting_provider"] })}><option value="aiservice">AISERVICE</option><option value="ninerouter_direct">9Router مستقیم</option><option value="bifrost_direct">Bifrost مستقیم</option></select>
+          <label className="label" htmlFor="meeting-provider">مسیر صورت‌جلسه</label>
+          <select id="meeting-provider" className="input mb-2" value={settings.meeting_provider} onChange={(event) => setSettings({ ...settings, meeting_provider: event.target.value as PlatformSettings["meeting_provider"] })}><option value="aiservice">AISERVICE</option><option value="ninerouter_direct">9Router مستقیم</option><option value="bifrost_direct">Bifrost مستقیم</option></select>
           <ModelSelect
             id="meeting-model"
             label="مدل صورت‌جلسه"
@@ -1390,7 +1455,7 @@ export default function Settings() {
             <option value="synchronous">پاسخ هم‌زمان — /v1/chat/completions</option>
           </select>
         </div>
-        {isDirectProvider(settings.meeting_provider) ? <div><label className="label">پرامپت مستقیم صورت‌جلسه</label><textarea className="input min-h-40" value={settings.ninerouter_direct_meeting_prompt} onChange={(event) => setSettings({ ...settings, ninerouter_direct_meeting_prompt: event.target.value })} /></div> : null}
+        {isDirectProvider(settings.meeting_provider) ? <div><label className="label" htmlFor="ninerouter-direct-meeting-prompt">پرامپت مستقیم صورت‌جلسه</label><textarea id="ninerouter-direct-meeting-prompt" className="input min-h-40 resize-y" maxLength={20000} value={settings.ninerouter_direct_meeting_prompt} onChange={(event) => setSettings({ ...settings, ninerouter_direct_meeting_prompt: event.target.value })} /></div> : null}
         <div>
           <label className="label" htmlFor="meeting-block-chars">اندازهٔ هر بلوک متن برای جلسه‌های طولانی (نویسه)</label>
           <input id="meeting-block-chars" className="input" type="number" min="2000" max="60000" step="1000" value={settings.meeting_block_chars} onChange={(event) => setSettings({ ...settings, meeting_block_chars: Number(event.target.value) })} />
@@ -1401,14 +1466,14 @@ export default function Settings() {
       <section className={`${activeTab === "meeting" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h2 className="font-bold text-slate-900">پرامپت صورت‌جلسهٔ جلسات</h2>
+            <h2 id="meeting-prompt-heading" className="font-bold text-slate-900">پرامپت صورت‌جلسهٔ جلسات</h2>
             <p className="mt-1 text-xs leading-6 text-slate-500">
               سبک و قواعد نگارش صورت‌جلسه. قالب خروجی JSON توسط سیستم ثابت اضافه می‌شود و با ویرایش این متن خراب نمی‌شود. دستور سفارشی هر سازمان بعد از این متن اضافه می‌شود. خالی‌کردن متن و ذخیره، پرامپت پیش‌فرض را برمی‌گرداند.
             </p>
           </div>
           <button type="button" className="btn-ghost shrink-0 text-xs" onClick={() => setSettings({ ...settings, meeting_prompt: "" })}>بازگردانی پیش‌فرض</button>
         </div>
-        <textarea
+        <textarea aria-labelledby="meeting-prompt-heading"
           className="input min-h-96 resize-y font-mono text-sm leading-6"
           dir="rtl"
           spellCheck={false}
@@ -1420,28 +1485,32 @@ export default function Settings() {
 
       <section className={`${activeTab === "decision" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>
         <div>
-          <h2 id="capability-decision" className="font-bold text-slate-900">تصمیم‌گیری محلی AISERVICE</h2>
+          <h2 id="capability-decision" className="font-bold text-slate-900">تصمیم‌گیری برای ارزیابی عملکرد</h2>
           <p className="mt-1 text-xs leading-6 text-slate-500">مدل اصلی و fallback را از مدل‌های واقعاً قابل دسترس AISERVICE انتخاب کنید.</p>
         </div>
-        <div><label className="label">مسیر تصمیم‌گیری</label><select className="input" value={settings.decision_provider} onChange={(event) => setSettings({ ...settings, decision_provider: event.target.value as PlatformSettings["decision_provider"] })}><option value="aiservice">AISERVICE typed decision</option><option value="ninerouter_direct">9Router مستقیم با JSON adapter</option><option value="bifrost_direct">Bifrost مستقیم با JSON adapter</option></select></div>
+        <div><label className="label" htmlFor="decision-provider">مسیر تصمیم‌گیری</label><select id="decision-provider" className="input" value={settings.decision_provider} onChange={(event) => setSettings({ ...settings, decision_provider: event.target.value as PlatformSettings["decision_provider"] })}><option value="aiservice">AISERVICE typed decision</option><option value="ninerouter_direct">9Router مستقیم با JSON adapter</option><option value="bifrost_direct">Bifrost مستقیم با JSON adapter</option></select></div>
         {isDirectProvider(settings.decision_provider) ? <ModelSelect id="direct-decision-model" label="مدل مستقیم تصمیم‌گیری" value={directValue(settings.decision_provider, settings.bifrost_decision_model, settings.ninerouter_decision_model, settings.decision_model)} models={directModels(settings.decision_provider, bifrostLlmModels, nineRouterLlmModels, llmModels)} sourceLabel={directLabel(settings.decision_provider)} onChange={(value) => setSettings({ ...settings, ...directPatch(settings.decision_provider, "bifrost_decision_model", "ninerouter_decision_model", "decision_model", value) })} /> : null}
+        {!isDirectProvider(settings.decision_provider) && (
+          <>
         <div className="grid gap-3 md:grid-cols-2">
           <ModelSelect id="decision-model" label="مدل اصلی" value={settings.decision_model} models={decisionModels} onChange={(decision_model) => setSettings({ ...settings, decision_model })} />
-          <ModelSelect id="decision-fallback-model" label="مدل fallback" value={settings.decision_fallback_model} models={decisionModels} onChange={(decision_fallback_model) => setSettings({ ...settings, decision_fallback_model })} />
+          <ModelSelect id="decision-fallback-model" label="مدل پشتیبان" value={settings.decision_fallback_model} models={decisionModels} onChange={(decision_fallback_model) => setSettings({ ...settings, decision_fallback_model })} />
         </div>
         <div>
           <label className="label" htmlFor="decision-threshold">حداقل اطمینان برای استفاده از مدل اصلی</label>
           <input id="decision-threshold" className="input" type="number" min="0" max="1" step="0.01" value={settings.decision_confidence_threshold} onChange={(event) => setSettings({ ...settings, decision_confidence_threshold: Number(event.target.value) })} />
         </div>
-        {isDirectProvider(settings.decision_provider) ? <div><label className="label">پرامپت مستقیم تصمیم‌گیری</label><textarea className="input min-h-40" value={settings.ninerouter_direct_decision_prompt} onChange={(event) => setSettings({ ...settings, ninerouter_direct_decision_prompt: event.target.value })} /></div> : null}
+          </>
+        )}
+        {isDirectProvider(settings.decision_provider) ? <div><label className="label" htmlFor="ninerouter-direct-decision-prompt">پرامپت مستقیم تصمیم‌گیری</label><textarea id="ninerouter-direct-decision-prompt" className="input min-h-40 resize-y" maxLength={20000} value={settings.ninerouter_direct_decision_prompt} onChange={(event) => setSettings({ ...settings, ninerouter_direct_decision_prompt: event.target.value })} /></div> : null}
       </section>
 
       <section className={`${activeTab === "embedding" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>
         <div>
           <h2 id="capability-embedding" className="font-bold text-slate-900">Embedding و بازیابی برداری</h2>
-          <p className="mt-1 text-xs leading-6 text-slate-500">فقط مدل‌های embedding اعلام‌شده توسط AISERVICE نمایش داده می‌شوند؛ شناسه فرضی یا نصب‌نشده ذخیره نمی‌شود.</p>
+          <p className="mt-1 text-xs leading-6 text-slate-500">برای بازیابی برداری، مدل سازگار با مسیر انتخاب‌شده را از فهرست همان سرویس انتخاب کنید. تغییر مدل می‌تواند نتیجه بازیابی از ایندکس‌های موجود را تحت تأثیر قرار دهد.</p>
         </div>
-        <div><label className="label">مسیر Embedding</label><select className="input" value={settings.embedding_provider} onChange={(event) => setSettings({ ...settings, embedding_provider: event.target.value as PlatformSettings["embedding_provider"] })}><option value="aiservice">AISERVICE</option><option value="ninerouter_direct">9Router مستقیم</option><option value="bifrost_direct">Bifrost مستقیم</option></select></div>
+        <div><label className="label" htmlFor="embedding-provider">مسیر Embedding</label><select id="embedding-provider" className="input" value={settings.embedding_provider} onChange={(event) => setSettings({ ...settings, embedding_provider: event.target.value as PlatformSettings["embedding_provider"] })}><option value="aiservice">AISERVICE</option><option value="ninerouter_direct">9Router مستقیم</option><option value="bifrost_direct">Bifrost مستقیم</option></select></div>
         <ModelSelect id="embedding-model" label="مدل Embedding" value={directValue(settings.embedding_provider, settings.bifrost_embedding_model, settings.ninerouter_embedding_model, settings.embedding_model)} models={directModels(settings.embedding_provider, bifrostEmbeddingModels, nineRouterEmbeddingModels, embeddingModels)} sourceLabel={directLabel(settings.embedding_provider)} onChange={(value) => setSettings({ ...settings, ...directPatch(settings.embedding_provider, "bifrost_embedding_model", "ninerouter_embedding_model", "embedding_model", value) })} />
       </section>
 
@@ -1460,7 +1529,7 @@ export default function Settings() {
           <div>
             <label className="label" htmlFor="voice-sentiment-timeout">مهلت هر کار لحن (ثانیه)</label>
             <input id="voice-sentiment-timeout" className="input" dir="ltr" type="number" min="30" max="3600" value={settings.voice_sentiment_timeout_seconds} onChange={(event) => setSettings({ ...settings, voice_sentiment_timeout_seconds: Number(event.target.value) })} />
-            <p className="mt-1 text-xs leading-5 text-slate-500">اگر کارهای لحن زیاد «خطای موقت» می‌شوند، ابتدا توان سرویس را بررسی کنید؛ افزایش این مقدار زمان انتظار را طولانی‌تر می‌کند.</p>
+            <p className="mt-1 text-xs leading-5 text-slate-500">اگر کارهای لحن زیاد «خطای موقت» می‌شوند، ابتدا توان سرویس را بررسی کنید؛ مهلت بیشتر می‌تواند زمان انتظار را طولانی‌تر کند.</p>
           </div>
           <div>
             <label className="label" htmlFor="voice-sentiment-concurrency">تعداد کار لحن هم‌زمان</label>
@@ -1577,30 +1646,33 @@ export default function Settings() {
         <h2 className="font-bold">ثبت‌نام و اعتبار جلسه‌نگار</h2>
         <ToggleSwitch checked={settings.jalase_standalone_enabled} onChange={(jalase_standalone_enabled) => setSettings({ ...settings, jalase_standalone_enabled })} label="ثبت‌نام مستقل جلسه‌نگار با شماره موبایل" />
         <div>
-          <label className="label">توکن معادل یک ساعت جلسه (برای نمایش «ساعت باقی‌مانده» در اپ)</label>
-          <input className="input" inputMode="numeric" dir="ltr" value={settings.jalase_tokens_per_hour} onChange={(event) => setSettings({ ...settings, jalase_tokens_per_hour: Number(fmt.latinDigits(event.target.value).replace(/[^0-9]/g, "")) || 0 })} />
+          <label className="label" htmlFor="jalase-tokens-per-hour">توکن معادل یک ساعت جلسه (برای نمایش «ساعت باقی‌مانده» در اپ)</label>
+          <input id="jalase-tokens-per-hour" className="input" inputMode="numeric" dir="ltr" value={settings.jalase_tokens_per_hour} onChange={(event) => setSettings({ ...settings, jalase_tokens_per_hour: Number(fmt.latinDigits(event.target.value).replace(/[^0-9]/g, "")) || 0 })} />
           <p className="mt-1 text-xs text-slate-500">فقط نحوهٔ نمایش را عوض می‌کند، نه مصرف واقعی. پس از چند هفته مصرف واقعی، میانگین توکنِ یک ساعت جلسه را از گزارش مصرف بخوانید و اینجا بگذارید (حداقل ۱٬۰۰۰).</p>
         </div>
         <div className="grid gap-3 md:grid-cols-2">
           <div>
-            <label className="label">سقف ماهانهٔ توکن هدیهٔ نشان‌ها (درصد سهمیهٔ پلن، ۰ تا ۱۰۰)</label>
-            <input className="input" inputMode="numeric" dir="ltr" value={settings.jalase_reward_cap_percent} onChange={(event) => setSettings({ ...settings, jalase_reward_cap_percent: Math.min(100, Number(fmt.latinDigits(event.target.value).replace(/[^0-9]/g, "")) || 0) })} />
+            <label className="label" htmlFor="jalase-reward-cap-percent">سقف ماهانهٔ توکن هدیهٔ نشان‌ها (درصد سهمیهٔ پلن، ۰ تا ۱۰۰)</label>
+            <input id="jalase-reward-cap-percent" className="input" inputMode="numeric" dir="ltr" value={settings.jalase_reward_cap_percent} onChange={(event) => setSettings({ ...settings, jalase_reward_cap_percent: Math.min(100, Number(fmt.latinDigits(event.target.value).replace(/[^0-9]/g, "")) || 0) })} />
             <p className="mt-1 text-xs text-slate-500">۰ یعنی نشان‌ها هدیه نمی‌دهند ولی داده می‌شوند. پیش‌فرض ۲۰ تخمینی است.</p>
           </div>
           <div>
-            <label className="label">توکن هدیهٔ دعوت دوستان برای هر طرف (۰ = خاموش)</label>
-            <input className="input" inputMode="numeric" dir="ltr" value={settings.jalase_invite_tokens} onChange={(event) => setSettings({ ...settings, jalase_invite_tokens: Number(fmt.latinDigits(event.target.value).replace(/[^0-9]/g, "")) || 0 })} />
+            <label className="label" htmlFor="jalase-invite-tokens">توکن هدیهٔ دعوت دوستان برای هر طرف (۰ = خاموش)</label>
+            <input id="jalase-invite-tokens" className="input" inputMode="numeric" dir="ltr" value={settings.jalase_invite_tokens} onChange={(event) => setSettings({ ...settings, jalase_invite_tokens: Number(fmt.latinDigits(event.target.value).replace(/[^0-9]/g, "")) || 0 })} />
             <p className="mt-1 text-xs text-slate-500">هر کد در ماه حداکثر ۱۰ دعوت پاداش‌دار دارد. پیش‌فرض ۲۰٬۰۰۰ تخمینی است.</p>
           </div>
         </div>
       </section>
 
       {activeTab !== "routes" && (
-        <div className="flex flex-wrap items-center gap-3 border-t border-slate-200 pt-4">
-          <button className="btn rounded-none" disabled={saving || !dirty}>
-            {saving ? "در حال ذخیره…" : `ذخیره ${sectionLabel}`}
-          </button>
-          {dirty && <span className="text-sm text-amber-700">تغییرات ذخیره‌نشده</span>}
+        <div className={`settings-save-bar z-10 space-y-2 border-t border-slate-200 pt-3 ${dirty || saving ? "sticky bottom-0" : ""}`}>
+          {showFeedback && feedback}
+          <div className="flex flex-wrap items-center gap-3">
+            <button className="btn rounded-none" disabled={saving || !dirty}>
+              {saving ? "در حال ذخیره…" : `ذخیره ${sectionLabel}`}
+            </button>
+            {dirty && <span className="text-sm text-amber-700">تغییرات ذخیره‌نشده</span>}
+          </div>
         </div>
       )}
     </form>
