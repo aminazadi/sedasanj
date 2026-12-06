@@ -1,5 +1,7 @@
 ## 2026-12-06 — AMINAZADI
 
+- Centered the Jalase Negar demo launcher and animated a looping arrow toward its center.
+
 - Moved Extensions to Account and Settings in the customer sidebar and updated the guided tour.
 
 - Matched dashboard empty states, panel forms, and sign-in illustrations to the plum and rose palette in light and dark themes.

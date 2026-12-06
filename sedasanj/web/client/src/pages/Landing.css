@@ -1038,7 +1038,7 @@
   border: 0; background: rgb(var(--color-neutral-rgb) / .15); color: #fff; cursor: pointer;
 }
 .site-demo-launch-label {
-  position: absolute; inset-inline: 8%; inset-block-start: 74%;
+  position: absolute; inset-inline: 8%; inset-block-start: 50%; translate: 0 -50%;
   display: flex; align-items: center; justify-content: center; gap: 10px; min-height: max(56px, calc(44px / var(--ph-scale, 1)));
   padding: 9px 12px; border: 1px solid #785b80; background-color: #523954;
   background-image: radial-gradient(circle, rgb(255 255 255 / .065) .7px, transparent .9px);
@@ -1051,15 +1051,16 @@
 .site-demo-launch:focus-visible .site-demo-launch-label { outline: 2px solid var(--site-canvas); outline-offset: -5px; }
 
 .site-demo-launch-label .site-demo-pointer {
-  position: absolute; inset-inline-start: 43%; inset-block-end: calc(100% + 7px);
+  position: absolute; inset-inline: 0; inset-block-end: calc(100% + 7px); margin-inline: auto;
   color: var(--site-primary); filter: drop-shadow(0 1px 2px var(--site-canvas));
 }
 @media (prefers-reduced-motion: no-preference) {
   .site-demo-launch[data-pointer-motion="true"] .site-demo-pointer { animation: site-demo-point 1.55s ease-in-out 3; }
 }
 @keyframes site-demo-point {
-  0%, 100% { transform: translateY(0); }
-  48%, 64% { transform: translateY(6px); }
+  0%, 100% { transform: translate(0, 0); }
+  22% { transform: translate(9px, -8px) rotate(7deg); }
+  58%, 68% { transform: translate(0, 7px); }
 }
 .site-demo-active .ph-step {
   background: rgb(var(--color-primary-rgb) / .07); cursor: pointer;
@@ -1069,10 +1070,6 @@
 }
 .site-demo-active :is(.ph-step, .ph-start-btn, .ph-ctl, .ph-nav-tab, .ph-tab):focus-visible {
   outline: 2px solid var(--site-primary); outline-offset: 2px;
-}
-
-@media (max-width: 860px) {
-  .site-demo-launch-label { inset-block-start: min(74%, calc(100svh - 205px)); }
 }
 
 /* Night theme: the phone itself turns white — a white titanium rail, black
