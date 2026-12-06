@@ -123,7 +123,11 @@ const timer = setInterval(async () => {
         const style = getComputedStyle(button);
         const isDisabled = button.matches('.tox-tbtn--disabled, [aria-disabled="true"], :disabled');
         const isActive = button.matches(".tox-tbtn--active, .tox-tbtn--enabled");
-        if (style.color !== (isDisabled ? disabled : primary)) failures.push(`${id} toolbar icon color mismatch`);
+        const foreground = isDisabled ? disabled : primary;
+        if (style.color !== foreground) failures.push(`${id} toolbar button color mismatch`);
+        for (const icon of button.querySelectorAll("svg")) {
+          if (getComputedStyle(icon).fill !== foreground) failures.push(`${id} toolbar SVG fill mismatch`);
+        }
         if (style.backgroundColor !== (!isDisabled && isActive ? selected : "rgba(0, 0, 0, 0)")) {
           failures.push(`${id} toolbar button background mismatch`);
         }

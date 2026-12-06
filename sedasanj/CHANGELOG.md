@@ -1,5 +1,7 @@
 ## 2026-12-06 — AMINAZADI
 
+- Fixed rich editor toolbar SVG icons retaining the light skin’s dark fill in night mode.
+
 - Removed the background from playlist empty states.
 
 - Refined playlist call details with clearer typography, icons, and geometric accents.

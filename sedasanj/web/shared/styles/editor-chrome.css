@@ -34,6 +34,12 @@
   font-weight: 400;
 }
 
+/* TinyMCE assigns a separate SVG fill in several toolbar interaction states. */
+:is(.rich-text-editor .tox.tox-tinymce, .document-editor .tox.tox-tinymce, .tox.tox-tinymce-aux)
+  :is(.tox-tbtn, .tox-split-button) svg {
+  fill: currentColor !important;
+}
+
 :is(.rich-text-editor .tox.tox-tinymce, .document-editor .tox.tox-tinymce, .tox.tox-tinymce-aux)
   .tox-tbtn:is(:hover, :active, .tox-tbtn--active, .tox-tbtn--enabled) {
   background: var(--color-selected);
