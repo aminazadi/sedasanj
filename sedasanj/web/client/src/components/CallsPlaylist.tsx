@@ -36,8 +36,8 @@ function PlayIcon({ playing = false }: { playing?: boolean }) {
 function Party({ number, name }: { number: string | null; name?: string | null }) {
   return (
     <>
-      {name && <bdi className="block break-words">{name}</bdi>}
-      <bdi dir="ltr" className="block tabular-nums">{number ? fmt.digits(number) : "—"}</bdi>
+      <bdi dir="ltr" className="inline-block max-w-full break-all tabular-nums">{number ? fmt.digits(number) : "—"}</bdi>
+      {name && name.trim() !== number?.trim() && <span className="mt-0.5 block break-words text-xs font-normal text-[var(--color-neutral)]"><bdi>{name}</bdi></span>}
     </>
   );
 }
@@ -69,20 +69,21 @@ function PlaylistDetails({ call, detail }: { call: CallSummary; detail?: CallDet
         <Link className={`${buttonClass} shrink-0 !px-2 text-xs sm:!px-3 sm:text-sm`} to={`/calls/${call.id}`}>مشاهده جزئیات کامل</Link>
       </header>
       <div className="space-y-6 p-4 sm:p-6">
-        <dl className="grid grid-cols-2 gap-px overflow-hidden border border-[color:var(--line)] bg-[color:var(--line)] xl:grid-cols-4">
+        <dl className="grid grid-cols-2 gap-px border-y border-[color:var(--line)] bg-[color:var(--line)] xl:grid-cols-4">
           {[
             { label: "تماس‌گیرنده", icon: phoneIncomingIcon, value: <Party number={call.caller_number} name={call.caller_name} /> },
             { label: "شماره مقصد", icon: phoneOutgoingIcon, value: <Party number={call.dialed_number} name={call.dialed_name} /> },
             { label: "زمان", icon: calendarClockIcon, value: fmt.dateTime(call.started_at) },
             { label: "مدت", icon: timerIcon, value: fmt.duration(call.duration_ms) },
           ].map(({ label, icon, value }) => (
-            <div key={label} className="relative min-w-0 bg-canvas p-4 sm:p-5">
-              <span aria-hidden="true" className="absolute end-0 top-0 h-5 w-px bg-[var(--color-primary)]" />
-              <dt className="flex items-center gap-2 text-xs text-[var(--color-neutral)]">
-                <Icon icon={icon} className="h-4 w-4 shrink-0 text-[var(--color-primary)]" aria-hidden="true" />
-                {label}
-              </dt>
-              <dd className="mt-3 min-w-0 break-words text-sm font-medium leading-6 text-ink tabular-nums">{value}</dd>
+            <div key={label} className="flex min-w-0 items-start gap-3 bg-canvas px-3 py-5 sm:px-5">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center border border-[color:var(--line)] text-[var(--color-primary)]" aria-hidden="true">
+                <Icon icon={icon} className="h-4 w-4" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <dt className="text-xs leading-5 text-[var(--color-neutral)]">{label}</dt>
+                <dd className="mt-1 min-w-0 break-words text-base font-medium leading-6 text-ink tabular-nums">{value}</dd>
+              </div>
             </div>
           ))}
         </dl>

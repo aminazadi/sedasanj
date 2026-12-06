@@ -1,5 +1,7 @@
 ## 2026-12-06 — AMINAZADI
 
+- Improved playlist call metadata with prominent numbers and a compact, unified layout.
+
 - Fixed rich editor toolbar SVG icons retaining the light skin’s dark fill in night mode.
 
 - Removed the background from playlist empty states.
