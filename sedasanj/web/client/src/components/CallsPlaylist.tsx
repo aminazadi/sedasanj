@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { Skeleton } from "@cbi/web-shared/components/Skeleton";
 import { useResource } from "@cbi/web-shared/lib/useResource";
 import { fmt, INTENT_LABELS, request } from "../api";
 import { CAN_HEAR_AUDIO, useAuth } from "../auth";
 import { canQueueCall, nextPlaylistRecording, selectedPlaylistIndex } from "../lib/callsView.mjs";
 import type { CallDetail, CallSummary } from "../types";
 import AudioWaveformPlayer from "./AudioWaveformPlayer";
-import { Empty, SentimentBadge, StatusBadge, TrajectoryBadge } from "./Widgets";
+import { SentimentBadge, StatusBadge, TrajectoryBadge } from "./Widgets";
 
 const buttonClass = "inline-flex min-h-10 items-center justify-center gap-2 border border-[color:var(--line)] bg-canvas px-3 text-sm text-ink hover:bg-[var(--color-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-primary)] disabled:cursor-not-allowed disabled:opacity-40";
 const audioErrorCode = "call_playlist_playback_failed";
@@ -201,20 +202,27 @@ export default function CallsPlaylist({
     if (item.id !== selectedId) onSelect(item.id);
   }
 
-  if (!call) {
-    return loading ? <p role="status" className="p-6 text-sm text-[var(--color-neutral)]">در حال دریافت فهرست پخش…</p> : <Empty />;
-  }
-
   return (
     <div className="grid min-w-0 xl:h-[min(72dvh,52rem)] xl:min-h-[34rem] xl:grid-cols-[minmax(19rem,23rem)_minmax(0,1fr)]" dir="rtl" aria-busy={loading}>
       <aside className="assistant-sidebar flex min-h-0 min-w-0 flex-col border-b border-[color:var(--line)] xl:border-b-0 xl:border-e" aria-label="فهرست پخش">
         <header className="flex items-center justify-between gap-3 border-b border-[color:var(--line)] px-4 py-4">
           <h2 className="text-base font-medium text-ink">فهرست پخش</h2>
-          <span className="text-xs tabular-nums text-[var(--color-neutral)]">{fmt.int(index + 1)} / {fmt.int(items.length)}</span>
+          <span className="text-xs tabular-nums text-[var(--color-neutral)]">{fmt.int(call ? index + 1 : 0)} / {fmt.int(items.length)}</span>
         </header>
         <ul className="max-h-64 flex-1 divide-y divide-[color:var(--line)] overflow-y-auto xl:max-h-none">
+          {!call && (loading ? Array.from({ length: 5 }, (_, index) => (
+            <li key={index} aria-hidden="true" className="flex items-center justify-between gap-3 p-3">
+              <div className="space-y-2">
+                <Skeleton className="h-4 w-28" />
+                <Skeleton className="h-3 w-36" />
+              </div>
+              <Skeleton className="h-10 w-10" />
+            </li>
+          )) : (
+            <li className="p-4 text-sm text-[var(--color-neutral)]">موردی در فهرست پخش نیست.</li>
+          ))}
           {items.map((item) => {
-            const selected = item.id === call.id;
+            const selected = item.id === call?.id;
             const playing = selected && playingId === item.id;
             const hasAudio = canHear && canQueueCall(item) && (!selected || currentDetail?.audio_available !== false);
             const title = item.caller_name || (item.caller_number ? fmt.digits(item.caller_number) : "شماره نامشخص");
@@ -245,17 +253,17 @@ export default function CallsPlaylist({
         <div className="space-y-3 border-t border-[color:var(--line)] p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex gap-1.5">
-              <button type="button" className={buttonClass} disabled={loading || index === 0} onClick={() => choose(items[index - 1], Boolean(playingId === call.id && canQueueCall(items[index - 1])))}>قبلی</button>
-              <button type="button" className={buttonClass} disabled={loading || index + 1 === items.length} onClick={() => choose(items[index + 1], Boolean(playingId === call.id && canQueueCall(items[index + 1])))}>بعدی</button>
+              <button type="button" className={buttonClass} disabled={!call || loading || index === 0} onClick={() => choose(items[index - 1], Boolean(playingId === call?.id && canQueueCall(items[index - 1])))}>قبلی</button>
+              <button type="button" className={buttonClass} disabled={!call || loading || index + 1 === items.length} onClick={() => choose(items[index + 1], Boolean(playingId === call?.id && canQueueCall(items[index + 1])))}>بعدی</button>
             </div>
             {canHear && (
               <label className="inline-flex min-h-10 items-center gap-2 text-xs text-ink">
-                <input type="checkbox" className="accent-[var(--color-primary)]" checked={autoNext} onChange={(event) => setAutoNext(event.target.checked)} />
+                <input type="checkbox" className="accent-[var(--color-primary)]" disabled={!call || loading} checked={autoNext} onChange={(event) => setAutoNext(event.target.checked)} />
                 پخش خودکار بعدی
               </label>
             )}
           </div>
-          {canHear && (
+          {canHear && call && (
             <PlaylistAudio
               key={call.id}
               call={call}
@@ -272,9 +280,36 @@ export default function CallsPlaylist({
         </div>
       </aside>
       <section className="min-h-0 min-w-0 xl:overflow-y-auto" aria-label="جزئیات مورد انتخاب‌شده">
-        <PlaylistDetails call={call} detail={currentDetail} />
-        {detail.loading && !currentDetail && <p role="status" className="px-4 pb-4 text-sm text-[var(--color-neutral)] sm:px-6">در حال دریافت جزئیات…</p>}
-        {detail.error && (
+        {call ? <PlaylistDetails call={call} detail={currentDetail} /> : (
+          <>
+            <header className="border-b border-[color:var(--line)] px-4 py-4 sm:px-6">
+              <h2 className="text-base font-medium text-ink">جزئیات</h2>
+            </header>
+            {loading ? (
+              <div className="space-y-6 p-4 sm:p-6" role="status">
+                <span className="sr-only">در حال دریافت فهرست پخش…</span>
+                <div aria-hidden="true" className="grid grid-cols-2 gap-px border border-[color:var(--line)] bg-[color:var(--line)] xl:grid-cols-4">
+                  {Array.from({ length: 4 }, (_, index) => (
+                    <div key={index} className="space-y-2 bg-canvas p-3">
+                      <Skeleton className="h-3 w-12" />
+                      <Skeleton className="h-4 w-3/4" />
+                    </div>
+                  ))}
+                </div>
+                <Skeleton className="h-20 w-full" />
+                <Skeleton className="h-4 w-2/3" />
+                <Skeleton className="h-4 w-1/2" />
+              </div>
+            ) : (
+              <div className="grid min-h-48 place-content-center gap-3 p-6 text-center text-sm text-[var(--color-neutral)] xl:min-h-[24rem]">
+                <span className="mx-auto grid h-14 w-14 place-items-center border border-[color:var(--line)] bg-[var(--color-selected)]"><PlayIcon /></span>
+                جزئیات تماس یا پیام صوتی در این بخش نمایش داده می‌شود.
+              </div>
+            )}
+          </>
+        )}
+        {call && detail.loading && !currentDetail && <p role="status" className="px-4 pb-4 text-sm text-[var(--color-neutral)] sm:px-6">در حال دریافت جزئیات…</p>}
+        {call && detail.error && (
           <div role="alert" className="mx-4 mb-4 flex flex-wrap items-center gap-2 border border-[color:var(--line)] p-3 sm:mx-6">
             <p className="text-sm">دریافت جزئیات ممکن نبود. اتصال را بررسی کنید و دوباره تلاش کنید.</p>
             <button type="button" className={buttonClass} onClick={() => detail.reload()}>تلاش دوباره</button>

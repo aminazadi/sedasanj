@@ -1,5 +1,7 @@
 ## 2026-12-06 — AMINAZADI
 
+- Preserved the two-pane calls and voicemail playlist layout while loading and when empty.
+
 - Added icons to the calls and voicemail view selector.
 
 - Added a default playlist view for calls and voicemail with streaming playback, a details pane, and shareable view and selection.
