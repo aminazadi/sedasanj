@@ -44,6 +44,7 @@ type AudioWaveformPlayerProps = {
   src: string;
   onError: () => void;
   onWaveformReady?: () => void;
+  streaming?: boolean;
   /** Subject of the recording in the header and aria label; defaults to the call wording. */
   title?: string;
   /** Reports the playback position in seconds on every time update (e.g. to highlight the spoken turn). */
@@ -52,7 +53,7 @@ type AudioWaveformPlayerProps = {
 
 const controlClassName = "flex h-11 w-11 shrink-0 items-center justify-center border border-[color:var(--line)] bg-[var(--color-canvas)] text-ink transition hover:border-[var(--color-primary)] hover:bg-[var(--color-accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]";
 
-export default function AudioWaveformPlayer({ audioRef, downloadName, src, onError, onWaveformReady, title = "فایل صوتی تماس", onTimeChange }: AudioWaveformPlayerProps) {
+export default function AudioWaveformPlayer({ audioRef, downloadName, src, onError, onWaveformReady, streaming = false, title = "فایل صوتی تماس", onTimeChange }: AudioWaveformPlayerProps) {
   const [duration, setDuration] = useState(0);
   const [currentTime, setCurrentTime] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -63,6 +64,7 @@ export default function AudioWaveformPlayer({ audioRef, downloadName, src, onErr
   const activeBars = Math.round(progress * BAR_COUNT);
 
   useEffect(() => {
+    if (streaming) return;
     let cancelled = false;
     const context = new AudioContext();
 
@@ -82,7 +84,7 @@ export default function AudioWaveformPlayer({ audioRef, downloadName, src, onErr
       cancelled = true;
       if (context.state !== "closed") void context.close();
     };
-  }, [onWaveformReady, src]);
+  }, [onWaveformReady, src, streaming]);
 
   useEffect(() => {
     const audio = audioRef.current;

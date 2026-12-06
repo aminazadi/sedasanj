@@ -1,5 +1,5 @@
 import TaskCreateDialog from "../components/TaskCreateDialog";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useChartColors } from "@cbi/web-shared/lib/theme";
 import { Icon } from "@iconify/react";
@@ -22,7 +22,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { fmt, INTENT_LABELS, refreshSession, request, STATUS_LABELS, tokens } from "../api";
+import { fmt, INTENT_LABELS, request, STATUS_LABELS } from "../api";
 import { CAN_EDIT_TASKS, CAN_HEAR_AUDIO, isOrgAdmin, useAuth } from "../auth";
 import FollowUpTaskCard from "../components/FollowUpTaskCard";
 import OperatorCoachSection from "../components/OperatorCoachSection";
@@ -470,8 +470,6 @@ export default function CallDetailPage() {
   const [sentimentSource, setSentimentSource] = useState<"text" | "voice">("voice");
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [audioLoading, setAudioLoading] = useState(false);
-  const [audioProgress, setAudioProgress] = useState<number | null>(0);
-  const [audioStage, setAudioStage] = useState<"downloading" | "extracting">("downloading");
   const [correctionLoading, setCorrectionLoading] = useState(false);
   const [processingActionLoading, setProcessingActionLoading] = useState(false);
   const [correctionFeedback, setCorrectionFeedback] = useState<{ tone: "success" | "error"; message: string } | null>(null);
@@ -480,15 +478,9 @@ export default function CallDetailPage() {
   const [deleteConfirmationOpen, setDeleteConfirmationOpen] = useState(false);
   const audioRef = useRef<HTMLAudioElement>(null);
 
-  useEffect(() => () => {
-    if (audioUrl) URL.revokeObjectURL(audioUrl);
-  }, [audioUrl]);
-
   useEffect(() => {
     setAudioUrl(null);
     setAudioLoading(false);
-    setAudioProgress(0);
-    setAudioStage("downloading");
     audioRef.current?.pause();
     audioRef.current?.removeAttribute("src");
   }, [callId]);
@@ -561,68 +553,16 @@ export default function CallDetailPage() {
       return;
     }
     setAudioLoading(true);
-    setAudioProgress(0);
-    setAudioStage("downloading");
     setError(null);
-    let awaitingWaveform = false;
     try {
-      const fetchAudio = () => fetch(`/v1/calls/${callId}/audio/content`, {
-        headers: { Authorization: `Bearer ${tokens.access() ?? ""}` },
-      });
-      let response = await fetchAudio();
-      if (response.status === 401 && await refreshSession()) response = await fetchAudio();
-      if (response.status === 404) {
-        setCall((current) => current ? { ...current, audio_available: false } : current);
-        return;
-      }
-      if (!response.ok) throw new Error("دریافت فایل صوتی ممکن نبود");
-      const contentLength = Number(response.headers.get("content-length"));
-      let blob: Blob;
-      if (response.body) {
-        const reader = response.body.getReader();
-        const chunks: Uint8Array[] = [];
-        let receivedBytes = 0;
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          chunks.push(value);
-          receivedBytes += value.byteLength;
-          setAudioProgress(
-            Number.isFinite(contentLength) && contentLength > 0
-              ? Math.min(100, Math.round((receivedBytes / contentLength) * 100))
-              : null,
-          );
-        }
-        blob = new Blob(chunks, { type: response.headers.get("content-type") ?? "audio/wav" });
-      } else {
-        setAudioProgress(null);
-        blob = await response.blob();
-      }
-      if (!blob.size) throw new Error("فایل صوتی خالی است");
-      const url = URL.createObjectURL(blob);
-      awaitingWaveform = true;
-      setAudioStage("extracting");
-      setAudioProgress(null);
-      setAudioUrl(url);
-      if (audioRef.current) {
-        audioRef.current.src = url;
-        try {
-          await audioRef.current.play();
-        } catch {
-          // Controls remain visible if the browser blocks playback after the async download.
-        }
-      }
-    } catch (err) {
-      setError((err as Error).message);
+      await request(`/v1/calls/${callId}/audio/session`, { method: "POST" });
+      setAudioUrl(`/v1/calls/${callId}/audio/content`);
+    } catch {
+      setError("دریافت فایل صوتی ممکن نبود؛ دوباره تلاش کنید.");
     } finally {
-      if (!awaitingWaveform) setAudioLoading(false);
+      setAudioLoading(false);
     }
   }
-
-  const handleWaveformReady = useCallback(() => {
-    setAudioProgress(100);
-    setAudioLoading(false);
-  }, []);
 
   async function reanalyze() {
     if (!call?.transcript) {
@@ -898,16 +838,16 @@ export default function CallDetailPage() {
                 </Link>
               </ActionTooltip>
               {session && CAN_HEAR_AUDIO.includes(session.role) && call.audio_available ? (
-                <ActionTooltip label={audioLoading ? (audioStage === "extracting" ? "در حال استخراج موج صدا…" : "در حال دریافت صوت…") : "پخش فایل صوتی"}>
+                <ActionTooltip label={audioLoading ? "در حال آماده‌سازی صوت…" : "پخش فایل صوتی"}>
                   <button
                     type="button"
                     className={CALL_ACTION_CLASS}
                     onClick={() => void playAudio()}
                     disabled={audioLoading}
-                    aria-label={audioLoading ? (audioStage === "extracting" ? "در حال استخراج موج صدا" : `در حال دریافت صوت${audioProgress === null ? "" : `، ${audioProgress} درصد`}`) : "پخش فایل صوتی"}
+                    aria-label={audioLoading ? "در حال آماده‌سازی صوت" : "پخش فایل صوتی"}
                   >
                     {audioLoading ? (
-                      <CircularAudioProgress progress={audioProgress} />
+                      <CircularAudioProgress progress={null} />
                     ) : (
                       <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="square" strokeLinejoin="miter" aria-hidden="true">
                         <path d="M5 9v6h4l5 4V5L9 9H5Z" />
@@ -968,8 +908,8 @@ export default function CallDetailPage() {
                 audioRef={audioRef}
                 downloadName={`call-${call.id}-audio`}
                 src={audioUrl}
-                onError={() => setError("مرورگر قادر به پخش این فایل صوتی نیست.")}
-                onWaveformReady={handleWaveformReady}
+                onError={() => { setAudioUrl(null); setError("پخش صوت ممکن نبود؛ اتصال را بررسی کنید و دوباره تلاش کنید."); }}
+                streaming
               />
             </div>
           ) : null}

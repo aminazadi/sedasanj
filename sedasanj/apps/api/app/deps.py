@@ -60,7 +60,15 @@ def _bearer(authorization: str | None) -> str:
 async def current_user(
     request: Request, authorization: Annotated[str | None, Header()] = None
 ) -> Principal:
-    token = _bearer(authorization)
+    if (
+        authorization is None
+        and request.method == "GET"
+        and request.url.path.endswith("/audio/content")
+        and request.url.path.startswith("/v1/calls/")
+    ):
+        token = request.cookies.get("call_audio_access", "")
+    else:
+        token = _bearer(authorization)
     try:
         claims = decode_access_token(token)
     except jwt.PyJWTError as exc:

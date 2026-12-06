@@ -5,17 +5,32 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
+from starlette.requests import Request
 
 from app.errors import ApiError
 from app.routers import calls
 from app.services.storage import MemoryStorage
 
 
+def request(range_header: str | None = None) -> Request:
+    headers = [(b"range", range_header.encode())] if range_header else []
+    return Request({"type": "http", "method": "GET", "path": "/", "headers": headers})
+
+
 @pytest.mark.asyncio
-async def test_call_audio_content_serves_available_file(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    "range_header,status,expected",
+    [
+        (None, 200, b"RIFFsample"),
+        ("bytes=2-5", 206, b"FFsa"),
+        ("bytes=-3", 206, b"ple"),
+        ("bytes=100-", 416, b""),
+    ],
+)
+async def test_call_audio_streams_ranges(monkeypatch, range_header, status, expected):
     call_id, tenant_id, audio_id = uuid4(), uuid4(), uuid4()
     audio = SimpleNamespace(
-        id=audio_id, tenant_id=tenant_id, object_key="tenant/call.wav", deleted_at=None
+        id=audio_id, tenant_id=tenant_id, object_key="tenant/call.wav", deleted_at=None, bytes=10
     )
     session = SimpleNamespace(
         execute=AsyncMock(return_value=SimpleNamespace(scalar_one_or_none=lambda: audio))
@@ -26,20 +41,24 @@ async def test_call_audio_content_serves_available_file(monkeypatch: pytest.Monk
         calls, "_load_call", AsyncMock(return_value=SimpleNamespace(audio_id=audio_id))
     )
     monkeypatch.setattr(calls, "get_storage", lambda: storage)
-
     result = await calls.get_call_audio_content(
-        call_id, SimpleNamespace(tenant_id=tenant_id), session
+        call_id, request(range_header), SimpleNamespace(tenant_id=tenant_id), session
     )
-
-    assert result.body == b"RIFFsample"
-    assert result.media_type == "audio/wav"
+    assert result.status_code == status
+    body = (
+        b"".join([chunk async for chunk in result.body_iterator]) if status != 416 else result.body
+    )
+    assert body == expected
+    assert result.headers["accept-ranges"] == "bytes"
+    if status == 206:
+        assert result.headers["content-range"].endswith("/10")
+    if status == 416:
+        assert result.headers["content-range"] == "bytes */10"
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("deleted", [False, True])
-async def test_call_audio_content_rejects_missing_or_deleted_file(
-    monkeypatch: pytest.MonkeyPatch, deleted: bool
-) -> None:
+async def test_call_audio_content_rejects_missing_or_deleted_file(monkeypatch, deleted):
     call_id, tenant_id, audio_id = uuid4(), uuid4(), uuid4()
     audio = SimpleNamespace(
         object_key="tenant/missing.wav", deleted_at=object() if deleted else None
@@ -51,7 +70,8 @@ async def test_call_audio_content_rejects_missing_or_deleted_file(
         calls, "_load_call", AsyncMock(return_value=SimpleNamespace(audio_id=audio_id))
     )
     monkeypatch.setattr(calls, "get_storage", MemoryStorage)
-
-    with pytest.raises(ApiError, match="audio") as exc_info:
-        await calls.get_call_audio_content(call_id, SimpleNamespace(tenant_id=tenant_id), session)
+    with pytest.raises(ApiError) as exc_info:
+        await calls.get_call_audio_content(
+            call_id, request(), SimpleNamespace(tenant_id=tenant_id), session
+        )
     assert exc_info.value.code == "not_found"

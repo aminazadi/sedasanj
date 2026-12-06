@@ -1,5 +1,7 @@
 ## 2026-12-06 — AMINAZADI
 
+- Enabled progressive call audio playback and seeking without downloading the entire recording first.
+
 - Restored theme filtering for the built-in help article fallback image while keeping uploaded article covers in their original colors.
 
 - Applied the shared light and dark image filters to dialog artwork and CSS background illustrations across the client and admin panels.

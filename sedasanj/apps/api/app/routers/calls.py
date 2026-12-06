@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo
 
 from botocore.exceptions import ClientError
 from fastapi import APIRouter, File, Form, Query, Request, Response, UploadFile, status
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, StreamingResponse
 from sqlalchemy import Select, and_, cast, delete, func, literal, or_, select, text, update
 from sqlalchemy.dialects.postgresql import TSVECTOR
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -1382,20 +1382,59 @@ async def get_call_audio(
 
 @router.get("/calls/{call_id}/audio/content")
 async def get_call_audio_content(
-    call_id: UUID, principal: OperatorDep, session: TenantSession
+    call_id: UUID, request: Request, principal: OperatorDep, session: TenantSession
 ) -> Response:
     """Serve audio through the authenticated API without cross-origin redirects."""
     assert principal.tenant_id is not None
     audio = await _available_audio(session, call_id, principal.tenant_id, principal)
     try:
-        content = await get_storage().get(audio.object_key)
+        storage = get_storage()
+        if not await storage.exists(audio.object_key):
+            raise KeyError(audio.object_key)
     except KeyError as exc:
         raise ApiError("not_found", "audio file is missing") from exc
     except ClientError as exc:
         if exc.response.get("Error", {}).get("Code") not in ("NoSuchKey", "404", "NotFound"):
             raise
         raise ApiError("not_found", "audio file is missing") from exc
-    return Response(content=content, media_type="audio/wav")
+    from app.routers.help import parse_byte_range
+
+    length = int(audio.bytes)
+    headers = {"Accept-Ranges": "bytes", "Cache-Control": "private, no-store"}
+    try:
+        window = parse_byte_range(request.headers.get("range"), length)
+    except ValueError:
+        return Response(status_code=416, headers={**headers, "Content-Range": f"bytes */{length}"})
+    headers["Content-Length"] = str(length if window is None else window[1] - window[0] + 1)
+    if window is not None:
+        headers["Content-Range"] = f"bytes {window[0]}-{window[1]}/{length}"
+    return StreamingResponse(
+        storage.iter_chunks(audio.object_key, byte_range=window),
+        status_code=206 if window is not None else 200,
+        media_type="audio/wav",
+        headers=headers,
+    )
+
+
+@router.post("/calls/{call_id}/audio/session", status_code=204)
+async def create_call_audio_session(
+    call_id: UUID,
+    request: Request,
+    response: Response,
+    principal: OperatorDep,
+    session: TenantSession,
+) -> None:
+    assert principal.tenant_id is not None
+    await _available_audio(session, call_id, principal.tenant_id, principal)
+    authorization = request.headers.get("authorization", "")
+    response.set_cookie(
+        "call_audio_access",
+        authorization.split(" ", 1)[1],
+        httponly=True,
+        secure=request.url.scheme == "https",
+        samesite="strict",
+        path=f"/v1/calls/{call_id}/audio/content",
+    )
 
 
 @router.post("/calls/{call_id}/correct-transcript", status_code=status.HTTP_202_ACCEPTED)
