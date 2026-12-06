@@ -24,7 +24,7 @@
 /* Contact */
 .contact-content { padding: 56px 0 88px; }
 .contact-layout { display: grid; grid-template-columns: .8fr 1.2fr; gap: 24px; align-items: stretch; }
-.contact-aside { display: flex; flex-direction: column; padding: 40px; background: var(--brand-plum-deep); color: #f7f4f1; background-image: radial-gradient(circle, rgb(230 206 233 / .14) 1.4px, transparent 1.8px); background-size: 16px 16px; }
+.contact-aside { display: flex; flex-direction: column; padding: 40px; background: var(--brand-plum-deep); color: #f7f4f1; background-image: radial-gradient(circle, rgb(230 206 233 / calc(.14 * var(--pattern-opacity))) 1.4px, transparent 1.8px); background-size: 16px 16px; }
 .contact-aside h2 { margin-top: 14px; font-size: 26px; text-align: start; color: #fff; }
 .contact-methods { display: grid; gap: 10px; margin-top: 32px; }
 .contact-methods > a, .contact-methods > div { display: flex; align-items: center; gap: 14px; padding: 14px; border: 1px solid rgb(230 206 233 / .22); background: rgb(255 255 255 / .05); color: inherit; transition: background-color .2s, border-color .2s; }
@@ -97,7 +97,7 @@
 .auth-links { display: flex; gap: 20px; color: var(--site-muted); font-size: 13px; }
 .auth-theme-switch { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border: 0; background: transparent; color: var(--color-neutral); cursor: pointer; transition: background-color .2s ease, color .2s ease; }
 .auth-theme-switch:hover { background: var(--color-selected); color: var(--color-primary-dark); }
-.auth-aside { position: relative; display: flex; align-items: center; justify-content: center; padding: 64px; color: #f7f4f1; overflow: hidden; background: radial-gradient(circle, rgb(var(--color-canvas-rgb) / .06) 0 1px, transparent 1.15px) 0 0 / 7px 7px, linear-gradient(180deg, var(--sidebar-top) 0%, var(--sidebar-center) 55%, var(--sidebar-bottom) 100%); }
+.auth-aside { position: relative; display: flex; align-items: center; justify-content: center; padding: 64px; color: #f7f4f1; overflow: hidden; background: radial-gradient(circle, rgb(var(--color-canvas-rgb) / calc(.06 * var(--pattern-opacity))) 0 1px, transparent 1.15px) 0 0 / 7px 7px, linear-gradient(180deg, var(--sidebar-top) 0%, var(--sidebar-center) 55%, var(--sidebar-bottom) 100%); }
 .auth-aside-art { position: absolute; inset: 0; pointer-events: none; }
 .auth-aside-art i { position: absolute; border: 1px solid rgb(var(--color-canvas-rgb) / .16); transform: rotate(45deg); }
 .auth-aside-art i:nth-child(1) { width: 520px; height: 520px; inset-inline-start: -260px; inset-block-end: -260px; }

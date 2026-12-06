@@ -182,7 +182,7 @@
 .awareness-launch-edge, .awareness-bottom-edge { position: absolute; inset-inline: 0; width: 100%; display: block; pointer-events: none; }
 .awareness-launch-edge { top: 0; height: 180px; }
 .awareness-bottom-edge { bottom: -1px; height: clamp(64px, 7.6vw, 110px); }
-.site-awareness::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background-image: radial-gradient(circle, rgb(var(--brand-highlight-rgb) / .16) 1.4px, transparent 1.8px); background-size: 16px 16px; -webkit-mask-image: linear-gradient(to right, #000 0%, #000 30%, rgb(0 0 0 / .3) 75%, rgb(0 0 0 / .3) 100%); mask-image: linear-gradient(to right, #000 0%, #000 30%, rgb(0 0 0 / .3) 75%, rgb(0 0 0 / .3) 100%); }
+.site-awareness::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background-image: radial-gradient(circle, rgb(var(--brand-highlight-rgb) / calc(.16 * var(--pattern-opacity))) 1.4px, transparent 1.8px); background-size: 16px 16px; -webkit-mask-image: linear-gradient(to right, #000 0%, #000 30%, rgb(0 0 0 / .3) 75%, rgb(0 0 0 / .3) 100%); mask-image: linear-gradient(to right, #000 0%, #000 30%, rgb(0 0 0 / .3) 75%, rgb(0 0 0 / .3) 100%); }
 .site-awareness-grid { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 56px; }
 .marketing-site .site-awareness h2 { text-align: start; text-wrap: balance; color: #fff; }
 .site-awareness-hl { color: var(--brand-highlight); background: linear-gradient(105deg, var(--brand-highlight) 0%, var(--brand-highlight) 40%, var(--brand-cream) 50%, var(--brand-highlight) 60%, var(--brand-highlight) 100%) 0 0 / 250% 100% no-repeat; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; animation: site-accent-shimmer 4.5s ease-in-out infinite; }
@@ -276,7 +276,7 @@
 .site-cta { background: var(--site-primary); color: var(--site-canvas); padding: 72px 0; text-align: center; }
 .site-cta .site-button { margin-top: 32px; background: var(--site-canvas); color: var(--site-primary); border-color: var(--site-canvas); }
 .site-footer { border-top: 1px solid var(--site-border); background-color: var(--site-canvas); background-image: radial-gradient(circle, rgb(var(--color-neutral-rgb) / calc(22% * var(--pattern-opacity))) .8px, transparent .9px); background-size: 16px 16px; }
-.site-footer-contact { padding: 38px 0; background-color: var(--color-primary-solid); background-image: radial-gradient(circle, rgb(255 255 255 / 13%) .8px, transparent .9px); background-size: 16px 16px; color: #fff; }
+.site-footer-contact { padding: 38px 0; background-color: var(--color-primary-solid); background-image: radial-gradient(circle, rgb(255 255 255 / calc(13% * var(--pattern-opacity))) .8px, transparent .9px); background-size: 16px 16px; color: #fff; }
 .site-footer-contact-inner { display: flex; justify-content: space-between; align-items: center; gap: 24px; }
 .site-footer-contact h2 { text-align: right; font-size: clamp(22px, 2.5vw, 28px); }
 .site-footer-contact p { margin-top: 4px; color: rgb(255 255 255 / 78%); font-size: 14px; }
@@ -570,9 +570,9 @@
    page's own LTRB(0, 0, 0, 12) while a recording is live. */
 .marketing-site .site-app-screen { --dp: calc(100cqw / 384); border-radius: 0 !important; position: relative; width: 100%; aspect-ratio: 384 / 832; display: flex; flex-direction: column; padding: 0; background: var(--site-canvas); color: var(--site-text); overflow: hidden; font-size: calc(var(--dp) * 15); line-height: 1.7; box-shadow: none !important; }
 /* SsAppBar with its dotted band, as on the recording page: the standard 16dp
-   edge gap, back arrow, «ضبط جلسه» at 17dp, then the live timer pill and the
+   edge gap, back arrow, the meeting recording title at 17dp, then the live timer pill and the
    help button. The bar is Material's 56dp. */
-.rec-appbar { position: relative; display: flex; flex: none; align-items: center; gap: 0; height: calc(var(--dp) * 56); padding-inline: calc(var(--dp) * 16) calc(var(--dp) * 16); border-bottom: 1px solid var(--site-border); background-color: var(--site-canvas); background-image: radial-gradient(circle, rgb(var(--color-neutral-rgb) / 12%) calc(var(--dp) * .6), transparent calc(var(--dp) * .7)); background-size: calc(var(--dp) * 7) calc(var(--dp) * 7); }
+.rec-appbar { position: relative; display: flex; flex: none; align-items: center; gap: 0; height: calc(var(--dp) * 56); padding-inline: calc(var(--dp) * 16) calc(var(--dp) * 16); border-bottom: 1px solid var(--site-border); background-color: var(--site-canvas); background-image: radial-gradient(circle, rgb(var(--color-neutral-rgb) / calc(12% * var(--pattern-opacity))) calc(var(--dp) * .6), transparent calc(var(--dp) * .7)); background-size: calc(var(--dp) * 7) calc(var(--dp) * 7); }
 .rec-appbar > svg, .rec-appbar-back { flex: none; }
 /* `SsAppBar` reserves a 64dp leading slot (16dp start inset + the 48px
    button), so the title begins 64dp from the start edge, not right after a
@@ -657,7 +657,7 @@
 /* Shell app bar (shell_screen.dart): the drawer button, the 104dp wordmark,
    then search and filter. `_AppBarArt` puts the office line art at half
    opacity behind a canvas gradient that thins out toward the end edge. */
-.ph-appbar { position: relative; flex: none; display: flex; align-items: center; height: calc(var(--dp) * 56); padding-inline: calc(var(--dp) * 16); border-bottom: 1px solid var(--site-border); background-color: var(--site-canvas); background-image: radial-gradient(circle, rgb(var(--color-neutral-rgb) / 12%) calc(var(--dp) * .6), transparent calc(var(--dp) * .7)); background-size: calc(var(--dp) * 7) calc(var(--dp) * 7); color: var(--site-ink-logo); }
+.ph-appbar { position: relative; flex: none; display: flex; align-items: center; height: calc(var(--dp) * 56); padding-inline: calc(var(--dp) * 16); border-bottom: 1px solid var(--site-border); background-color: var(--site-canvas); background-image: radial-gradient(circle, rgb(var(--color-neutral-rgb) / calc(12% * var(--pattern-opacity))) calc(var(--dp) * .6), transparent calc(var(--dp) * .7)); background-size: calc(var(--dp) * 7) calc(var(--dp) * 7); color: var(--site-ink-logo); }
 /* `_AppBarArt`: the office line art at half opacity, mirrored and multiplied
    with the canvas so it tints with the theme, then a canvas gradient from
    the start edge that leaves only a hint of it at the end edge. */
@@ -754,7 +754,7 @@
    diamond's width, runs from one side to the other across one 2.4s beat
    (`Alignment(-2 + 4t)` in the widget), and is invisible at both ends, so it
    reads as a sheen passing over the button rather than a stripe appearing. */
-.ph-record-fill { position: relative; overflow: hidden; display: grid; place-items: center; width: calc(var(--dp) * 53.74); height: calc(var(--dp) * 53.74); transform: rotate(45deg); border: calc(var(--dp) * 1.5) solid var(--site-danger); border-radius: calc(var(--dp) * 12) !important; background-color: var(--site-danger); background-image: radial-gradient(circle, rgb(255 255 255 / 22%) calc(var(--dp) * .5), transparent calc(var(--dp) * .6)), linear-gradient(to bottom right, #e5484d, var(--site-danger) 55%, #8f0e2e); background-size: calc(var(--dp) * 6) calc(var(--dp) * 6), 100% 100%; box-shadow: 0 calc(var(--dp) * 5) calc(var(--dp) * 14) rgb(190 18 60 / .4) !important; }
+.ph-record-fill { position: relative; overflow: hidden; display: grid; place-items: center; width: calc(var(--dp) * 53.74); height: calc(var(--dp) * 53.74); transform: rotate(45deg); border: calc(var(--dp) * 1.5) solid var(--site-danger); border-radius: calc(var(--dp) * 12) !important; background-color: var(--site-danger); background-image: radial-gradient(circle, rgb(255 255 255 / calc(22% * var(--pattern-opacity))) calc(var(--dp) * .5), transparent calc(var(--dp) * .6)), linear-gradient(to bottom right, #e5484d, var(--site-danger) 55%, #8f0e2e); background-size: calc(var(--dp) * 6) calc(var(--dp) * 6), 100% 100%; box-shadow: 0 calc(var(--dp) * 5) calc(var(--dp) * 14) rgb(190 18 60 / .4) !important; }
 .ph-record-fill::before { content: ""; position: absolute; inset-block: 0; left: 0; width: 35%; background: linear-gradient(90deg, rgb(255 255 255 / 0), rgb(255 255 255 / .35), rgb(255 255 255 / 0)); animation: ph-record-gloss 2.4s linear infinite; }
 .ph-record-mic { width: calc(var(--dp) * 30); height: calc(var(--dp) * 30); transform: rotate(-45deg); color: #fff; }
 @keyframes ph-record-ring { from { opacity: .9; transform: rotate(45deg) scale(.94); } to { opacity: 0; transform: rotate(45deg) scale(1.22); } }
@@ -906,7 +906,7 @@
 .ph-menu svg { width: calc(var(--dp) * 20); height: calc(var(--dp) * 20); }
 
 /* ── The other shell tabs ────────────────────────────────────────────────
-   «افراد و صدا», «تنظیمات» and «حساب من» follow the app's own list rhythm:
+   People and Voice, Settings, and My Account follow the app's own list rhythm:
    one scroll column of 10dp-spaced cards under the shell app bar. The app bar
    title takes the free space so the wordmark's slot and the actions stay put
    whichever tab is showing. */
@@ -945,7 +945,7 @@
 .ph-switch.is-on i { margin-inline-start: auto; background: var(--site-canvas); }
 .ph-switch-card p { margin: 0; padding: calc(var(--dp) * 12) calc(var(--dp) * 16); font-size: calc(var(--dp) * 12); line-height: 1.7; color: var(--site-text); }
 
-/* «حساب من»: the identity card, the plan balance, then the link rows. */
+/* My Account: the identity card, the plan balance, then the link rows. */
 .ph-identity { flex: none; display: flex; align-items: center; gap: calc(var(--dp) * 12); padding: calc(var(--dp) * 14); border: 1px solid var(--site-border); background: var(--site-canvas); box-shadow: 0 calc(var(--dp) * 4) calc(var(--dp) * 14) rgb(var(--color-ink-rgb) / .06) !important; }
 .ph-avatar { display: grid; place-items: center; flex: none; width: calc(var(--dp) * 48); height: calc(var(--dp) * 48); border-radius: 50% !important; background: var(--site-primary); color: var(--site-canvas); font-size: calc(var(--dp) * 20); font-weight: 700; line-height: 1; }
 .ph-identity-name { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: calc(var(--dp) * 2); }
@@ -1044,7 +1044,7 @@
   position: absolute; inset-inline: 8%; inset-block-start: 50%; translate: 0 -50%;
   display: flex; align-items: center; justify-content: center; gap: 10px; min-height: max(56px, calc(44px / var(--ph-scale, 1)));
   padding: 9px 12px; border: 1px solid #785b80; background-color: #523954;
-  background-image: radial-gradient(circle, rgb(255 255 255 / .065) .7px, transparent .9px);
+  background-image: radial-gradient(circle, rgb(255 255 255 / calc(.065 * var(--pattern-opacity))) .7px, transparent .9px);
   background-size: 8px 8px;
   box-shadow: 0 6px 18px rgb(29 17 34 / .28);
   font-size: calc(15px / var(--ph-scale, 1)); font-weight: 600; line-height: 1.5;

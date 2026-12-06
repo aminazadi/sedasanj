@@ -83,10 +83,8 @@
   --color-chart-grid: #dfd3df;
   --line: rgb(var(--color-accent-rgb) / 0.25);
   --line-strong: rgb(var(--color-neutral-rgb) / 0.32);
-  /* Multiplier for the dotted-texture backgrounds. Light mode keeps the
-     designed alphas; dark mode scales them down so the dots stay a quiet
-     texture instead of glowing on the near-black canvas. */
-  --pattern-opacity: 1;
+  /* Keep decorative dots faint across the public site and both panels. */
+  --pattern-opacity: 0.15;
   --theme-image-filter: grayscale(1);
   color-scheme: light;
 }
@@ -153,7 +151,7 @@
     --color-chart-grid: #493b4e;
     --ink-soft: #ccbfcd;
     --ink-soft-rgb: 204 191 205;
-    --pattern-opacity: 0.45;
+    --pattern-opacity: 0.10;
     --theme-image-filter: grayscale(1) brightness(0.82) contrast(1.12);
     color-scheme: dark;
   }
@@ -245,7 +243,7 @@
   --color-chart-grid: #493b4e;
   --ink-soft: #ccbfcd;
   --ink-soft-rgb: 204 191 205;
-  --pattern-opacity: 0.45;
+  --pattern-opacity: 0.10;
   --theme-image-filter: grayscale(1) brightness(0.82) contrast(1.12);
   color-scheme: dark;
 }

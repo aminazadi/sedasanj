@@ -28,6 +28,12 @@ function luminance(value) {
 }
 
 for (const [mode, overrides] of [["light", []], ["explicit dark", explicitDark], ["system dark", systemDark]]) {
+  test(`dotted backgrounds stay faint in ${mode}`, () => {
+    const palette = new Map([...light, ...overrides]);
+    const opacity = Number(palette.get("--pattern-opacity"));
+    assert.ok(opacity > 0 && opacity <= 0.15);
+  });
+
   test(`brand colors maintain text contrast in ${mode}`, () => {
     const palette = new Map([...light, ...overrides]);
     const resolve = (value) => value.replace(/var\((--[\w-]+)\)/g, (_, token) => resolve(palette.get(token)));
