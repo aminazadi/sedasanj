@@ -1035,7 +1035,10 @@
 .marketing-site .site-demo-preview:is(:hover, :focus-within) { outline: 2px solid var(--site-primary); outline-offset: 3px; }
 .site-demo-launch {
   position: absolute; inset: 6px; z-index: 5; padding: 0;
-  border: 0; background: rgb(var(--color-neutral-rgb) / .15); color: #fff; cursor: pointer;
+  border: 0; color: #fff; cursor: pointer;
+  background:
+    radial-gradient(ellipse 52% 24% at 50% 46%, rgb(var(--color-canvas-rgb) / .72) 25%, transparent 100%),
+    rgb(var(--color-neutral-rgb) / .15);
 }
 .site-demo-launch-label {
   position: absolute; inset-inline: 8%; inset-block-start: 50%; translate: 0 -50%;
@@ -1046,6 +1049,12 @@
   box-shadow: 0 6px 18px rgb(29 17 34 / .28);
   font-size: calc(15px / var(--ph-scale, 1)); font-weight: 600; line-height: 1.5;
 }
+.site-demo-launch-label::after {
+  content: ""; position: absolute; inset: -1px; pointer-events: none;
+  border: 2px solid var(--site-primary);
+  box-shadow: 0 0 9px rgb(var(--color-primary-rgb) / .35);
+  opacity: 0;
+}
 .site-demo-launch-label svg { flex: none; }
 .site-demo-launch:is(:hover, :focus-visible) .site-demo-launch-label { background-color: #67466b; }
 .site-demo-launch:focus-visible .site-demo-launch-label { outline: 2px solid var(--site-canvas); outline-offset: -5px; }
@@ -1055,12 +1064,19 @@
   color: var(--site-primary); filter: drop-shadow(0 1px 2px var(--site-canvas));
 }
 @media (prefers-reduced-motion: no-preference) {
-  .site-demo-launch[data-pointer-motion="true"] .site-demo-pointer { animation: site-demo-point 1.55s ease-in-out 3; }
+  .site-demo-launch[data-pointer-motion="true"] { --site-demo-cue: 1.55s ease-in-out 3; }
+  .site-demo-launch[data-pointer-motion="true"] .site-demo-pointer { animation: site-demo-point var(--site-demo-cue); }
+  .site-demo-launch[data-pointer-motion="true"] .site-demo-launch-label::after { animation: site-demo-pulse var(--site-demo-cue); }
 }
 @keyframes site-demo-point {
   0%, 100% { transform: translate(0, 0); }
   22% { transform: translate(9px, -8px) rotate(7deg); }
   58%, 68% { transform: translate(0, 7px); }
+}
+@keyframes site-demo-pulse {
+  0%, 51% { transform: scale(1); opacity: 0; }
+  59% { transform: scale(1.015, 1.08); opacity: .7; }
+  91%, 100% { transform: scale(1.09, 1.4); opacity: 0; }
 }
 .site-demo-active .ph-step {
   background: rgb(var(--color-primary-rgb) / .07); cursor: pointer;

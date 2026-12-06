@@ -1,5 +1,7 @@
 ## 2026-12-06 — AMINAZADI
 
+- Added a launcher pulse timed to the demo arrow and softened the preview content behind the button.
+
 - Centered the Jalase Negar demo launcher and animated a looping arrow toward its center.
 
 - Moved Extensions to Account and Settings in the customer sidebar and updated the guided tour.
