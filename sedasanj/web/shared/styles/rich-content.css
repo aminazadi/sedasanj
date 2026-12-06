@@ -19,24 +19,24 @@
 :is(.prose-help, .public-site .prose-help) th, :is(.prose-help, .public-site .prose-help) td { border: 1px solid var(--line); padding: .35rem .6rem; }
 :is(.prose-help, .public-site .prose-help) figure { margin: 1rem 0; }
 :is(.prose-help, .public-site .prose-help) figcaption { font-size: .85rem; color: var(--color-neutral); text-align: center; }
-.release-notes { font-size: 14px; line-height: 28px; color: #4b6e48; }
-.release-notes a { color: #4b6e48; text-decoration: underline; }
-.release-notes blockquote { border: 0; border-inline-start: 4px solid #b2ac88; margin: 0; padding-inline-start: 12px; color: #898989; }
-.release-notes code { background: #f2f0ef; padding-inline: 4px; font: .85em ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+.release-notes { font-size: 14px; line-height: 28px; color: var(--color-primary); }
+.release-notes a { color: var(--color-primary); text-decoration: underline; }
+.release-notes blockquote { border: 0; border-inline-start: 4px solid var(--line); margin: 0; padding-inline-start: 12px; color: var(--color-neutral); }
+.release-notes code { background: var(--color-canvas); padding-inline: 4px; font: .85em ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
 .release-notes h2 { margin: 16px 0 4px; font-size: 16px; font-weight: 700; }
 .release-notes h3 { margin: 12px 0 4px; font-size: inherit; font-weight: 700; }
 .release-notes h4 { margin: 0; font-size: inherit; font-weight: 600; }
-.release-notes hr { margin: 12px 0; border: 0; border-top: 1px solid #b2ac88; }
+.release-notes hr { margin: 12px 0; border: 0; border-top: 1px solid var(--line); }
 .release-notes li { margin-block: 2px; }
 .release-notes ul, .release-notes ol { margin: 0; padding: 0; padding-inline-start: 24px; }
 .release-notes ul { list-style: disc; }
 .release-notes ol { list-style: decimal; }
 .release-notes p { margin-block: 6px; }
-.release-notes pre { margin-block: 8px; overflow-x: auto; background: #4b6e48; padding: 12px; text-align: left; direction: ltr; color: #f2f0ef; }
+.release-notes pre { margin-block: 8px; overflow-x: auto; background: var(--color-primary-solid); padding: 12px; text-align: left; direction: ltr; color: var(--brand-on-dark); }
 .release-notes pre code { background: transparent; padding: 0; color: inherit; }
 .release-notes table { margin-block: 8px; width: 100%; border-collapse: collapse; }
-.release-notes td, .release-notes th { border: 1px solid #b2ac88; padding: 4px 8px; text-align: start; }
-.release-notes th { background: #f2f0ef; font-weight: 700; }
+.release-notes td, .release-notes th { border: 1px solid var(--line); padding: 4px 8px; text-align: start; }
+.release-notes th { background: var(--color-canvas); font-weight: 700; }
 :is(.prose-help, .public-site .prose-help) strong, .release-notes strong { font-weight: 700; }
 :is(.prose-help, .public-site .prose-help) em, .release-notes em { font-style: italic; }
 /* Code samples are highlighted internally by TinyMCE; match the published plain code. */

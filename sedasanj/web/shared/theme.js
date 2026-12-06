@@ -69,31 +69,31 @@ export const accent = {
  * values, so `useChartColors()` below picks one of these two sets by hand
  * instead of relying on CSS variables. */
 export const chartLight = {
-  primary: "#4b6e48",
-  secondary: "#b2ac88",
+  primary: "#563d5c",
+  secondary: "#a16b78",
   success: "#5f805b",
   danger: "#7a625c",
   warning: "#9c9678",
-  violet: "#6c8068",
-  cyan: "#789074",
-  neutral: "#898989",
-  light: "#d8d4c2",
-  dark: "#4b6e48",
-  categorical: ["#4B6E48", "#B2AC88", "#898989", "#657B61", "#C7C1A5", "#73816F", "#9C9678"],
+  violet: "#74598d",
+  cyan: "#496f82",
+  neutral: "#716671",
+  light: "#dfd3df",
+  dark: "#563d5c",
+  categorical: ["#563d5c", "#a16b78", "#716671", "#766284", "#ad7195", "#845e74", "#9C9678"],
 };
 
 export const chartDark = {
-  primary: "#5fa05a",
-  secondary: "#c9c29a",
+  primary: "#caa8d0",
+  secondary: "#d6a2af",
   success: "#7fbf78",
   danger: "#c98f8a",
   warning: "#d8c98b",
-  violet: "#93a98f",
-  cyan: "#9ab296",
-  neutral: "#a6a6a6",
-  light: "#3c3a34",
-  dark: "#5fa05a",
-  categorical: ["#5FA05A", "#C9C29A", "#A6A6A6", "#7FA37A", "#D8D4C2", "#8CA088", "#D8C98B"],
+  violet: "#c8a8e1",
+  cyan: "#8bbbd1",
+  neutral: "#bfb0c0",
+  light: "#493b4e",
+  dark: "#caa8d0",
+  categorical: ["#caa8d0", "#d6a2af", "#bfb0c0", "#ae93cb", "#dfd3df", "#d18cba", "#D8C98B"],
 };
 
 /** @deprecated use `chartLight`/`chartDark` (or `useChartColors()` in a
@@ -130,4 +130,7 @@ export const tailwindColors = {
   "primary-dark": palette.primaryDark,
   "primary-light": palette.primaryLight,
   selected: palette.selected,
+  "brand-on-dark": "rgb(var(--brand-cream-rgb) / <alpha-value>)",
+  "brand-highlight": "rgb(var(--brand-highlight-rgb) / <alpha-value>)",
+  "primary-solid": "rgb(var(--color-primary-solid-rgb) / <alpha-value>)",
 };

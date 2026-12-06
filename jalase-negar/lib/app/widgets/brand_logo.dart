@@ -4,6 +4,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
+import '../theme.dart';
+
 // Port of the panel's `BrandLogo` / `logo-motion.ts`: the SedaSanj wordmark is
 // "written" by nine pen strokes that reveal the artwork through a mask, with
 // gold and green sparks flying off the pen. Geometry and timings are the same.
@@ -305,9 +307,7 @@ class _LogoMotion extends ChangeNotifier {
         ny * (18 + _rng.nextDouble() * 30),
         1 + _rng.nextDouble() * 2.3,
         0.48 + _rng.nextDouble() * 0.5,
-        _rng.nextDouble() > 0.25
-            ? const Color(0xFFA98540)
-            : const Color(0xFF4B6E48),
+        _rng.nextDouble() > 0.25 ? const Color(0xFFA98540) : SsBrand.plum,
       ),
     );
   }

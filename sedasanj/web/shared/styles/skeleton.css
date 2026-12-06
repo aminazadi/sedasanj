@@ -3,14 +3,14 @@
   position: relative;
   display: block;
   overflow: hidden;
-  background: rgb(178 172 136 / 0.25);
+  background: rgb(var(--color-accent-rgb) / 0.25);
 }
 
 .skeleton::after {
   position: absolute;
   inset: 0;
   content: "";
-  background: linear-gradient(100deg, transparent 20%, rgb(242 240 239 / 0.75) 50%, transparent 80%);
+  background: linear-gradient(100deg, transparent 20%, rgb(247 244 241 / 0.75) 50%, transparent 80%);
   transform: translateX(-100%);
   animation: skeleton-sweep 1.6s ease-in-out infinite;
 }

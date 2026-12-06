@@ -3,8 +3,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 
+import '../../../app/widgets/brand_illustration.dart';
 import '../../../app/theme.dart';
 import '../application/live_transcript_session.dart';
 
@@ -617,7 +617,7 @@ class _AudioOnlyArt extends StatelessWidget {
       width: 148,
       child: AspectRatio(
         aspectRatio: 300 / 330,
-        child: SvgPicture.asset(
+        child: BrandIllustration(
           'assets/images/brand/audio-only-recording.svg',
           fit: BoxFit.contain,
         ),

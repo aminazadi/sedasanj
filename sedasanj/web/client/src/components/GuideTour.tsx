@@ -7,7 +7,7 @@ const CARD_MARGIN = 12;
 const DIM_COLOR = "rgba(15,23,42,0.68)";
 // A fixed, always-bright color (not a theme variable): the thing it has to contrast against is the
 // sidebar's own permanently dark-green chrome, in both light and dark page themes alike.
-const RING_COLOR = "#F2F0EF";
+const RING_COLOR = "#f7f4f1";
 
 // The app resets `box-shadow` to `none !important` globally (its own flat, shadow-free design system),
 // so the usual "9999px spread" spotlight trick silently does nothing. Four plain dimming bands around

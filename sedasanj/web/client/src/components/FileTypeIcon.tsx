@@ -8,7 +8,7 @@ const grid = <path d="M7 11h10M7 14h10M7 17h10M11 9v10" />;
 
 const kinds: Record<FileKind, KindStyle> = {
   sheet: { color: "#1D6F42", label: "XLSX", glyph: grid },
-  csv: { color: "#4B6E48", label: "CSV", glyph: grid },
+  csv: { color: "#563d5c", label: "CSV", glyph: grid },
   pdf: { color: "#C0392B", label: "PDF", glyph: <path d="M7 17c3-1 4-5 3-8-.5 3 2 6 6 7-3-.5-6 .5-9 1Z" /> },
   json: { color: "#B7791F", label: "JSON", glyph: <path d="M10 9c-1.5 0-2 .8-2 2v1c0 .8-.5 1-1 1 .5 0 1 .2 1 1v1c0 1.2.5 2 2 2M14 9c1.5 0 2 .8 2 2v1c0 .8.5 1 1 1-.5 0-1 .2-1 1v1c0 1.2-.5 2-2 2" /> },
   markdown: { color: "#365033", label: "MD", glyph: <path d="M7 17v-7l2.5 3L12 10v7M15 10v6m-2-2 2 2 2-2" /> },

@@ -3,7 +3,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter_svg/flutter_svg.dart';
+
+import '../../../app/widgets/brand_illustration.dart';
 
 class MeetingIllustration extends StatefulWidget {
   const MeetingIllustration({
@@ -103,7 +104,7 @@ class _MeetingIllustrationState extends State<MeetingIllustration>
                 ? (particles == null ? null : CustomPaint(painter: particles))
                 : RepaintBoundary(
                     key: _artKey,
-                    child: SvgPicture.asset(
+                    child: BrandIllustration(
                       'assets/images/brand/meeting-recording.svg',
                       fit: BoxFit.contain,
                     ),

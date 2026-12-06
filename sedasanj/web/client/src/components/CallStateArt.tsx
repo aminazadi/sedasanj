@@ -13,9 +13,9 @@ export type CallStateSection =
   | "temporary";
 export type CallStateKind = "empty" | "processing" | "failed";
 
-const G = "#4b6e48";
-const T = "#b2ac88";
-const C = "#f2f0ef";
+const G = "var(--color-primary)";
+const T = "var(--color-accent)";
+const C = "var(--color-canvas)";
 const ROSE = "#b5543f";
 const SOFT = "#e2eadd";
 const BAR = "#d3dccd";

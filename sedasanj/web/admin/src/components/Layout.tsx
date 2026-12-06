@@ -120,10 +120,10 @@ function Sidebar({ closeMenu }: { closeMenu?: () => void }) {
 
   return (
     <div className="panel-sidebar flex h-full flex-col overflow-hidden text-white">
-      <div className="relative flex h-[96px] shrink-0 items-center justify-center border-b border-[#B2AC88] px-5">
+      <div className="relative flex h-[96px] shrink-0 items-center justify-center border-b border-[var(--brand-rose-pale)] px-5">
         <img className="w-36 invert mix-blend-screen" src={logo} alt="صدا سنج" />
         {closeMenu && (
-          <button type="button" className="absolute left-4 p-2 text-[#F2F0EF] transition hover:bg-[#B2AC88] hover:text-[#4B6E48]" onClick={closeMenu} aria-label="بستن منو">
+          <button type="button" className="absolute left-4 p-2 text-brand-on-dark transition hover:bg-[var(--brand-rose-pale)] hover:text-[var(--brand-plum)]" onClick={closeMenu} aria-label="بستن منو">
             <MenuIcon close />
           </button>
         )}
@@ -152,13 +152,13 @@ function Sidebar({ closeMenu }: { closeMenu?: () => void }) {
                   key={item.to}
                   to={item.to}
                   end={item.to === "/"}
-                  className={({ isActive }) => `sidebar-nav-item group flex items-center gap-3 px-3 py-2.5 text-sm transition-colors duration-200 ${isActive ? "bg-[#F2F0EF] font-bold text-[#4B6E48]" : "text-[#F2F0EF]"}`}
+                  className={({ isActive }) => `sidebar-nav-item group flex items-center gap-3 px-3 py-2.5 text-sm transition-colors duration-200 ${isActive ? "bg-[var(--brand-on-dark)] font-bold text-[var(--brand-plum)]" : "text-brand-on-dark"}`}
                 >
                   {({ isActive }) => (
                     <>
-                      <svg className={`h-5 w-5 shrink-0 ${isActive ? "text-[#4B6E48]" : "text-[#B2AC88] transition group-hover:text-[#F2F0EF]"}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{item.icon}</svg>
+                      <svg className={`h-5 w-5 shrink-0 ${isActive ? "text-[var(--brand-plum)]" : "text-[var(--brand-rose-pale)] transition group-hover:text-brand-on-dark"}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{item.icon}</svg>
                       <span className="truncate">{item.label}</span>
-                      {isActive && <span className="mr-auto h-1.5 w-1.5 shrink-0 bg-[#4B6E48]" />}
+                      {isActive && <span className="mr-auto h-1.5 w-1.5 shrink-0 bg-[var(--brand-plum)]" />}
                     </>
                   )}
                 </NavLink>
@@ -169,16 +169,16 @@ function Sidebar({ closeMenu }: { closeMenu?: () => void }) {
         })}
       </nav>
 
-      <div className="shrink-0 border-t border-[#B2AC88] p-3">
-        <div className="flex items-center gap-3 p-3 text-[#F2F0EF]">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center bg-[#F2F0EF] text-sm font-bold text-[#4B6E48]">{session?.role?.slice(0, 2).toUpperCase() || "AD"}</div>
+      <div className="shrink-0 border-t border-[var(--brand-rose-pale)] p-3">
+        <div className="flex items-center gap-3 p-3 text-brand-on-dark">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center bg-[var(--brand-on-dark)] text-sm font-bold text-[var(--brand-plum)]">{session?.role?.slice(0, 2).toUpperCase() || "AD"}</div>
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-medium">مدیر سامانه</p>
-            <p className="truncate text-xs text-[#F2F0EF]">{session?.role}</p>
+            <p className="truncate text-xs text-brand-on-dark">{session?.role}</p>
           </div>
           <button
             type="button"
-            className="p-2 text-[#F2F0EF] transition hover:bg-[#F2F0EF] hover:text-[#4B6E48]"
+            className="p-2 text-brand-on-dark transition hover:bg-[var(--brand-on-dark)] hover:text-[var(--brand-plum)]"
             aria-label="خروج از حساب کاربری"
             title="خروج"
             onClick={async () => {

@@ -127,10 +127,10 @@ export default function AssistantMark({ className = "h-11 w-11", animated = true
       <path d="M39 72v5m18-5v5" stroke="var(--mark-leg-detail-1, #D8E0BB)" strokeLinecap="round" strokeWidth="3" />
       <path d="M34 79c3-2 8-3 14-3s11 1 14 3" stroke="var(--mark-leg-detail-2, #D7E0B8)" strokeLinecap="round" strokeWidth="2" />
       <g className="assistant-mark-sparkle assistant-mark-sparkle-1" transform="translate(18 26)"><path d="M0-4.2 1.1-1.1 4.2 0 1.1 1.1 0 4.2-1.1 1.1-4.2 0-1.1-1.1Z" fill="#F6D38B" /></g>
-      <g className="assistant-mark-sparkle assistant-mark-sparkle-2" transform="translate(78 24) scale(.8)"><path d="M0-4.2 1.1-1.1 4.2 0 1.1 1.1 0 4.2-1.1 1.1-4.2 0-1.1-1.1Z" fill="#B8F1C4" /></g>
+      <g className="assistant-mark-sparkle assistant-mark-sparkle-2" transform="translate(78 24) scale(.8)"><path d="M0-4.2 1.1-1.1 4.2 0 1.1 1.1 0 4.2-1.1 1.1-4.2 0-1.1-1.1Z" fill="var(--brand-highlight)" /></g>
       <g className="assistant-mark-sparkle assistant-mark-sparkle-3" transform="translate(12 58) scale(.7)"><path d="M0-4.2 1.1-1.1 4.2 0 1.1 1.1 0 4.2-1.1 1.1-4.2 0-1.1-1.1Z" fill="var(--mark-shell-0, #FFF9DD)" /></g>
       <g className="assistant-mark-sparkle assistant-mark-sparkle-4" transform="translate(84 58) scale(.9)"><path d="M0-4.2 1.1-1.1 4.2 0 1.1 1.1 0 4.2-1.1 1.1-4.2 0-1.1-1.1Z" fill="#F6D38B" /></g>
-      <g className="assistant-mark-sparkle assistant-mark-sparkle-5" transform="translate(48 90) scale(.75)"><path d="M0-4.2 1.1-1.1 4.2 0 1.1 1.1 0 4.2-1.1 1.1-4.2 0-1.1-1.1Z" fill="#B8F1C4" /></g>
+      <g className="assistant-mark-sparkle assistant-mark-sparkle-5" transform="translate(48 90) scale(.75)"><path d="M0-4.2 1.1-1.1 4.2 0 1.1 1.1 0 4.2-1.1 1.1-4.2 0-1.1-1.1Z" fill="var(--brand-highlight)" /></g>
       </g>
     </svg>
   );

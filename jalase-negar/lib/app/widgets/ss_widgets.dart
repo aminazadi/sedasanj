@@ -8,14 +8,14 @@ import '../theme.dart';
 class SsDots extends StatelessWidget {
   const SsDots({
     super.key,
-    this.color = const Color(0x1F898989),
+    this.color = const Color(0x1F716671),
     this.fadeToEnd = false,
     this.child,
   });
 
   /// Light dots for use on the green brand surface.
   const SsDots.onPrimary({super.key, this.fadeToEnd = false, this.child})
-    : color = const Color(0x1AF2F0EF);
+    : color = const Color(0x1AF7F4F1);
 
   final Color color;
 
@@ -561,10 +561,10 @@ class _ProcessingMarkPainter extends CustomPainter {
 
   // Square colours and animation delays (seconds), as in index.css.
   static const _colors = [
-    Color(0xFFB2AC88),
-    Color(0xFF7A8B73),
-    Color(0xFFD8D3B9),
-    Color(0xFF4B6E48),
+    SsBrand.rose,
+    SsBrand.raisedPlum,
+    SsBrand.paleRose,
+    SsBrand.plum,
   ];
   static const _delays = [0.0, -0.82, -0.55, -0.27];
   static const _ease = Cubic(0.4, 0, 0.2, 1);

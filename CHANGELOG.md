@@ -6,6 +6,8 @@
 
 ## 2026-12-06 — AMINAZADI
 
+- Changed SedaSanj and Jalase-Negar to a shared plum brand direction across the web panels, public pages, app, and PBX administration, with separate light and dark palettes and theme-aware illustrations.
+
 - Added `docs/pbx-wiki/SEDASANJ-INDEX.md`: an AI-optimized lookup index of the most relevant PBX documentation for SedaSanj (recording, AMI/ARI, PJSIP, CDR/CEL, queues, AGI, FreePBX module dev, Issabel) with exact file paths to minimize token usage; added an "initial check" rule to `AGENTS.md` requiring agents to consult it before working on PBX topics.
 - Fixed FreePBX recording direction by passing the full CDR context to the hook and retaining legacy filename support. Documented and tested the WAV duration fallback. ⚠ lab-required: generated dialplan, trunk, internal and queue recordings.
 - Fixed voicemail sweeps to stop with SS-SVC-1006 when the cutoff cannot be persisted, skip malformed sidecars during initialization, and avoid persisting cutoff or message status in report mode. ⚠ lab-required: read-only state directory, full disk and restart.

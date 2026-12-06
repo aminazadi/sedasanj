@@ -263,7 +263,7 @@ class _TourHeading extends StatelessWidget {
     return ColoredBox(
       color: SsColors.of(context).selected,
       child: SsDots(
-        color: const Color(0x334B6E48),
+        color: const Color(0x33563D5C),
         fadeToEnd: true,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),

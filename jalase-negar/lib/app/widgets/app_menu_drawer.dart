@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+
+import '../theme.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:share_plus/share_plus.dart';
@@ -12,22 +14,22 @@ import 'theme_reveal.dart';
 
 /// Colours and metrics copied from the web panel's sidebar so the app drawer
 /// and the admin navigation read as the same product.
-const _cream = Color(0xFFF2F0EF);
-const _groupTan = Color(0xFFD5D0AE);
-const _activeBar = Color(0xFFE3E8B9);
+const _cream = SsBrand.cream;
+const _groupTan = SsBrand.paleRose;
+const _activeBar = SsBrand.highlight;
 const _hairline = Color(0x1AFFFFFF);
 
 const _panelLight = LinearGradient(
   begin: Alignment.topCenter,
   end: Alignment.bottomCenter,
-  colors: [Color(0xFF4F7A4C), Color(0xFF4B6E48), Color(0xFF3E5C3B)],
+  colors: [SsBrand.raisedPlum, SsBrand.plum, SsBrand.deepPlum],
   stops: [0, 0.55, 1],
 );
 
 const _panelDark = LinearGradient(
   begin: Alignment.topCenter,
   end: Alignment.bottomCenter,
-  colors: [Color(0xFF1E2E1D), Color(0xFF1C2A1B), Color(0xFF172316)],
+  colors: [Color(0xFF302337), Color(0xFF2A1F30), Color(0xFF221A28)],
   stops: [0, 0.55, 1],
 );
 

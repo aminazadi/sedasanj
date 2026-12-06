@@ -69,8 +69,8 @@
 .markdown-message code {
   direction: ltr;
   display: inline-block;
-  border: 1px solid rgb(178 172 136 / 0.75);
-  background: rgb(242 240 239 / 0.75);
+  border: 1px solid rgb(161 107 120 / 0.75);
+  background: rgb(247 244 241 / 0.75);
   padding: 0 0.3rem;
   color: #334155;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
@@ -80,10 +80,10 @@
 .markdown-message pre {
   direction: ltr;
   overflow-x: auto;
-  border: 1px solid #B2AC88;
+  border: 1px solid var(--line);
   background: #1e293b;
   padding: 0.75rem;
-  color: #F2F0EF;
+  color: var(--brand-on-dark);
   text-align: left;
 }
 
@@ -103,12 +103,12 @@
 
 .markdown-message th,
 .markdown-message td {
-  border: 1px solid #B2AC88;
+  border: 1px solid var(--line);
   padding: 0.35rem 0.55rem;
   text-align: start;
 }
 
 .markdown-message th {
-  background: rgb(178 172 136 / 0.28);
+  background: rgb(161 107 120 / 0.28);
   font-weight: 700;
 }

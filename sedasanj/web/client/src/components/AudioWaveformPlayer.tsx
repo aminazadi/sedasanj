@@ -186,7 +186,7 @@ export default function AudioWaveformPlayer({ audioRef, downloadName, src, onErr
           />
         ))}
         <span
-          className="pointer-events-none absolute inset-y-1 w-0.5 bg-[var(--color-primary)] shadow-[0_0_0_3px_rgba(75,110,72,0.12)]"
+          className="pointer-events-none absolute inset-y-1 w-0.5 bg-[var(--color-primary)] shadow-[0_0_0_3px_rgba(86, 61, 92,0.12)]"
           style={{ left: `calc(${progress * 100}% - 1px)` }}
           aria-hidden="true"
         />

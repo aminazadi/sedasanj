@@ -4,14 +4,14 @@
 .document-print-content { padding: 8px 0; }
 .document-print-footer, .document-print-spacer { display: none; }
 .document-body .statistics-chart { break-inside: avoid; }
-.document-save-bar { position: fixed; z-index: 45; bottom: 24px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 20px; max-width: calc(100vw - 32px); padding: 12px 20px; border: 1px solid #b2ac88; background: #f2f0ef; box-shadow: 0 8px 32px #26322626; }
+.document-save-bar { position: fixed; z-index: 45; bottom: 24px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 20px; max-width: calc(100vw - 32px); padding: 12px 20px; border: 1px solid #a16b78; background: #f7f4f1; box-shadow: 0 8px 32px #26322626; }
 @media print {
   @page { size: A4; margin: 12mm; }
   body.document-print-active > :not(.document-export-host) { display: none !important; }
   body.document-print-active { min-width: 0 !important; min-height: 0 !important; overflow: visible !important; background: #fff !important; }
   .document-export-host { position: static; }
   .document-print-footer { position: fixed; right: 0; bottom: 0; left: 0; display: flex; align-items: center; justify-content: center; gap: 6px; direction: ltr; color: #5b655a; font: 400 11px/1 Helvetica, Arial, sans-serif; }
-  .document-print-footer .brand-logo { display: inline-flex; color: #4b6e48 !important; }
+  .document-print-footer .brand-logo { display: inline-flex; color: var(--brand-plum) !important; }
   .document-print .document-print-footer .brand-logo > svg { display: block; width: auto; height: 18px; }
   .document-print { display: table; }
   .document-print-spacer { display: table-footer-group; height: 11mm; }
@@ -24,7 +24,7 @@
   .document-print .overflow-x-auto { overflow: visible; }
   .document-print .recharts-tooltip-wrapper { display: none; }
 }
-.document-print .document-header { margin-bottom: 16px; border: 1px solid #b2ac88; background: #f2f0ef; box-shadow: none; }
+.document-print .document-header { margin-bottom: 16px; border: 1px solid var(--brand-rose); background: var(--brand-cream); box-shadow: none; }
 .document-print .document-header h1 { font-weight: 500; color: #111; }
 
 .document-print, .document-print * { border-radius: 0 !important; }

@@ -210,7 +210,7 @@ export function ProcessingCard({
               <span
                 className={`relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 font-bold transition-colors sm:mx-auto sm:mb-3 ${done ? "text-xl leading-none" : "text-xs"} ${
                   done
-                    ? "border-emerald-500 bg-emerald-500 text-white"
+                    ? "border-emerald-500 bg-primary-solid text-white"
                     : active
                       ? failed
                         ? "border-rose-500 bg-rose-50 text-rose-600"

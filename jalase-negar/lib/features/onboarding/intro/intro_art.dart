@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../../app/theme.dart';
+
 // Live illustrations for the first-run intro slides. They follow the panel's
 // call-state art (CallStateArt.tsx): layered cards with a little thickness, a
 // pedestal with a soft green glow, circuit lines with ring nodes and waveform
@@ -16,9 +18,9 @@ const Duration kIntroArtLoop = Duration(seconds: 6);
 /// Frame shown when animations are off.
 const double kIntroArtStill = 0.85;
 
-const _green = Color(0xFF4B6E48);
-const _tan = Color(0xFFB2AC88);
-const _cream = Color(0xFFF2F0EF);
+const _green = SsBrand.plum;
+const _tan = SsBrand.rose;
+const _cream = SsBrand.cream;
 const _rose = Color(0xFFB5543F);
 const _soft = Color(0xFFE2EADD);
 const _bar = Color(0xFFD3DCCD);

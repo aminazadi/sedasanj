@@ -15,6 +15,7 @@
     "./lib/otp": "./lib/otp.ts",
     "./lib/resourceState": "./lib/resourceState.ts",
     "./lib/useResource": "./lib/useResource.ts",
+    "./lib/editorTheme": "./lib/editorTheme.ts",
     "./lib/theme": "./lib/theme.tsx",
     "./styles/skeleton.css": "./styles/skeleton.css",
     "./theme": "./theme.js",

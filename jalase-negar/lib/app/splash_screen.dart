@@ -38,7 +38,9 @@ class _SplashScreenState extends State<SplashScreen> {
                 ],
                 stops: const [0.2, 0.45, 1],
               ).createShader(rect),
-              child: const SsDots(color: Color(0x334B6E48)),
+              child: SsDots(
+                color: SsColors.of(context).primary.withValues(alpha: 0.2),
+              ),
             ),
           ),
           Center(

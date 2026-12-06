@@ -142,7 +142,7 @@ export default function ModuleReleases() {
             {FILTERS.map((item) => (
               <button
                 key={item.value}
-                className={`rounded-lg px-3 py-1.5 text-sm ${filter === item.value ? "bg-brand-500 text-white" : "text-slate-600 hover:bg-slate-100"}`}
+                className={`rounded-lg px-3 py-1.5 text-sm ${filter === item.value ? "bg-primary-solid text-white" : "text-slate-600 hover:bg-slate-100"}`}
                 onClick={() => {
                   setFilter(item.value);
 

@@ -1,3 +1,5 @@
+import { syncEditorTheme } from "@cbi/web-shared/lib/editorTheme";
+import editorTheme from "@cbi/web-shared/styles/theme-vars.css?raw";
 import editorReset from "@cbi/web-shared/styles/editor-content-reset.css?raw";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useBeforeUnload } from "react-router-dom";
@@ -85,7 +87,7 @@ export default function DocumentEditor({ content, expectedContent, path, onSaved
 
   return <div className="document-editor pb-20">
     <Editor initialValue={initialMount.current} disabled={busy} licenseKey="gpl"
-      onInit={(_, editor) => { editorRef.current = editor; baseline.current = editor.getContent(); setHtml(baseline.current); }}
+      onInit={(_, editor) => { editor.on("remove", syncEditorTheme(editor.getDoc())); editorRef.current = editor; baseline.current = editor.getContent(); setHtml(baseline.current); }}
       onEditorChange={(value) => {
         if (syncing.current) return;
         setHtml(value);
@@ -107,7 +109,7 @@ export default function DocumentEditor({ content, expectedContent, path, onSaved
         valid_elements: "p,br,hr,h1,h2,h3,h4,strong/b,em/i,s,ul,ol[start],li,blockquote,pre,code[class],a[href|title],table,thead,tbody,tr,th,td",
         paste_data_images: false,
         content_style: `@font-face{font-family:YekanBakh;src:url('${fontRegularUrl}') format('woff2');font-weight:400;font-display:swap}@font-face{font-family:YekanBakh;src:url('${fontBoldUrl}') format('woff2');font-weight:700;font-display:swap}
-          ${editorReset}body{margin:24px;background:#f2f0ef}
+          ${editorTheme}${editorReset}body{margin:24px;background:var(--color-canvas);color:var(--ink)}
           ${markdownStyles}
           ${documentStyles}`,
       }} />

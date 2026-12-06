@@ -469,7 +469,7 @@ export default function Logs() {
               key={level}
               type="button"
               onClick={() => toggleLevel(level)}
-              className={`rounded-full border px-3 py-1 text-xs font-bold ${levels.has(level) ? "border-[#4B6E48] bg-[#4B6E48] text-white" : "border-slate-200 bg-white text-slate-500"}`}
+              className={`rounded-full border px-3 py-1 text-xs font-bold ${levels.has(level) ? "border-brand-500 bg-primary-solid text-white" : "border-slate-200 bg-white text-slate-500"}`}
             >
               {LEVEL_LABELS[level]}
             </button>
@@ -489,7 +489,7 @@ export default function Logs() {
             </>
           ) : null}
           {lastPayload?.query ? <span dir="ltr" className="truncate rounded bg-slate-100 px-2 py-0.5 font-mono">{lastPayload.query}</span> : null}
-          {loading ? <span className="text-[#4B6E48]">در حال دریافت…</span> : null}
+          {loading ? <span className="text-brand-500">در حال دریافت…</span> : null}
         </div>
 
         <div className="flex flex-wrap gap-2">

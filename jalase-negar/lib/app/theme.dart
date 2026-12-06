@@ -1,6 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+abstract final class SsBrand {
+  static const plum = Color(0xFF563D5C);
+  static const raisedPlum = Color(0xFF65466C);
+  static const deepPlum = Color(0xFF47304D);
+  static const rose = Color(0xFFA16B78);
+  static const cream = Color(0xFFF7F4F1);
+  static const paleRose = Color(0xFFE6C0CA);
+  static const highlight = Color(0xFFF3D2DF);
+}
+
 /// Brand/semantic colors, resolved per [Brightness]. Shared tokens with the
 /// SedaSanj web panel (shared/theme.js, index.css) keep their light values;
 /// each also carries a dark-mode counterpart tuned for contrast on a dark
@@ -27,7 +37,7 @@ class SsColors extends ThemeExtension<SsColors> {
   /// tone everywhere, so this is also the card and sheet background.
   final Color canvas;
 
-  /// Secondary brand accent (olive/gold): decorative icons, QR frame, the
+  /// Secondary brand accent (muted rose): decorative icons, QR frame, the
   /// waveform's secondary bars.
   final Color accent;
 
@@ -60,40 +70,40 @@ class SsColors extends ThemeExtension<SsColors> {
   final Color lineStrong;
 
   static const light = SsColors(
-    canvas: Color(0xFFF2F0EF),
-    accent: Color(0xFFB2AC88),
-    neutral: Color(0xFF898989),
-    primary: Color(0xFF4B6E48),
-    primaryDark: Color(0xFF3E5C3B),
-    primaryLight: Color(0xFF4F7A4C),
-    selected: Color(0xFFE7ECDD),
-    ink: Color(0xFF334155),
+    canvas: SsBrand.cream,
+    accent: SsBrand.rose,
+    neutral: Color(0xFF716671),
+    primary: SsBrand.plum,
+    primaryDark: SsBrand.deepPlum,
+    primaryLight: SsBrand.raisedPlum,
+    selected: Color(0xFFEEE3EF),
+    ink: Color(0xFF29242B),
     danger: Color(0xFFBE123C),
     success: Color(0xFF5F805B),
     warning: Color(0xFF9C9678),
-    // rgb(178 172 136 / 0.5)
-    line: Color(0x80B2AC88),
-    // rgb(137 137 137 / 0.5)
-    lineStrong: Color(0x80898989),
+    // rgb(161 107 120 / 0.5)
+    line: Color(0x80A16B78),
+    // rgb(113 102 113 / 0.5)
+    lineStrong: Color(0x80716671),
   );
 
   static const dark = SsColors(
-    canvas: Color(0xFF1A1917),
-    accent: Color(0xFFC9C29A),
-    neutral: Color(0xFFA6A6A6),
-    primary: Color(0xFF5FA05A),
-    // Light mint: text/icons on the dark-tinted [selected] background.
-    primaryDark: Color(0xFFBFE2B9),
-    primaryLight: Color(0xFF7BBF76),
-    selected: Color(0xFF223027),
-    ink: Color(0xFFEDEBE6),
+    canvas: Color(0xFF1D1920),
+    accent: Color(0xFFD6A2AF),
+    neutral: Color(0xFFBFB0C0),
+    primary: Color(0xFFCAA8D0),
+    // Pale plum: text/icons on the dark-tinted [selected] background.
+    primaryDark: Color(0xFFEBD0EF),
+    primaryLight: Color(0xFFD6B4DB),
+    selected: Color(0xFF382B3D),
+    ink: Color(0xFFF3EBF2),
     danger: Color(0xFFFF6B85),
     success: Color(0xFF7FBF78),
     warning: Color(0xFFD8C98B),
-    // rgb(201 194 154 / 0.5)
-    line: Color(0x80C9C29A),
-    // rgb(166 166 166 / 0.5)
-    lineStrong: Color(0x80A6A6A6),
+    // rgb(214 162 175 / 0.5)
+    line: Color(0x80D6A2AF),
+    // rgb(191 176 192 / 0.5)
+    lineStrong: Color(0x80BFB0C0),
   );
 
   static SsColors of(BuildContext context) =>
@@ -151,13 +161,13 @@ class SsColors extends ThemeExtension<SsColors> {
   }
 }
 
-/// Fixed brand gradient for the record diamond's green state: a 3D sheen
+/// Fixed brand gradient for the record diamond's idle state: a 3D sheen
 /// (light top to dark bottom) that stays the same in both themes, like the
 /// button's red "recording" gradient right beside it.
 const kRecordGreenGradient = [
-  Color(0xFF5A8A56),
-  Color(0xFF4B6E48),
-  Color(0xFF34502F),
+  Color(0xFF744F7B),
+  SsBrand.plum,
+  Color(0xFF38243E),
 ];
 
 const _kFont = 'YekanBakh';
@@ -182,7 +192,7 @@ ThemeData buildAppTheme([Brightness brightness = Brightness.light]) {
   final scheme = ColorScheme(
     brightness: brightness,
     primary: c.primary,
-    onPrimary: dark ? const Color(0xFF12210F) : c.canvas,
+    onPrimary: dark ? const Color(0xFF24172A) : c.canvas,
     primaryContainer: c.selected,
     onPrimaryContainer: c.primaryDark,
     secondary: c.accent,

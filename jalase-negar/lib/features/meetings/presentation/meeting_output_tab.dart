@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
+
+import '../../../app/widgets/brand_illustration.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/theme.dart';
@@ -467,7 +468,7 @@ class _OutputPrompt extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          SvgPicture.asset(image, width: 180),
+          BrandIllustration(image, width: 180),
           const SizedBox(height: 16),
           Text(
             pending ?? hint,

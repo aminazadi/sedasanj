@@ -321,16 +321,16 @@ function Sidebar({ closeMenu, collapsed = false, onToggleCollapse, onReplayGuide
         {collapsed ? (
           <div className="relative h-32 w-14 shrink-0">
             <div className="absolute left-1/2 top-1/2 w-32 -translate-x-1/2 -translate-y-1/2 -rotate-90">
-              <BrandLogo animated className="panel-brand-logo block w-full" color="#f2f0ef" title="صدا سنج" />
+              <BrandLogo animated className="panel-brand-logo block w-full" color="var(--brand-on-dark)" title="صدا سنج" />
             </div>
           </div>
         ) : (
-          <BrandLogo animated className="panel-brand-logo w-36" color="#f2f0ef" title="صدا سنج" />
+          <BrandLogo animated className="panel-brand-logo w-36" color="var(--brand-on-dark)" title="صدا سنج" />
         )}
         {onToggleCollapse && (
           <button
             type="button"
-            className={`sb-round p-2 text-[#F2F0EF] transition hover:bg-white/15 ${collapsed ? "order-first" : "absolute left-4"}`}
+            className={`sb-round p-2 text-brand-on-dark transition hover:bg-white/15 ${collapsed ? "order-first" : "absolute left-4"}`}
             onClick={() => { hideTooltip(); onToggleCollapse(); }}
             aria-label={collapsed ? "باز کردن منو" : "کوچک کردن منو"}
             aria-expanded={!collapsed}
@@ -344,7 +344,7 @@ function Sidebar({ closeMenu, collapsed = false, onToggleCollapse, onReplayGuide
         )}
         <button
           type="button"
-          className={`sb-round p-2 text-[#F2F0EF] transition hover:bg-white/15 ${collapsed ? "order-first" : "absolute left-[3.5rem]"}`}
+          className={`sb-round p-2 text-brand-on-dark transition hover:bg-white/15 ${collapsed ? "order-first" : "absolute left-[3.5rem]"}`}
           aria-label={`صدای منو: ${menuSoundLabel(sound)} (برای تغییر کلیک کنید)`}
           title={`صدای منو: ${menuSoundLabel(sound)}`}
           onClick={() => { const next = nextMenuSound(sound); setMenuSound(next); setSound(next); playMenuTick(); }}
@@ -356,7 +356,7 @@ function Sidebar({ closeMenu, collapsed = false, onToggleCollapse, onReplayGuide
           <Icon icon={soundOn ? volumeOnIcon : volumeOffIcon} className="h-5 w-5" aria-hidden="true" />
         </button>
         {closeMenu && (
-          <button type="button" className="sb-round absolute left-4 p-2 text-[#F2F0EF] transition hover:bg-white/15" onClick={closeMenu} aria-label="بستن منو">
+          <button type="button" className="sb-round absolute left-4 p-2 text-brand-on-dark transition hover:bg-white/15" onClick={closeMenu} aria-label="بستن منو">
             <MenuIcon close />
           </button>
         )}
@@ -392,7 +392,7 @@ function Sidebar({ closeMenu, collapsed = false, onToggleCollapse, onReplayGuide
               {!collapsed && !standalone && (
                 <button
                   type="button"
-                  className="sidebar-group-toggle flex w-full items-center justify-between px-3 py-2.5 text-[14px] font-semibold text-[#D5D0AE]/90 transition-colors hover:text-white"
+                  className="sidebar-group-toggle flex w-full items-center justify-between px-3 py-2.5 text-[14px] font-semibold text-[var(--brand-rose-pale)]/90 transition-colors hover:text-white"
                   aria-expanded={isOpen}
                   aria-controls={panelId}
                   onClick={() => { hidePill(); setOpenGroups((current) => (current.includes(group.label) ? current.filter((name) => name !== group.label) : [...current, group.label])); }}
@@ -418,9 +418,9 @@ function Sidebar({ closeMenu, collapsed = false, onToggleCollapse, onReplayGuide
                     onBlur={hideTooltip}
                     onClick={() => { hideTooltip(); closeMenu?.(); }}
                     aria-label={collapsed ? item.label : undefined}
-                    className={`sidebar-nav-item sb-round group relative flex items-center ${collapsed ? "justify-center px-0" : "gap-3 px-3"} py-2.5 text-sm transition-colors duration-200 ${isActive ? "is-active font-bold text-white" : "text-[#F2F0EF]/85"}`}
+                    className={`sidebar-nav-item sb-round group relative flex items-center ${collapsed ? "justify-center px-0" : "gap-3 px-3"} py-2.5 text-sm transition-colors duration-200 ${isActive ? "is-active font-bold text-white" : "text-brand-on-dark/85"}`}
                   >
-                    <Icon icon={item.icon} className={`h-5 w-5 shrink-0 ${isActive ? "text-[#E3E8B9]" : "text-[#F2F0EF]/65 transition group-hover:text-white"}`} aria-hidden="true" />
+                    <Icon icon={item.icon} className={`h-5 w-5 shrink-0 ${isActive ? "text-brand-highlight" : "text-brand-on-dark/65 transition group-hover:text-white"}`} aria-hidden="true" />
                     {!collapsed && <span className="truncate">{item.label}</span>}
                   </Link>
                   );
@@ -434,17 +434,17 @@ function Sidebar({ closeMenu, collapsed = false, onToggleCollapse, onReplayGuide
       </nav>
 
       <div className="shrink-0 border-t border-white/10 p-3">
-        <div data-tour-target="role-badge" className={`sb-round flex items-center bg-black/10 text-[#F2F0EF] ${collapsed ? "flex-col gap-2 p-1.5" : "gap-3 p-2.5"}`} onPointerEnter={showPointerTooltip(roleLabel)} onPointerLeave={hideTooltip}>
-          <div className="sb-round flex h-10 w-10 shrink-0 items-center justify-center bg-gradient-to-br from-[#F2F0EF] to-[#D5D0AE] text-sm font-bold text-[#4B6E48]">{roleLabel?.slice(0, 2) || "کا"}</div>
+        <div data-tour-target="role-badge" className={`sb-round flex items-center bg-black/10 text-brand-on-dark ${collapsed ? "flex-col gap-2 p-1.5" : "gap-3 p-2.5"}`} onPointerEnter={showPointerTooltip(roleLabel)} onPointerLeave={hideTooltip}>
+          <div className="sb-round flex h-10 w-10 shrink-0 items-center justify-center bg-gradient-to-br from-[var(--brand-on-dark)] to-[var(--brand-rose-pale)] text-sm font-bold text-[var(--brand-plum)]">{roleLabel?.slice(0, 2) || "کا"}</div>
           {!collapsed && (
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-medium">{roleLabel}</p>
-              <p className="truncate text-xs text-[#F2F0EF]/55">شناسه: {session?.userId.slice(0, 8)}</p>
+              <p className="truncate text-xs text-brand-on-dark/55">شناسه: {session?.userId.slice(0, 8)}</p>
             </div>
           )}
           <button
             type="button"
-            className="sb-round p-2 text-[#F2F0EF]/80 transition hover:bg-white/15 hover:text-white"
+            className="sb-round p-2 text-brand-on-dark/80 transition hover:bg-white/15 hover:text-white"
             aria-label="خروج از حساب کاربری"
             onPointerEnter={showPointerTooltip(collapsed ? "خروج" : undefined)}
             onFocus={showFocusTooltip(collapsed ? "خروج" : undefined)}
@@ -463,7 +463,7 @@ function Sidebar({ closeMenu, collapsed = false, onToggleCollapse, onReplayGuide
           {collapsed ? (
             <button
               type="button"
-              className="sb-round p-2 text-[#F2F0EF]/80 transition hover:bg-white/15 hover:text-white"
+              className="sb-round p-2 text-brand-on-dark/80 transition hover:bg-white/15 hover:text-white"
               aria-label={`ظاهر برنامه: ${themeOption.label} (برای تغییر کلیک کنید)`}
               title={`ظاهر برنامه: ${themeOption.label}`}
               onClick={(e) => { hideTooltip(); setMode(nextThemeOption.value, { x: e.clientX, y: e.clientY }); }}
@@ -485,7 +485,7 @@ function Sidebar({ closeMenu, collapsed = false, onToggleCollapse, onReplayGuide
                     role="radio"
                     aria-checked={active}
                     aria-label={option.label}
-                    className={`sb-round p-2 transition ${active ? "bg-white/20 text-white" : "text-[#F2F0EF]/70 hover:bg-white/15 hover:text-white"}`}
+                    className={`sb-round p-2 transition ${active ? "bg-white/20 text-white" : "text-brand-on-dark/70 hover:bg-white/15 hover:text-white"}`}
                     onClick={(e) => { hideTooltip(); setMode(option.value, { x: e.clientX, y: e.clientY }); }}
                   >
                     <Icon icon={option.icon} className="h-4 w-4" aria-hidden="true" />
@@ -498,7 +498,7 @@ function Sidebar({ closeMenu, collapsed = false, onToggleCollapse, onReplayGuide
             <button
               type="button"
               data-tour-target="replay-help"
-              className="sb-round p-2 text-[#F2F0EF]/80 transition hover:bg-white/15 hover:text-white"
+              className="sb-round p-2 text-brand-on-dark/80 transition hover:bg-white/15 hover:text-white"
               aria-label="نمایش دوباره تور راهنما"
               title="تور راهنما"
               onClick={() => { hideTooltip(); onReplayGuide(); }}
@@ -513,7 +513,7 @@ function Sidebar({ closeMenu, collapsed = false, onToggleCollapse, onReplayGuide
         </div>
       </div>
     </div>
-    {tooltip ? createPortal(<div key={tooltip.label} ref={tooltipRef} role="tooltip" className="sidebar-tooltip pointer-events-none fixed z-[70] flex items-center whitespace-nowrap border border-white/15 bg-[#4B6E48] px-4 text-sm font-bold text-white shadow-lg" style={{ top: 0, right: 0 }}>{tooltip.label}</div>, document.body) : null}
+    {tooltip ? createPortal(<div key={tooltip.label} ref={tooltipRef} role="tooltip" className="sidebar-tooltip pointer-events-none fixed z-[70] flex items-center whitespace-nowrap border border-white/15 bg-[var(--brand-plum)] px-4 text-sm font-bold text-white shadow-lg" style={{ top: 0, right: 0 }}>{tooltip.label}</div>, document.body) : null}
     </>
   );
 }

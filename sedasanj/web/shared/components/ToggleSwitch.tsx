@@ -40,7 +40,7 @@ export default function ToggleSwitch({
           overflow: "hidden",
           verticalAlign: "middle",
           border: "1px solid transparent",
-          backgroundColor: checked ? "var(--color-primary)" : "#B2AC88",
+          backgroundColor: checked ? "var(--color-primary)" : "var(--color-neutral)",
           padding: 0,
           transition: "background-color 200ms ease",
         }}

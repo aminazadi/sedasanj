@@ -111,7 +111,7 @@ export function SkeletonChartCard({ title, description, heightClassName = "h-64 
 /** Rows of (label line, bar) like `Breakdown`, inside the same padded cell. */
 export function SkeletonBreakdown({ title, rows = 5 }: { title: ReactNode; rows?: number }) {
   return (
-    <section className="min-w-0 bg-[#F2F0EF] p-5" aria-hidden="true">
+    <section className="min-w-0 bg-canvas p-5" aria-hidden="true">
       <h3 className="mb-4 text-sm font-bold text-slate-800">{title}</h3>
       <div className="space-y-3">
         {Array.from({ length: rows }, (_, row) => (

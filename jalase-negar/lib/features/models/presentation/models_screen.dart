@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 
+import '../../../app/widgets/brand_illustration.dart';
 import '../../../core/utils/format.dart';
 import '../../onboarding/tour_overlay.dart';
 import '../../onboarding/tour_step.dart';
@@ -74,7 +74,7 @@ class _InstallAllCard extends ConsumerWidget {
                       ExcludeSemantics(
                         child: AspectRatio(
                           aspectRatio: 480 / 230,
-                          child: SvgPicture.asset(
+                          child: BrandIllustration(
                             state.ready
                                 ? 'assets/images/brand/model-ready.svg'
                                 : state.installingAll

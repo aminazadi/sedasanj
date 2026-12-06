@@ -25,7 +25,7 @@
 .demo-phone-form input:focus,.demo-phone-form select:focus,.demo-phone-form textarea:focus{outline:2px solid var(--color-primary);outline-offset:2px}
 .demo-phone-form small,.demo-note{color:var(--color-neutral);font-size:.75rem;line-height:1.8}
 .demo-phone-form a{text-decoration:none}
-.demo-button{display:inline-flex;align-items:center;justify-content:center;gap:12px;width:100%;padding:13px 20px;background:var(--color-primary);color:#fff;font-weight:700;border:0;cursor:pointer;text-decoration:none}
+.demo-button{display:inline-flex;align-items:center;justify-content:center;gap:12px;width:100%;padding:13px 20px;background:var(--color-primary-solid);color:#fff;font-weight:700;border:0;cursor:pointer;text-decoration:none}
 .demo-button:disabled{opacity:.5;cursor:wait}
 .demo-inline-actions{display:flex;justify-content:space-between;gap:12px;font-size:.75rem}
 .demo-inline-actions button,.demo-secondary{border:0;background:transparent;color:var(--color-primary);cursor:pointer;text-decoration:none}

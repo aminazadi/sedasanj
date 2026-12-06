@@ -1,3 +1,5 @@
+import { syncEditorTheme } from "@cbi/web-shared/lib/editorTheme";
+import editorTheme from "@cbi/web-shared/styles/theme-vars.css?raw";
 // Self-hosted TinyMCE (GPL licence key); bundled by Vite so the admin panel never loads a CDN.
 import "tinymce/tinymce";
 import "tinymce/models/dom/model";
@@ -111,9 +113,12 @@ export default function RichTextEditor({
           valid_elements: onPickMedia ? HELP_ELEMENTS : RELEASE_ELEMENTS,
           paste_data_images: false,
           content_style: `@font-face{font-family:YekanBakh;src:url('${fontRegularUrl}') format('woff2');font-weight:400;font-display:swap}@font-face{font-family:YekanBakh;src:url('${fontBoldUrl}') format('woff2');font-weight:700;font-display:swap}
-            ${editorReset}body{margin:16px;background:#f2f0ef}
+            ${editorTheme}${editorReset}body{margin:16px;background:var(--color-canvas);color:var(--ink)}
             ${contentStyles}`,
           setup: (editor) => {
+            editor.on("init", () => {
+              editor.on("remove", syncEditorTheme(editor.getDoc()));
+            });
             if (onPickMedia) {
               editor.ui.registry.addButton("sjMedia", {
                 text: "تصویر / ویدئو",

@@ -16,9 +16,9 @@ type ConversationBubbleProps = {
 
 function readableOn(hex: string): string {
   const value = hex.replace("#", "");
-  if (value.length !== 6) return "#F2F0EF";
+  if (value.length !== 6) return "#f7f4f1";
   const [red, green, blue] = [0, 2, 4].map((offset) => parseInt(value.slice(offset, offset + 2), 16));
-  return (red * 299 + green * 587 + blue * 114) / 1000 > 150 ? "#000000" : "#F2F0EF";
+  return (red * 299 + green * 587 + blue * 114) / 1000 > 150 ? "#000000" : "#f7f4f1";
 }
 
 function ConversationAvatar({ side, ariaLabel, accentColor, aiAvatar }: Pick<ConversationBubbleProps, "side" | "ariaLabel" | "accentColor" | "aiAvatar">) {

@@ -1,6 +1,6 @@
 /* Match Tailwind preflight inside the isolated editing document. */
 html { font-size: 16px; line-height: 1.5; }
-*, ::before, ::after { box-sizing: border-box; border-width: 0; border-style: solid; border-color: #b2ac88; border-radius: 0 !important; }
+*, ::before, ::after { box-sizing: border-box; border-width: 0; border-style: solid; border-color: var(--line); border-radius: 0 !important; }
 h1, h2, h3, h4, p, ul, ol, blockquote, pre, figure { margin: 0; }
 h1, h2, h3, h4 { font-size: inherit; font-weight: inherit; }
 ul, ol { padding: 0; }

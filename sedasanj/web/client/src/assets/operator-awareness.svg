@@ -235,91 +235,91 @@
   </style>
   <defs>
     <radialGradient id="glow" cx="50%" cy="50%" r="50%">
-      <stop offset="0" stop-color="#8fb58a" stop-opacity=".55"/>
-      <stop offset="1" stop-color="#8fb58a" stop-opacity="0"/>
+      <stop offset="0" stop-color="#d3acda" stop-opacity=".55"/>
+      <stop offset="1" stop-color="#d3acda" stop-opacity="0"/>
     </radialGradient>
     <clipPath id="lens-clip"><circle r="112"/></clipPath>
     <g id="scene">
       <circle cx="320" cy="280" r="270" fill="url(#glow)"/>
-      <g stroke="#f2f0ef" fill="none">
+      <g stroke="#f7f4f1" fill="none">
         <circle cx="320" cy="280" r="118" stroke-opacity=".5" stroke-width="1.5"/>
         <circle class="spin-a" cx="320" cy="280" r="164" stroke-opacity=".4" stroke-width="1.5" stroke-dasharray="2 9" stroke-linecap="round"/>
         <circle class="spin-b" cx="320" cy="280" r="212" stroke-opacity=".3" stroke-width="2" stroke-dasharray="90 60 20 60"/>
         <circle class="spin-c" cx="320" cy="280" r="258" stroke-opacity=".16" stroke-width="1.5"/>
         <circle class="spin-c" cx="320" cy="280" r="258" stroke-opacity=".5" stroke-width="3" stroke-dasharray="120 1500" stroke-linecap="round"/>
       </g>
-      <circle cx="320" cy="280" r="92" fill="#f2f0ef"/>
-      <circle cx="320" cy="280" r="92" stroke="#cfe0c9" stroke-width="6" stroke-opacity=".5"/>
-      <g stroke="#2f4a2d" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="320" cy="280" r="92" fill="#f7f4f1"/>
+      <circle cx="320" cy="280" r="92" stroke="#e6cee9" stroke-width="6" stroke-opacity=".5"/>
+      <g stroke="#38243e" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
         <path d="M268 286v-12a52 52 0 0 1 104 0v12"/>
-        <rect x="258" y="278" width="22" height="42" rx="10" fill="#2f4a2d"/>
-        <rect x="360" y="278" width="22" height="42" rx="10" fill="#2f4a2d"/>
+        <rect x="258" y="278" width="22" height="42" rx="10" fill="#38243e"/>
+        <rect x="360" y="278" width="22" height="42" rx="10" fill="#38243e"/>
         <path d="M370 318c0 22-22 32-46 32" stroke-width="5"/>
       </g>
-      <circle cx="322" cy="350" r="6" fill="#2f4a2d"/>
-      <g fill="#4b6e48">
+      <circle cx="322" cy="350" r="6" fill="#38243e"/>
+      <g fill="#563d5c">
         <rect x="296" y="266" width="6" height="16" rx="3"/>
         <rect x="308" y="254" width="6" height="40" rx="3"/>
         <rect x="320" y="240" width="6" height="68" rx="3"/>
         <rect x="332" y="256" width="6" height="36" rx="3"/>
         <rect x="344" y="268" width="6" height="14" rx="3"/>
       </g>
-      <g stroke="#f2f0ef" stroke-width="4" stroke-linecap="round" fill="none">
+      <g stroke="#f7f4f1" stroke-width="4" stroke-linecap="round" fill="none">
         <path d="M232 250a104 104 0 0 0 0 60" stroke-opacity=".9"/><path d="M212 236a128 128 0 0 0 0 88" stroke-opacity=".55"/><path d="M192 222a152 152 0 0 0 0 116" stroke-opacity=".28"/>
         <path d="M408 250a104 104 0 0 1 0 60" stroke-opacity=".9"/><path d="M428 236a128 128 0 0 1 0 88" stroke-opacity=".55"/><path d="M448 222a152 152 0 0 1 0 116" stroke-opacity=".28"/>
       </g>
       <g class="card card0">
-        <rect width="156" height="56" fill="#f2f0ef"/>
-        <rect x="14" y="14" width="88" height="8" rx="4" fill="#2f4a2d"/>
+        <rect width="156" height="56" fill="#f7f4f1"/>
+        <rect x="14" y="14" width="88" height="8" rx="4" fill="#38243e"/>
         <g class="ph0 p0_0"><path d="M122 20 l16 16 M138 20 l-16 16" stroke="#d64545" stroke-width="5" stroke-linecap="round"/><rect x="62" y="32" width="40" height="8" rx="4" fill="#d64545" fill-opacity=".6"/></g>
         <g class="ph1 p0_1"><path d="M130 18 v11" stroke="#e0b341" stroke-width="5" stroke-linecap="round"/><circle cx="130" cy="37" r="3" fill="#e0b341"/><rect x="32" y="32" width="70" height="8" rx="4" fill="#e0b341" fill-opacity=".6"/></g>
         <g class="ph2 p0_2"><path d="M121 28 l7 7 l12 -14" stroke="#3fa56b" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><rect x="46" y="32" width="56" height="8" rx="4" fill="#3fa56b" fill-opacity=".6"/></g>
       </g>
       <g class="card card1">
-        <rect width="156" height="56" fill="#f2f0ef"/>
-        <rect x="14" y="14" width="88" height="8" rx="4" fill="#2f4a2d"/>
+        <rect width="156" height="56" fill="#f7f4f1"/>
+        <rect x="14" y="14" width="88" height="8" rx="4" fill="#38243e"/>
         <g class="ph0 p1_0"><path d="M121 28 l7 7 l12 -14" stroke="#3fa56b" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><rect x="46" y="32" width="56" height="8" rx="4" fill="#3fa56b" fill-opacity=".6"/></g>
         <g class="ph1 p1_1"><path d="M130 18 v11" stroke="#e0b341" stroke-width="5" stroke-linecap="round"/><circle cx="130" cy="37" r="3" fill="#e0b341"/><rect x="32" y="32" width="70" height="8" rx="4" fill="#e0b341" fill-opacity=".6"/></g>
         <g class="ph2 p1_2"><path d="M122 20 l16 16 M138 20 l-16 16" stroke="#d64545" stroke-width="5" stroke-linecap="round"/><rect x="62" y="32" width="40" height="8" rx="4" fill="#d64545" fill-opacity=".6"/></g>
       </g>
       <g class="card card2">
-        <rect width="156" height="56" fill="#f2f0ef"/>
-        <rect x="14" y="14" width="88" height="8" rx="4" fill="#2f4a2d"/>
+        <rect width="156" height="56" fill="#f7f4f1"/>
+        <rect x="14" y="14" width="88" height="8" rx="4" fill="#38243e"/>
         <g class="ph0 p2_0"><path d="M121 28 l7 7 l12 -14" stroke="#3fa56b" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><rect x="46" y="32" width="56" height="8" rx="4" fill="#3fa56b" fill-opacity=".6"/></g>
         <g class="ph1 p2_1"><path d="M130 18 v11" stroke="#e0b341" stroke-width="5" stroke-linecap="round"/><circle cx="130" cy="37" r="3" fill="#e0b341"/><rect x="32" y="32" width="70" height="8" rx="4" fill="#e0b341" fill-opacity=".6"/></g>
         <g class="ph2 p2_2"><path d="M122 20 l16 16 M138 20 l-16 16" stroke="#d64545" stroke-width="5" stroke-linecap="round"/><rect x="62" y="32" width="40" height="8" rx="4" fill="#d64545" fill-opacity=".6"/></g>
       </g>
       <g class="card card3">
-        <rect width="156" height="56" fill="#f2f0ef"/>
-        <rect x="14" y="14" width="88" height="8" rx="4" fill="#2f4a2d"/>
+        <rect width="156" height="56" fill="#f7f4f1"/>
+        <rect x="14" y="14" width="88" height="8" rx="4" fill="#38243e"/>
         <g class="ph0 p3_0"><path d="M122 20 l16 16 M138 20 l-16 16" stroke="#d64545" stroke-width="5" stroke-linecap="round"/><rect x="62" y="32" width="40" height="8" rx="4" fill="#d64545" fill-opacity=".6"/></g>
         <g class="ph1 p3_1"><path d="M130 18 v11" stroke="#e0b341" stroke-width="5" stroke-linecap="round"/><circle cx="130" cy="37" r="3" fill="#e0b341"/><rect x="32" y="32" width="70" height="8" rx="4" fill="#e0b341" fill-opacity=".6"/></g>
         <g class="ph2 p3_2"><path d="M121 28 l7 7 l12 -14" stroke="#3fa56b" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><rect x="46" y="32" width="56" height="8" rx="4" fill="#3fa56b" fill-opacity=".6"/></g>
       </g>
       <g class="card card4">
-        <rect width="156" height="56" fill="#f2f0ef"/>
-        <rect x="14" y="14" width="88" height="8" rx="4" fill="#2f4a2d"/>
+        <rect width="156" height="56" fill="#f7f4f1"/>
+        <rect x="14" y="14" width="88" height="8" rx="4" fill="#38243e"/>
         <g class="ph0 p4_0"><path d="M121 28 l7 7 l12 -14" stroke="#3fa56b" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><rect x="46" y="32" width="56" height="8" rx="4" fill="#3fa56b" fill-opacity=".6"/></g>
         <g class="ph1 p4_1"><path d="M130 18 v11" stroke="#e0b341" stroke-width="5" stroke-linecap="round"/><circle cx="130" cy="37" r="3" fill="#e0b341"/><rect x="32" y="32" width="70" height="8" rx="4" fill="#e0b341" fill-opacity=".6"/></g>
         <g class="ph2 p4_2"><path d="M122 20 l16 16 M138 20 l-16 16" stroke="#d64545" stroke-width="5" stroke-linecap="round"/><rect x="62" y="32" width="40" height="8" rx="4" fill="#d64545" fill-opacity=".6"/></g>
       </g>
       <g class="card card5">
-        <rect width="156" height="56" fill="#f2f0ef"/>
-        <rect x="14" y="14" width="88" height="8" rx="4" fill="#2f4a2d"/>
+        <rect width="156" height="56" fill="#f7f4f1"/>
+        <rect x="14" y="14" width="88" height="8" rx="4" fill="#38243e"/>
         <g class="ph0 p5_0"><path d="M122 20 l16 16 M138 20 l-16 16" stroke="#d64545" stroke-width="5" stroke-linecap="round"/><rect x="62" y="32" width="40" height="8" rx="4" fill="#d64545" fill-opacity=".6"/></g>
         <g class="ph1 p5_1"><path d="M121 28 l7 7 l12 -14" stroke="#3fa56b" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><rect x="46" y="32" width="56" height="8" rx="4" fill="#3fa56b" fill-opacity=".6"/></g>
         <g class="ph2 p5_2"><path d="M130 18 v11" stroke="#e0b341" stroke-width="5" stroke-linecap="round"/><circle cx="130" cy="37" r="3" fill="#e0b341"/><rect x="32" y="32" width="70" height="8" rx="4" fill="#e0b341" fill-opacity=".6"/></g>
       </g>
       <g class="card card6">
-        <rect width="156" height="56" fill="#f2f0ef"/>
-        <rect x="14" y="14" width="88" height="8" rx="4" fill="#2f4a2d"/>
+        <rect width="156" height="56" fill="#f7f4f1"/>
+        <rect x="14" y="14" width="88" height="8" rx="4" fill="#38243e"/>
         <g class="ph0 p6_0"><path d="M122 20 l16 16 M138 20 l-16 16" stroke="#d64545" stroke-width="5" stroke-linecap="round"/><rect x="62" y="32" width="40" height="8" rx="4" fill="#d64545" fill-opacity=".6"/></g>
         <g class="ph1 p6_1"><path d="M121 28 l7 7 l12 -14" stroke="#3fa56b" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><rect x="46" y="32" width="56" height="8" rx="4" fill="#3fa56b" fill-opacity=".6"/></g>
         <g class="ph2 p6_2"><path d="M130 18 v11" stroke="#e0b341" stroke-width="5" stroke-linecap="round"/><circle cx="130" cy="37" r="3" fill="#e0b341"/><rect x="32" y="32" width="70" height="8" rx="4" fill="#e0b341" fill-opacity=".6"/></g>
       </g>
       <g class="card card7">
-        <rect width="156" height="56" fill="#f2f0ef"/>
-        <rect x="14" y="14" width="88" height="8" rx="4" fill="#2f4a2d"/>
+        <rect width="156" height="56" fill="#f7f4f1"/>
+        <rect x="14" y="14" width="88" height="8" rx="4" fill="#38243e"/>
         <g class="ph0 p7_0"><path d="M130 18 v11" stroke="#e0b341" stroke-width="5" stroke-linecap="round"/><circle cx="130" cy="37" r="3" fill="#e0b341"/><rect x="32" y="32" width="70" height="8" rx="4" fill="#e0b341" fill-opacity=".6"/></g>
         <g class="ph1 p7_1"><path d="M122 20 l16 16 M138 20 l-16 16" stroke="#d64545" stroke-width="5" stroke-linecap="round"/><rect x="62" y="32" width="40" height="8" rx="4" fill="#d64545" fill-opacity=".6"/></g>
         <g class="ph2 p7_2"><path d="M121 28 l7 7 l12 -14" stroke="#3fa56b" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><rect x="46" y="32" width="56" height="8" rx="4" fill="#3fa56b" fill-opacity=".6"/></g>
@@ -329,10 +329,10 @@
   <use href="#scene" xlink:href="#scene"/>
   <g class="lens">
     <path d="M80 80 138 138" stroke="#111" stroke-width="16" stroke-linecap="round"/>
-    <circle r="112" fill="#2f4a2d"/>
+    <circle r="112" fill="#38243e"/>
     <g clip-path="url(#lens-clip)">
       <g class="lens-inner"><use href="#scene" xlink:href="#scene"/></g>
-      <circle r="112" fill="#cfe0c9" fill-opacity=".07"/>
+      <circle r="112" fill="#e6cee9" fill-opacity=".07"/>
     </g>
     <circle r="112" stroke="#111" stroke-width="10"/>
     <path d="M-72 -34a80 80 0 0 1 44-52" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-opacity=".7"/>

@@ -22,7 +22,7 @@ function inlineFont(): Promise<string> {
 }
 
 const SITE_URL = "sedasanj.ir";
-const LOGO_COLOR = "#4B6E48";
+const LOGO_COLOR = "#563d5c";
 let footerLogo: Promise<{ data: string; ratio: number }> | undefined;
 // Rasterise the vector logo, cropped to its own bounds, for the per-page PDF footer.
 function logoImage(): Promise<{ data: string; ratio: number }> {
