@@ -27,3 +27,8 @@ export function canQueueCall(call) {
 export function nextPlaylistRecording(items, index) {
   return items.slice(index + 1).find(canQueueCall);
 }
+
+export function syncCallsFilterDraft(draft, previous, applied) {
+  const searchOnly = Object.keys(applied).every((key) => key === "q" || previous[key] === applied[key]);
+  return searchOnly ? { ...draft, q: applied.q } : applied;
+}

@@ -1,6 +1,6 @@
 import BulkActions, { SelectionCheckbox, useBulkSelection } from "../components/BulkActions";
 import { useTablePageSize } from "../lib/useTablePagination";
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { fmt, INTENT_LABELS, query, request, SENTIMENT_LABELS, STATUS_LABELS } from "../api";
@@ -15,7 +15,7 @@ import CallUploadForm from "./CallUploadForm";
 import CallsExportDialog from "../components/CallsExportDialog";
 import ConfirmDialog from "../components/ConfirmDialog";
 import CallsPlaylist from "../components/CallsPlaylist";
-import { callsView, callsFiltersKey, withCallsView } from "../lib/callsView.mjs";
+import { callsView, callsFiltersKey, syncCallsFilterDraft, withCallsView } from "../lib/callsView.mjs";
 import { PageHeader } from "../components/PageHeader";
 
 interface Filters {
@@ -363,6 +363,7 @@ export default function Calls({ voicemailOnly = false }: { voicemailOnly?: boole
   const effective = useMemo(() => (voicemailOnly ? { ...applied, status: "voicemail" } : applied), [applied, voicemailOnly]);
   const pageIndex = pageFromSearch(searchParams) - 1;
   const [filters, setFilters] = useState<Filters>(applied);
+  const previousApplied = useRef(applied);
   const [reloadKey, setReloadKey] = useState(0);
   const [refreshTarget, setRefreshTarget] = useState<HTMLDivElement | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
@@ -370,7 +371,8 @@ export default function Calls({ voicemailOnly = false }: { voicemailOnly?: boole
   const hasAppliedFilters = Object.values(applied).some(Boolean);
 
   useEffect(() => {
-    setFilters(applied);
+    setFilters((draft) => syncCallsFilterDraft(draft, previousApplied.current, applied));
+    previousApplied.current = applied;
     setSearch(applied.q);
   }, [applied]);
 
@@ -471,9 +473,10 @@ export default function Calls({ voicemailOnly = false }: { voicemailOnly?: boole
     hasActive: hasAppliedFilters || Object.values(filters).some(Boolean),
     onClear: () => {
       setFilters(EMPTY);
+      setSearch("");
       updateSearch(EMPTY);
     },
-    onApply: () => updateSearch(filters),
+    onApply: () => updateSearch({ ...filters, q: search.trim() }),
     fields: callFilterFields,
   });
 

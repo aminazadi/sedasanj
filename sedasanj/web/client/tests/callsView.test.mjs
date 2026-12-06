@@ -6,6 +6,7 @@ import {
   callsView,
   nextPlaylistRecording,
   selectedPlaylistIndex,
+  syncCallsFilterDraft,
   withCallsView,
 } from "../src/lib/callsView.mjs";
 
@@ -37,4 +38,13 @@ test("automatic advance skips missed calls and stops at the end of the page", ()
   ];
   assert.equal(nextPlaylistRecording(items, 0), items[2]);
   assert.equal(nextPlaylistRecording(items, 2), undefined);
+});
+
+test("search updates preserve unsubmitted filters while navigation restores applied filters", () => {
+  const previous = { q: "", direction: "", status: "" };
+  const draft = { ...previous, direction: "inbound" };
+  const searched = { ...previous, q: "0912" };
+  assert.deepEqual(syncCallsFilterDraft(draft, previous, searched), { ...draft, q: "0912" });
+  const navigated = { ...searched, status: "busy" };
+  assert.deepEqual(syncCallsFilterDraft(draft, searched, navigated), navigated);
 });
