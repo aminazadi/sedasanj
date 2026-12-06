@@ -1,3 +1,4 @@
+import { ErrorToast, useOptionalToast } from "@cbi/web-shared/components/Toast";
 import { PageSizeSelect, PagerArrow } from "@cbi/web-shared/components/PageSizeSelect";
 import { useTablePageSize } from "../lib/useTablePagination";
 import type { ReactNode } from "react";
@@ -336,10 +337,13 @@ export function PartySentimentCard({
   );
 }
 
-export function ErrorBox({ message, className = "" }: { message: string | null; className?: string }) {
+export function ErrorBox({ message, className = "", transient = false }: { message: string | null; className?: string; transient?: boolean }) {
+  const notify = useOptionalToast();
+  if (transient && notify) return <ErrorToast message={message} />;
   if (!message) return null;
   return (
-    <div className={`mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2 text-sm text-rose-700 ${className}`} role="alert">
+    <div className={`mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2 text-sm text-rose-700 ${className}`} role={notify ? undefined : "alert"}>
+      <ErrorToast message={message} />
       {message}
     </div>
   );

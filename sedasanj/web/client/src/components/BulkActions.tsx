@@ -1,3 +1,4 @@
+import { useToast } from "@cbi/web-shared/components/Toast";
 import { useEffect, useRef, useState } from "react";
 import ConfirmDialog from "./ConfirmDialog";
 import { fmt } from "../api";
@@ -33,6 +34,7 @@ export default function BulkActions({ selected, setSelected, actions, onComplete
   onComplete: () => void; onBusy: (busy: boolean) => void; disabled?: boolean;
   deleteConfirm?: { title: string; description: string; confirmLabel: string };
 }) {
+  const notify = useToast();
   const [pending, setPending] = useState<BulkAction | null>(null);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -48,6 +50,10 @@ export default function BulkActions({ selected, setSelected, actions, onComplete
       setSelected([...skipped, ...outcome.failed.map((item) => item.id)]);
       setFailures(outcome.failed);
       setResult(`${fmt.int(outcome.succeeded.length)} مورد موفق، ${fmt.int(outcome.failed.length)} مورد ناموفق، ${fmt.int(skipped.length)} مورد نامرتبط. برای تلاش دوباره، جزئیات خطا و وضعیت موارد انتخاب‌شده را بررسی کنید.`);
+      notify(
+        `${fmt.int(outcome.succeeded.length)} مورد موفق، ${fmt.int(outcome.failed.length)} مورد ناموفق.`,
+        outcome.failed.length || skipped.length ? "warning" : "success",
+      );
       onComplete();
     } finally { setBusy(false); onBusy(false); setPending(null); }
   }

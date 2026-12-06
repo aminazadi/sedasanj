@@ -1,3 +1,4 @@
+import { useToast } from "@cbi/web-shared/components/Toast";
 import { useEffect, useState } from "react";
 import { fmt, request } from "../api";
 import { CAN_UPLOAD_CALLS, isOperator, useAuth } from "../auth";
@@ -27,7 +28,7 @@ export default function CallUploadForm({ onUploaded }: { onUploaded: () => void 
   const [form, setForm] = useState(EMPTY);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const notify = useToast();
 
   function close() {
     if (busy) return;
@@ -35,7 +36,6 @@ export default function CallUploadForm({ onUploaded }: { onUploaded: () => void 
     setFile(null);
     setForm(EMPTY);
     setError(null);
-    setNotice(null);
   }
 
   useEffect(() => {
@@ -74,7 +74,6 @@ export default function CallUploadForm({ onUploaded }: { onUploaded: () => void 
     }
     setBusy(true);
     setError(null);
-    setNotice(null);
     try {
       const body = new FormData();
       body.append("file", file);
@@ -86,10 +85,11 @@ export default function CallUploadForm({ onUploaded }: { onUploaded: () => void 
       if (form.endedAt) body.append("ended_at", new Date(form.endedAt).toISOString());
       if (form.extension.trim()) body.append("agent_extension", form.extension.trim());
       const result = await request<UploadAccepted>("/v1/calls/upload", { method: "POST", body });
-      setNotice(
+      notify(
         result.status === "queued"
           ? "فایل در صف پیاده‌سازی قرار گرفت. در فهرست تماس‌ها مرحله و درصد پیشرفت را می‌بینید."
           : "این شناسه قبلاً ثبت شده بود؛ تماس تکراری ساخته نشد.",
+        result.status === "queued" ? "success" : "info",
       );
       setFile(null);
       setForm(EMPTY);
@@ -133,12 +133,7 @@ export default function CallUploadForm({ onUploaded }: { onUploaded: () => void 
             </div>
             <form className="grid gap-3 md:grid-cols-2" onSubmit={(event) => void submit(event)}>
               <div className="md:col-span-2">
-                <ErrorBox message={error} />
-                {notice ? (
-                  <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm text-emerald-700">
-                    {notice}
-                  </div>
-                ) : null}
+                <ErrorBox message={error} transient />
               </div>
               <p className="md:col-span-2 text-sm text-slate-600">
                 فقط WAV خطی ۸ یا ۱۶ کیلوهرتز. در فایل استریو کانال چپ مشتری و کانال راست اپراتور است.

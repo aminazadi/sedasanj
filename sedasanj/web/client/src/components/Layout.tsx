@@ -174,7 +174,7 @@ function Sidebar({ closeMenu, collapsed = false, onToggleCollapse, onReplayGuide
   const operator = isOperator(session?.role);
   const orgAdmin = isOrgAdmin(session?.role);
   // Jalase-Negar categories the organization offers; each gets a menu item next to general minutes in
-  // the "جلسه‌نگار" group. The meetings page reads the same list to name the category it is showing.
+  // the Jalase-Negar group. The meetings page reads the same list to name the category it is showing.
   const meetingsAccess = hasPanelAccess(session, "meetings");
   const jalaseMenu = useJalaseMenu(meetingsAccess ? session?.tenantId : null);
   void jalaseMenu;
@@ -185,7 +185,7 @@ function Sidebar({ closeMenu, collapsed = false, onToggleCollapse, onReplayGuide
       // Without setup access the merged page only exposes its API-docs tab.
       .map((item) => (item.to === "/setup" && !hasPanelAccess(session, "setup") ? { ...item, label: "مستندات API" } : item)),
   })).filter((group) => group.items.length > 0);
-  // Decided once for the whole menu: the "جلسه‌نگار" items share /meetings and differ only by query.
+  // Decided once for the whole menu: the Jalase-Negar items share /meetings and differ only by query.
   const activeTarget = activeNavTarget(groups.flatMap((group) => group.items.map((item) => item.to)), location.pathname, location.search);
   // A group with a single item (the dashboard) is shown as a plain link, outside the accordion.
   const accordionGroups = groups.filter((group) => group.items.length > 1);

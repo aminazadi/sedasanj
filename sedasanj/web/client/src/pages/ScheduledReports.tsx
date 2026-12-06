@@ -1,3 +1,4 @@
+import { useToast } from "@cbi/web-shared/components/Toast";
 import { useTablePageSize } from "../lib/useTablePagination";
 import { useEffect, useRef, useState } from "react";
 import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
@@ -27,6 +28,7 @@ const RUN_COLUMNS: SkeletonColumn[] = [
 ];
 
 export default function ScheduledReports() {
+  const notify = useToast();
   const navigate = useNavigate();
   const [PAGE_SIZE] = useTablePageSize();
   const [params, setParams] = useSearchParams();
@@ -82,9 +84,9 @@ export default function ScheduledReports() {
     if (!selected) void load();
     return () => { active = false; requestSequence.current += 1; window.clearTimeout(timer); };
   }, [PAGE_SIZE, settings, archived, offset, reportId, status, trigger, selected, revision]);
-  async function mutate(action: () => Promise<unknown>) {
+  async function mutate(action: () => Promise<unknown>, success: string) {
     setBusy(true); setError("");
-    try { await action(); refresh(); } catch (err) { setError((err as Error).message); }
+    try { await action(); notify(success); refresh(); } catch (err) { notify((err as Error).message, "error"); }
     finally { setBusy(false); }
   }
   function edit(report: Report) {
@@ -134,7 +136,7 @@ export default function ScheduledReports() {
         error={error || null}
         submitDisabled={(form.schedule_mode === "fixed" && !form.fixed_hours.length) || (form.delivery.channels.length > 0 && form.delivery.formats.length === 0)}
         onClose={closeDialog}
-        onSubmit={() => void mutate(async () => { await request(`/v1/scheduled-reports${editing ? `/${editing}` : ""}`, {method: editing ? "PUT" : "POST", body: form}); closeDialog(); })}
+        onSubmit={() => void mutate(async () => { await request(`/v1/scheduled-reports${editing ? `/${editing}` : ""}`, {method: editing ? "PUT" : "POST", body: form}); closeDialog(); }, "تنظیمات گزارش ذخیره شد.")}
       >
         <label><span>نام گزارش</span><input required maxLength={200} value={form.name} onChange={event => setForm({...form, name: event.target.value})} autoFocus /></label>
         <label><span>معیارها و دستور گزارش</span><textarea rows={6} required minLength={2} maxLength={12000} value={form.instructions} onChange={event => setForm({...form, instructions: event.target.value})} placeholder="مثلاً دلایل نارضایتی مشتریان، کیفیت پاسخ‌گویی و اقدام‌های لازم را با شواهد تماس بررسی کن."/></label>
@@ -178,12 +180,12 @@ export default function ScheduledReports() {
           <div className="flex justify-between gap-2"><dt className="text-slate-500">فاصلهٔ پایه</dt><dd>{fmt.int(report.retry_base_minutes)} دقیقه</dd></div>
         </dl>
         <div className="mt-4 flex flex-wrap gap-2 border-t border-[var(--color-accent)] pt-3">
-          {!report.archived_at ? <button className="btn h-9 px-3 py-0 text-xs" disabled={busy} onClick={() => void mutate(async () => { const run = await request<Run>(`/v1/scheduled-reports/${report.id}/run`, {method: "POST", body: {idempotency_key: crypto.randomUUID()}}); navigate(reportDetailUrl(run.id, params)); })}>اجرای همین حالا</button> : null}
+          {!report.archived_at ? <button className="btn h-9 px-3 py-0 text-xs" disabled={busy} onClick={() => void mutate(async () => { const run = await request<Run>(`/v1/scheduled-reports/${report.id}/run`, {method: "POST", body: {idempotency_key: crypto.randomUUID()}}); navigate(reportDetailUrl(run.id, params)); }, "اجرای گزارش در صف قرار گرفت.")}>اجرای همین حالا</button> : null}
           <button className="btn-ghost h-9 px-3 py-0 text-xs" onClick={() => change({tab: "archive", report: report.id, offset: null, run: null})}>مشاهده آرشیو</button>
           {!report.archived_at ? <>
             <button className="btn-ghost h-9 px-3 py-0 text-xs" onClick={() => edit(report)}>ویرایش</button>
-            <button className="btn-ghost h-9 px-3 py-0 text-xs" disabled={busy} onClick={() => void mutate(() => request(`/v1/scheduled-reports/${report.id}`, {method: "PUT", body: {name: report.name, instructions: report.instructions, schedule_mode: report.schedule_mode, interval_hours: report.interval_hours, fixed_hours: report.fixed_hours, max_retries: report.max_retries, retry_base_minutes: report.retry_base_minutes, delivery: report.delivery, enabled: !report.enabled}}))}>{report.enabled ? "توقف" : "فعال‌سازی"}</button>
-            <button className="btn-ghost h-9 px-3 py-0 text-xs" disabled={busy} onClick={() => void mutate(() => request(`/v1/scheduled-reports/${report.id}`, {method: "DELETE"}))}>آرشیو تعریف</button>
+            <button className="btn-ghost h-9 px-3 py-0 text-xs" disabled={busy} onClick={() => void mutate(() => request(`/v1/scheduled-reports/${report.id}`, {method: "PUT", body: {name: report.name, instructions: report.instructions, schedule_mode: report.schedule_mode, interval_hours: report.interval_hours, fixed_hours: report.fixed_hours, max_retries: report.max_retries, retry_base_minutes: report.retry_base_minutes, delivery: report.delivery, enabled: !report.enabled}}), report.enabled ? "زمان‌بندی گزارش متوقف شد." : "زمان‌بندی گزارش فعال شد.")}>{report.enabled ? "توقف" : "فعال‌سازی"}</button>
+            <button className="btn-ghost h-9 px-3 py-0 text-xs" disabled={busy} onClick={() => void mutate(() => request(`/v1/scheduled-reports/${report.id}`, {method: "DELETE"}), "تعریف گزارش آرشیو شد.")}>آرشیو تعریف</button>
           </> : null}
         </div>
       </section>)}</div> : null}

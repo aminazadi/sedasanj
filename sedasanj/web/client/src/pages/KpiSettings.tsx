@@ -1,3 +1,4 @@
+import { useToast } from "@cbi/web-shared/components/Toast";
 import { useTablePageSize } from "../lib/useTablePagination";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -62,7 +63,7 @@ export default function KpiSettings({ embedded = false }: { embedded?: boolean }
   const [dialog, setDialog] = useState<"team" | "assign" | "goal" | null>(null);
   const [dialogBusy, setDialogBusy] = useState(false);
   const [dialogError, setDialogError] = useState<string | null>(null);
-  const [saved, setSaved] = useState<string | null>(null);
+  const notify = useToast();
   const [objectionText, setObjectionText] = useState("");
   async function load() {
     try {
@@ -71,7 +72,7 @@ export default function KpiSettings({ embedded = false }: { embedded?: boolean }
     } catch (reason) { setError((reason as Error).message); }
   }
   useEffect(() => { void load(); }, [limit, goalOffset]);
-  function patch(change: Partial<Settings>) { setSaved(null); setError(null); setSettings((current) => (current ? { ...current, ...change } : current)); }
+  function patch(change: Partial<Settings>) {  setError(null); setSettings((current) => (current ? { ...current, ...change } : current)); }
   function validate(value: Settings): string | null {
     if (!Number.isInteger(value.follow_up_sla_hours) || value.follow_up_sla_hours < 1 || value.follow_up_sla_hours > 720) return "SLA پیگیری باید عدد صحیح بین ۱ تا ۷۲۰ ساعت باشد.";
     if (!Number.isInteger(value.minimum_sample_size) || value.minimum_sample_size < 1 || value.minimum_sample_size > 1000) return "حداقل نمونه باید عدد صحیح بین ۱ تا ۱۰۰۰ باشد.";
@@ -84,15 +85,15 @@ export default function KpiSettings({ embedded = false }: { embedded?: boolean }
   async function save() {
     if (!settings) return;
     const problem = validate(settings);
-    if (problem) { setSaved(null); setError(problem); return; }
-    try { const row = await request<{ version: number; settings: Settings }>("/v1/kpi/settings", { method: "PUT", body: settings }); setVersion(row.version); setSettings(row.settings); setObjectionText(row.settings.objection_taxonomy.join(",")); setError(null); setSaved("تنظیمات KPI ثبت شد."); } catch (reason) { setSaved(null); setError((reason as Error).message); }
+    if (problem) {  setError(problem); return; }
+    try { const row = await request<{ version: number; settings: Settings }>("/v1/kpi/settings", { method: "PUT", body: settings }); setVersion(row.version); setSettings(row.settings); setObjectionText(row.settings.objection_taxonomy.join(",")); setError(null); notify("تنظیمات KPI ثبت شد."); } catch (reason) {  setError((reason as Error).message); }
   }
   function openDialog(kind: "team" | "assign" | "goal") { setDialogError(null); setDialog(kind); }
   function closeDialog() { setDialog(null); setDialogError(null); }
   async function submitDialog(action: () => Promise<void>) { setDialogBusy(true); setDialogError(null); try { await action(); setDialog(null); } catch (reason) { setDialogError((reason as Error).message); } finally { setDialogBusy(false); } }
-  async function createTeam() { await request("/v1/kpi/teams", { method: "POST", body: { name: teamName } }); setTeamName(""); await load(); }
-  async function assign() { await request(`/v1/kpi/teams/${member.team_id}/members`, { method: "POST", body: { operator_id: member.operator_id, valid_from: new Date().toISOString() } }); await load(); }
-  async function createGoal() { await request("/v1/kpi/goals", { method: "POST", body: { ...goal, target_value: Number(goal.target_value), team_id: goal.team_id || null, valid_from: new Date(goal.valid_from).toISOString(), valid_to: new Date(goal.valid_to).toISOString() } }); await load(); }
+  async function createTeam() { await request("/v1/kpi/teams", { method: "POST", body: { name: teamName } }); setTeamName(""); notify("تیم ایجاد شد."); await load(); }
+  async function assign() { await request(`/v1/kpi/teams/${member.team_id}/members`, { method: "POST", body: { operator_id: member.operator_id, valid_from: new Date().toISOString() } }); notify("اپراتور به تیم اضافه شد."); await load(); }
+  async function createGoal() { await request("/v1/kpi/goals", { method: "POST", body: { ...goal, target_value: Number(goal.target_value), team_id: goal.team_id || null, valid_from: new Date(goal.valid_from).toISOString(), valid_to: new Date(goal.valid_to).toISOString() } }); notify("هدف جدید ثبت شد."); await load(); }
   const versionText = version ? `نسخه ${fmt.int(version)}` : "هنوز نسخه‌ای ثبت نشده (مقادیر پیش‌فرض)";
   if (!settings) return error ? <ErrorBox message={error} /> : <Loading />;
   return <div className="space-y-4">{embedded ? <p className="text-sm text-slate-500">تنظیمات KPI فروش · {versionText} · تمام تغییرات نسخه‌دار و قابل ممیزی هستند.</p> : <PageHeader title="تنظیمات KPI فروش" description={`${versionText} · تمام تغییرات نسخه‌دار و قابل ممیزی هستند.`} />}{error ? <ErrorBox message={error} /> : null}
@@ -108,7 +109,7 @@ export default function KpiSettings({ embedded = false }: { embedded?: boolean }
       <p className="field-hint">تماس‌های داخلی در گزارش جداگانه نمایش داده می‌شوند.</p>
       <div><ToggleSwitch checked={settings.operator_team_comparison_visible} onChange={(checked) => patch({ operator_team_comparison_visible: checked })} label="نمایش هدف تیم به اپراتور" labelClassName="text-sm" /><p className="field-hint">اگر خاموش باشد، اپراتور در داشبورد خودش فقط هدف‌های سازمان را می‌بیند.</p></div>
       <div className="border-t border-[color:var(--line)] pt-4"><h3 className="font-bold">ویجت‌های داشبورد</h3><p className="field-hint">نمایش این بخش‌ها برای تمام اعضای سازمان کنترل می‌شود.</p><div className="mt-3 grid gap-3 sm:grid-cols-2">{DASHBOARD_WIDGETS.map(([key, label, hint]) => <div key={key}><ToggleSwitch checked={settings.dashboard_widgets.includes(key)} onChange={(checked) => patch({ dashboard_widgets: DASHBOARD_WIDGETS.map(([widget]) => widget).filter((widget) => (widget === key ? checked : settings.dashboard_widgets.includes(widget))) })} label={label} labelClassName="text-sm" /><p className="field-hint">{hint}</p></div>)}</div></div>
-      <div className="form-actions"><button className="btn" type="button" onClick={() => void save()}>ثبت نسخه جدید</button>{saved ? <span className="form-success" role="status">{saved}</span> : null}</div></section>
+      <div className="form-actions"><button className="btn" type="button" onClick={() => void save()}>ثبت نسخه جدید</button></div></section>
     <section className="card space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-bold">تیم‌ها و اعضا</h2><div className="flex flex-wrap gap-2"><button className="btn-ghost" type="button" onClick={() => openDialog("assign")} disabled={!teams.length}>تخصیص اپراتور</button><button className="btn" type="button" onClick={() => openDialog("team")}>ایجاد تیم</button></div></div>
       {teams.length ? <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{teams.map((item) => <div key={item.id} className="border border-[color:var(--line)] p-3"><strong>{item.name}</strong><p className="field-hint mt-2">{item.members.length ? item.members.map((memberRow) => memberRow.name).join("، ") : "بدون عضو"}</p></div>)}</div> : <Empty>هنوز تیمی ساخته نشده است.</Empty>}

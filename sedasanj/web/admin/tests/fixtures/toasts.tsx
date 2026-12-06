@@ -9,8 +9,8 @@ const root = createRoot(document.getElementById("root")!);
 const pause = () => new Promise((resolve) => window.setTimeout(resolve, 20));
 const check = (condition: unknown, message: string) => { if (!condition) throw new Error(message); };
 const search = (text: string) => [...document.querySelectorAll("button")].find((button) => button.textContent === text);
-const stack = () => document.querySelector(".admin-toast-stack")!;
-const toasts = () => [...stack().querySelectorAll(".admin-toast")];
+const stack = () => document.querySelector(".panel-toast-stack")!;
+const toasts = () => [...stack().querySelectorAll(".panel-toast")];
 async function until(condition: () => unknown, message: string) {
   for (let attempt = 0; attempt < 100; attempt++) {
     if (condition()) return;

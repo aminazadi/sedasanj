@@ -1,3 +1,4 @@
+import { useToast } from "@cbi/web-shared/components/Toast";
 import { useSearchParams } from "react-router-dom";
 import { useTablePageSize, useTableOffset } from "../lib/useTablePagination";
 import { useEffect, useState } from "react";
@@ -105,6 +106,7 @@ function ImportReport({ report }: { report: ContactImportReport }) {
 type ImportStep = "choose" | "preview" | "done";
 
 function ImportDialog({ open, onClose, onImported }: { open: boolean; onClose: () => void; onImported: () => void }) {
+  const notify = useToast();
   const [file, setFile] = useState<File | null>(null);
   const [mode, setMode] = useState<"skip" | "update">("skip");
   const [step, setStep] = useState<ImportStep>("choose");
@@ -138,7 +140,10 @@ function ImportDialog({ open, onClose, onImported }: { open: boolean; onClose: (
         (percent: number, text: string) => { setProgress(percent); setProgressText(text); });
       setReport(result);
       setStep(dryRun ? "preview" : "done");
-      if (!dryRun) onImported();
+      if (!dryRun) {
+        notify("ثبت مخاطبان انجام شد. نتیجه را در گزارش واردسازی ببینید.");
+        onImported();
+      }
     } catch (err) {
       setError(`${(err as Error).message}${!dryRun ? " ممکن است بخش‌هایی ثبت شده باشند؛ برای ادامه، فایل را با گزینهٔ نادیده گرفتن شماره‌های موجود دوباره وارد کنید." : ""}`);
       if (!dryRun) { onImported(); setStep("choose"); }
@@ -205,6 +210,7 @@ function ImportDialog({ open, onClose, onImported }: { open: boolean; onClose: (
 }
 
 export default function Contacts() {
+  const notify = useToast();
   const [PAGE_SIZE] = useTablePageSize();
   const { session } = useAuth();
   const canEdit = isOrgAdmin(session?.role);
@@ -271,6 +277,7 @@ export default function Contacts() {
       };
       if (editing) await request<Contact>(`/v1/contacts/${editing.id}`, { method: "PATCH", body });
       else await request<Contact>("/v1/contacts", { method: "POST", body });
+      notify(editing ? "مخاطب به‌روزرسانی شد." : "مخاطب اضافه شد.");
       setFormOpen(false);
       setReloadKey((key) => key + 1);
     } catch (err) {
@@ -285,6 +292,7 @@ export default function Contacts() {
     setActionError(null);
     try {
       await request<void>(`/v1/contacts/${contact.id}`, { method: "DELETE" });
+      notify("مخاطب حذف شد.");
       setDeleteCandidate(null);
       if (items.length === 1 && pageIndex > 0) setPageIndex(pageIndex - 1);
       else setReloadKey((key) => key + 1);
@@ -327,7 +335,8 @@ export default function Contacts() {
           <input className="input" type="search" placeholder="جست‌وجوی نام، شماره، شرکت، ایمیل، استان یا شهر" value={search} onChange={(event) => setSearch(event.target.value)} />
         </label>
       </div>
-      <ErrorBox message={contacts.error ?? actionError} />
+      <ErrorBox message={contacts.error} />
+      <ErrorBox message={actionError} transient />
       <div className="card">
         {contacts.loading ? (
           <SkeletonTable columns={columns(canEdit)} rows={contacts.data ? Math.min(items.length || 5, PAGE_SIZE) : 8} />

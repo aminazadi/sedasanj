@@ -1,3 +1,4 @@
+@import "@cbi/web-shared/styles/toast.css";
 @import "./components/markdown-content.css";
 @import "@cbi/web-shared/styles/theme-vars.css";
 @import "@cbi/web-shared/styles/rich-content.css";

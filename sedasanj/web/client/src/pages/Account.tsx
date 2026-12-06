@@ -1,3 +1,4 @@
+import { useToast } from "@cbi/web-shared/components/Toast";
 import { useTablePageSize, useTableOffset } from "../lib/useTablePagination";
 import { Icon } from "@iconify/react";
 import walletIcon from "@iconify-icons/lucide/wallet";
@@ -90,6 +91,7 @@ function withOffset(params: URLSearchParams, name: string, value: number): URLSe
 export type AccountSection = "billing" | "users" | "integrations";
 
 export default function Account({ section = "billing" }: { section?: AccountSection }) {
+  const notify = useToast();
   const [limit] = useTablePageSize();
   const { session } = useAuth();
   const isAdmin = session?.role === "org_admin";
@@ -195,6 +197,7 @@ export default function Account({ section = "billing" }: { section?: AccountSect
         },
       });
       setUserForm(EMPTY_USER);
+      notify("کاربر به سازمان اضافه شد.");
       setUserDialogOpen(false);
       await reload();
     } catch (err) {
@@ -207,7 +210,11 @@ export default function Account({ section = "billing" }: { section?: AccountSect
   async function testHook(hook: Webhook) {
     try {
       const result = await request<WebhookTestResult>(`/v1/webhooks/${hook.id}/test`, { method: "POST" });
-      setHookNote(result.ok ? `تست موفق بود (${result.delivery.status_code ?? "—"}).` : `تست ناموفق بود: ${result.delivery.error ?? ""}`);
+      notify(
+        result.ok ? `آزمایش وبهوک موفق بود (${result.delivery.status_code ?? "—"}).`
+          : result.delivery.error || "آزمایش وبهوک ناموفق بود. نشانی مقصد را بررسی کنید.",
+        result.ok ? "success" : "error",
+      );
     } catch (err) {
       setError((err as Error).message);
     }
@@ -217,6 +224,7 @@ export default function Account({ section = "billing" }: { section?: AccountSect
     try {
       const rotated = await request<WebhookCreated>(`/v1/webhooks/${hook.id}/rotate-secret`, { method: "POST" });
       setHookSecret(rotated.secret);
+      notify("کلید جدید وبهوک ایجاد شد.");
       setHookNote("کلید قبلی تا ۲۴ ساعت در هدر X-CBI-Signature-Previous هم امضا می‌شود.");
       await reload();
     } catch (err) {
@@ -227,6 +235,7 @@ export default function Account({ section = "billing" }: { section?: AccountSect
   async function toggleHook(hook: Webhook) {
     try {
       await request<Webhook>(`/v1/webhooks/${hook.id}`, { method: "PATCH", body: { active: !hook.active } });
+      notify(hook.active ? "وبهوک غیرفعال شد." : "وبهوک فعال شد.");
       await reload();
     } catch (err) {
       setError((err as Error).message);
@@ -241,6 +250,7 @@ export default function Account({ section = "billing" }: { section?: AccountSect
         body: { url: hookForm.url, events: hookForm.events },
       });
       setHookSecret(created.secret);
+      notify("وبهوک ایجاد شد.");
       setHookForm({ url: "", events: ["call.complete"] });
       await reload();
     } catch (err) {
@@ -376,6 +386,7 @@ export default function Account({ section = "billing" }: { section?: AccountSect
                           disabled={user.is_primary_admin}
                           onClick={async () => {
                             await request<void>(`/v1/auth/users/${user.id}`, { method: "DELETE" });
+                            notify("کاربر از سازمان حذف شد.");
                             await reload();
                           }}
                         >
@@ -442,6 +453,7 @@ export default function Account({ section = "billing" }: { section?: AccountSect
                               <button type="button" className="key-action" onClick={() => void toggleHook(hook)}>{hook.active ? "غیرفعال‌سازی" : "فعال‌سازی"}</button>
                               <button type="button" className="key-action is-danger" onClick={async () => {
                                 await request<void>(`/v1/webhooks/${hook.id}`, { method: "DELETE" });
+                                notify("وبهوک حذف شد.");
                                 await reload();
                               }}>حذف</button>
                             </div>

@@ -187,7 +187,7 @@ async function run() {
   rejectWrite = true;
   button("ذخیره تصحیح متن").click();
   await tick();
-  check(document.querySelector('.admin-toast-stack [role="alert"]')?.textContent?.includes("شناسه مدل را بررسی کنید."), "Save errors appear in a toast");
+  check(document.querySelector('.panel-toast-stack [role="alert"]')?.textContent?.includes("شناسه مدل را بررسی کنید."), "Save errors appear in a toast");
   check(prompt.value === "Updated shared correction prompt", "Rejected save preserves the correction draft");
   rejectWrite = false;
   button("ذخیره تصحیح متن").click();

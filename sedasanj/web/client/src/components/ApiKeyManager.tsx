@@ -1,3 +1,4 @@
+import { ErrorToast, useToast } from "@cbi/web-shared/components/Toast";
 import { Icon } from "@iconify/react";
 import keyIcon from "@iconify-icons/lucide/key-round";
 import triangleAlertIcon from "@iconify-icons/lucide/triangle-alert";
@@ -65,6 +66,7 @@ function downloadText(filename: string, value: string): void {
 }
 
 export default function ApiKeyManager({ keys, reload }: { keys: ApiKey[]; reload: () => Promise<void> }) {
+  const notify = useToast();
   const [label, setLabel] = useState("");
   const [format, setFormat] = useState<ArchiveFormat>("gzip");
   const [protectedZip, setProtectedZip] = useState(false);
@@ -140,8 +142,13 @@ export default function ApiKeyManager({ keys, reload }: { keys: ApiKey[]; reload
   }
 
   async function copyPassword(): Promise<void> {
-    await navigator.clipboard.writeText(password);
-    setConfirmedCopy(true);
+    try {
+      await navigator.clipboard.writeText(password);
+      setConfirmedCopy(true);
+      notify("رمز کپی شد.");
+    } catch {
+      notify("رمز کپی نشد. آن را دستی انتخاب و کپی کنید.", "error");
+    }
   }
 
   function startEditing(key: ApiKey): void {
@@ -178,6 +185,7 @@ export default function ApiKeyManager({ keys, reload }: { keys: ApiKey[]; reload
         },
       });
       setCreated({ id: key.id, prefix: key.key_prefix, secret: key.secret, archiveFormat: key.archive_format === "zip" ? "zip" : "gzip", password: archivePassword ?? "", title: "اطلاعات یک‌باره اتصال" });
+      notify("کلید دسترسی ایجاد شد.");
       setCreateOpen(false);
       setLabel("");
       setScopes(DEFAULT_SCOPES);
@@ -207,6 +215,7 @@ export default function ApiKeyManager({ keys, reload }: { keys: ApiKey[]; reload
         },
       });
       setEditing(null);
+      notify("کلید دسترسی به‌روزرسانی شد.");
       resetSecretFields();
       await reload();
     } catch (caught) {
@@ -218,6 +227,7 @@ export default function ApiKeyManager({ keys, reload }: { keys: ApiKey[]; reload
     setError(null);
     try {
       const next = await request<ApiKeyCreated>(`/v1/auth/api-keys/${key.id}/rotate?grace_hours=24`, { method: "POST" });
+      notify("کلید جایگزین ایجاد شد.");
       setCreated({ id: next.id, prefix: next.key_prefix, secret: next.secret, archiveFormat: next.archive_format === "zip" ? "zip" : "gzip", password: "", title: "کلید جایگزین؛ کلید قبلی تا ۲۴ ساعت دیگر معتبر است" });
       await reload();
     } catch (caught) {
@@ -231,6 +241,7 @@ export default function ApiKeyManager({ keys, reload }: { keys: ApiKey[]; reload
     setRevoking(true);
     try {
       await request<void>(`/v1/auth/api-keys/${revokeCandidate.id}`, { method: "DELETE" });
+      notify("کلید دسترسی لغو شد.");
       await reload();
       setRevokeCandidate(null);
     } catch (caught) {
@@ -282,7 +293,7 @@ export default function ApiKeyManager({ keys, reload }: { keys: ApiKey[]; reload
         </div>
       </header>
       <div className="integ-body">
-        {error && !createOpen && !editing ? <div className="integ-error" role="alert">{error}</div> : null}
+        <ErrorToast message={error} />
 
         <section className="integ-block">
           <div className="integ-block-head">
@@ -349,7 +360,6 @@ export default function ApiKeyManager({ keys, reload }: { keys: ApiKey[]; reload
               </button>
             </div>
             <div className="integ-modal-body">
-              {error ? <div className="integ-error" role="alert">{error}</div> : null}
               <form className="key-form key-form-flat" onSubmit={submit}>
                 <div className="grid gap-3 md:grid-cols-2">
                   <label><span className="label">برچسب کلید</span><input className="input" value={label} onChange={(event) => setLabel(event.target.value)} placeholder="مثلاً مرکز تماس تهران" /></label>
@@ -389,7 +399,6 @@ export default function ApiKeyManager({ keys, reload }: { keys: ApiKey[]; reload
               </button>
             </div>
             <div className="integ-modal-body">
-              {error ? <div className="integ-error" role="alert">{error}</div> : null}
               <div className="key-form key-form-flat">
                 <label><span className="label">برچسب کلید</span><input className="input" value={editLabel} onChange={(event) => setEditLabel(event.target.value)} placeholder="مثلاً مرکز تماس تهران" /></label>
                 <ArchiveFields format={format} setFormat={setFormat} protectedZip={protectedZip} setProtectedZip={setProtectedZip} password={password} setPassword={setPassword} confirmation={confirmation} setConfirmation={setConfirmation} showPassword={showPassword} setShowPassword={setShowPassword} generated={generated} confirmedCopy={confirmedCopy} generate={generate} copyPassword={copyPassword} passwordOptional={keepingExistingPassword} />

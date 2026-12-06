@@ -1,3 +1,4 @@
+import { useToast } from "@cbi/web-shared/components/Toast";
 import BulkActions, { SelectionCheckbox, useBulkSelection } from "../components/BulkActions";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -87,6 +88,7 @@ const MeetingsTableSection = memo(function MeetingsTableSection({
   canDelete: (meeting: MeetingListItem) => boolean;
   onPage: (page: number) => void;
 }) {
+  const notify = useToast();
   const [PAGE_SIZE] = useTablePageSize();
   const navigate = useNavigate();
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -123,6 +125,7 @@ const MeetingsTableSection = memo(function MeetingsTableSection({
     setActionError(null);
     try {
       await request<void>(`/v1/meetings/${meeting.id}`, { method: "DELETE" });
+      notify("جلسه حذف شد.");
       setDeleteCandidate(null);
       if (items.length === 1 && pageIndex > 0) onPage(pageIndex);
       else meetings.reload();
@@ -152,7 +155,8 @@ const MeetingsTableSection = memo(function MeetingsTableSection({
         </button>,
         refreshTarget,
       ) : null}
-      <ErrorBox message={meetings.error ?? actionError} />
+      <ErrorBox message={meetings.error} />
+      <ErrorBox message={actionError} transient />
 
       <div className="card">
         <BulkActions disabled={meetings.loading} selected={selected} setSelected={setSelected} onBusy={setBulkBusy} onComplete={() => meetings.reload()} actions={[
@@ -266,7 +270,7 @@ export default function Meetings() {
   const [findingApp, setFindingApp] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const hasAppliedFilters = Object.values(applied).some(Boolean);
-  // A category page (a "جلسه‌نگار" menu item) is named after its category, not called "جلسات".
+  // A Jalase-Negar category page uses its category title.
   const jalaseMenu = useJalaseMenu(session?.tenantId);
   const outputType = outputTypeFromSearch(searchKey);
   const tabsRef = useRef<HTMLElement>(null);

@@ -1,3 +1,4 @@
+import { useToast } from "@cbi/web-shared/components/Toast";
 import ToggleSwitch from "@cbi/web-shared/components/ToggleSwitch";
 import { Icon } from "@iconify/react";
 import calendarClockIcon from "@iconify-icons/lucide/calendar-clock";
@@ -144,7 +145,7 @@ export default function OrganizationData() {
   const [activeRun, setActiveRun] = useState<Run | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState("");
+  const notify = useToast();
   const [dialog, setDialog] = useState<"apply" | "delete" | "rotate" | null>(null);
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [storageUsage, setStorageUsage] = useState<StorageUsage | null>(null);
@@ -232,11 +233,10 @@ export default function OrganizationData() {
 
   async function act(action: string, perform: () => Promise<void>, success?: string) {
     setBusy(action);
-    setNotice("");
     setError(null);
     try {
       await perform();
-      if (success) setNotice(success);
+      if (success) notify(success);
       setRefreshVersion((version) => version + 1);
     } catch (cause) {
       setError((cause as Error).message);
@@ -289,9 +289,7 @@ export default function OrganizationData() {
   const selectedBusy = current?.state === "queued" || current?.state === "running";
 
   return <div className="org-data-grid org-data-controls" dir="rtl">
-    {(error || notice) && <div className="org-data-wide" aria-live="polite">
-      <ErrorBox message={error} />{notice && <p className="org-data-notice" role="status">{notice}</p>}
-    </div>}
+    <ErrorBox message={error} transient />
     <div className="org-data-wide">
       <Card title="فضای سازمان" icon={databaseIcon}>
         <div className="org-data-body">

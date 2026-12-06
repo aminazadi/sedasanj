@@ -1,3 +1,4 @@
+import { useToast } from "@cbi/web-shared/components/Toast";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { normalizeOtp } from "@cbi/web-shared/lib/otp";
@@ -38,7 +39,7 @@ export default function Profile() {
   const [account, setAccount] = useState<AccountInfo | null>(null);
   const [form, setForm] = useState<ProfileForm>(EMPTY_PROFILE);
   const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
+  const notify = useToast();
   const [saving, setSaving] = useState(false);
   const [currentPassword, setCurrentPassword] = useState("");
   const [mobileOtp, setMobileOtp] = useState<{ otp_id: string; otp_mobile: string } | null>(null);
@@ -85,7 +86,6 @@ export default function Profile() {
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setSaving(true);
-    setSaved(false);
     setError(null);
     try {
       // Changing the number repoints login/password-reset codes, so it needs the current
@@ -122,7 +122,7 @@ export default function Profile() {
       setMobileOtp(null);
       setMobileCode("");
       setMobileGrant("");
-      setSaved(true);
+      notify("پروفایل ذخیره شد.");
     } catch (reason) {
       if (reason instanceof ApiError && reason.code === "mobile_change_verification_required") {
         setMobileOtp(null);
@@ -139,7 +139,7 @@ export default function Profile() {
   return (
     <div className="space-y-4">
       <PageHeader title="پروفایل من" description="مشخصات فردی، راه‌های تماس و امنیت ورود شما" />
-      <ErrorBox message={error} />
+      <ErrorBox message={error} transient />
       {account ? (
         <>
         <section className="card flex flex-wrap items-center justify-between gap-x-8 gap-y-5">
@@ -212,7 +212,6 @@ export default function Profile() {
           {account.user.role === "operator" ? <p className="field-hint">برای اپراتور ثبت حداقل یکی از شماره موبایل یا شماره داخلی الزامی است.</p> : null}
           <div className="form-actions">
             <button className="btn" disabled={saving}>{saving ? "در حال ذخیره…" : "ذخیره پروفایل"}</button>
-            {saved ? <span className="form-success" role="status">پروفایل ذخیره شد.</span> : null}
           </div>
         </form>
         <PasswordChange key={account.user.mobile_number} mobile={account.user.mobile_number} />

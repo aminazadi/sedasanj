@@ -3,6 +3,7 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import { ThemeProvider } from "@cbi/web-shared/lib/theme";
+import { ToastProvider } from "@cbi/web-shared/components/Toast";
 import App from "./App";
 import SharedScheduledReport from "./pages/SharedScheduledReport";
 import { AuthProvider } from "./auth";
@@ -20,7 +21,9 @@ createRoot(document.getElementById("root")!).render(
         {sharedReport ? <SharedScheduledReport /> : <AuthProvider>
           <RouteSeo />
           <SiteScripts />
-          <App />
+          <ToastProvider>
+            <App />
+          </ToastProvider>
         </AuthProvider>}
       </BrowserRouter>
     </ThemeProvider>

@@ -1,3 +1,4 @@
+import { useToast } from "@cbi/web-shared/components/Toast";
 import { DataTable } from "./DataTable";
 import { useState } from "react";
 import { SkeletonTable, type SkeletonColumn } from "@cbi/web-shared/components/Skeleton";
@@ -21,6 +22,7 @@ interface Options {
 
 /** Lists PBX extensions synced from the FreePBX module and links each to a contact/operator. */
 export default function ExtensionsPanel({ canEdit }: { canEdit: boolean }) {
+  const notify = useToast();
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const extensions = useResource<PbxExtension[]>((signal) => request<PbxExtension[]>("/v1/extensions", { signal }), []);
@@ -38,6 +40,7 @@ export default function ExtensionsPanel({ canEdit }: { canEdit: boolean }) {
     setError(null);
     try {
       await request<PbxExtension>(`/v1/extensions/${row.id}`, { method: "PATCH", body: { [field]: value || null } });
+      notify("انتساب داخلی به‌روزرسانی شد.");
       extensions.reload({ silent: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "اختصاص داخلی انجام نشد؛ دوباره تلاش کنید.");
@@ -68,7 +71,8 @@ export default function ExtensionsPanel({ canEdit }: { canEdit: boolean }) {
           داخلی‌ها از ماژول FreePBX (دکمهٔ «همگام‌سازی داخلی‌ها») می‌آیند. تماس بین دو داخلی «داخلی» ثبت می‌شود و نام مخاطب یا اپراتور کنار شمارهٔ داخلی نمایش داده می‌شود.
         </p>
       </div>
-      <ErrorBox message={extensions.error ?? error} />
+      <ErrorBox message={extensions.error} />
+      <ErrorBox message={error} transient />
       {extensions.loading && !extensions.data ? (
         <SkeletonTable columns={COLUMNS} rows={4} />
       ) : rows.length === 0 ? (

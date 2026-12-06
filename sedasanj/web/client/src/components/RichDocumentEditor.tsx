@@ -113,7 +113,7 @@ export default function DocumentEditor({ content, expectedContent, path, onSaved
           ${markdownStyles}
           ${documentStyles}`,
       }} />
-    <ErrorBox message={error} />
+    <ErrorBox message={error} transient />
     {dirty ? <div className="document-save-bar" role="region" aria-label="تغییرات ذخیره‌نشده">
       <span className="text-xs">تغییرات ذخیره نشده‌اند</span>
       <button type="button" className="btn whitespace-nowrap" disabled={busy} onClick={() => void save()}>{busy ? "در حال ذخیره…" : "ذخیره تغییرات"}</button>

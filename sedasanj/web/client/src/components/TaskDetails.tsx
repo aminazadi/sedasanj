@@ -1,3 +1,5 @@
+import { ErrorBox } from "./Widgets";
+import { useToast } from "@cbi/web-shared/components/Toast";
 import { taskErrorText } from "../lib/taskErrors";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -10,6 +12,7 @@ export default function TaskDetails({ id, canEdit, isAdmin, historyOffset, onHis
   id: string; canEdit: boolean; isAdmin: boolean; historyOffset: number;
   onHistoryOffset: (offset: number) => void; onUpdated: () => void; onClose: () => void;
 }) {
+  const notify = useToast();
   const [task, setTask] = useState<FollowUpTask | null>(null);
   const [history, setHistory] = useState<TaskHistoryPage | null>(null);
   const [people, setPeople] = useState<TaskPerson[]>([]);
@@ -78,6 +81,7 @@ export default function TaskDetails({ id, canEdit, isAdmin, historyOffset, onHis
     };
     try {
       await request<FollowUpTask>(`/v1/tasks/${task.id}${kind === "note" ? "/notes" : ""}`, { method: kind === "note" ? "POST" : "PATCH", body });
+      notify(kind === "note" ? "یادداشت اضافه شد." : "تغییرات کار ذخیره شد.");
       onUpdated();
       if (currentGeneration !== generation.current) return;
       if (kind === "note") setNote("");
@@ -104,7 +108,7 @@ export default function TaskDetails({ id, canEdit, isAdmin, historyOffset, onHis
     }
   }}>
     <div className="mb-4 flex items-center justify-between gap-3"><h2 className="text-lg font-bold">جزئیات و پیگیری</h2><button className="btn-ghost" type="button" disabled={saving} onClick={onClose}>بستن</button></div>
-    {error ? <p role="alert" className="mb-3 text-sm leading-6 text-rose-700">{error}</p> : null}
+    <ErrorBox message={error} />
     <button type="button" className="btn-ghost mb-3 text-xs" disabled={saving || loading} onClick={() => setRevision((v) => v + 1)}>دریافت نسخه تازه</button>
     {loading ? <p role="status">در حال دریافت…</p> : task ? <>
       <div className="mb-4 space-y-2 border-y border-[color:var(--line)] py-3 text-xs text-slate-600">

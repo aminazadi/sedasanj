@@ -85,14 +85,14 @@ function SwitchRow({
 }
 
 /**
- * The «ارسال به پیام‌رسان» block of the report form.
+ * The messenger-delivery section of the report form.
  *
  * The channel picker is built from `GET /v1/messenger/links`, never from free text: the panel has
  * no raw `chat_id` to type (the server masks it), and a link that is later revoked simply stops
  * resolving — the report keeps running and the deliveries ledger shows nothing was sent.
  *
  * A `role` channel is offered per platform, because a role expands only to members who have a
- * linked chat *on that platform*; naming Telegram's «مدیر سازمان» says nothing about Bale.
+ * linked chat *on that platform*; naming Telegram's "Organization admin" chat says nothing about Bale.
  */
 export default function ReportDeliveryFields({ value, onChange, open }: ReportDeliveryFieldsProps) {
   const [links, setLinks] = useState<MessengerLink[] | null>(null);

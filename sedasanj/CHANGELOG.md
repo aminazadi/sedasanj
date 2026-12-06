@@ -2,6 +2,8 @@
 
 - Added public read-only scheduled report links to messenger deliveries and opt-in SMS, with panel-style text, charts, and PDF actions.
 
+- Added shared toast notifications for operation results across the customer web panels.
+
 - Changed the admin panel to use shared toast notifications for operation results, including feedback inside dialogs.
 
 - Started playback automatically when selecting a playlist row with audio.

@@ -1,3 +1,4 @@
+import { useToast } from "@cbi/web-shared/components/Toast";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useChartColors } from "@cbi/web-shared/lib/theme";
@@ -68,7 +69,7 @@ export default function MeetingDetailPage() {
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [audioLoading, setAudioLoading] = useState(false);
   const [playbackMs, setPlaybackMs] = useState(0);
-  const [notice, setNotice] = useState<string | null>(null);
+  const notify = useToast();
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -164,10 +165,9 @@ export default function MeetingDetailPage() {
   async function runAction(path: string, method: "POST" | "PATCH", body: unknown, success: string) {
     setBusy(true);
     setActionError(null);
-    setNotice(null);
     try {
       await request<unknown>(`/v1/meetings/${meetingId}${path}`, { method, body });
-      setNotice(success);
+      notify(success);
       meeting.reload({ silent: true });
       return true;
     } catch (err) {
@@ -183,6 +183,7 @@ export default function MeetingDetailPage() {
     setActionError(null);
     try {
       await request<void>(`/v1/meetings/${meetingId}`, { method: "DELETE" });
+      notify("جلسه حذف شد.");
       navigate("/meetings", { replace: true });
     } catch (err) {
       setActionError((err as Error).message);
@@ -277,8 +278,8 @@ export default function MeetingDetailPage() {
         ) : null}
       </DocumentHeader>
 
-      {notice ? <div className="border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700" role="status">{notice}</div> : null}
-      <ErrorBox message={actionError ?? meeting.error} />
+      <ErrorBox message={meeting.error} />
+      <ErrorBox message={actionError} transient />
 
       {detail.status !== "complete" && detail.status !== "canceled" ? (
         <ProcessingCard
@@ -315,7 +316,7 @@ export default function MeetingDetailPage() {
                 expectedContent={detail.minutes.content_md ?? ""}
                 path={`/v1/meetings/${detail.id}/minutes/${detail.minutes.version}`}
                 onDraftChange={setMinutesDraft}
-                onSaved={() => { setNotice("صورت‌جلسه ذخیره شد."); meeting.reload({ silent: true }); }}
+                onSaved={() => { notify("صورت‌جلسه ذخیره شد."); meeting.reload({ silent: true }); }}
               /> : <MarkdownMessage content={minutesMarkdown} />}
             </div>
           ) : (

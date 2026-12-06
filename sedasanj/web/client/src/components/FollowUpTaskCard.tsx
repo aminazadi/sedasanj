@@ -1,3 +1,4 @@
+import { ErrorToast, useToast } from "@cbi/web-shared/components/Toast";
 import { taskErrorText } from "../lib/taskErrors";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
@@ -57,6 +58,7 @@ export default function FollowUpTaskCard({
   showCallLink?: boolean;
   onUpdated?: (next: FollowUpTask) => void;
 }) {
+  const notify = useToast();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<Draft>(() => toDraft(task));
   const [saving, setSaving] = useState(false);
@@ -89,6 +91,7 @@ export default function FollowUpTaskCard({
         body: { ...body, version: task.version },
       });
       onUpdated?.(next);
+      notify(body.status === "done" ? "کار انجام‌شده ثبت شد." : body.status === "open" ? "کار دوباره باز شد." : "تغییرات کار ذخیره شد.");
       return next;
     } catch (err) {
       setError(taskErrorText(err));
@@ -220,6 +223,7 @@ export default function FollowUpTaskCard({
               </Link>
             </div>
           ) : null}
+          <ErrorToast message={error} />
           {error ? <div className="mt-2 text-xs text-rose-600">{error}<Link className="mr-2 underline" to={`/tasks?task=${task.id}`}>دریافت نسخه تازه</Link></div> : null}
           {open && canEdit && !done ? (
             <div className="mt-3 grid gap-3 border border-slate-100 bg-slate-50 p-3 md:grid-cols-2">

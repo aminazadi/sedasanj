@@ -336,7 +336,7 @@ const PH_MEETINGS = [
   },
 ];
 
-// Attendees of the saved meeting (the «حاضران» tab): the name and how much
+// Attendees of the saved meeting (the Attendees tab): the name and how much
 // each one spoke, which is what `_AttendeesTab` badges.
 const PH_ATTENDEES = [
   { name: "امیر رضایی", lines: 46, spoken: "۱۸:۴۰" },
@@ -344,7 +344,7 @@ const PH_ATTENDEES = [
   { name: "نیما کریمی", lines: 38, spoken: "۸:۲۷" },
 ];
 
-// «افراد و صدا»: the people whose voices the app can pick out, with the
+// People and voices: the people whose voices the app can pick out, with the
 // voiceprints that back each one (`_PersonTile`'s badges).
 const PH_PEOPLE = [
   { name: "سارا احمدی", samples: 5, note: "اشتراکی با سازمان", tone: "neutral" },
@@ -356,7 +356,7 @@ const PH_PEOPLE = [
 // The saved transcript: a realistic full-page body, long enough to fill the tab
 // and scroll the way the editor does. Each paragraph is the segment the app
 // stores — a speaker, then what they said — so the editor shows the same
-// `نام: متن` pattern the app writes.
+// `name: text` pattern the app writes.
 const PH_TRANSCRIPT: Array<[string, string]> = [
   ["امیر رضایی", "خب شروع می‌کنیم؛ دستور جلسهٔ امروز سه بخش دارد: بررسی نتیجهٔ آزمون نسخهٔ آزمایشی، جمع‌بندی بازخورد کاربران دربارهٔ گزارش هفتگی، و تصمیم دربارهٔ زمان انتشار نسخهٔ بعدی."],
   ["امیر رضایی", "نتیجهٔ آزمون خوب بود؛ نرخ خطای رونویسی در جلسه‌های چهار نفره به کمتر از شش درصد رسیده و زمان پردازش هر ساعت صدا هم حدود یک‌سوم کوتاه‌تر شده است."],
@@ -522,7 +522,7 @@ function PhHome({ onOpenMeeting }: { onOpenMeeting?: () => void }) {
   </div>;
 }
 
-/** «افراد و صدا»: the people cards, each with its chevron and voiceprint
+/** People and voices: the people cards, each with its chevron and voiceprint
  *  badge (`_PersonTile`). */
 function PhPeople() {
   return <div className="ph-screen ph-people">
@@ -539,7 +539,7 @@ function PhPeople() {
   </div>;
 }
 
-/** «تنظیمات»: the scrollable tab strip, then the switch cards. */
+/** Settings: the scrollable tab strip, then the switch cards. */
 function PhSettings() {
   const settingsTabs = ["ضبط جلسات", "اتصال به سازمان", "مدل‌ها", "نسخه اپ"];
   const switches: Array<[string, string, boolean]> = [
@@ -559,7 +559,7 @@ function PhSettings() {
   </div>;
 }
 
-/** «حساب من»: the identity card, the balance, then the links. */
+/** My account: the identity card, the balance, then the links. */
 function PhAccount() {
   const links: Array<[string, string]> = [["اعتبار اضافه", "بسته‌های خریداری‌شده و تاریخ انقضا"], ["کتابخانهٔ اسناد", "همهٔ سندهای ساخته‌شده"], ["تاریخچهٔ مصرف", "ساعت پردازش هر روز"], ["دستگاه‌های واردشده", "گوشی‌های واردشده به این حساب"]];
   return <div className="ph-screen ph-account">
@@ -662,7 +662,7 @@ function PhLive({ running, onBack, onStop }: { running: boolean; onBack?: () => 
   </div>;
 }
 
-/** «گفت‌وگو» inside the speakers tab: `SpeakerLinesCard` — each line is its
+/** Conversation inside the speakers tab: `SpeakerLinesCard` — each line is its
  *  speaker label in primary followed by the sentence, grouped so consecutive
  *  lines by one person share a single label. */
 function PhSpeakerLines() {
@@ -888,7 +888,7 @@ function AppDownload() {
   // bottom tabs, the record button's two nearby screens, the meeting card,
   // the saved meeting's four tabs and its back button all respond.
   const [pickedUp, setPickedUp] = useState(false);
-  // The setup screen's picker sheet («حاضران» / «نوع جلسه»), open one at a time.
+  // The setup screen's picker sheet (Attendees or Meeting type), open one at a time.
   const [setupSheet, setSetupSheet] = useState<PhSetupSheet | null>(null);
   useEffect(() => {
     if (!phoneInView || pickedUp) return;

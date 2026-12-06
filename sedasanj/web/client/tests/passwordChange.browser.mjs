@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
@@ -9,10 +10,12 @@ const bundle = await build({
   stdin: {
     contents: `import React from 'react'; import {createRoot} from 'react-dom/client';
       import PasswordChange from './src/components/PasswordChange';
-      createRoot(document.getElementById('root')).render(<PasswordChange mobile="09120000000" />);`,
+      import {ToastProvider} from '@cbi/web-shared/components/Toast';
+      createRoot(document.getElementById('root')).render(<ToastProvider><PasswordChange mobile="09120000000" /></ToastProvider>);`,
     resolveDir: cwd, loader: "tsx",
   },
-  bundle: true, write: false, jsx: "automatic", outfile: "/fixture.js", loader: { ".svg": "dataurl" },
+  bundle: true, write: false, jsx: "automatic", outfile: "/fixture.js", loader: { ".svg": "dataurl", ".webp": "dataurl" },
+  nodePaths: [join(cwd, "node_modules")],
   plugins: [{ name: "password-fixture", setup(builder) {
     builder.onResolve({ filter: /^\.\.\/api$/ }, () => ({ path: "api", namespace: "fixture" }));
     builder.onResolve({ filter: /^\.\.\/auth$/ }, () => ({ path: "auth", namespace: "fixture" }));
@@ -113,7 +116,7 @@ try {
   await passwords.first().fill("fixture-password");
   await passwords.nth(1).fill("fixture-password");
   await change();
-  await page.getByRole("status").waitFor();
+  await page.locator('.panel-toast[data-tone="success"]').getByText("گذرواژه تغییر کرد.").waitFor();
   assert.equal(await page.evaluate(() => window.acceptedSession), true);
   assert.equal(await passwords.count(), 0);
   assert.equal(changeRequests().at(-1).payload.verified_token, "fixture-grant");

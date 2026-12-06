@@ -1,3 +1,4 @@
+import { ErrorToast, useOptionalToast } from "@cbi/web-shared/components/Toast";
 import { useEffect, useState } from "react";
 import { ApiError, request } from "../api";
 import type { User } from "../types";
@@ -12,6 +13,7 @@ export default function EditOrganizationUser({ userId, onClose, onSaved }: {
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
+  const notify = useOptionalToast();
   const [user, setUser] = useState<User | null>(null);
   const [fields, setFields] = useState<UserFields | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -63,6 +65,7 @@ export default function EditOrganizationUser({ userId, onClose, onSaved }: {
     setNumberError(null);
     try {
       await request<User>(path, { method: "PATCH", body });
+      notify?.("اطلاعات کاربر ذخیره شد.");
       await onSaved();
       onClose();
     } catch (err) {
@@ -98,9 +101,11 @@ export default function EditOrganizationUser({ userId, onClose, onSaved }: {
         method: "POST",
         ...(action === "email-change" ? { body: { email } } : {}),
       });
-      setAccountNote(action === "email-change"
+      const message = action === "email-change"
         ? "پیوند تأیید به ایمیل جدید ارسال شد."
-        : "پیوند بازنشانی به ایمیل فعلی کاربر ارسال شد.");
+        : "پیوند بازنشانی به ایمیل فعلی کاربر ارسال شد.";
+      if (notify) notify(message);
+      else setAccountNote(message);
       setNewEmail("");
     } catch (err) {
       setError((err as Error).message);
@@ -140,7 +145,8 @@ export default function EditOrganizationUser({ userId, onClose, onSaved }: {
         <OperatorExtensionInput value={fields.extension ?? ""} disabled={busy}
           invalid={Boolean(numberError)} errorId={numberError ? "edit-member-number-error" : undefined}
           onChange={value => edit("extension", value)} />
-        {numberError ? <p id="edit-member-number-error" className="demo-error" role="alert">{numberError}</p> : null}
+        <ErrorToast message={numberError} />
+        {numberError ? <p id="edit-member-number-error" className="demo-error" role={notify ? undefined : "alert"}>{numberError}</p> : null}
         {user.role !== "org_admin" ? <>
         <label>
           <span>ایمیل جدید برای ارسال پیوند تأیید</span>

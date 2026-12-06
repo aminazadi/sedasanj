@@ -15,7 +15,8 @@ test("manual refresh stays inside the table and reuses the filtered resource", (
   assert.match(source, /<div ref=\{setRefreshTarget\}/);
   assert.doesNotMatch(table, />بروزرسانی</);
   assert.match(table, /query\(\{ \.\.\.applied, page: pageIndex \+ 1, page_size: PAGE_SIZE \}\)/);
-  assert.match(table, /<ErrorBox message=\{meetings.error \?\? actionError\}/);
+  assert.match(table, /<ErrorBox message=\{meetings.error\}/);
+  assert.match(table, /<ErrorBox message=\{actionError\} transient/);
   assert.doesNotMatch(button, /setSearchParams|setReloadKey|location/);
 });
 

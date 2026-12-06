@@ -1,3 +1,4 @@
+import { useToast } from "@cbi/web-shared/components/Toast";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useResource } from "@cbi/web-shared/lib/useResource";
@@ -29,12 +30,11 @@ export default function ScheduledReportDetail() {
   const [deliveries, setDeliveries] = useState<RunDeliveries | null>(null);
   const [retrying, setRetrying] = useState<string | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const notify = useToast();
   const [editorReady, setEditorReady] = useState(tab === "report");
-  const [actionError, setActionError] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  useEffect(() => { setDraft(null); setNotice(null); setActionError(""); setEditorReady(tab === "report"); }, [runId]);
+  useEffect(() => { setDraft(null); setEditorReady(tab === "report"); }, [runId]);
   useEffect(() => { if (tab === "report") setEditorReady(true); }, [tab]);
   const active = detail?.status === "queued" || detail?.status === "running";
   useEffect(() => {
@@ -55,9 +55,9 @@ export default function ScheduledReportDetail() {
     return () => window.clearInterval(timer);
   }, [deliveryPending, loadDeliveries]);
   async function retryDelivery(id: string) {
-    setRetrying(id); setActionError("");
-    try { await request(`/v1/scheduled-reports/runs/${runId}/deliveries/${id}/retry`, { method: "POST" }); await loadDeliveries(); }
-    catch (err) { setActionError((err as Error).message); }
+    setRetrying(id);
+    try { await request(`/v1/scheduled-reports/runs/${runId}/deliveries/${id}/retry`, { method: "POST" }); notify("ارسال دوباره در صف قرار گرفت."); await loadDeliveries(); }
+    catch (err) { notify((err as Error).message, "error"); }
     finally { setRetrying(null); }
   }
 
@@ -69,20 +69,22 @@ export default function ScheduledReportDetail() {
 
   async function reanalyze() {
     if (!detail) return;
-    setBusy(true); setActionError("");
+    setBusy(true);
     try {
       const run = await request<Run>(`/v1/scheduled-reports/runs/${detail.id}/reanalyze`, { method: "POST", body: { idempotency_key: crypto.randomUUID() } });
+      notify("تحلیل مجدد گزارش در صف قرار گرفت.");
       navigate(reportDetailUrl(run.id, params));
-    } catch (err) { setActionError((err as Error).message); }
+    } catch (err) { notify((err as Error).message, "error"); }
     finally { setBusy(false); }
   }
   async function remove() {
     if (!detail) return;
-    setBusy(true); setActionError("");
+    setBusy(true);
     try {
       await request(`/v1/scheduled-reports/runs/${detail.id}`, { method: "DELETE" });
+      notify("گزارش حذف شد.");
       navigate(reportArchiveUrl(params));
-    } catch (err) { setActionError((err as Error).message); setConfirmDelete(false); }
+    } catch (err) { notify((err as Error).message, "error"); setConfirmDelete(false); }
     finally { setBusy(false); }
   }
 
@@ -98,9 +100,7 @@ export default function ScheduledReportDetail() {
     <ReportHeader report={detail} status={<RunStatusBadge run={detail} />} period={period}
       actions={<>{back}{detail.status === "succeeded" && detail.content ? <ReportDocumentActions run={detail} content={draft ?? detail.content} period={period} /> : null}{runActions}</>}
     />
-    {notice ? <div className="border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700" role="status">{notice}</div> : null}
     <ErrorBox message={report.error} />
-    <ErrorBox message={actionError} />
     {detail.status !== "succeeded" ? <section className="card space-y-3" aria-label="وضعیت ساخت گزارش">
       <div className="flex flex-wrap items-center gap-2"><TriggerBadge trigger={detail.trigger} /><span className="text-sm">تلاش {fmt.int(detail.attempt_count)} از {fmt.int(detail.max_retries + 1)}</span>{detail.next_attempt_at ? <span className="text-sm">تلاش بعدی: {fmt.dateTime(detail.next_attempt_at)}</span> : null}</div>
       {detail.error_detail ? <p className="text-sm text-slate-700">{detail.error_detail}</p> : null}
@@ -110,7 +110,7 @@ export default function ScheduledReportDetail() {
       editor={detail.content && detail.status === "succeeded" && editorReady ? <DocumentEditor
         key={detail.id} content={detail.content} expectedContent={detail.content}
         path={`/v1/scheduled-reports/runs/${detail.id}`} onDraftChange={setDraft}
-        onSaved={() => { setNotice("گزارش ذخیره شد."); report.reload({ silent: true }); }}
+        onSaved={() => { notify("گزارش ذخیره شد."); report.reload({ silent: true }); }}
       /> : undefined}
       sources={detail.sources.length ? <div className="flex flex-wrap gap-2">{detail.sources.map(source => <Link className="btn-ghost inline-flex h-9 items-center px-3 py-0 text-xs" key={source.call_id} to={`/calls/${source.call_id}`}>مشاهده تماس {source.call_id.slice(0, 8)}</Link>)}</div> : undefined}
     />

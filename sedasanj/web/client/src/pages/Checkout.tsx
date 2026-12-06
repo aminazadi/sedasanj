@@ -1,3 +1,4 @@
+import { ErrorToast } from "@cbi/web-shared/components/Toast";
 import { useEffect, useMemo, useRef, useState } from "react";
 import ToggleSwitch from "@cbi/web-shared/components/ToggleSwitch";
 import { Link, useSearchParams } from "react-router-dom";
@@ -129,7 +130,8 @@ export function CheckoutFlow({ initialPlan, embedded = false }: { initialPlan: s
         {embedded ? null : <h1>خرید اشتراک</h1>}
         <p>مبلغ نهایی در سرور محاسبه می‌شود.{taxPercent ? ` قیمت پلن بدون مالیات است و ${fmt.int(taxPercent)}٪ مالیات به مبلغ اضافه می‌شود.` : " قیمت نمایش‌داده‌شده شامل مالیات است."}</p>
       </div>
-      {error ? <div className="commerce-error" role="alert">{error}</div> : null}
+      <ErrorToast message={error} />
+      {error ? <div className="commerce-error">{error}</div> : null}
       <div className="plan-picker" role="radiogroup" aria-label="انتخاب پلن">
         {sellable.map((item) => (
           <button

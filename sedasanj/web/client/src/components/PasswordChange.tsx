@@ -1,3 +1,4 @@
+import { useToast } from "@cbi/web-shared/components/Toast";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { isCompleteOtp, normalizeOtp } from "@cbi/web-shared/lib/otp";
 import { ApiError, request } from "../api";
@@ -25,7 +26,7 @@ export default function PasswordChange({ mobile }: { mobile: string | null }) {
   const [confirmation, setConfirmation] = useState("");
   const [resendAt, setResendAt] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const notify = useToast();
   const [error, setError] = useState<string | null>(null);
 
   const [remaining, setRemaining] = useState(0);
@@ -63,7 +64,6 @@ export default function PasswordChange({ mobile }: { mobile: string | null }) {
     if (busy || resendAt > Date.now()) return;
     setBusy(true);
     setError(null);
-    setSaved(false);
     try {
       const result = await request<PasswordOtp>("/v1/auth/phone/password/request", { method: "POST" });
       setOtp(result);
@@ -119,7 +119,7 @@ export default function PasswordChange({ mobile }: { mobile: string | null }) {
         body: { verified_token: grant, new_password: password, totp_code: totp || null },
       });
       acceptSession(pair);
-      setSaved(true);
+      notify("گذرواژه تغییر کرد.");
       setOtp(null);
       setGrant("");
       setTotp("");
@@ -147,11 +147,10 @@ export default function PasswordChange({ mobile }: { mobile: string | null }) {
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h2 id="password-change-title" className="font-bold">تغییر گذرواژه</h2>
     </div>
-    <ErrorBox message={error} />
+    <ErrorBox message={error} transient />
     <div className="grid items-center gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
       <div className="min-w-0 space-y-5">
         <p className="text-sm leading-7 text-slate-500">{mobile ? <>کد تأیید به شمارهٔ <bdi dir="ltr">{mobile}</bdi> ارسال می‌شود.</> : "برای دریافت کد تأیید، ابتدا شماره موبایل را در پروفایل ذخیره کنید."}</p>
-        {saved ? <p className="form-success" role="status">گذرواژه تغییر کرد.</p> : null}
         {mobile && !grant ? <div className="password-otp-bar">
           {otp && remaining > 0 ? <div className="password-timer" role="timer" aria-live="off">
             <svg className="password-timer-ring" viewBox="0 0 56 56" aria-hidden="true" focusable="false">

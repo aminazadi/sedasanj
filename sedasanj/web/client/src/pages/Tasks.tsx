@@ -1,3 +1,4 @@
+import { useToast } from "@cbi/web-shared/components/Toast";
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { FilterSelect, useFilterBar, type FilterBarField } from "@cbi/web-shared/components/FilterBar";
@@ -16,6 +17,7 @@ const VIEWS = [{ id: "overdue", label: "عقب‌افتاده" }, { id: "today",
 const SORTS = [{ id: "due_date", label: "موعد" }, { id: "priority", label: "اولویت" }, { id: "created_at", label: "زمان ایجاد" }, { id: "updated_at", label: "آخرین تغییر" }];
 function numberParam(value: string | null) { const n = Number(value); return Number.isSafeInteger(n) && n >= 0 ? n : 0; }
 export default function Tasks() {
+  const notify = useToast();
   const { session } = useAuth();
   const canEdit = Boolean(session && CAN_EDIT_TASKS.includes(session.role));
   const isAdmin = session?.role === "org_admin";
@@ -83,6 +85,7 @@ export default function Tasks() {
     setQuickBusy(task.id); setError(null);
     try {
       await request<FollowUpTask>(`/v1/tasks/${task.id}`, { method: "PATCH", body: { status: task.status === "done" ? "open" : "done", version: task.version } });
+      notify(task.status === "done" ? "کار دوباره باز شد." : "کار انجام‌شده ثبت شد.");
       setRevision((v) => v + 1);
     } catch (err) { setError(taskErrorText(err)); }
     finally { setQuickBusy(null); }

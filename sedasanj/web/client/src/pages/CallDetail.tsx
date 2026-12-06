@@ -1,3 +1,4 @@
+import { useToast } from "@cbi/web-shared/components/Toast";
 import { buildConversationTurns, CallMetrics, SectionTitle } from "../components/CallAnalysis";
 import TaskCreateDialog from "../components/TaskCreateDialog";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -357,14 +358,13 @@ export default function CallDetailPage() {
   const [transcriptVersions, setTranscriptVersions] = useState<AsrTranscriptRevision[]>([]);
   const [operatorScore, setOperatorScore] = useState<OperatorScore | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const notify = useToast();
   const [reload, setReload] = useState(0);
   const [sentimentSource, setSentimentSource] = useState<"text" | "voice">("voice");
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [audioLoading, setAudioLoading] = useState(false);
   const [correctionLoading, setCorrectionLoading] = useState(false);
   const [processingActionLoading, setProcessingActionLoading] = useState(false);
-  const [correctionFeedback, setCorrectionFeedback] = useState<{ tone: "success" | "error"; message: string } | null>(null);
   const [copiedTurnId, setCopiedTurnId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteConfirmationOpen, setDeleteConfirmationOpen] = useState(false);
@@ -465,7 +465,7 @@ export default function CallDetailPage() {
     setError(null);
     try {
       await request<void>(`/v1/calls/${callId}/reanalyze`, { method: "POST" });
-      setNotice("درخواست تحلیل مجدد ثبت شد (بدون هزینه اضافه).");
+      notify("درخواست تحلیل مجدد ثبت شد (بدون هزینه اضافه).");
       setReload((value) => value + 1);
     } catch (err) {
       setError((err as Error).message);
@@ -480,7 +480,7 @@ export default function CallDetailPage() {
     setError(null);
     try {
       await request<void>(`/v1/calls/${callId}/retry-transcription`, { method: "POST" });
-      setNotice("پردازش مجدد صوت در صف قرار گرفت.");
+      notify("پردازش مجدد صوت در صف قرار گرفت.");
       setReload((value) => value + 1);
     } catch (err) {
       setError((err as Error).message);
@@ -494,7 +494,7 @@ export default function CallDetailPage() {
     setError(null);
     try {
       await request(`/v1/calls/${callId}/retranscribe`, { method: "POST" });
-      setNotice("ساخت نسخه جدید متن بدون کسر اعتبار در صف قرار گرفت.");
+      notify("ساخت نسخه جدید متن بدون کسر اعتبار در صف قرار گرفت.");
       setReload((value) => value + 1);
     } catch (err) {
       setError((err as Error).message);
@@ -511,7 +511,7 @@ export default function CallDetailPage() {
       const next = new URLSearchParams(searchParams);
       next.set("transcriptVersion", revisionId);
       setSearchParams(next, { replace: true });
-      setNotice("نسخه انتخاب‌شده فعال و تحلیل مجدد در صف قرار گرفت.");
+      notify("نسخه انتخاب‌شده فعال و تحلیل مجدد در صف قرار گرفت.");
       setReload((value) => value + 1);
     } catch (err) {
       setError((err as Error).message);
@@ -525,6 +525,7 @@ export default function CallDetailPage() {
     setError(null);
     try {
       await request<void>(`/v1/calls/${callId}`, { method: "DELETE" });
+      notify("تماس حذف شد.");
       setDeleteConfirmationOpen(false);
       navigate("/calls", { replace: true });
     } catch (err) {
@@ -536,13 +537,15 @@ export default function CallDetailPage() {
   async function correctTranscript() {
     setCorrectionLoading(true);
     setError(null);
-    setCorrectionFeedback(null);
     try {
       const result = await request<{ correction_run_id: string; status: CorrectionStatus["status"] }>(`/v1/calls/${callId}/correct-transcript`, { method: "POST" });
-      const message = ["queued", "running", "validating"].includes(result.status)
-        ? "درخواست تصحیح ثبت شد و در حال پردازش است."
-        : "تصحیح متن با موفقیت انجام شد.";
-      setCorrectionFeedback({ tone: "success", message });
+      if (result.status === "failed") {
+        notify("تصحیح متن انجام نشد. وضعیت پردازش را بررسی کنید و دوباره تلاش کنید.", "error");
+      } else if (result.status === "succeeded") {
+        notify("تصحیح متن با موفقیت انجام شد.");
+      } else {
+        notify("درخواست تصحیح ثبت شد و در حال پردازش است.", "info");
+      }
       setCall((current) => current ? {
         ...current,
         correction: {
@@ -566,7 +569,7 @@ export default function CallDetailPage() {
       } : current);
       setReload((value) => value + 1);
     } catch (err) {
-      setCorrectionFeedback({ tone: "error", message: (err as Error).message });
+      notify((err as Error).message, "error");
     } finally {
       setCorrectionLoading(false);
     }
@@ -576,9 +579,10 @@ export default function CallDetailPage() {
     try {
       await navigator.clipboard.writeText(text);
       setCopiedTurnId(turnId);
+      notify("متن پیام کپی شد.");
       window.setTimeout(() => setCopiedTurnId((current) => current === turnId ? null : current), 1600);
     } catch {
-      setError("کپی پیام انجام نشد.");
+      notify("کپی پیام انجام نشد. متن را دستی انتخاب و کپی کنید.", "error");
     }
   }
 
@@ -656,7 +660,7 @@ export default function CallDetailPage() {
 
   return (
     <div className="space-y-5">
-      <ErrorBox message={error} />
+      <ErrorBox message={error} transient />
 
       {call.recovery_pending ? (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800" role="status">
@@ -800,9 +804,6 @@ export default function CallDetailPage() {
         </div>
       </section>
 
-      {notice ? (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</div>
-      ) : null}
 
       {!hasAudioAnalysis ? isMissedCall ? null : <section className="card border-rose-100 bg-rose-50/50"><h2 className="font-bold text-rose-800">نوع تماس: {STATUS_LABELS[call.call_type] ?? call.call_type}</h2><p className="mt-1 text-sm text-slate-600">برای این رخداد فایل صوتی یا تحلیل مکالمه ثبت نشده است.</p></section> : showProcessingDetails ? <ProcessingCard status={call.status} progressPct={call.progress_pct} detail={call.progress_detail} /> : null}
 
@@ -1077,12 +1078,8 @@ export default function CallDetailPage() {
               </div>
             }
           />
-          <div id="correction-action-status" className={`text-xs ${correctionFeedback || correctionActive || (call.correction?.status === "succeeded" && call.correction.uncertain_count > 0) ? "mb-3" : ""}`} role="status" aria-live="polite">
-            {correctionFeedback ? (
-              <span className={correctionFeedback.tone === "error" ? "text-rose-700" : "text-[var(--color-primary)]"}>
-                {correctionFeedback.message}
-              </span>
-            ) : correctionActive ? (
+          <div id="correction-action-status" className={`text-xs ${correctionActive || (call.correction?.status === "succeeded" && call.correction.uncertain_count > 0) ? "mb-3" : ""}`} role="status" aria-live="polite">
+            {correctionActive ? (
               <span className="text-[var(--color-primary)]">درخواست تصحیح فعال است؛ وضعیت به‌صورت خودکار به‌روز می‌شود.</span>
             ) : call.correction?.status === "succeeded" && call.correction.uncertain_count > 0 ? (
               <span className="text-amber-700">{fmt.int(call.correction.uncertain_count)} بخش نیازمند بررسی است ({fmt.percent(Math.round(call.correction.uncertain_ratio * 100))}).</span>

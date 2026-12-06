@@ -1,3 +1,4 @@
+import { ErrorToast, useOptionalToast } from "@cbi/web-shared/components/Toast";
 import { cssImageSetFor } from "../lib/imageSources";
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import "./quick-demo.css";
@@ -25,6 +26,7 @@ interface FormDialogProps {
  * `<label><span>…</span><input/></label>`, and a submit bar pinned to the bottom while the body scrolls.
  */
 export default function FormDialog({ open, title, description, art, submitLabel, busy = false, submitDisabled = false, error, wide = false, onSubmit, onClose, children }: FormDialogProps) {
+  const notify = useOptionalToast();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
 
@@ -50,7 +52,7 @@ export default function FormDialog({ open, title, description, art, submitLabel,
         <form className="demo-phone-form" dir="rtl" onSubmit={(event) => { event.preventDefault(); onSubmit(); }}>
           <h2 id={titleId}>{title}</h2>
           {description ? <p>{description}</p> : null}
-          {error ? <p className="demo-error" role="alert">{error}</p> : null}
+          {notify ? <ErrorToast message={error} /> : error ? <p className="demo-error" role="alert">{error}</p> : null}
           {children}
           <div className="demo-dialog-actions">
             <button className="demo-button" disabled={busy || submitDisabled}>{busy ? "لطفاً صبر کنید…" : submitLabel}</button>

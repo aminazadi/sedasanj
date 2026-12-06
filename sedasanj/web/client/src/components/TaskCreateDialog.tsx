@@ -1,3 +1,4 @@
+import { useToast } from "@cbi/web-shared/components/Toast";
 import SearchSelect from "./SearchSelect";
 import FormDialog from "./FormDialog";
 import taskArt from "../assets/scheduled-report.webp";
@@ -10,6 +11,7 @@ import JalaliDatePicker from "@cbi/web-shared/components/JalaliDatePicker";
 export default function TaskCreateDialog({ callId, onCreated, onCancel }: {
   callId?: string; onCreated: (task: FollowUpTask) => void; onCancel: () => void;
 }) {
+  const notify = useToast();
   const [selectedLabel, setSelectedLabel] = useState("");
   const [selected, setSelected] = useState(callId ?? "");
   const [search, setSearch] = useState("");
@@ -47,6 +49,7 @@ export default function TaskCreateDialog({ callId, onCreated, onCancel }: {
         due_date: dueDate || null, priority: priority || null,
       } });
       onCreated(task);
+      notify("کار جدید ثبت شد.");
     } catch (err) { setError(taskErrorText(err)); }
     finally { setSaving(false); }
   }

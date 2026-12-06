@@ -1,3 +1,4 @@
+import { useToast } from "@cbi/web-shared/components/Toast";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import JalaliDatePicker from "@cbi/web-shared/components/JalaliDatePicker";
@@ -44,6 +45,7 @@ type InstallationRow = {
 };
 
 export default function Install({ embedded = false }: { embedded?: boolean }) {
+  const notify = useToast();
   const { session } = useAuth();
   const orgAdmin = isOrgAdmin(session?.role);
   const canManageKeys = hasPanelAccess(session, "integrations");
@@ -74,6 +76,7 @@ export default function Install({ embedded = false }: { embedded?: boolean }) {
     setFormError(null);
     try {
       const created = await request<{ order_id: string | null; amount_toman?: number }>("/v1/installation-requests", { method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() }, body: installForm });
+      notify("درخواست نصب ثبت شد.");
       if (created.order_id) {
         setPayingOrder({ id: created.order_id, amount: created.amount_toman ?? 0 });
       }
@@ -95,6 +98,7 @@ export default function Install({ embedded = false }: { embedded?: boolean }) {
         return;
       }
       setResult(await response.json());
+      notify("اتصال تأیید شد. جزئیات را در همین بخش ببینید.");
     } catch (err) {
       setTestError((err as Error).message);
     }

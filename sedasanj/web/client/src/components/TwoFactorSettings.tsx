@@ -1,3 +1,4 @@
+import { useToast } from "@cbi/web-shared/components/Toast";
 import { useEffect, useState } from "react";
 import { fmt, request } from "../api";
 import { ErrorBox } from "./Widgets";
@@ -6,6 +7,7 @@ import twoFactorArt from "../assets/two-factor.webp";
 const endpoint = "/v1/auth/totp";
 
 export default function TwoFactorSettings() {
+  const notify = useToast();
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [secret, setSecret] = useState("");
   const [uri, setUri] = useState("");
@@ -33,7 +35,9 @@ export default function TwoFactorSettings() {
       const result = await request<{ enabled: boolean }>(endpoint + (enabled ? "/disable" : "/enable"), {
         method: "POST", body: enabled ? { password, code } : { code },
       });
-      setEnabled(result.enabled); setSecret(""); setUri(""); setCode(""); setPassword("");
+      setEnabled(result.enabled);
+      notify(result.enabled ? "ورود دومرحله‌ای فعال شد." : "ورود دومرحله‌ای غیرفعال شد.");
+      setSecret(""); setUri(""); setCode(""); setPassword("");
     } catch (err) { setError((err as Error).message); }
     finally { setBusy(false); }
   }
@@ -52,7 +56,7 @@ export default function TwoFactorSettings() {
       <h2 className="font-bold">ورود دومرحله‌ای با گوگل آتنتیکیتور</h2>
       {enabled === null ? <span className="badge badge-neutral">در حال بررسی…</span> : enabled ? <span className="badge badge-success">فعال</span> : <span className="badge badge-warning">غیرفعال</span>}
     </div>
-    <ErrorBox message={error || null} />
+    <ErrorBox message={error || null} transient />
     <div className="grid items-center gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
       <div className="min-w-0 space-y-5">
         <p className="text-sm leading-7 text-slate-500">بعد از گذرواژه، یک کد شش‌رقمی از برنامهٔ روی گوشی شما هم لازم است؛ حتی با لو رفتن گذرواژه، ورود غیرمجاز ممکن نیست.</p>

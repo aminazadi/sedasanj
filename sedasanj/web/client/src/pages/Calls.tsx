@@ -1,3 +1,4 @@
+import { useToast } from "@cbi/web-shared/components/Toast";
 import BulkActions, { SelectionCheckbox, useBulkSelection } from "../components/BulkActions";
 import { useTablePageSize } from "../lib/useTablePagination";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -133,6 +134,7 @@ const CallsTableSection = memo(function CallsTableSection({
   callId: string | null;
   onSelectCall: (id: string) => void;
 }) {
+  const notify = useToast();
   const [PAGE_SIZE] = useTablePageSize();
   const navigate = useNavigate();
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -202,6 +204,7 @@ const CallsTableSection = memo(function CallsTableSection({
     setActionError(null);
     try {
       await request<void>(`/v1/calls/${call.id}`, { method: "DELETE" });
+      notify("تماس حذف شد.");
       setDeleteCandidate(null);
       if (items.length === 1 && pageIndex > 0) onPage(pageIndex);
       else calls.reload();
@@ -231,7 +234,8 @@ const CallsTableSection = memo(function CallsTableSection({
         </button>,
         refreshTarget,
       ) : null}
-      <ErrorBox message={calls.error ?? actionError} />
+      <ErrorBox message={calls.error} />
+      <ErrorBox message={actionError} transient />
 
       <div className={view === "table" ? "card" : "border border-[color:var(--line)] bg-canvas"}>
         {view === "table" ? <BulkActions disabled={calls.loading} selected={selected} setSelected={setSelected} onBusy={setBulkBusy} onComplete={() => calls.reload()} actions={[

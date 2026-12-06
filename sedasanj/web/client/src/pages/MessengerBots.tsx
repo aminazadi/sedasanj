@@ -1,3 +1,4 @@
+import { useToast } from "@cbi/web-shared/components/Toast";
 import { useCallback, useEffect, useState } from "react";
 import { PageHeader } from "../components/PageHeader";
 import { Empty, ErrorBox } from "../components/Widgets";
@@ -34,7 +35,7 @@ export default function MessengerBots() {
   const [bots, setBots] = useState<MessengerBot[]>([]);
   const [links, setLinks] = useState<MessengerLink[]>([]);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const notify = useToast();
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<Tab>("bots");
@@ -69,7 +70,6 @@ export default function MessengerBots() {
   async function run(action: () => Promise<void>) {
     setBusy(true);
     setError("");
-    setNotice("");
     try {
       await action();
     } catch (exc) {
@@ -102,11 +102,6 @@ export default function MessengerBots() {
         description="گزارش‌های زمان‌بندی‌شده را به گفتگوهای پیام‌رسان بفرستید و از داخل پیام‌رسان با دستیار گفتگو کنید."
       />
       <ErrorBox message={error} />
-      {notice ? (
-        <p className="form-success" role="status">
-          {notice}
-        </p>
-      ) : null}
 
       <nav ref={(node) => { node?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "center" }); }} className="panel-tabs panel-tabs-fill" aria-label="بخش‌های ربات‌های پیام‌رسان">
         {tabs.map((item) => (
@@ -190,7 +185,7 @@ export default function MessengerBots() {
                     });
                     setToken("");
                     setLabel("");
-                    setNotice("ربات ذخیره شد. اکنون وبهوک را تنظیم کنید.");
+                    notify("ربات ذخیره شد. اکنون وبهوک را تنظیم کنید.");
                     await reload();
                   })
                 }
@@ -233,7 +228,7 @@ export default function MessengerBots() {
                         onClick={() =>
                           run(async () => {
                             await setWebhook(bot.id);
-                            setNotice(
+                            notify(
                               "وبهوک ثبت شد؛ از این پس پیام‌های این ربات به صداسنج می‌رسد.",
                             );
                             await reload();
@@ -262,7 +257,7 @@ export default function MessengerBots() {
                         onClick={() =>
                           run(async () => {
                             await deleteBot(bot.id);
-                            setNotice("ربات غیرفعال شد و گفتگوهای متصل آن قطع شدند.");
+                            notify("ربات غیرفعال شد و گفتگوهای متصل آن قطع شدند.");
                             await reload();
                           })
                         }
@@ -346,7 +341,7 @@ export default function MessengerBots() {
                   className="btn-ghost"
                   onClick={() => {
                     void navigator.clipboard?.writeText(pairing.code);
-                    setNotice("کد کپی شد.");
+                    notify("کد کپی شد.");
                   }}
                 >
                   کپی
@@ -389,7 +384,7 @@ export default function MessengerBots() {
                       onClick={() =>
                         run(async () => {
                           await sendTest(link.id);
-                          setNotice("پیام آزمایشی ارسال شد؛ اگر در گفتگو دیدید، مسیر درست است.");
+                          notify("پیام آزمایشی ارسال شد؛ اگر در گفتگو دیدید، مسیر درست است.");
                         })
                       }
                     >
@@ -401,7 +396,7 @@ export default function MessengerBots() {
                       onClick={() =>
                         run(async () => {
                           await unlinkChat(link.id);
-                          setNotice("اتصال گفتگو قطع شد.");
+                          notify("اتصال گفتگو قطع شد.");
                           await reload();
                         })
                       }

@@ -10,7 +10,7 @@ const THEME_OPTIONS: { value: ThemeMode; icon: IconifyIcon; label: string }[] = 
   { value: "system", icon: monitorIcon, label: "سیستم" },
 ];
 
-/** Single icon button that cycles روشن/تاریک/سیستم, for pages outside the panel sidebar (public site header, auth pages). */
+/** Single icon button that cycles light, dark, and system themes, for pages outside the panel sidebar (public site header, auth pages). */
 export default function ThemeToggleButton({ className = "" }: { className?: string }) {
   const { mode, setMode } = useTheme();
   const index = THEME_OPTIONS.findIndex((option) => option.value === mode);

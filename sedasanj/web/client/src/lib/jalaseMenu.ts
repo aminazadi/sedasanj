@@ -4,9 +4,9 @@ import { request } from "../api";
 
 export interface JalaseMenuEntry {
   code: string;
-  /** The page heading of this category ("صورت جلسهٔ مشاوره"). */
+  /** The page heading of this category (for example, "Consultation minutes"). */
   title: string;
-  /** The sidebar item's shorter name ("جلسات مشاوره"). */
+  /** The shorter sidebar label (for example, "Consultations"). */
   label: string;
   icon?: string;
   hidden?: boolean;

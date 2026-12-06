@@ -1,3 +1,4 @@
+import { useToast } from "@cbi/web-shared/components/Toast";
 import { Icon } from "@iconify/react";
 import arrowLeftIcon from "@iconify-icons/lucide/arrow-left";
 import checkIcon from "@iconify-icons/lucide/check";
@@ -25,6 +26,7 @@ import type { MeetingDevice, MeetingPairingCode } from "../types";
 const PAIRING_TTL_MS = 15 * 60 * 1000;
 
 export default function JalaseNegarPairing() {
+  const notify = useToast();
   const [pairing, setPairing] = useState<MeetingPairingCode | null>(null);
   const [devices, setDevices] = useState<MeetingDevice[]>([]);
   const [devicesLoading, setDevicesLoading] = useState(true);
@@ -67,6 +69,7 @@ export default function JalaseNegarPairing() {
     setCopied(false);
     try {
       setPairing(await request<MeetingPairingCode>("/v1/meetings/devices/pairing-codes", { method: "POST", body: {} }));
+      notify("کد اتصال ساخته شد.");
       setNow(Date.now());
       setCodeDialogOpen(true);
       // The app pairs with this code; refresh the list so a fresh device shows up after it connects.
@@ -82,6 +85,7 @@ export default function JalaseNegarPairing() {
     if (!pairing) return;
     try {
       await navigator.clipboard.writeText(pairing.pairing_code);
+      notify("کد اتصال کپی شد.");
       setCopied(true);
     } catch {
       setError("کپی خودکار ممکن نشد؛ کد را دستی انتخاب و کپی کنید.");
@@ -93,6 +97,7 @@ export default function JalaseNegarPairing() {
     setError(null);
     try {
       await request<void>(`/v1/meetings/devices/${device.id}`, { method: "DELETE" });
+      notify("اتصال دستگاه لغو شد.");
       setRevokeCandidate(null);
       await loadDevices();
     } catch (reason) {

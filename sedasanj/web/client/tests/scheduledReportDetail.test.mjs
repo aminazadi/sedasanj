@@ -13,17 +13,18 @@ function render({ detail = fixture, tab = "report", draft = null, error = null }
   const effects = [];
   // Positional: one value per `useState` call, in source order. The first two are the deliveries
   // ledger and its per-row retry marker, both of which start empty.
-  const stateValues = [null, null, draft, null, tab === "report", "", false, false];
+  const stateValues = [null, null, draft, tab === "report", false, false];
   const reloads = [];
   const params = new URLSearchParams(`report=definition-1&offset=20&detail_tab=${tab}`);
   let changedParams, fetcher, requestResult = null;
-  const calls = [], navigations = [];
+  const calls = [], navigations = [], notifications = [];
   const stubs = new Map();
   const component = name => { if (!stubs.has(name)) stubs.set(name, () => null); return stubs.get(name); };
   const require = name => {
     // `useCallback` is passed through rather than stubbed by React: the real one needs a renderer
     // dispatcher, and every callback here is a plain function the tests can call directly.
     if (name === "react") return { ...React, useCallback: fn => fn, useState: () => [stateValues.shift(), () => {}], useEffect: effect => effects.push(effect) };
+    if (name.endsWith("/Toast")) return { useToast: () => (message, tone) => notifications.push({ message, tone }) };
     if (name === "react-router-dom") return { Link: component("Link"), useParams: () => ({ runId: "run-1" }), useNavigate: () => to => navigations.push(to), useSearchParams: () => [params, next => { changedParams = next; }] };
     if (name.endsWith("/useResource")) return { useResource: fn => { fetcher = fn; return { data: detail, error, reload: options => reloads.push(options) }; } };
     if (name === "../api") return { fmt: { int: String, dateTime: String }, request: (path, options) => { calls.push({ path, options }); return requestResult ?? { path, options }; } };
@@ -37,7 +38,7 @@ function render({ detail = fixture, tab = "report", draft = null, error = null }
   function visit(node) { if (!node || typeof node !== "object") return; if (Array.isArray(node)) return node.forEach(visit); nodes.push(node); visit(node.props?.children); visit(node.props?.actions); visit(node.props?.editor); }
   visit(tree);
   const find = name => nodes.find(node => node.type === component(name));
-  return { tree, nodes, find, effects, reloads, fetcher, calls, navigations, setRequestResult: value => { requestResult = value; }, get changedParams() { return changedParams; } };
+  return { tree, nodes, find, effects, reloads, fetcher, calls, navigations, notifications, setRequestResult: value => { requestResult = value; }, get changedParams() { return changedParams; } };
 }
 
 test("detail URLs migrate old links and preserve archive filters without leaking detail tabs", () => {
@@ -61,6 +62,7 @@ test("completed detail contains document actions and editor without archive or c
   assert.equal(view.find("DocumentEditor").props.path, "/v1/scheduled-reports/runs/run-1");
   view.find("DocumentEditor").props.onSaved("New text");
   assert.deepEqual(view.reloads, [{ silent: true }]);
+  assert.equal(view.notifications[0]?.message, "گزارش ذخیره شد.");
   const sections = view.find("ReportSections");
   assert.equal(sections.props.tab, "report");
   sections.props.onTabChange("criteria");

@@ -1,11 +1,13 @@
+import { useToast } from "@cbi/web-shared/components/Toast";
 import { useTablePageSize, useTableOffset } from "../lib/useTablePagination";
-import { Pagination } from "./Widgets";
+import { ErrorBox, Pagination } from "./Widgets";
 import { useSearchParams } from "react-router-dom";
 import { useCallback, useEffect, useState } from "react";
 import { request } from "../api";
 import type { Page, WebhookDelivery, WebhookTestResult } from "../types";
 
 export default function WebhookDeliveries({ webhookId, onClose }: { webhookId: string; onClose: () => void }) {
+  const notify = useToast();
   const [limit] = useTablePageSize();
   const [offset, setOffset] = useTableOffset("delivery_offset");
   const [total, setTotal] = useState(0);
@@ -34,10 +36,10 @@ export default function WebhookDeliveries({ webhookId, onClose }: { webhookId: s
     setMessage(null);
     try {
       const result = await request<WebhookTestResult>(`/v1/webhooks/deliveries/${delivery.id}/redeliver`, { method: "POST" });
-      setMessage(result.ok ? "ارسال مجدد موفق بود." : `ارسال مجدد ناموفق بود: ${result.delivery.error ?? ""}`);
+      notify(result.ok ? "ارسال دوبارهٔ وبهوک موفق بود." : result.delivery.error || "ارسال ناموفق بود. نشانی مقصد را بررسی کنید.", result.ok ? "success" : "error");
       await load();
     } catch (error) {
-      setMessage((error as Error).message);
+      notify((error as Error).message, "error");
     }
   }
 
@@ -51,7 +53,7 @@ export default function WebhookDeliveries({ webhookId, onClose }: { webhookId: s
         </label>
         <button className="btn-ghost text-xs" onClick={onClose}>بستن</button>
       </div>
-      {message ? <div className="mb-2 text-sm text-slate-600">{message}</div> : null}
+      <ErrorBox message={message} />
       <table className="table">
         <thead>
           <tr><th>زمان</th><th>رویداد</th><th>تلاش</th><th>وضعیت</th><th>تأخیر</th><th /></tr>

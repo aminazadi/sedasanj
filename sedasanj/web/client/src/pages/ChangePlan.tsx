@@ -1,3 +1,4 @@
+import { ErrorToast, useToast } from "@cbi/web-shared/components/Toast";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ApiError, fmt, request } from "../api";
@@ -12,6 +13,7 @@ type ChangeResult =
 
 /** Switch an active subscription to another plan: upgrades are paid now, downgrades start at renewal. */
 export default function ChangePlan() {
+  const notify = useToast();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const [plans, setPlans] = useState<PublicPlan[]>([]);
@@ -69,10 +71,12 @@ export default function ChangePlan() {
         body: { plan_code: target.code, extra_operators: target.allows_extra_operators ? extra : 0 },
       });
       if (result.status === "scheduled") {
+        notify("تغییر پلن زمان‌بندی شد.");
         navigate("/account", { replace: true });
         return;
       }
       setOrder({ id: result.order_id, amount: result.amount_toman });
+      notify("سفارش تغییر پلن ثبت شد. برای تکمیل، پرداخت را انجام دهید.", "info");
       setBusy(false);
     } catch (reason) {
       const apiError = reason instanceof ApiError ? reason : null;
@@ -112,6 +116,7 @@ export default function ChangePlan() {
         <h1>تغییر پلن</h1>
         <p>پلن فعلی: {current?.plan_name ?? "—"}. ارتقا همین حالا و به نسبت زمان باقی‌مانده پرداخت می‌شود؛ تنزل از پایان دوره فعلی اعمال می‌شود.</p>
       </div>
+      <ErrorToast message={error} />
       {error ? <div className="commerce-error">{error}</div> : null}
       <div className="commerce-grid">
         <form className="card commerce-form" onSubmit={submit}>

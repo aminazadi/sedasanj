@@ -1,3 +1,4 @@
+import { useToast } from "@cbi/web-shared/components/Toast";
 import { DataTable } from "../components/DataTable";
 import AssistantContextPicker, { AssistantAttachmentChips } from "../components/AssistantContextPicker";
 import ProcessingIndicator from "../components/ProcessingIndicator";
@@ -407,6 +408,7 @@ function AssistantSkeleton() {
 }
 
 export default function Assistant() {
+  const notify = useToast();
   const { session } = useAuth();
   const [search, setSearch] = useSearchParams();
   const training = search.get("mode") === "train" && isOrgAdmin(session?.role);
@@ -607,6 +609,7 @@ export default function Assistant() {
     try {
       setError(null);
       await request(`/v1/assistant/conversations/${item.id}`, { method: "DELETE" });
+      notify("گفتگو حذف شد.");
       const remaining = conversations.filter((current) => current.id !== item.id);
       setConversations(remaining);
       if (conversation?.id === item.id) {
@@ -622,6 +625,7 @@ export default function Assistant() {
     try {
       setError(null);
       const updated = await request<ChatConversation>(`/v1/assistant/conversations/${item.id}`, { method: "PATCH", body: { archived } });
+      notify(archived ? "گفتگو بایگانی شد." : "گفتگو از بایگانی خارج شد.");
       setConversations((current) => current.map((currentItem) => currentItem.id === updated.id ? updated : currentItem));
       if (conversation?.id === item.id && archived) {
         const next = conversations.find((current) => current.id !== item.id && !current.archived_at);
@@ -636,6 +640,7 @@ export default function Assistant() {
     try {
       setError(null);
       const updated = await request<ChatConversation>(`/v1/assistant/conversations/${item.id}`, { method: "PATCH", body: { pinned } });
+      notify(pinned ? "گفتگو سنجاق شد." : "سنجاق گفتگو برداشته شد.");
       setConversations((current) => current.map((currentItem) => currentItem.id === updated.id ? updated : currentItem));
       setConversation((current) => current?.id === updated.id ? updated : current);
     } catch (err) {
@@ -655,6 +660,7 @@ export default function Assistant() {
     try {
       setError(null);
       const updated = await request<ChatConversation>(`/v1/assistant/conversations/${item.id}`, { method: "PATCH", body: { title: nextTitle } });
+      notify("عنوان گفتگو ذخیره شد.");
       setConversations((current) => current.map((currentItem) => currentItem.id === updated.id ? updated : currentItem));
       setConversation((current) => current?.id === updated.id ? updated : current);
       setEditingId(null);
@@ -1273,10 +1279,11 @@ export default function Assistant() {
   async function copyMessage(message: ChatMessage) {
     try {
       await navigator.clipboard.writeText(message.content);
+      notify("متن پیام کپی شد.");
       setCopiedMessageId(message.id);
       window.setTimeout(() => setCopiedMessageId((current) => current === message.id ? null : current), 1600);
     } catch {
-      setError("کپی پیام انجام نشد.");
+      notify("کپی پیام انجام نشد. متن را دستی انتخاب و کپی کنید.", "error");
     }
   }
 
