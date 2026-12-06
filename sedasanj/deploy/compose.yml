@@ -179,6 +179,7 @@ services:
     environment:
       # Object-storage origin that serves presigned call audio (CSP media-src/connect-src).
       CSP_MEDIA_ORIGINS: https://${AUDIO_DOMAIN:?Set AUDIO_DOMAIN}
+      MCP_PORT: ${MCP_PORT:-8765}
     restart: unless-stopped
     volumes:
       - ${JALASE_NEGAR_MODELS_DIR:-../../jalase-negar-models}:/app/jalase-negar-models:ro
@@ -206,6 +207,7 @@ services:
       target: admin
     environment:
       CSP_MEDIA_ORIGINS: https://${AUDIO_DOMAIN:?Set AUDIO_DOMAIN}
+      MCP_PORT: ${MCP_PORT:-8765}
     restart: unless-stopped
     ports: ["${PUBLISH_ADDRESS:?Set PUBLISH_ADDRESS}:${ADMIN_PORT:-3001}:80"]
     networks: [proxy]
@@ -237,6 +239,7 @@ services:
       MCP_SSL_DOMAINS: ${APP_DOMAIN},${ADMIN_DOMAIN},${API_DOMAIN},${AUDIO_DOMAIN},${GRAFANA_DOMAIN}
       SEDASANJ_API_BASE_URL: http://api:8000
       SEDASANJ_ADMIN_TOKEN: ${SEDASANJ_ADMIN_TOKEN:-}
+    networks: [default, proxy]
     depends_on:
       api: { condition: service_healthy }
     healthcheck:
@@ -259,6 +262,7 @@ services:
     ports: ["${PUBLISH_ADDRESS:?Set PUBLISH_ADDRESS}:${API_PORT:-8000}:8000"]
     environment:
       <<: *python-env
+      MCP_INTERNAL_TOKEN: ${MCP_INTERNAL_TOKEN:?Set MCP_INTERNAL_TOKEN}
       FORWARDED_ALLOW_IPS: ${APP_PROXY_SUBNET:-172.30.0.0/28},${NPM_PROXY_IP:?Set NPM_PROXY_IP}
       MODULE_RELEASE_SIGNING_KEY: ${MODULE_RELEASE_SIGNING_KEY:-}
       MODULE_RELEASE_SIGNING_KEY_FILE: /module-release-signing/private.seed

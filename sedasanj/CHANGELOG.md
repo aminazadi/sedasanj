@@ -1,5 +1,6 @@
 ## 2026-12-06 — AMINAZADI
 
+- Fixed MCP log authentication by passing the shared internal token to the API and routed `/mcp` through the existing panel hosts without a custom Nginx Proxy Manager location.
 - Split admin settings into capability and provider sections with independent saves, preserved drafts, and URL navigation. Moved prompts to their owning features and separated Jalase-Negar registration and credit from minutes generation.
 
 - Added capability navigation to AI model settings and placed the shared correction prompt beside correction controls, with a clear explanation of which saved settings the correction test uses.

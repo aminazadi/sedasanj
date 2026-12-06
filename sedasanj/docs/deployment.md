@@ -116,6 +116,21 @@ docker compose exec -e APP_DB_PASSWORD="$APP_DB_PASSWORD" postgres \
 | `AUDIO_DOMAIN` | 9000 | Force SSL + HTTP/2 |
 | `GRAFANA_DOMAIN` | 3002 | Force SSL + HTTP/2 + WebSocket Support |
 
+نشانی MCP برابر `https://<APP_DOMAIN>/mcp` یا `https://<ADMIN_DOMAIN>/mcp` است؛ وب‌سرور
+پنل آن را به کانتینر MCP هدایت می‌کند و نیازی به Custom Location یا تنظیم Advanced در NPM
+برای این مسیر نیست. مقدار `MCP_INTERNAL_TOKEN` در `deploy/.env` به هر دو کانتینر API و MCP
+داده می‌شود؛ `MCP_PASSWORD_HASH` نیز برای احراز هویت اتصال MCP لازم است. پس از تغییر `.env`
+هر دو کانتینر را با Compose بازسازی کنید تا تنظیمات جدید دریافت شوند. رمزها را در لاگ یا چت ننویسید.
+اگر از دامنه جداگانه استفاده می‌کنید، Proxy Host آن را به پورت پنل مشتری یا ادمین هدایت کنید.
+
+### عیب‌یابی MCP
+
+- خطای `unauthorized` از API: مقدار `MCP_INTERNAL_TOKEN` را در `deploy/.env` بررسی و
+  کانتینرهای `api` و `mcp` را بازسازی کنید؛ از یک فایل محیطی یکسان استفاده کنید.
+- خطای `mcp_unavailable`: وضعیت کانتینر `mcp` و شبکه Compose را بررسی کنید.
+- خطای احراز هویت اتصال MCP: رمز ارسالی کلاینت را با `MCP_PASSWORD_HASH` تطبیق دهید.
+  برای تأیید، ابزار `logs_meta` را از کلاینت MCP اجرا کنید.
+
 برای میزبان‌های API و پنل مشتری، بخش Advanced را با این مقادیر تنظیم کنید تا آپلود WAV بزرگ
 در NPM متوقف یا buffer نشود. مقدار `MAX_UPLOAD_BYTES` در `.env` نیز باید با این سقف هماهنگ باشد:
 

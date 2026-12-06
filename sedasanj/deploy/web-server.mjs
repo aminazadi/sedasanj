@@ -90,6 +90,29 @@ function applySecurityHeaders(request, response, { page }) {
 const APK_UPLOAD_PATH = "/v1/admin/jalase-negar/releases";
 const APK_UPLOAD_LIMIT = (Number(process.env.MAX_JALASE_NEGAR_APK_BYTES) || 200 * 1024 * 1024) + 1024 * 1024;
 
+function proxyMcp(request, response) {
+  const port = Number(process.env.MCP_PORT) || 8765;
+  const upstream = http.request({
+    hostname: process.env.MCP_UPSTREAM_HOST || "mcp",
+    port,
+    path: request.url,
+    method: request.method,
+    headers: { ...request.headers, host: `localhost:${port}` },
+  }, (upstreamResponse) => {
+    response.writeHead(upstreamResponse.statusCode, upstreamResponse.headers);
+    upstreamResponse.pipe(response);
+  });
+  upstream.on("error", () => {
+    if (!response.headersSent) {
+      response.writeHead(502, { "content-type": "application/json" });
+      response.end(JSON.stringify({ error: { code: "mcp_unavailable", message: "MCP service unavailable; check the MCP container and its network" } }));
+    } else response.destroy();
+  });
+  request.on("aborted", () => upstream.destroy());
+  response.on("close", () => upstream.destroy());
+  request.pipe(upstream);
+}
+
 function rejectTooLarge(response) {
   const body = JSON.stringify({ error: { code: "archive_too_large", message: "the APK is larger than the allowed size; shrink the build", retryable: false } });
   response.writeHead(413, { "content-type": "application/json", "content-length": Buffer.byteLength(body), connection: "close" });
@@ -313,7 +336,10 @@ async function serveStatic(request, response, pathname, model = false) {
 const server = http.createServer({ requestTimeout: 7_200_000 }, async (request, response) => {
   try {
     const pathname = new URL(request.url, "http://localhost").pathname;
-    if (pathname.startsWith("/v1/") || pathname === "/socket.io" || pathname.startsWith("/socket.io/")) {
+    if (pathname === "/mcp" || pathname === "/mcp/") {
+      applySecurityHeaders(request, response, { page: false });
+      proxyMcp(request, response);
+    } else if (pathname.startsWith("/v1/") || pathname === "/socket.io" || pathname.startsWith("/socket.io/")) {
       applySecurityHeaders(request, response, { page: false });
       proxyApi(request, response);
     } else if (request.method === "GET" || request.method === "HEAD") {

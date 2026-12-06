@@ -25,7 +25,10 @@ SEDASANJ_ADMIN_TOKEN=<super-admin JWT> \
 uv run python server.py --http
 ```
 
-Then reverse-proxy `https://mcp.yourdomain/mcp` -> `http://127.0.0.1:8765/mcp`.
+In the Compose deployment, use `https://<APP_DOMAIN>/mcp` or
+`https://<ADMIN_DOMAIN>/mcp`. The existing panel proxy forwards this path to MCP;
+no Nginx Proxy Manager custom location is needed. See `sedasanj/docs/deployment.md`
+for setup and troubleshooting. Standalone deployments still need an HTTPS proxy.
 Clients send `Authorization: Bearer your-password`.
 
 ## OpenCode config (HTTP)
@@ -68,7 +71,7 @@ Clients send `Authorization: Bearer your-password`.
 
 ## Safety notes
 
-- Requires a super-admin JWT; never commit it.
+- Uses the shared internal token in Compose, or a super-admin JWT for standalone use; never commit either.
 - Read-only: no code changes, restarts, or DB writes are performed by this server.
 - Fixing still requires human review of the proposed patch.
 ```

@@ -23,7 +23,7 @@ hash_of() {
     for path in "$@"; do
       if [ -d "$path" ]; then
         find "$path" -type f \
-          ! -path '*/node_modules/*' ! -path '*/dist/*' ! -path '*/__pycache__/*' \
+          ! -path '*/node_modules/*' ! -path '*/.venv/*' ! -path '*/dist/*' ! -path '*/__pycache__/*' \
           ! -name '.DS_Store' ! -name '*.pyc' ! -path 'scripts/deploy.sh'
       elif [ -f "$path" ]; then
         printf '%s\n' "$path"
