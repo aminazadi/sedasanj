@@ -1,5 +1,7 @@
 ## 2026-12-07 — AMINAZADI
 
+- Refined the storage plan rollout gates for online tenant migration, paused meeting uploads, account cleanup, and retired store purchases.
+
 - Added the storage plan design for SedaSanj and Jalase-Negar, covering free allowances, paid capacity, retention, tenant migration, and staged activation.
 
 - Prepared FreePBX 1.5.11 and Issabel 1.6.3 beta packages for the PBX call recording fixes.
