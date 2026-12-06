@@ -14,6 +14,8 @@ import { useResource } from "@cbi/web-shared/lib/useResource";
 import CallUploadForm from "./CallUploadForm";
 import CallsExportDialog from "../components/CallsExportDialog";
 import ConfirmDialog from "../components/ConfirmDialog";
+import CallsPlaylist from "../components/CallsPlaylist";
+import { callsView, callsFiltersKey, withCallsView } from "../lib/callsView.mjs";
 import { PageHeader } from "../components/PageHeader";
 
 interface Filters {
@@ -117,6 +119,9 @@ const CallsTableSection = memo(function CallsTableSection({
   refreshTarget,
   canDelete,
   onPage,
+  view,
+  callId,
+  onSelectCall,
 }: {
   applied: Filters;
   pageIndex: number;
@@ -124,6 +129,9 @@ const CallsTableSection = memo(function CallsTableSection({
   refreshTarget: HTMLDivElement | null;
   canDelete: boolean;
   onPage: (page: number) => void;
+  view: "playlist" | "table";
+  callId: string | null;
+  onSelectCall: (id: string) => void;
 }) {
   const [PAGE_SIZE] = useTablePageSize();
   const navigate = useNavigate();
@@ -134,15 +142,16 @@ const CallsTableSection = memo(function CallsTableSection({
   const [bulkBusy, setBulkBusy] = useState(false);
   const { selected, setSelected, toggle } = useBulkSelection(`${appliedKey}:${pageIndex}:${PAGE_SIZE}`);
 
-  const calls = useResource<CallPage>(async (signal) => {
+  const listScope = `${appliedKey}:${pageIndex}:${PAGE_SIZE}`;
+  const calls = useResource<CallPage & { scope: string }>(async (signal) => {
     const response = await request<CallPage>(`/v1/calls${query({ ...applied, offset: pageIndex * PAGE_SIZE, limit: PAGE_SIZE })}`, { signal });
     if (response.total > 0 && pageIndex >= response.pages) {
       // Past the last page: move to it; this request is superseded by the one the new URL triggers.
       onPage(response.pages);
-      return new Promise<CallPage>(() => {});
+      return new Promise<never>(() => {});
     }
-    return response;
-  }, [PAGE_SIZE, appliedKey, pageIndex, reloadKey]);
+    return { ...response, scope: listScope };
+  }, [listScope, reloadKey]);
 
   const items = calls.data?.items ?? [];
   const pages = calls.data?.pages ?? 1;
@@ -220,8 +229,8 @@ const CallsTableSection = memo(function CallsTableSection({
       ) : null}
       <ErrorBox message={calls.error ?? actionError} />
 
-      <div className="card">
-        <BulkActions disabled={calls.loading} selected={selected} setSelected={setSelected} onBusy={setBulkBusy} onComplete={() => calls.reload()} actions={[
+      <div className={view === "table" ? "card" : "border border-[color:var(--line)] bg-canvas"}>
+        {view === "table" ? <BulkActions disabled={calls.loading} selected={selected} setSelected={setSelected} onBusy={setBulkBusy} onComplete={() => calls.reload()} actions={[
           { label: "تحلیل مجدد", eligible: (id) => items.some((call) => call.id === id && !call.processing && ["answered", "voicemail"].includes(call.call_type)), execute: (id) => request(`/v1/calls/${id}/reanalyze`, { method: "POST" }) },
           { label: "پردازش مجدد صوت", eligible: (id) => items.some((call) => call.id === id && !call.processing && ["answered", "voicemail"].includes(call.call_type)), execute: async (id) => {
             const detail = await request<CallDetail>(`/v1/calls/${id}`);
@@ -229,8 +238,16 @@ const CallsTableSection = memo(function CallsTableSection({
             return request(`/v1/calls/${id}/retry-transcription`, { method: "POST" });
           } },
           ...(canDelete ? [{ label: "حذف", destructive: true, eligible: (id: string) => items.some((call) => call.id === id), execute: (id: string) => request(`/v1/calls/${id}`, { method: "DELETE" }) }] : []),
-        ]} />
-        {calls.loading ? (
+        ]} /> : null}
+        {view === "playlist" ? (
+          <CallsPlaylist
+            key={listScope}
+            items={calls.data?.scope === listScope ? items : []}
+            loading={calls.loading || (!calls.error && calls.data?.scope !== listScope)}
+            selectedId={callId}
+            onSelect={onSelectCall}
+          />
+        ) : calls.loading ? (
           <SkeletonTable columns={columns} rows={calls.data ? Math.min(items.length || EMPTY_PREVIOUS_ROWS, PAGE_SIZE) : FIRST_LOAD_ROWS} />
         ) : items.length === 0 ? (
           <Empty />
@@ -328,7 +345,9 @@ export default function Calls({ voicemailOnly = false }: { voicemailOnly?: boole
   const { session } = useAuth();
   const operator = isOperator(session?.role);
   const canDelete = isOrgAdmin(session?.role);
-  const searchKey = searchParams.toString();
+  const searchKey = callsFiltersKey(searchParams);
+  const view = callsView(searchParams);
+  const callId = searchParams.get("call");
   const pageSizeParam = searchParams.get("page_size");
   const applied = useMemo(() => {
     const fromUrl = filtersFromSearch(new URLSearchParams(searchKey));
@@ -336,7 +355,7 @@ export default function Calls({ voicemailOnly = false }: { voicemailOnly?: boole
   }, [searchKey, voicemailOnly]);
   // What is sent to the API: the pinned voicemail type is never written to the URL.
   const effective = useMemo(() => (voicemailOnly ? { ...applied, status: "voicemail" } : applied), [applied, voicemailOnly]);
-  const pageIndex = pageFromSearch(new URLSearchParams(searchKey)) - 1;
+  const pageIndex = pageFromSearch(searchParams) - 1;
   const [filters, setFilters] = useState<Filters>(applied);
   const [reloadKey, setReloadKey] = useState(0);
   const [refreshTarget, setRefreshTarget] = useState<HTMLDivElement | null>(null);
@@ -353,16 +372,26 @@ export default function Calls({ voicemailOnly = false }: { voicemailOnly?: boole
   useEffect(() => {
     const next = search.trim();
     if (next === applied.q) return;
-    const timer = window.setTimeout(() => setSearchParams(searchFromFilters({ ...applied, q: next }, 1, pageSizeParam)), 200);
+    const timer = window.setTimeout(() => setSearchParams(withCallsView(searchFromFilters({ ...applied, q: next }, 1, pageSizeParam), view)), 200);
     return () => window.clearTimeout(timer);
-  }, [search, applied, pageSizeParam, setSearchParams]);
+  }, [search, applied, pageSizeParam, setSearchParams, view]);
 
   function updateSearch(next: Filters, page = 1) {
-    setSearchParams(searchFromFilters(next, page, pageSizeParam));
+    setSearchParams(withCallsView(searchFromFilters(next, page, pageSizeParam), view));
   }
 
   // Stable between keystrokes in the filter fields, so the table section is not re-rendered by them.
-  const goToPage = useCallback((page: number) => setSearchParams(searchFromFilters(applied, page, pageSizeParam)), [applied, pageSizeParam, setSearchParams]);
+  const goToPage = useCallback((page: number) => {
+    setSearchParams(withCallsView(searchFromFilters(applied, page, pageSizeParam), view));
+  }, [applied, pageSizeParam, setSearchParams, view]);
+
+  const selectCall = useCallback((id: string) => {
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      next.set("call", id);
+      return next;
+    }, { preventScrollReset: true });
+  }, [setSearchParams]);
 
   function resetField(key: keyof Filters) {
     setFilters((current) => ({ ...current, [key]: "" }));
@@ -450,7 +479,7 @@ export default function Calls({ voicemailOnly = false }: { voicemailOnly?: boole
         actions={<div className="flex flex-wrap items-end justify-end gap-3">{voicemailOnly ? null : <CallUploadForm onUploaded={() => setReloadKey((key) => key + 1)} />}{filterBar.toolbar}</div>}
       />
       <div className="flex flex-wrap items-center gap-3">
-        <div className="relative min-w-[16rem] flex-1">
+        <div className="relative min-w-[min(100%,16rem)] flex-1">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400">
             <circle cx="11" cy="11" r="7" />
             <path d="M20 20l-3.5-3.5" />
@@ -465,6 +494,19 @@ export default function Calls({ voicemailOnly = false }: { voicemailOnly?: boole
             onChange={(event) => setSearch(event.target.value)}
           />
         </div>
+        <div className="inline-flex min-h-[42px] shrink-0 border border-[color:var(--line)] bg-canvas" role="group" aria-label="حالت نمایش">
+          {(["playlist", "table"] as const).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              aria-pressed={view === mode}
+              onClick={() => setSearchParams((current) => withCallsView(current, mode), { preventScrollReset: true })}
+              className={`px-3 text-sm focus-visible:z-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-primary)] ${view === mode ? "bg-[var(--color-primary)] text-white" : "text-ink hover:bg-[var(--color-selected)]"}`}
+            >
+              {mode === "playlist" ? "پلی‌لیست" : "جدول"}
+            </button>
+          ))}
+        </div>
         <div ref={setRefreshTarget} className="flex shrink-0 items-center" />
         <button type="button" className="btn inline-flex min-h-[42px] items-center gap-2 px-5" onClick={() => setExportOpen(true)}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="h-4 w-4">
@@ -475,7 +517,7 @@ export default function Calls({ voicemailOnly = false }: { voicemailOnly?: boole
       </div>
       {filterBar.fields}
       <CallsExportDialog open={exportOpen} filters={effective} operator={operator} onClose={() => setExportOpen(false)} />
-      <CallsTableSection refreshTarget={refreshTarget} applied={effective} pageIndex={pageIndex} reloadKey={reloadKey} canDelete={canDelete} onPage={goToPage} />
+      <CallsTableSection refreshTarget={refreshTarget} applied={effective} pageIndex={pageIndex} reloadKey={reloadKey} canDelete={canDelete} onPage={goToPage} view={view} callId={callId} onSelectCall={selectCall} />
     </div>
   );
 }

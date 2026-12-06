@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type MouseEvent, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from "react";
 import { fmt } from "../api";
 
 const BAR_COUNT = 84;
@@ -49,11 +49,14 @@ type AudioWaveformPlayerProps = {
   title?: string;
   /** Reports the playback position in seconds on every time update (e.g. to highlight the spoken turn). */
   onTimeChange?: (seconds: number) => void;
+  onPlayingChange?: (playing: boolean) => void;
+  onEnded?: () => void;
+  onAutoplayBlocked?: () => void;
 };
 
 const controlClassName = "flex h-11 w-11 shrink-0 items-center justify-center border border-[color:var(--line)] bg-[var(--color-canvas)] text-ink transition hover:border-[var(--color-primary)] hover:bg-[var(--color-accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]";
 
-export default function AudioWaveformPlayer({ audioRef, downloadName, src, onError, onWaveformReady, streaming = false, title = "فایل صوتی تماس", onTimeChange }: AudioWaveformPlayerProps) {
+export default function AudioWaveformPlayer({ audioRef, downloadName, src, onError, onWaveformReady, streaming = false, title = "فایل صوتی تماس", onTimeChange, onPlayingChange, onEnded, onAutoplayBlocked }: AudioWaveformPlayerProps) {
   const [duration, setDuration] = useState(0);
   const [currentTime, setCurrentTime] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -99,8 +102,13 @@ export default function AudioWaveformPlayer({ audioRef, downloadName, src, onErr
     }
   }, [audioRef, playbackRate, src]);
 
+  const autoplayBlocked = useRef(onAutoplayBlocked);
+  autoplayBlocked.current = onAutoplayBlocked;
   useEffect(() => {
-    void audioRef.current?.play().catch(() => undefined);
+    const audio = audioRef.current;
+    void audio?.play().catch(() => {
+      if (audioRef.current === audio) autoplayBlocked.current?.();
+    });
   }, [audioRef, src]);
 
   const waveformLabel = useMemo(
@@ -156,9 +164,13 @@ export default function AudioWaveformPlayer({ audioRef, downloadName, src, onErr
           setCurrentTime(seconds);
           onTimeChange?.(seconds);
         }}
-        onPlay={() => setPlaying(true)}
-        onPause={() => setPlaying(false)}
-        onEnded={() => setPlaying(false)}
+        onPlay={() => { setPlaying(true); onPlayingChange?.(true); }}
+        onPause={() => { setPlaying(false); onPlayingChange?.(false); }}
+        onEnded={() => {
+          setPlaying(false);
+          onPlayingChange?.(false);
+          onEnded?.();
+        }}
         onError={onError}
       />
       <div className="mb-3 flex items-center justify-between gap-3">
@@ -175,6 +187,14 @@ export default function AudioWaveformPlayer({ audioRef, downloadName, src, onErr
         type="button"
         className="group relative flex h-16 w-full items-center gap-[3px] overflow-hidden border-y border-[color:var(--line)] bg-[rgb(var(--color-canvas-rgb)/0.6)] px-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]"
         onClick={seek}
+        onKeyDown={(event) => {
+          const audio = audioRef.current;
+          if (!audio || !duration || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+          event.preventDefault();
+          if (event.key === "Home") audio.currentTime = 0;
+          else if (event.key === "End") audio.currentTime = duration;
+          else audio.currentTime = Math.min(duration, Math.max(0, audio.currentTime + (event.key === "ArrowRight" ? 5 : -5)));
+        }}
         aria-label={waveformLabel}
         dir="ltr"
       >

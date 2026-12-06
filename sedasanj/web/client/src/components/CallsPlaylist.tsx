@@ -1,0 +1,286 @@
+import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { useResource } from "@cbi/web-shared/lib/useResource";
+import { fmt, INTENT_LABELS, request } from "../api";
+import { CAN_HEAR_AUDIO, useAuth } from "../auth";
+import { canQueueCall, nextPlaylistRecording, selectedPlaylistIndex } from "../lib/callsView.mjs";
+import type { CallDetail, CallSummary } from "../types";
+import AudioWaveformPlayer from "./AudioWaveformPlayer";
+import { Empty, SentimentBadge, StatusBadge, TrajectoryBadge } from "./Widgets";
+
+const buttonClass = "inline-flex min-h-10 items-center justify-center gap-2 border border-[color:var(--line)] bg-canvas px-3 text-sm text-ink hover:bg-[var(--color-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-primary)] disabled:cursor-not-allowed disabled:opacity-40";
+const audioErrorCode = "call_playlist_playback_failed";
+
+function PlayIcon({ playing = false }: { playing?: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="currentColor" aria-hidden="true">
+      <path d={playing ? "M6 5h4v14H6zM14 5h4v14h-4z" : "M7 4v16l13-8z"} />
+    </svg>
+  );
+}
+
+function Party({ number, name }: { number: string | null; name?: string | null }) {
+  return (
+    <>
+      {name && <bdi className="block break-words">{name}</bdi>}
+      <bdi dir="ltr" className="block tabular-nums">{number ? fmt.digits(number) : "—"}</bdi>
+    </>
+  );
+}
+
+function PlaylistDetails({ call, detail }: { call: CallSummary; detail?: CallDetail }) {
+  const summary = detail?.insights?.summary || call.summary;
+  const transcript = detail?.corrected_transcript || detail?.transcript;
+  const insights = detail?.insights;
+
+  return (
+    <>
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[color:var(--line)] bg-[repeating-linear-gradient(135deg,transparent_0px,transparent_11px,rgb(var(--color-primary-rgb)/0.045)_11px,rgb(var(--color-primary-rgb)/0.045)_12px)] px-4 py-4 sm:px-6">
+        <h2 className="text-base font-medium text-ink">{call.call_type === "voicemail" ? "جزئیات پیام صوتی" : "جزئیات تماس"}</h2>
+        <Link className={buttonClass} to={`/calls/${call.id}`}>مشاهده جزئیات کامل</Link>
+      </header>
+      <div className="space-y-6 p-4 sm:p-6">
+        <dl className="grid grid-cols-2 gap-px border border-[color:var(--line)] bg-[color:var(--line)] xl:grid-cols-4">
+          <div className="min-w-0 bg-canvas p-3"><dt className="mb-1 text-xs text-[var(--color-neutral)]">تماس‌گیرنده</dt><dd><Party number={call.caller_number} name={call.caller_name} /></dd></div>
+          <div className="min-w-0 bg-canvas p-3"><dt className="mb-1 text-xs text-[var(--color-neutral)]">شماره مقصد</dt><dd><Party number={call.dialed_number} name={call.dialed_name} /></dd></div>
+          <div className="min-w-0 bg-canvas p-3"><dt className="mb-1 text-xs text-[var(--color-neutral)]">زمان</dt><dd className="text-sm">{fmt.dateTime(call.started_at)}</dd></div>
+          <div className="min-w-0 bg-canvas p-3"><dt className="mb-1 text-xs text-[var(--color-neutral)]">مدت</dt><dd>{fmt.duration(call.duration_ms)}</dd></div>
+        </dl>
+        <div className="flex flex-wrap items-center gap-2">
+          <StatusBadge status={call.call_type === "answered" ? call.status : call.call_type} />
+          <SentimentBadge sentiment={call.sentiment} />
+          <TrajectoryBadge trajectory={call.sentiment_trajectory} />
+          {call.intent && <span className="border border-[color:var(--line)] px-2 py-1 text-xs">{INTENT_LABELS[call.intent] ?? call.intent}</span>}
+        </div>
+        {summary && (
+          <section className="border-s-2 border-[var(--color-accent)] bg-[var(--color-selected)] p-4">
+            <h3 className="mb-2 font-medium text-ink">خلاصه هوشیار</h3>
+            <p className="whitespace-pre-wrap break-words text-sm leading-7" dir="auto">{summary}</p>
+          </section>
+        )}
+        {insights?.topics?.length ? (
+          <section>
+            <h3 className="mb-2 font-medium text-ink">موضوعات</h3>
+            <ul className="flex flex-wrap gap-2">
+              {insights.topics.map((topic, index) => <li key={index} className="border border-[color:var(--line)] px-2 py-1 text-xs"><bdi>{topic}</bdi></li>)}
+            </ul>
+          </section>
+        ) : null}
+        {insights?.action_items?.length ? (
+          <section>
+            <h3 className="mb-2 font-medium text-ink">اقدام‌های پیشنهادی</h3>
+            <ul className="list-disc space-y-1 ps-5 text-sm leading-7">
+              {insights.action_items.map((item, index) => <li key={index} dir="auto">{item}</li>)}
+            </ul>
+          </section>
+        ) : null}
+        {detail && (
+          <section className="border-t border-[color:var(--line)] pt-4">
+            <h3 className="mb-2 font-medium text-ink">متن پیاده‌شده</h3>
+            {transcript
+              ? <p className="whitespace-pre-wrap break-words text-sm leading-8" dir="auto">{transcript}</p>
+              : <p className="text-sm text-[var(--color-neutral)]">متنی برای این مورد در دسترس نیست.</p>}
+          </section>
+        )}
+      </div>
+    </>
+  );
+}
+
+function PlaylistAudio({
+  call, available, requested, onRequestHandled, onPlayingChange, onEnded,
+}: {
+  call: CallSummary;
+  available: boolean | undefined;
+  requested: boolean;
+  onRequestHandled: () => void;
+  onPlayingChange: (playing: boolean) => void;
+  onEnded: () => void;
+}) {
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [src, setSrc] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const loading = attempt > 0 && !src && !failed;
+
+  useEffect(() => {
+    if (!requested || available === undefined) return;
+    onRequestHandled();
+    if (!available || loading) return;
+    if (src && audioRef.current) {
+      const audio = audioRef.current;
+      if (audio.paused) void audio.play().catch(() => {
+        if (audioRef.current === audio) setFailed(true);
+      });
+      else audio.pause();
+    } else {
+      setFailed(false);
+      setAttempt((value) => value + 1);
+    }
+  }, [requested, available, loading, src, onRequestHandled]);
+
+  useEffect(() => {
+    if (!attempt) return;
+    const controller = new AbortController();
+    const path = `/v1/calls/${call.id}/audio`;
+    void request(`${path}/session`, { method: "POST", signal: controller.signal })
+      .then(() => {
+        if (!controller.signal.aborted) setSrc(`${path}/content`);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setFailed(true);
+      });
+    return () => controller.abort();
+  }, [attempt, call.id]);
+
+  if (available === false) return <p className="text-xs text-[var(--color-neutral)]">فایل صوتی در دسترس نیست.</p>;
+
+  return (
+    <div className="space-y-2">
+      {src && (
+        <AudioWaveformPlayer
+          audioRef={audioRef}
+          src={src}
+          downloadName={`call-${call.id}-audio`}
+          title={call.call_type === "voicemail" ? "فایل پیام صوتی" : "فایل صوتی تماس"}
+          streaming
+          onPlayingChange={(playing) => {
+            if (playing) setFailed(false);
+            onPlayingChange(playing);
+          }}
+          onAutoplayBlocked={() => setFailed(true)}
+          onEnded={onEnded}
+          onError={() => { setSrc(null); setFailed(true); onPlayingChange(false); }}
+        />
+      )}
+      {!src && available && (
+        <button
+          type="button"
+          className={buttonClass}
+          disabled={loading}
+          onClick={() => { setFailed(false); setAttempt((value) => value + 1); }}
+        >
+          <PlayIcon />
+          {loading ? "در حال آماده‌سازی صوت…" : failed ? "تلاش دوباره" : "پخش فایل صوتی"}
+        </button>
+      )}
+      {failed && (
+        <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">
+          پخش صوت ممکن نبود. اتصال را بررسی کنید و دوباره دکمه پخش را بزنید.
+          <code dir="ltr" className="mt-1 block text-[10px]">{audioErrorCode}</code>
+        </p>
+      )}
+    </div>
+  );
+}
+
+export default function CallsPlaylist({
+  items, loading, selectedId, onSelect,
+}: {
+  items: CallSummary[];
+  loading: boolean;
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+}) {
+  const { session } = useAuth();
+  const canHear = Boolean(session && CAN_HEAR_AUDIO.includes(session.role));
+  const index = selectedPlaylistIndex(items, selectedId);
+  const call = items[index];
+  const [requestedId, setRequestedId] = useState<string | null>(null);
+  const [playingId, setPlayingId] = useState<string | null>(null);
+  const [autoNext, setAutoNext] = useState(false);
+  const detail = useResource<CallDetail | undefined>(
+    (signal) => call ? request<CallDetail>(`/v1/calls/${call.id}`, { signal }) : Promise.resolve(undefined),
+    [call?.id, call?.updated_at],
+  );
+  const currentDetail = detail.data?.id === call?.id ? detail.data : undefined;
+
+  function choose(item: CallSummary, play = false) {
+    setRequestedId(play ? item.id : null);
+    if (item.id !== call?.id) setPlayingId(null);
+    if (item.id !== selectedId) onSelect(item.id);
+  }
+
+  if (!call) {
+    return loading ? <p role="status" className="p-6 text-sm text-[var(--color-neutral)]">در حال دریافت فهرست پخش…</p> : <Empty />;
+  }
+
+  return (
+    <div className="grid min-w-0 xl:h-[min(72dvh,52rem)] xl:min-h-[34rem] xl:grid-cols-[minmax(19rem,23rem)_minmax(0,1fr)]" dir="rtl" aria-busy={loading}>
+      <aside className="assistant-sidebar flex min-h-0 min-w-0 flex-col border-b border-[color:var(--line)] xl:border-b-0 xl:border-e" aria-label="فهرست پخش">
+        <header className="flex items-center justify-between gap-3 border-b border-[color:var(--line)] px-4 py-4">
+          <h2 className="text-base font-medium text-ink">فهرست پخش</h2>
+          <span className="text-xs tabular-nums text-[var(--color-neutral)]">{fmt.int(index + 1)} / {fmt.int(items.length)}</span>
+        </header>
+        <ul className="max-h-64 flex-1 divide-y divide-[color:var(--line)] overflow-y-auto xl:max-h-none">
+          {items.map((item) => {
+            const selected = item.id === call.id;
+            const playing = selected && playingId === item.id;
+            const hasAudio = canHear && canQueueCall(item) && (!selected || currentDetail?.audio_available !== false);
+            const title = item.caller_name || (item.caller_number ? fmt.digits(item.caller_number) : "شماره نامشخص");
+            return (
+              <li key={item.id} className={`assistant-sidebar-item flex items-center gap-2 border-s-2 pe-3 ${selected ? "is-active border-[var(--color-primary)] bg-[var(--color-selected)]" : "border-transparent"}`}>
+                <button
+                  type="button"
+                  className="min-w-0 flex-1 px-3 py-2.5 text-start text-ink focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--color-primary)]"
+                  aria-current={selected ? "true" : undefined}
+                  disabled={loading}
+                  onClick={() => choose(item)}
+                >
+                  <span className="block truncate text-sm font-medium"><bdi>{title}</bdi></span>
+                  <span className="mt-1 block text-xs text-[var(--color-neutral)]">
+                    {fmt.dateTime(item.started_at)} · {fmt.duration(item.duration_ms)}
+                    {item.call_type === "voicemail" ? " · پیام صوتی" : ""}
+                  </span>
+                </button>
+                {hasAudio && (
+                  <button type="button" className={buttonClass} disabled={loading} onClick={() => choose(item, true)} aria-label={`${playing ? "مکث" : "پخش"} · ${title}`}>
+                    <PlayIcon playing={playing} />
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        <div className="space-y-3 border-t border-[color:var(--line)] p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex gap-1.5">
+              <button type="button" className={buttonClass} disabled={loading || index === 0} onClick={() => choose(items[index - 1], Boolean(playingId === call.id && canQueueCall(items[index - 1])))}>قبلی</button>
+              <button type="button" className={buttonClass} disabled={loading || index + 1 === items.length} onClick={() => choose(items[index + 1], Boolean(playingId === call.id && canQueueCall(items[index + 1])))}>بعدی</button>
+            </div>
+            {canHear && (
+              <label className="inline-flex min-h-10 items-center gap-2 text-xs text-ink">
+                <input type="checkbox" className="accent-[var(--color-primary)]" checked={autoNext} onChange={(event) => setAutoNext(event.target.checked)} />
+                پخش خودکار بعدی
+              </label>
+            )}
+          </div>
+          {canHear && (
+            <PlaylistAudio
+              key={call.id}
+              call={call}
+              available={canQueueCall(call) ? currentDetail?.audio_available : false}
+              requested={requestedId === call.id}
+              onRequestHandled={() => setRequestedId(null)}
+              onPlayingChange={(playing) => setPlayingId(playing ? call.id : null)}
+              onEnded={() => {
+                const next = nextPlaylistRecording(items, index);
+                if (autoNext && next && !loading) choose(next, true);
+              }}
+            />
+          )}
+        </div>
+      </aside>
+      <section className="min-h-0 min-w-0 xl:overflow-y-auto" aria-label="جزئیات مورد انتخاب‌شده">
+        <PlaylistDetails call={call} detail={currentDetail} />
+        {detail.loading && !currentDetail && <p role="status" className="px-4 pb-4 text-sm text-[var(--color-neutral)] sm:px-6">در حال دریافت جزئیات…</p>}
+        {detail.error && (
+          <div role="alert" className="mx-4 mb-4 flex flex-wrap items-center gap-2 border border-[color:var(--line)] p-3 sm:mx-6">
+            <p className="text-sm">دریافت جزئیات ممکن نبود. اتصال را بررسی کنید و دوباره تلاش کنید.</p>
+            <button type="button" className={buttonClass} onClick={() => detail.reload()}>تلاش دوباره</button>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
