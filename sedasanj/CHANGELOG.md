@@ -1,5 +1,7 @@
 ## 2026-12-06 — AMINAZADI
 
+- Aligned public page hero layouts and background illustrations with the homepage.
+
 - Linked panel images to shared light and dark grayscale theme filters while preserving help article media in original color.
 
 - Softened Hooshyar conversation, sidebar, composer, context selector, and message borders in both themes.

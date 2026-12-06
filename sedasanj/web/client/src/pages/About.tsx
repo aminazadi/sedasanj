@@ -10,12 +10,11 @@ export default function About() {
   const page = state.content;
   return <PublicPageFrame>
     <main className="page-main">
-      <section className="site-hero page-hero"><div className="site-container site-split">
+      <section className="site-hero page-hero"><HeroArt page="about"/><div className="site-container site-split">
         <div>
         <h1 className="site-hero-title page-title"><RichTitle text={page.hero_title}/></h1>
         <p>{page.hero_text}</p>
         </div>
-        <HeroArt page="about"/>
       </div></section>
 
       <section className="site-section"><div className="site-container about-story">

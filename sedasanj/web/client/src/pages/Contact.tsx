@@ -51,11 +51,10 @@ export default function Contact() {
   const page = state.content;
   return <PublicPageFrame>
     <main className="page-main contact-page">
-      <section className="site-hero page-hero contact-hero"><div className="site-container site-split">
+      <section className="site-hero page-hero contact-hero"><HeroArt page="contact"/><div className="site-container site-split">
         <div>
         <h1 className="site-hero-title page-title"><RichTitle text={page.hero_title}/></h1><p>{page.hero_text}</p>
         </div>
-        <HeroArt page="contact"/>
       </div></section>
 
       <section className="contact-content"><div className="site-container contact-layout">

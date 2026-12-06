@@ -31,8 +31,8 @@ function Code({ children }: { children: string }) {
   return <bdi dir="ltr" data-keep-latin-digits className="help-code">{children}</bdi>;
 }
 
-function Shell({ framed, children }: { framed: boolean; children: ReactNode }) {
-  const body = <main className={framed ? "page-main" : "page-main panel-help"}><div className="site-container help-page" dir="rtl">{children}</div></main>;
+function Shell({ framed, children, hero }: { framed: boolean; children: ReactNode; hero?: ReactNode }) {
+  const body = <main className={framed ? "page-main" : "page-main panel-help"}>{hero}<div className="site-container help-page" dir="rtl">{children}</div></main>;
   return framed ? <PublicPageFrame>{body}</PublicPageFrame> : body;
 }
 
@@ -140,17 +140,26 @@ export function HelpHome({ framed }: { framed: boolean }) {
   }
   const heading = query ? `نتایج جستجو برای «${query}»` : activeCategory ? activeCategory.title : month ? `آرشیو ${monthLabel(month)}` : "تازه‌ترین مقاله‌ها";
 
+  const searchForm = <form onSubmit={(e) => { e.preventDefault(); update({ q: q.trim() }); }}>
+    <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="جستجو در راهنما" aria-label="جستجو" />
+    <button type="submit" aria-label="جستجو"><Icon name="search" size={20}/></button>
+  </form>;
+  const hero = framed ? <header className="site-hero page-hero public-help-hero">
+    <HeroArt page="help"/>
+    <div className="site-container site-split"><div>
+      <h1 className="site-hero-title">مرکز راهنمای صداسنج</h1>
+      <p>آموزش استفاده از صداسنج، راه‌اندازی سرویس‌ها، رفع خطاها و پرسش‌های متداول.</p>
+      <div className="help-hero">{searchForm}</div>
+    </div></div>
+  </header> : undefined;
+
   return (
-    <Shell framed={framed}>
-      <header className="help-hero">
-        {framed ? <HeroArt page="help"/> : null}
-        <h1>{framed ? "مرکز راهنمای صداسنج" : "مقالات و آموزش‌ها"}</h1>
+    <Shell framed={framed} hero={hero}>
+      {!framed && <header className="help-hero">
+        <h1>مقالات و آموزش‌ها</h1>
         <p>آموزش استفاده از صداسنج، راه‌اندازی سرویس‌ها، رفع خطاها و پرسش‌های متداول.</p>
-        <form onSubmit={(e) => { e.preventDefault(); update({ q: q.trim() }); }}>
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="جستجو در راهنما" aria-label="جستجو" />
-          <button type="submit" aria-label="جستجو"><Icon name="search" size={20}/></button>
-        </form>
-      </header>
+        {searchForm}
+      </header>}
       {categories.data === null && !categories.error ? <HelpCategoriesSkeleton/> : visibleCategories.length > 0 ? (
         <nav className="help-categories" aria-label="دسته‌بندی مقاله‌ها">
           <button type="button" className={`help-category${!category ? " is-active" : ""}`} aria-pressed={!category} onClick={() => update({ category: "" })}>همهٔ مقاله‌ها</button>

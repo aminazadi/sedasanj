@@ -22,7 +22,7 @@ export function PageStatus({ state, onRetry }: { state: "loading" | "error"; onR
 
 const HERO_ART = { about: aboutArt, contact: contactArt, help: helpArt, legal: legalArt } as const;
 
-/** Per-page illustration shown above the heading of a public page hero (see docs/page-illustrations.md). */
+/** Per-page background illustration for a public page hero (see docs/page-illustrations.md). */
 export function HeroArt({ page }: { page: keyof typeof HERO_ART }) {
-  return <img className="page-hero-art" src={HERO_ART[page]} srcSet={srcSetFor(HERO_ART[page])} sizes="(max-width: 760px) calc(100vw - 48px), 600px" alt="" width="1500" height="750" decoding="async"/>;
+  return <img className="site-hero-backdrop page-hero-backdrop" src={HERO_ART[page]} srcSet={srcSetFor(HERO_ART[page])} sizes="max(100vw, 160svh)" alt="" aria-hidden="true" width="1500" height="750" decoding="async"/>;
 }
