@@ -6,13 +6,18 @@ import FooterSettingsEditor from "./FooterSettingsEditor";
 
 export default function SiteContactSettings() {
   const [value, setValue] = useState<SiteContactSettingsValue | null>(null);
+  const [baseline, setBaseline] = useState<SiteContactSettingsValue | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     request<SiteContactSettingsValue>("/v1/admin/site-contact-settings")
-      .then((settings) => setValue({ ...settings, footer: settings.footer ?? defaultFooter, phone: fmt.digits(settings.phone) }))
+      .then((settings) => {
+        const loaded = { ...settings, footer: settings.footer ?? defaultFooter, phone: fmt.digits(settings.phone) };
+        setValue(loaded);
+        setBaseline(loaded);
+      })
       .catch((reason) => setError(reason.message));
   }, []);
 
@@ -27,7 +32,9 @@ export default function SiteContactSettings() {
         method: "PATCH",
         body: { ...value, phone: fmt.latinDigits(value.phone) },
       });
-      setValue({ ...saved, phone: fmt.digits(saved.phone) });
+      const normalized = { ...saved, footer: saved.footer ?? defaultFooter, phone: fmt.digits(saved.phone) };
+      setValue(normalized);
+      setBaseline(normalized);
       setNotice("تنظیمات سایت ذخیره شد.");
     } catch (reason) {
       setError(reason instanceof ApiError && reason.code === "invalid_request"
@@ -40,8 +47,9 @@ export default function SiteContactSettings() {
 
   if (!value) return error ? <ErrorBox message={error} /> : <Loading />;
 
-  return <section id="settings-panel-site-contact" role="tabpanel" aria-labelledby="settings-tab-site-contact" className="card space-y-5">
-    <div><h2 className="text-lg font-bold">تنظیمات سایت</h2><p className="mt-1 text-sm text-slate-500">متن‌ها، لینک‌ها، شماره تماس و نمادهای اعتماد فوتر تمام صفحات عمومی را مدیریت کنید.</p></div>
+  const dirty = JSON.stringify(value) !== JSON.stringify(baseline);
+  return <section aria-labelledby="site-contact-heading" className="card space-y-5">
+    <div><h2 id="site-contact-heading" className="text-lg font-bold">فوتر صفحات عمومی</h2><p className="mt-1 text-sm text-slate-500">متن‌ها، لینک‌ها، شماره تماس و نمادهای اعتماد فوتر تمام صفحات عمومی را مدیریت کنید.</p></div>
     <ErrorBox message={error}/>
     {notice && <p className="text-sm text-emerald-700" role="status">{notice}</p>}
     <form className="space-y-5" onSubmit={save}>
@@ -50,7 +58,10 @@ export default function SiteContactSettings() {
         <label className="block"><span className="label">کد HTML نمادهای اعتماد</span><textarea className="input min-h-48 font-mono text-left" dir="ltr" spellCheck={false} maxLength={20000} value={value.trust_html} onChange={(event) => setValue({ ...value, trust_html: event.target.value })} placeholder="کد HTML نمادهای اعتماد را اینجا قرار دهید"/></label>
         <p className="text-xs leading-6 text-slate-500">محتوای نماد در صفحات عمومی داخل قاب ایزوله نمایش داده می‌شود و به بخش‌های دیگر سایت دسترسی ندارد.</p>
         <FooterSettingsEditor value={value.footer} onChange={(footer) => setValue({ ...value, footer })}/>
-        <button className="btn" disabled={busy}>{busy ? "در حال ذخیره…" : "ذخیره تنظیمات سایت"}</button>
+        <div className="flex flex-wrap items-center gap-3">
+          <button className="btn" disabled={busy || !dirty}>{busy ? "در حال ذخیره…" : "ذخیره تنظیمات سایت"}</button>
+          {dirty && <span className="field-hint">تغییرات ذخیره‌نشده</span>}
+        </div>
       </fieldset>
     </form>
   </section>;

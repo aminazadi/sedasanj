@@ -24,16 +24,20 @@ function toRow(template: Template): Row {
   };
 }
 
-function parseParameters(text: string): Record<string, string> {
-  const result: Record<string, string> = {};
-  for (const line of text.split("\n")) {
-    const trimmed = line.trim();
-    if (!trimmed) continue;
-    const [name, source] = trimmed.split("=").map((part) => part.trim());
-    if (!name || !source) throw new Error(`خط «${trimmed}» را به شکل نام_پارامتر=مقدار بنویسید.`);
-    result[name] = source;
+function parseParameters(text: string, allowed: string[]): Record<string, string> {
+  const parameters = new Map<string, string>();
+  for (const [index, line] of text.split("\n").entries()) {
+    if (!line.trim()) continue;
+    const parts = line.split("=").map((part) => part.trim());
+    const [name, source] = parts;
+    if (parts.length !== 2 || !/^[A-Za-z0-9_]{1,40}$/.test(name) || !/[A-Za-z0-9]/.test(name) || !allowed.includes(source)) {
+      throw new Error(`خط ${fmt.int(index + 1)} را به شکل نام_پارامتر=مقدار بنویسید. از مقدارهای مجاز همین قالب استفاده کنید.`);
+    }
+    if (parameters.has(name)) throw new Error(`نام پارامتر در خط ${fmt.int(index + 1)} تکراری است.`);
+    parameters.set(name, source);
   }
-  return result;
+  if (parameters.size > 10) throw new Error("تعداد پارامترها را به حداکثر ۱۰ کاهش دهید.");
+  return Object.fromEntries(parameters);
 }
 
 export default function SmsTemplateSettings() {
@@ -41,54 +45,71 @@ export default function SmsTemplateSettings() {
   const [rows, setRows] = useState<Record<string, Row>>({});
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState("");
   const [testMobile, setTestMobile] = useState("");
+  const [deliveryError, setDeliveryError] = useState<string | null>(null);
+  const [loadingDeliveries, setLoadingDeliveries] = useState(false);
+  const [rowFeedback, setRowFeedback] = useState<{ key: string; error?: string; notice?: string } | null>(null);
 
-  async function load() {
+  async function refreshDeliveries() {
+    setLoadingDeliveries(true);
+    setDeliveryError(null);
     try {
-      const [list, log] = await Promise.all([
-        request<Template[]>("/v1/admin/sms/templates"),
-        request<Delivery[]>("/v1/admin/sms/deliveries?limit=30"),
-      ]);
-      setTemplates(list); setDeliveries(log);
-      setRows(Object.fromEntries(list.map((item) => [item.event_key, toRow(item)])));
-    } catch (reason) { setError((reason as Error).message); }
+      setDeliveries(await request<Delivery[]>("/v1/admin/sms/deliveries?limit=30"));
+    } catch {
+      setDeliveryError("گزارش پیامک‌ها دریافت نشد. دوباره تازه‌سازی کنید.");
+    } finally {
+      setLoadingDeliveries(false);
+    }
   }
-  useEffect(() => { void load(); }, []);
+
+  async function loadTemplates() {
+    setError(null);
+    try {
+      const list = await request<Template[]>("/v1/admin/sms/templates");
+      setTemplates(list);
+      setRows(Object.fromEntries(list.map((item) => [item.event_key, toRow(item)])));
+    } catch {
+      setError("قالب‌های پیامک دریافت نشدند. دوباره تلاش کنید.");
+    }
+  }
+
+  useEffect(() => { void loadTemplates(); void refreshDeliveries(); }, []);
 
   function patch(key: string, value: Partial<Row>) {
     setRows((current) => ({ ...current, [key]: { ...current[key], ...value } }));
   }
 
-  async function save(key: string) {
+  async function save(template: Template) {
     if (busy) return;
-    setBusy(key); setError(null); setNotice("");
+    const key = template.event_key;
+    setBusy(key); setRowFeedback(null);
     try {
       const row = rows[key];
       const saved = await request<Template>(`/v1/admin/sms/templates/${key}`, {
         method: "PUT",
-        body: { template_id: row.template_id ? Number(row.template_id) : null, parameters: parseParameters(row.parameters), enabled: row.enabled },
+        body: { template_id: row.template_id ? Number(row.template_id) : null, parameters: parseParameters(row.parameters, template.values), enabled: row.enabled },
       });
       setTemplates((current) => current?.map((item) => item.event_key === key ? saved : item) ?? current);
-      patch(key, toRow(saved)); setNotice("قالب ذخیره شد.");
-    } catch (reason) { setError((reason as Error).message); } finally { setBusy(""); }
+      patch(key, toRow(saved));
+      setRowFeedback({ key, notice: "قالب ذخیره شد." });
+    } catch (reason) { setRowFeedback({ key, error: (reason as Error).message }); } finally { setBusy(""); }
   }
 
   async function test(key: string) {
     if (busy || !testMobile) return;
-    setBusy(key); setError(null); setNotice("");
+    setBusy(key); setRowFeedback(null);
     try {
       await request(`/v1/admin/sms/templates/${key}/test`, { method: "POST", retry: false, body: { mobile: testMobile } });
-      setNotice("پیامک آزمایشی با مقدارهای نمونه ارسال شد (یک پیامک هزینه دارد).");
-    } catch (reason) { setError((reason as Error).message); } finally { setBusy(""); }
+      setRowFeedback({ key, notice: "سرویس پیامک، درخواست آزمایشی را پذیرفت." });
+    } catch (reason) { setRowFeedback({ key, error: (reason as Error).message }); } finally { setBusy(""); }
   }
 
-  if (!templates) return error ? <ErrorBox message={error}/> : <Loading/>;
-  return <section className="card space-y-6" id="settings-panel-sms-templates" role="tabpanel" aria-labelledby="settings-tab-sms-templates">
-    <ErrorBox message={error}/>{notice && <p className="text-sm text-emerald-700" role="status">{notice}</p>}
+  if (!templates) return error ? <div className="space-y-3"><ErrorBox message={error}/>
+    <button className="btn-ghost" type="button" onClick={() => void loadTemplates()}>تلاش دوباره</button></div> : <Loading/>;
+  return <section className="card space-y-6" aria-labelledby="sms-templates-heading">
     <div className="space-y-2">
-      <h2 className="text-lg font-bold">قالب‌های پیامک رویدادها</h2>
+      <h2 id="sms-templates-heading" className="text-lg font-bold">قالب‌های پیامک رویدادها</h2>
       <p className="text-xs leading-6 text-slate-500">
         برای هر رویداد، شناسه قالب خدماتی تأییدشده در SMS.ir را وارد کنید. هر خط پارامتر را به شکل
         <bdi dir="ltr"> نام_پارامتر_در_قالب=مقدار </bdi>
@@ -102,26 +123,36 @@ export default function SmsTemplateSettings() {
       {templates.map((template) => {
         const row = rows[template.event_key];
         if (!row) return null;
-        return <div key={template.event_key} className="space-y-3 rounded-2xl border border-slate-200 p-4">
+        const dirty = JSON.stringify(row) !== JSON.stringify(toRow(template));
+        return <form key={template.event_key} className="space-y-3 border border-slate-200 p-4"
+          aria-label={template.title} onSubmit={(event) => { event.preventDefault(); void save(template); }}>
+          <fieldset disabled={Boolean(busy)} className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-bold">{template.title}</h3>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={row.enabled} onChange={(e) => patch(template.event_key, { enabled: e.target.checked })}/>فعال</label>
           </div>
           <div className="grid gap-3 md:grid-cols-2">
-            <label><span className="label">شناسه قالب</span><input className="input" type="number" min={1} dir="ltr" value={row.template_id} onChange={(e) => patch(template.event_key, { template_id: e.target.value })}/></label>
+            <label><span className="label">شناسه قالب</span><input className="input" type="number" min={1} max={2000000000} required={row.enabled} dir="ltr" value={row.template_id} onChange={(e) => patch(template.event_key, { template_id: e.target.value })}/></label>
             <label><span className="label">پارامترها</span><textarea className="input" dir="ltr" rows={Math.max(2, template.values.length)} value={row.parameters} onChange={(e) => patch(template.event_key, { parameters: e.target.value })}/></label>
           </div>
           <p className="text-xs text-slate-500">مقدارهای مجاز: <bdi dir="ltr">{template.values.join("، ")}</bdi></p>
           <div className="flex flex-wrap gap-2">
-            <button className="btn" disabled={busy !== ""} onClick={() => void save(template.event_key)}>{busy === template.event_key ? "در حال انجام…" : "ذخیره"}</button>
-            <button className="btn-ghost" disabled={busy !== "" || !testMobile || !template.template_id} onClick={() => void test(template.event_key)}>ارسال آزمایشی</button>
+            <button className="btn" disabled={!dirty}>{busy === template.event_key ? "در حال انجام…" : "ذخیره قالب"}</button>
+            <button type="button" className="btn-ghost" disabled={!testMobile.trim() || !template.template_id || dirty} onClick={() => void test(template.event_key)}>ارسال آزمایشی</button>
           </div>
-        </div>;
+          {dirty && <p className="field-hint">برای آزمایش این تغییرات، ابتدا قالب را ذخیره کنید.</p>}
+          </fieldset>
+          {rowFeedback?.key === template.event_key && <>
+            <ErrorBox message={rowFeedback.error ?? null}/>
+            {rowFeedback.notice && <p role="status" className="text-sm text-emerald-700">{rowFeedback.notice}</p>}
+          </>}
+        </form>;
       })}
     </div>
     <div className="space-y-3 border-t border-slate-200 pt-5">
-      <div className="flex items-center justify-between"><h3 className="font-bold">آخرین ارسال‌ها</h3><button className="btn-ghost" onClick={() => void load()}>تازه‌سازی</button></div>
-      {deliveries.length === 0 ? <p className="text-sm text-slate-500">هنوز پیامکی ثبت نشده است.</p> :
+      <div className="flex items-center justify-between"><h3 className="font-bold">آخرین ارسال‌ها</h3><button type="button" className="btn-ghost" disabled={loadingDeliveries} onClick={() => void refreshDeliveries()}>{loadingDeliveries ? "در حال دریافت…" : "تازه‌سازی"}</button></div>
+      <ErrorBox message={deliveryError}/>
+      {!deliveryError && !loadingDeliveries && deliveries.length === 0 ? <p className="text-sm text-slate-500">هنوز پیامکی ثبت نشده است.</p> : deliveries.length > 0 ?
         <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="text-right text-slate-500"><th className="p-2">رویداد</th><th className="p-2">گیرنده</th><th className="p-2">وضعیت</th><th className="p-2">تلاش</th><th className="p-2">خطا</th></tr></thead>
           <tbody>{deliveries.map((item) => <tr key={item.id} className="border-t border-slate-100">
             <td className="p-2">{templates.find((entry) => entry.event_key === item.event_key)?.title ?? item.event_key}</td>
@@ -129,7 +160,7 @@ export default function SmsTemplateSettings() {
             <td className="p-2">{STATUS_LABELS[item.status] ?? item.status}</td>
             <td className="p-2">{item.attempts}</td>
             <td className="p-2 text-xs text-slate-500" dir="ltr">{item.last_error ?? ""}</td>
-          </tr>)}</tbody></table></div>}
+          </tr>)}</tbody></table></div> : null}
     </div>
   </section>;
 }

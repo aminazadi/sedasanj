@@ -571,6 +571,22 @@ export default function Settings() {
         setError("برای ذخیره پرامپت ویرایش‌شده، نسخه extract-fa-v3 را انتخاب کنید یا متن را به مقدار ذخیره‌شده برگردانید.");
         return;
       }
+      const chainKey = activeTab === "asr" ? "asr_chain" : activeTab === "analysis" ? "analysis_chain" : null;
+      if (chainKey && Object.hasOwn(body, chainKey)) {
+        const steps = parseChain(settings[chainKey]);
+        const unique = new Set(steps.map(({ provider, model }) => JSON.stringify([provider, model.trim()])));
+        if (unique.size < steps.length) {
+          setError("مسیر تکراری در زنجیره وجود دارد. مدل یا سرویس مسیر را تغییر دهید.");
+          return;
+        }
+      }
+      if (Object.hasOwn(body, "call_asr_telephony_threshold")) {
+        const threshold = settings.call_asr_telephony_threshold;
+        if (threshold !== null && !(threshold > 0 && threshold < 1)) {
+          setError("برای آستانه تلفنی عددی بزرگ‌تر از صفر و کوچک‌تر از یک وارد کنید یا فیلد را برای استفاده از پیش‌فرض خالی بگذارید.");
+          return;
+        }
+      }
       if (!Object.keys(body).length) {
         setNotice("تغییری برای ذخیره وجود ندارد.");
         return;
@@ -868,6 +884,7 @@ export default function Settings() {
           <div>
             <label className="label" htmlFor="call-asr-profile">پروفایل تشخیص گفتار</label>
             <select id="call-asr-profile" className="input rounded-none" value={settings.call_asr_profile}
+              disabled={settings.call_asr_mode !== "vad_segment"}
               onChange={(event) => setSettings({ ...settings, call_asr_profile: event.target.value as PlatformSettings["call_asr_profile"] })}>
               <option value="jalase_negar">جلسه‌نگار</option>
               <option value="telephony">تلفنی</option>
@@ -875,6 +892,7 @@ export default function Settings() {
             <label className="label mt-2" htmlFor="call-asr-threshold">آستانه تشخیص گفتار در پروفایل تلفنی</label>
             <input id="call-asr-threshold" className="input rounded-none" dir="ltr" type="number" step="any"
               placeholder="0.35" value={settings.call_asr_telephony_threshold ?? ""}
+              disabled={settings.call_asr_mode !== "vad_segment" || settings.call_asr_profile !== "telephony"}
               onChange={(event) => setSettings({
                 ...settings, call_asr_telephony_threshold: event.target.value === "" ? null : Number(event.target.value),
               })} />
@@ -1043,9 +1061,9 @@ export default function Settings() {
             <ToggleSwitch checked={settings.mono_diarization_enabled} onChange={(mono_diarization_enabled) => setSettings({ ...settings, mono_diarization_enabled })} label="تفکیک mono" />
           </div>
           <div className="mt-4 grid gap-4 md:grid-cols-3">
-            <div><label className="label" htmlFor="turn-min-seconds">حداقل نوبت (ثانیه)</label><input id="turn-min-seconds" className="input" type="number" min="0.1" max="3" step="0.1" value={settings.turn_min_seconds} onChange={(event) => setSettings({ ...settings, turn_min_seconds: Number(event.target.value) })} /></div>
-            <div><label className="label" htmlFor="turn-padding-seconds">حاشیه نوبت (ثانیه)</label><input id="turn-padding-seconds" className="input" type="number" min="0" max="1" step="0.05" value={settings.turn_padding_seconds} onChange={(event) => setSettings({ ...settings, turn_padding_seconds: Number(event.target.value) })} /></div>
-            <div><label className="label" htmlFor="turn-merge-gap-ms">فاصله ادغام (میلی‌ثانیه)</label><input id="turn-merge-gap-ms" className="input" type="number" min="0" max="5000" step="100" value={settings.turn_merge_gap_ms} onChange={(event) => setSettings({ ...settings, turn_merge_gap_ms: Number(event.target.value) })} /></div>
+            <div><label className="label" htmlFor="turn-min-seconds">حداقل نوبت (ثانیه)</label><input id="turn-min-seconds" className="input" type="number" min="0.1" max="3" step="any" value={settings.turn_min_seconds} onChange={(event) => setSettings({ ...settings, turn_min_seconds: Number(event.target.value) })} /></div>
+            <div><label className="label" htmlFor="turn-padding-seconds">حاشیه نوبت (ثانیه)</label><input id="turn-padding-seconds" className="input" type="number" min="0" max="1" step="any" value={settings.turn_padding_seconds} onChange={(event) => setSettings({ ...settings, turn_padding_seconds: Number(event.target.value) })} /></div>
+            <div><label className="label" htmlFor="turn-merge-gap-ms">فاصله ادغام (میلی‌ثانیه)</label><input id="turn-merge-gap-ms" className="input" type="number" min="0" max="5000" step="1" value={settings.turn_merge_gap_ms} onChange={(event) => setSettings({ ...settings, turn_merge_gap_ms: Number(event.target.value) })} /></div>
           </div>
         </div>
       </section>
@@ -1155,6 +1173,16 @@ export default function Settings() {
         {CHAIN_CAPABILITIES.filter((capability) => capability === activeTab).map((capability) => {
           const steps = parseChain(settings[`${capability}_chain`]);
           const update = (next: ChainStep[]) => setSettings({ ...settings, [`${capability}_chain`]: JSON.stringify(next) });
+          const defaultProvider = settings[providerKeyFor(capability)] as ChainStep["provider"];
+          const configuredModel = (provider: ChainStep["provider"]) => provider === "aiservice" ? "" :
+            capability === "asr"
+              ? directValue(provider, settings.bifrost_asr_model, settings.ninerouter_asr_model, "")
+              : directValue(provider, settings.bifrost_analysis_model, settings.ninerouter_analysis_model, "");
+          function moveStep(from: number, to: number) {
+            const next = [...steps];
+            [next[from], next[to]] = [next[to], next[from]];
+            update(next);
+          }
           return (
             <div key={capability} className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1163,7 +1191,10 @@ export default function Settings() {
                   <button
                     type="button"
                     className="btn-ghost text-xs"
-                    onClick={() => update([...steps, { provider: settings[providerKeyFor(capability)] as ChainStep["provider"], model: "" }])}
+                    onClick={() => {
+                      const provider = steps.length ? CHAIN_PROVIDERS.find(([candidate]) => !steps.some((step) => step.provider === candidate))?.[0] ?? defaultProvider : defaultProvider;
+                      update([...steps, { provider, model: configuredModel(provider) }]);
+                    }}
                   >
                     {steps.length ? "+ افزودن مسیر پشتیبان" : "+ تعریف مسیر اصلی"}
                   </button>
@@ -1180,7 +1211,10 @@ export default function Settings() {
                         className="input sm:w-44"
                         aria-label={`سرویس مسیر ${fmt.int(index + 1)}`}
                         value={step.provider}
-                        onChange={(event) => update(steps.map((item, position) => position === index ? { ...item, provider: event.target.value as ChainStep["provider"] } : item))}
+                        onChange={(event) => {
+                          const provider = event.target.value as ChainStep["provider"];
+                          update(steps.map((item, position) => position === index ? { provider, model: configuredModel(provider) } : item));
+                        }}
                       >
                         {CHAIN_PROVIDERS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                       </select>
@@ -1194,7 +1228,14 @@ export default function Settings() {
                         disabled={step.provider === "aiservice"}
                         onChange={(event) => update(steps.map((item, position) => position === index ? { ...item, model: event.target.value } : item))}
                       />
-                      <button type="button" className="btn-ghost text-xs text-rose-700" onClick={() => update(steps.filter((_, position) => position !== index))}>حذف</button>
+                      <div className="flex gap-2">
+                        <button type="button" className="btn-ghost px-2" disabled={index === 0}
+                          aria-label={`انتقال مسیر ${fmt.int(index + 1)} به بالا`} onClick={() => moveStep(index, index - 1)}>↑</button>
+                        <button type="button" className="btn-ghost px-2" disabled={index === steps.length - 1}
+                          aria-label={`انتقال مسیر ${fmt.int(index + 1)} به پایین`} onClick={() => moveStep(index, index + 1)}>↓</button>
+                        <button type="button" className="btn-ghost text-xs text-rose-700"
+                          aria-label={`حذف مسیر ${fmt.int(index + 1)}`} onClick={() => update(steps.filter((_, position) => position !== index))}>حذف</button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -1251,7 +1292,7 @@ export default function Settings() {
         </div>
         )}
         <div className="grid gap-4 md:grid-cols-3">
-          <div><label className="label" htmlFor="correction-max-uncertain-ratio">آستانه هشدار موارد مشکوک</label><input id="correction-max-uncertain-ratio" className="input" type="number" min="0" max="1" step="0.01" value={settings.correction_max_uncertain_ratio} onChange={(event) => setSettings({ ...settings, correction_max_uncertain_ratio: Number(event.target.value) })} /></div>
+          <div><label className="label" htmlFor="correction-max-uncertain-ratio">آستانه هشدار موارد مشکوک</label><input id="correction-max-uncertain-ratio" className="input" type="number" min="0" max="1" step="any" value={settings.correction_max_uncertain_ratio} onChange={(event) => setSettings({ ...settings, correction_max_uncertain_ratio: Number(event.target.value) })} /></div>
           <div><label className="label" htmlFor="correction-timeout-seconds">مهلت کل پردازش (ثانیه)</label><input id="correction-timeout-seconds" className="input" type="number" min="60" max="3600" value={settings.correction_timeout_seconds} onChange={(event) => setSettings({ ...settings, correction_timeout_seconds: Number(event.target.value) })} /></div>
           <div><label className="label" htmlFor="correction-max-retries">تعداد تلاش</label><input id="correction-max-retries" className="input" type="number" min="1" max="5" value={settings.correction_max_retries} onChange={(event) => setSettings({ ...settings, correction_max_retries: Number(event.target.value) })} /></div>
         </div>
@@ -1458,7 +1499,7 @@ export default function Settings() {
         {isDirectProvider(settings.meeting_provider) ? <div><label className="label" htmlFor="ninerouter-direct-meeting-prompt">پرامپت مستقیم صورت‌جلسه</label><textarea id="ninerouter-direct-meeting-prompt" className="input min-h-40 resize-y" maxLength={20000} value={settings.ninerouter_direct_meeting_prompt} onChange={(event) => setSettings({ ...settings, ninerouter_direct_meeting_prompt: event.target.value })} /></div> : null}
         <div>
           <label className="label" htmlFor="meeting-block-chars">اندازهٔ هر بلوک متن برای جلسه‌های طولانی (نویسه)</label>
-          <input id="meeting-block-chars" className="input" type="number" min="2000" max="60000" step="1000" value={settings.meeting_block_chars} onChange={(event) => setSettings({ ...settings, meeting_block_chars: Number(event.target.value) })} />
+          <input id="meeting-block-chars" className="input" type="number" min="2000" max="60000" step="1" value={settings.meeting_block_chars} onChange={(event) => setSettings({ ...settings, meeting_block_chars: Number(event.target.value) })} />
           <p className="field-hint">متن کوتاه‌تر از این مقدار یک‌جا پردازش می‌شود؛ متن بلندتر بلوک‌به‌بلوک خلاصه و سپس به صورت‌جلسه تبدیل می‌شود.</p>
         </div>
       </section>
@@ -1498,7 +1539,7 @@ export default function Settings() {
         </div>
         <div>
           <label className="label" htmlFor="decision-threshold">حداقل اطمینان برای استفاده از مدل اصلی</label>
-          <input id="decision-threshold" className="input" type="number" min="0" max="1" step="0.01" value={settings.decision_confidence_threshold} onChange={(event) => setSettings({ ...settings, decision_confidence_threshold: Number(event.target.value) })} />
+          <input id="decision-threshold" className="input" type="number" min="0" max="1" step="any" value={settings.decision_confidence_threshold} onChange={(event) => setSettings({ ...settings, decision_confidence_threshold: Number(event.target.value) })} />
         </div>
           </>
         )}
@@ -1528,13 +1569,12 @@ export default function Settings() {
           <ModelSelect id="voice-sentiment-model" label="مدل تحلیل لحن" value={settings.voice_sentiment_model} models={emotionModels} onChange={(voice_sentiment_model) => setSettings({ ...settings, voice_sentiment_model })} />
           <div>
             <label className="label" htmlFor="voice-sentiment-timeout">مهلت هر کار لحن (ثانیه)</label>
-            <input id="voice-sentiment-timeout" className="input" dir="ltr" type="number" min="30" max="3600" value={settings.voice_sentiment_timeout_seconds} onChange={(event) => setSettings({ ...settings, voice_sentiment_timeout_seconds: Number(event.target.value) })} />
+            <input id="voice-sentiment-timeout" className="input" dir="ltr" type="number" min="30" max="3600" step="any" value={settings.voice_sentiment_timeout_seconds} onChange={(event) => setSettings({ ...settings, voice_sentiment_timeout_seconds: Number(event.target.value) })} />
             <p className="mt-1 text-xs leading-5 text-slate-500">اگر کارهای لحن زیاد «خطای موقت» می‌شوند، ابتدا توان سرویس را بررسی کنید؛ مهلت بیشتر می‌تواند زمان انتظار را طولانی‌تر کند.</p>
           </div>
           <div>
-            <label className="label" htmlFor="voice-sentiment-concurrency">تعداد کار لحن هم‌زمان</label>
+            <label className="label" htmlFor="voice-sentiment-concurrency">تعداد ثبت‌شده کارهای هم‌زمان لحن</label>
             <input id="voice-sentiment-concurrency" className="input" dir="ltr" type="number" min="1" max="8" value={settings.voice_sentiment_max_concurrent_jobs} onChange={(event) => setSettings({ ...settings, voice_sentiment_max_concurrent_jobs: Number(event.target.value) })} />
-            <p className="mt-1 text-xs leading-5 text-slate-500">فقط با حافظهٔ کافی بالاتر از ۱ بگذارید؛ در غیر این صورت کارها صف می‌شوند.</p>
             <p className="mt-1 text-xs leading-5 text-amber-700">تعداد کار هم‌زمان واقعی worker از متغیر محیطی ASR_MAX_CONCURRENT_EMOTION_JOBS (پیش‌فرض ۱) خوانده می‌شود و با تغییر این فیلد به‌تنهایی عوض نمی‌شود؛ برای تغییر آن worker را با env جدید راه‌اندازی کنید. این فیلد فقط برای ثبت و نمایش است.</p>
           </div>
         </div>
@@ -1560,20 +1600,10 @@ export default function Settings() {
           </div>
           <div>
             <label className="label" htmlFor="analysis-concurrency">تعداد تحلیل هم‌زمان</label>
-            <input
-              id="analysis-concurrency"
-              className="input"
-              type="text"
-              inputMode="numeric"
-              pattern="[0-9۰-۹]+"
-              value={fmt.digits(settings.analysis_concurrency)}
-              onChange={(event) => {
-                const value = Number(fmt.latinDigits(event.target.value));
-                if (Number.isInteger(value) && value >= 1 && value <= 3) {
-                  setSettings({ ...settings, analysis_concurrency: value });
-                }
-              }}
-            />
+            <select id="analysis-concurrency" className="input" value={settings.analysis_concurrency}
+              onChange={(event) => setSettings({ ...settings, analysis_concurrency: Number(event.target.value) })}>
+              {[1, 2, 3].map((count) => <option key={count} value={count}>{fmt.int(count)}</option>)}
+            </select>
             <p className="mt-1 text-xs text-slate-500">
               فقط ۱ تا ۳ مجاز است. هر ظرفیت تا پایان همه مراحل تحلیل همان تماس محفوظ می‌ماند؛
               تماس بعدی به‌ترتیب در صف می‌ماند تا ظرفیت آزاد شود.

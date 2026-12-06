@@ -1,6 +1,8 @@
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import { ThemeProvider } from "@cbi/web-shared/lib/theme";
+import { AuthProvider } from "../../src/auth";
+import { tokens } from "../../src/api";
 import Settings from "../../src/pages/Settings";
 import "../../src/index.css";
 
@@ -28,11 +30,26 @@ const saved = {
   meeting_prompt: "Saved meeting prompt",
   jalase_invite_tokens: 200,
   analysis_concurrency: 2,
+  analysis_provider: "aiservice",
+  analysis_chain: "",
+  asr_ai_provider: "aiservice",
+  call_asr_mode: "legacy",
+  call_asr_profile: "jalase_negar",
+  voicesanj_base_url: "https://ai.example.test",
   bifrost_api_key_configured: true,
   bifrost_base_url: "https://example.test",
 };
 
 const writes: Record<string, unknown>[] = [];
+const actions: Array<{ path: string; method: string; body: unknown }> = [];
+let totpEnabled = false;
+const smsTemplate = { event_key: "sample", title: "رویداد آزمایشی", values: ["ORG"], template_id: 100, parameters: { NAME: "ORG" }, enabled: true };
+const quickDemo = {
+  enabled: false, smsir_api_key_configured: true, smsir_api_key_hint: "••••", smsir_base_url: "https://sms.example.test",
+  smsir_template_id: 100, smsir_code_parameter: "CODE", otp_ttl_seconds: 120, otp_resend_seconds: 60,
+  otp_max_attempts: 4, session_ttl_minutes: 15, max_duration_seconds: 60, max_calls_per_mobile: 2,
+  max_total_minutes: 10, prompt_configured: false, prompt_url: null,
+};
 let savedCorrectionTests = 0;
 let rejectWrite = false;
 window.fetch = async (input, init) => {
@@ -57,6 +74,26 @@ window.fetch = async (input, init) => {
   if (url.includes("/assistant/knowledge-status")) {
     return reply({ ready: 2, pending: 0, failed: 0, chunks: 4 });
   }
+  const method = init?.method ?? "GET";
+  const body = typeof init?.body === "string" ? JSON.parse(init.body) : null;
+  actions.push({ path: url, method, body });
+  if (url.endsWith("/auth/totp")) return reply({ enabled: totpEnabled });
+  if (url.endsWith("/auth/totp/setup")) return reply({ secret: "FIXTURE", uri: "otpauth://totp/fixture" });
+  if (url.endsWith("/auth/totp/enable")) {
+    totpEnabled = true;
+    return reply({ enabled: true });
+  }
+  if (url.endsWith("/auth/totp/disable")) {
+    totpEnabled = false;
+    return reply({ enabled: false });
+  }
+  if (url.endsWith("/quick-demo/settings")) return reply(Object.assign(quickDemo, body));
+  if (url.endsWith("/quick-demo/sms-test") || url.endsWith("/sms/templates/sample/test")) return reply({ status: "sent" });
+  if (url.endsWith("/sms/templates")) return reply([smsTemplate]);
+  if (url.endsWith("/sms/templates/sample")) return reply(Object.assign(smsTemplate, body));
+  if (url.endsWith("/site-contact-settings")) return reply(body ?? { phone: "02112345678", trust_html: "" });
+  if (url.endsWith("/site-scripts")) return reply(body ?? { public: { head: "", body: "" }, customer: { head: "", body: "" } });
+  if (url.endsWith("/route-check")) return reply({ gateways: [], capabilities: [], ok: true });
   return reply([]);
 };
 
@@ -102,7 +139,9 @@ async function run() {
   initial.searchParams.set("capability", "meeting");
   history.replaceState(null, "", initial);
   localStorage.setItem("sedasanj:theme-mode", innerWidth < 600 ? "dark" : "light");
-  createRoot(document.getElementById("root")!).render(<ThemeProvider><BrowserRouter><div className="panel-shell min-h-screen"><main className="admin-main p-4"><Settings /></main></div></BrowserRouter></ThemeProvider>);
+  tokens.save({ access_token: `fixture.${btoa(JSON.stringify({ sub: "fixture", role: "super_admin" }))}.fixture`,
+    refresh_token: "", token_type: "bearer", expires_in: 0 });
+  createRoot(document.getElementById("root")!).render(<ThemeProvider><AuthProvider><BrowserRouter><div className="panel-shell min-h-screen"><main className="admin-main p-4"><Settings /></main></div></BrowserRouter></AuthProvider></ThemeProvider>);
   await tick();
   const meeting = form("صورت‌جلسه");
   const meetingPrompt = Array.from(meeting.querySelectorAll("textarea")).find(visible)!;
@@ -204,6 +243,108 @@ async function run() {
       check(document.documentElement.scrollWidth <= innerWidth + 1, `No horizontal clipping in ${section}`);
     }
   }
+
+  navigate("پردازش صوت و تماس");
+  await tick();
+  const asr = form("تبدیل صوت");
+  check(asr.querySelector<HTMLSelectElement>("#call-asr-profile")?.disabled, "Standard ASR does not edit VAD-only fields");
+  button("+ تعریف مسیر اصلی").click();
+  await tick();
+  button("+ افزودن مسیر پشتیبان").click();
+  await tick();
+  asr.querySelector<HTMLButtonElement>('[aria-label="انتقال مسیر ۲ به بالا"]')!.click();
+  await tick();
+  button("ذخیره تبدیل صوت").click();
+  await tick();
+  const chain = writes.at(-1)?.asr_chain as Array<{ provider: string }>;
+  check(chain[0].provider === "ninerouter_direct" && chain[1].provider === "aiservice", "Route order is sent to the API");
+
+  navigate("سرویس‌های هوش مصنوعی");
+  await tick();
+  navigate("بررسی مسیرها");
+  await tick();
+  Array.from(form("بررسی مسیرها").querySelectorAll("button")).find((item) => visible(item) && item.textContent?.trim() === "بررسی مسیرها")!.click();
+  await tick();
+  check(actions.some(({ path, method }) => path.endsWith("/route-check") && method === "POST"), "Route check calls its endpoint");
+
+  navigate("سامانه و سایت");
+  await tick();
+  button("فعال‌سازی ورود دومرحله‌ای").click();
+  await tick();
+  edit(document.querySelector<HTMLInputElement>("#totp-code")!, "۱۲۳۴۵۶");
+  await tick();
+  check(document.querySelector<HTMLInputElement>("#totp-code")!.checkValidity(), "Persian digits do not fail native OTP validation");
+  button("تأیید و فعال‌سازی").click();
+  await tick();
+  check(actions.some(({ path, body }) => path.endsWith("/auth/totp/enable") && (body as { code: string }).code === "123456"), "OTP enable sends normalized code");
+  edit(document.querySelector<HTMLInputElement>("#totp-password")!, "fixture-password");
+  edit(document.querySelector<HTMLInputElement>("#totp-code")!, "۱۲۳۴۵۶");
+  await tick();
+  button("غیرفعال‌سازی").click();
+  await tick();
+  check(actions.some(({ path }) => path.endsWith("/auth/totp/disable")), "OTP disable calls the matching endpoint");
+
+  navigate("تست سریع و پیامک");
+  await tick();
+  const demoPhone = document.querySelector<HTMLInputElement>('section[aria-labelledby="quick-demo-heading"] input[type="tel"]')!;
+  edit(demoPhone, "۰۹۱۲۱۲۳۴۵۶۷");
+  await tick();
+  button("ارسال پیامک تست").click();
+  await tick();
+  check(actions.some(({ path, body }) => path.endsWith("/quick-demo/sms-test") && (body as { mobile: string }).mobile === "09121234567"), "Quick demo sends the chosen test recipient");
+  button("ذخیره تنظیمات تست سریع").click();
+  await tick();
+  check(actions.some(({ path, method }) => path.endsWith("/quick-demo/settings") && method === "PATCH"), "Quick demo settings save independently");
+
+  navigate("قالب‌های پیامک");
+  await tick();
+  const templateForm = form("رویداد آزمایشی");
+  const parameters = templateForm.querySelector("textarea")!;
+  edit(parameters, "FIRST=ORG\nSECOND=ORG");
+  await tick();
+  button("تازه‌سازی").click();
+  await tick();
+  check(parameters.value === "FIRST=ORG\nSECOND=ORG", "Refreshing SMS deliveries preserves template edits");
+  edit(parameters, "FIRST=ORG=unexpected");
+  await tick();
+  button("ذخیره قالب").click();
+  await tick();
+  check(!actions.some(({ path, method }) => path.endsWith("/sms/templates/sample") && method === "PUT"), "Malformed template entries are rejected locally");
+  edit(parameters, "FIRST=ORG");
+  await tick();
+  button("ذخیره قالب").click();
+  await tick();
+  check(actions.some(({ path, method }) => path.endsWith("/sms/templates/sample") && method === "PUT"), "SMS template saves with valid parameters");
+  edit(document.querySelector<HTMLInputElement>('section[aria-labelledby="sms-templates-heading"] input[type="tel"]')!, "09121234567");
+  await tick();
+  button("ارسال آزمایشی").click();
+  await tick();
+  check(actions.some(({ path }) => path.endsWith("/sms/templates/sample/test")), "SMS test uses the saved template endpoint");
+
+  navigate("محتوای سایت");
+  await tick();
+  edit(document.querySelector<HTMLInputElement>('section[aria-labelledby="site-contact-heading"] input[type="tel"]')!, "۰۲۱۸۷۶۵۴۳۲۱");
+  await tick();
+  button("ذخیره تنظیمات سایت").click();
+  await tick();
+  check(actions.some(({ path, method, body }) => path.endsWith("/site-contact-settings") && method === "PATCH"
+    && (body as { phone: string }).phone === "02187654321"), "Footer saves normalized phone");
+
+  navigate("اسکریپت‌های سایت");
+  await tick();
+  const scripts = document.querySelector('section[aria-labelledby="site-scripts-heading"]')!;
+  edit(scripts.querySelector("textarea")!, "<script></script>");
+  edit(scripts.querySelector<HTMLInputElement>('input[type="password"]')!, "fixture-password");
+  edit(scripts.querySelector<HTMLInputElement>('input[autocomplete="one-time-code"]')!, "۱۲۳۴۵۶");
+  await tick();
+  button("ذخیره اسکریپت‌ها").click();
+  await tick();
+  check(actions.some(({ path, method, body }) => path.endsWith("/site-scripts") && method === "PUT"
+    && (body as { totp_code: string }).totp_code === "123456"), "Script changes use normalized verification and the proper endpoint");
+
+  navigate("ظاهر برنامه");
+  await tick();
+  check(document.querySelector('[role="radiogroup"][aria-label="ظاهر برنامه"]'), "Appearance has its own theme controls");
 
   navigate("پردازش صوت و تماس");
   await tick();

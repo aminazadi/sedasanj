@@ -4,6 +4,8 @@
 - Split admin settings into capability and provider sections with independent saves, preserved drafts, and URL navigation. Moved prompts to their owning features and separated Jalase-Negar registration and credit from minutes generation.
 - Improved settings navigation on narrow screens, kept save controls within reach, added accessible field labels and dropdown indicators, and prevented disabling the last assistant tool.
 - Expanded admin settings to the full panel content width and aligned its page header with the shared admin layout.
+- Audited admin settings by tab, aligned numeric inputs with API limits, and added route ordering and duplicate checks for speech and analysis.
+- Fixed Persian two-factor code entry and preserved SMS template drafts while delivery logs refresh. Improved test SMS, footer, and site scripts save feedback.
 
 - Added capability navigation to AI model settings and placed the shared correction prompt beside correction controls, with a clear explanation of which saved settings the correction test uses.
 
