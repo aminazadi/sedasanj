@@ -1,5 +1,7 @@
 ## 2026-12-06 — AMINAZADI
 
+- Added a visible in-phone launcher for the Jalase Negar interactive demo, with a subtle overlay and pointer, inline controls, and reloadable demo tabs.
+
 - Fixed MCP log queries and diagnostics returning HTTP 401 with a valid internal service token.
 
 - Added public read-only scheduled report links to messenger deliveries and opt-in SMS, with panel-style text, charts, and PDF actions.

@@ -2,7 +2,7 @@ import RelatedArticles from "../components/RelatedArticles";
 import { useScrollHeader } from "../components/useScrollHeader";
 import SiteFooter from "../components/SiteFooter";
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import logo from "../assets/sedasanj-refined-master.webp";
 import { srcSetFor } from "../lib/imageSources";
 import heroBackdrop from "../assets/hero-office.webp";
@@ -614,10 +614,10 @@ function PhSetup({ onBack, onStart, sheet, onSheet }: { onBack?: () => void; onS
         <PhStep title="نوع خروجی درخواستی" sub="صورت جلسه عمومی" onClick={() => onSheet("type")}/>
       </div>
     </div>
-    <div className="ph-start"><button type="button" className="ph-start-btn" onClick={onStart} aria-label="شروع ضبط"><PhDiamond half={38} variant="red"><PhMic className="ph-start-mic"/></PhDiamond></button><small>شروع ضبط</small></div>
+    <div className="ph-start"><button type="button" className="ph-start-btn" onClick={onStart} aria-label="شروع ضبط" aria-describedby="ph-simulation-note"><PhDiamond half={38} variant="red"><PhMic className="ph-start-mic"/></PhDiamond></button><small>شروع ضبط</small><span id="ph-simulation-note" className="sr-only">شبیه‌سازی با داده‌های نمونه، بدون ضبط صدا</span></div>
     {sheet && <div className="ph-sheet-wrap">
       <button type="button" className="ph-sheet-scrim" onClick={() => onSheet(null)} aria-label="بستن"/>
-      <div className="ph-sheet" role="dialog" aria-modal="true" aria-label={type ? "نوع جلسه" : "حاضران جلسه"}>
+      <div className="ph-sheet" role="group" aria-label={type ? "نوع جلسه" : "حاضران جلسه"}>
         <span className="ph-sheet-grip" aria-hidden="true"/>
         <div className="ph-sheet-head">
           <b>{type ? "نوع جلسه" : "حاضران جلسه"}</b>
@@ -635,7 +635,7 @@ function PhSetup({ onBack, onStart, sheet, onSheet }: { onBack?: () => void; onS
                 <span className="ph-check" aria-hidden="true">{person.samples > 0 && <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg>}</span>
               </div>)}
         </div>
-        <div className="ph-sheet-footer"><b>{type ? "تأیید" : "تأیید (۳ نفر)"}</b></div>
+        <div className="ph-sheet-footer"><button type="button" onClick={() => onSheet(null)} autoFocus>بازگشت به ضبط</button></div>
       </div>
     </div>}
   </div>;
@@ -803,6 +803,54 @@ function RecTranscript({ start }: { start: boolean }) {
   </div>;
 }
 
+type PhDeckProps = {
+  screen: PhScreen;
+  running: boolean;
+  tab?: PhTab;
+  detailTab?: PhDetailTab;
+  setupSheet?: PhSetupSheet | null;
+  onTab?: (tab: PhTab) => void;
+  onDetailTab?: (tab: PhDetailTab) => void;
+  onSheet?: (sheet: PhSetupSheet | null) => void;
+  onScreen?: (screen: PhScreen) => void;
+};
+
+function PhDeck({ screen, running, tab = "sessions", detailTab = "notes", setupSheet = null, onTab, onDetailTab, onSheet, onScreen }: PhDeckProps) {
+  return <div className={`site-app-screen ph-deck ph-deck-${screen}`}>
+    <PhStatus/>
+    <span className="phone-camera"/>
+    {screen === "home" && <>
+      {tab === "sessions" && <PhHome onOpenMeeting={() => onScreen?.("detail")}/>}
+      {tab === "people" && <PhPeople/>}
+      {tab === "settings" && <PhSettings/>}
+      {tab === "account" && <PhAccount/>}
+      <PhNavBar selected={tab} onSelect={onTab} onRecord={() => onScreen?.("setup")}/>
+    </>}
+    {screen === "setup" && <PhSetup sheet={setupSheet} onSheet={(sheet) => onSheet?.(sheet)} onBack={() => onScreen?.("home")} onStart={() => onScreen?.("live")}/>}
+    {screen === "live" && <PhLive running={running} onBack={() => onScreen?.("setup")} onStop={() => onScreen?.("detail")}/>}
+    {screen === "detail" && <PhDetail tab={detailTab} onTab={(tab) => onDetailTab?.(tab)} onBack={() => onScreen?.("home")}/>}
+    <span className="phone-home"/>
+  </div>;
+}
+
+const PH_DEMO_VIEWS = {
+  setup: { screen: "setup" },
+  live: { screen: "live" },
+  sessions: { screen: "home", tab: "sessions" },
+  people: { screen: "home", tab: "people" },
+  settings: { screen: "home", tab: "settings" },
+  account: { screen: "home", tab: "account" },
+  notes: { screen: "detail", detailTab: "notes" },
+  speakers: { screen: "detail", detailTab: "speakers" },
+  attendees: { screen: "detail", detailTab: "attendees" },
+  output: { screen: "detail", detailTab: "output" },
+} satisfies Record<string, Pick<PhDeckProps, "screen" | "tab" | "detailTab">>;
+type PhDemoView = keyof typeof PH_DEMO_VIEWS;
+
+const PH_DEMO_ENTRY: Record<PhScreen, PhDemoView> = {
+  home: "sessions", setup: "setup", live: "live", detail: "notes",
+};
+
 function AppDownload() {
   const [data, setData] = useState<AppDownloads | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -882,46 +930,53 @@ function AppDownload() {
   // The pickup ring under the handset is driven by exactly these same
   // numbers, so its fill always shows how long this screen has left.
   const [screen, setScreen] = useState<PhScreen>("home");
-  const [tab, setTab] = useState<PhTab>("sessions");
-  const [detailTab, setDetailTab] = useState<PhDetailTab>("notes");
-  // Picked up: the deck stops walking. From here on the visitor drives — the
-  // bottom tabs, the record button's two nearby screens, the meeting card,
-  // the saved meeting's four tabs and its back button all respond.
-  const [pickedUp, setPickedUp] = useState(false);
-  // The setup screen's picker sheet (Attendees or Meeting type), open one at a time.
+  const [previewPaused, setPreviewPaused] = useState(false);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const params = new URLSearchParams(location.search);
+  const requestedView = params.get("jalase-demo");
+  const demoView = requestedView && Object.prototype.hasOwnProperty.call(PH_DEMO_VIEWS, requestedView)
+    ? requestedView as PhDemoView : null;
+  const demoLauncher = useRef<HTMLButtonElement>(null);
   const [setupSheet, setSetupSheet] = useState<PhSetupSheet | null>(null);
+  const focusAfterSwitch = useRef(false);
+  const demoActive = demoView !== null;
   useEffect(() => {
-    if (!phoneInView || pickedUp) return;
+    const deck = phoneRef.current;
+    if (!deck) return;
+    deck.inert = !demoActive;
+    if (!focusAfterSwitch.current) return;
+    focusAfterSwitch.current = false;
+    if (demoActive) {
+      const record = deck.querySelector<HTMLButtonElement>(".ph-start-btn");
+      record?.focus({ preventScroll: true });
+      record?.scrollIntoView({ block: "nearest", behavior: "instant" });
+    } else {
+      demoLauncher.current?.focus({ preventScroll: true });
+      demoLauncher.current?.querySelector(".site-demo-launch-label")?.scrollIntoView({ block: "nearest", behavior: "instant" });
+    }
+  }, [demoActive]);
+  const previewRunning = phoneInView && !previewPaused && !demoView;
+  function setDemoView(view: PhDemoView | null) {
+    const nextParams = new URLSearchParams(location.search);
+    if (view) nextParams.set("jalase-demo", view);
+    else nextParams.delete("jalase-demo");
+    navigate({ pathname: location.pathname, search: nextParams.toString(), hash: location.hash }, { replace: true, preventScrollReset: true });
+    if (view !== "setup") setSetupSheet(null);
+  }
+  function switchDemo(view: "setup" | null) {
+    focusAfterSwitch.current = true;
+    setDemoView(view);
+  }
+  useEffect(() => {
+    if (!previewRunning) return;
     const next = PH_SCREENS[(PH_SCREENS.indexOf(screen) + 1) % PH_SCREENS.length];
     const id = window.setTimeout(() => setScreen(next), PH_DWELL[screen]);
     return () => window.clearTimeout(id);
-  }, [phoneInView, pickedUp, screen]);
-  /** Hand control to the visitor, starting from the shell's meetings tab. */
-  function pickUp() {
-    setPickedUp(true);
-    setScreen("home");
-    setTab("sessions");
-    setSetupSheet(null);
-    setDetailTab("notes");
-  }
-  /** Give it back to the deck, which resumes where it was left. */
-  function resumeAuto() {
-    setPickedUp(false);
-    setScreen("home");
-    setTab("sessions");
-    setSetupSheet(null);
-    setDetailTab("notes");
-  }
-  /** Choose a shell tab; the recording flow belongs to the meetings tab. */
-  function pickTab(next: PhTab) {
-    setTab(next);
-    setScreen("home");
-  }
-  function openScreen(next: PhScreen) { setScreen(next); }
-  // The title of whatever the handset is showing, for the pickup row's words.
-  const screenTitle = screen === "home"
-    ? ({ sessions: "جلسه‌های من", people: "افراد و صدا", settings: "تنظیمات", account: "حساب من" } as Record<PhTab, string>)[tab]
-    : ({ setup: "ضبط جلسهٔ جدید", live: "ضبط جلسه", detail: "جلسهٔ هفتگی تیم محصول" } as Record<Exclude<PhScreen, "home">, string>)[screen];
+  }, [previewRunning, screen]);
+  const screenTitle = {
+    home: "جلسه‌های من", setup: "ضبط جلسهٔ جدید", live: "ضبط جلسه", detail: "جلسهٔ هفتگی تیم محصول",
+  }[screen];
   const fileCount = data ? FILE_LABELS.filter(([key]) => data[key]).length : 0;
   const storeCount = data ? Object.keys(data.stores).length : 0;
   // Only the Android file and nothing else: skip the dialog and start the download directly.
@@ -941,55 +996,56 @@ function AppDownload() {
       </div>
     </div>
     {dialogOpen && data && <DownloadDialog data={data} onClose={() => setDialogOpen(false)}/>}
-    {/* Until it is picked up the handset is a picture (one `img` role for a
-        screen reader); once picked up it becomes the prototype, so every
-        control inside is a real button again and the wrapper stops claiming
-        to be an image. */}
-    <div className="site-app-visual" {...(pickedUp ? { role: "group", "aria-label": "پیش‌نمایش تعاملی برنامهٔ جلسه‌نگار" } : { role: "img", "aria-label": "نمونهٔ کامل اپ جلسه‌نگار: فهرست جلسه‌ها، افراد و صدا، تنظیمات، حساب، آماده‌سازی ضبط، ضبط زنده با متن هم‌زمان و صفحهٔ جزئیات جلسه با متن و پخش‌کنندهٔ صدا" })}>
-      <div className="site-app-phone" aria-hidden={pickedUp ? undefined : true}>
+    <div className="site-app-visual">
+      <div className={`site-app-phone ${demoActive ? "site-demo-active" : "site-demo-preview"}`}>
         <span className="phone-btn phone-btn-power"/><span className="phone-btn phone-btn-vol"/>
-        {/* The frame's matte rail and the black bezel around the panel; the
-            screen inside it is what the observer watches for scrolling. */}
-        <div className="site-app-bezel">
-          <div className={`site-app-screen ph-deck ph-deck-${screen}`} ref={phoneRef}>
-            {/* Galaxy S24 Ultra: a flat 6.8" panel, centre punch-hole, no bezel
-                cutouts, so only the hole and the status row are drawn. */}
-            <PhStatus/>
-            <span className="phone-camera"/>
-            {/* Each screen renders in place of the previous one; the deck's
-                own class drives the cross-fade. */}
-            {screen === "home" && <>{tab === "sessions" && <PhHome onOpenMeeting={() => openScreen("detail")}/>}{tab === "people" && <PhPeople/>}{tab === "settings" && <PhSettings/>}{tab === "account" && <PhAccount/>}</>}
-            {screen === "setup" && <PhSetup sheet={setupSheet} onSheet={setSetupSheet} onBack={() => { setSetupSheet(null); openScreen("home"); }} onStart={() => { setSetupSheet(null); openScreen("live"); }}/>}
-            {screen === "live" && <PhLive running={phoneInView || pickedUp} onBack={() => openScreen("setup")} onStop={() => openScreen("detail")}/>}
-            {screen === "detail" && <PhDetail tab={detailTab} onTab={setDetailTab} onBack={() => openScreen("home")}/>}
-            {screen === "home" && <PhNavBar selected={tab} onSelect={pickTab} onRecord={() => openScreen("setup")}/>}
-            <span className="phone-home"/>
-          </div>
+        <div className="site-app-bezel" ref={phoneRef}
+          aria-hidden={demoActive ? undefined : true}
+          role={demoActive ? "group" : undefined}
+          aria-label={demoActive ? "دموی تعاملی جلسه‌نگار با داده‌های نمونه" : undefined}
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && setupSheet) {
+              event.stopPropagation();
+              setSetupSheet(null);
+            }
+          }}>
+          {demoView
+            ? <PhDeck {...PH_DEMO_VIEWS[demoView]} running={phoneInView} setupSheet={setupSheet}
+                onTab={setDemoView} onDetailTab={setDemoView} onSheet={setSetupSheet}
+                onScreen={(next) => setDemoView(PH_DEMO_ENTRY[next])}/>
+            : <PhDeck screen={screen} running={previewRunning}/>}
         </div>
+        {!demoActive && <button ref={demoLauncher} type="button" className="site-demo-launch" onClick={() => switchDemo("setup")}>
+          <span className="site-demo-launch-label">
+            <svg className="site-demo-pointer" viewBox="0 0 40 48" width="40" height="48" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M34 4C19 9 12 22 12 40m-7-9 7 9 8-8"/>
+            </svg>
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M8 12V9a1.5 1.5 0 0 1 3 0v4l1-.5a1.5 1.5 0 0 1 2 .5l1-.2a1.5 1.5 0 0 1 1.8 1.2H18a1.5 1.5 0 0 1 1.5 1.5V17a5 5 0 0 1-5 5h-1.3a5 5 0 0 1-4-2l-3.6-4.5a1.5 1.5 0 0 1 2.2-2L8 14"/>
+              <path d="M5 8a4.5 4.5 0 0 1 8.8-1.1"/>
+            </svg>
+            <span>دموی جلسه‌نگار را امتحان کنید</span>
+            <Icon name="arrow" size={17}/>
+          </span>
+        </button>}
       </div>
-      {/* The control under the handset: play/pause on one row with the words
-          that say where you are. While the deck walks by itself the icon is a
-          pause and the words are the title of the page on show; the ring fills
-          over that page's own dwell. Take it over — hover, focus or tap — and
-          it becomes a play beside «تلفن در اختیار شماست», ready to hand the
-          walk back. */}
       <div className="site-app-pickup">
-        <button type="button" className={`ph-pickup${pickedUp ? " is-paused" : ""}`} onClick={pickedUp ? resumeAuto : pickUp} onPointerEnter={pickedUp ? undefined : pickUp} onFocus={pickedUp ? undefined : pickUp} aria-label={pickedUp ? "ادامهٔ نمایش خودکار" : "توقف نمایش خودکار و به دست گرفتن گوشی"} aria-pressed={pickedUp}>
+        {demoActive ? <button type="button" className="ph-pickup" onClick={() => switchDemo(null)}>
+          <Icon name="refresh" size={18}/><span className="ph-pickup-label">بازگشت به پیش‌نمایش</span>
+        </button> : <button type="button" className={`ph-pickup${previewPaused ? " is-paused" : ""}`} onClick={() => setPreviewPaused(!previewPaused)} aria-label={previewPaused ? "ادامهٔ نمایش خودکار" : "توقف نمایش خودکار"}>
           <span className="ph-pickup-dial">
-            {pickedUp
-              ? <svg className="ph-pickup-ring is-idle" viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="19"/></svg>
-              : <svg className="ph-pickup-ring" viewBox="0 0 44 44" aria-hidden="true" key={screen} style={{ "--dwell": `${PH_DWELL[screen]}ms` } as CSSProperties}>
-                  <circle cx="22" cy="22" r="19"/>
-                  <circle cx="22" cy="22" r="19" className="ph-pickup-fill"/>
-                </svg>}
+            <svg className={`ph-pickup-ring${previewPaused ? " is-idle" : ""}`} viewBox="0 0 44 44" aria-hidden="true" key={screen} style={{ "--dwell": `${PH_DWELL[screen]}ms` } as CSSProperties}>
+              <circle cx="22" cy="22" r="19"/>
+              {previewRunning && <circle cx="22" cy="22" r="19" className="ph-pickup-fill"/>}
+            </svg>
             <span className="ph-pickup-icon">
-              {pickedUp
+              {previewPaused
                 ? <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.2v13.6L19 12z"/></svg>
                 : <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5h3.4v14H7zM13.6 5H17v14h-3.4z"/></svg>}
             </span>
           </span>
-          <span className="ph-pickup-label">{pickedUp ? "تلفن در اختیار شماست" : screenTitle}</span>
-        </button>
+          <span className="ph-pickup-label">{previewPaused ? "نمایش خودکار متوقف است" : screenTitle}</span>
+        </button>}
       </div>
     </div>
   </div></section>;

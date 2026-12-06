@@ -529,7 +529,7 @@
 .site-footer-links a, .site-footer-legal a { overflow-wrap: anywhere; max-width: 100%; }
 
 /* Jalase-Negar download */
-.site-app { min-height: 0; padding: 56px 0; }
+.site-app { min-height: 0; padding: 56px 0; scroll-margin-top: 40px; }
 .site-app::after { display: none; }
 .site-app { position: relative; isolation: isolate; }
 .site-app::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background-image: radial-gradient(circle, rgb(var(--color-accent-rgb) / calc(24% * var(--pattern-opacity))) .8px, transparent .9px); background-size: 16px 16px; -webkit-mask-image: radial-gradient(ellipse 62% 70% at 32% 50%, rgb(0 0 0 / .05) 0%, rgb(0 0 0 / .05) 38%, #000 100%); mask-image: radial-gradient(ellipse 62% 70% at 32% 50%, rgb(0 0 0 / .05) 0%, rgb(0 0 0 / .05) 38%, #000 100%); }
@@ -802,7 +802,7 @@
 .ph-sheet-search svg { flex: none; width: calc(var(--dp) * 18); height: calc(var(--dp) * 18); }
 .ph-sheet-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: calc(var(--dp) * 8); margin-block-start: calc(var(--dp) * 8); padding: 0 calc(var(--dp) * 16) calc(var(--dp) * 8); overflow: hidden; }
 .ph-sheet-footer { flex: none; padding: calc(var(--dp) * 8) calc(var(--dp) * 16) calc(var(--dp) * 12); }
-.ph-sheet-footer b { display: grid; place-items: center; height: calc(var(--dp) * 40); background: var(--site-primary); color: var(--site-canvas); font-size: calc(var(--dp) * 14); font-weight: 600; }
+.ph-sheet-footer button { width: 100%; border: 0; cursor: pointer; display: grid; place-items: center; height: calc(var(--dp) * 40); background: var(--site-primary); color: var(--site-canvas); font-size: calc(var(--dp) * 14); font-weight: 600; }
 /* _MeetingTypeCard: the whole card is the radio — selected shows the filled
    circle and the card's own primary outline. */
 .ph-type-card { flex: none; display: flex; align-items: center; gap: calc(var(--dp) * 10); padding: calc(var(--dp) * 12) calc(var(--dp) * 14); border: 1px solid var(--site-border); background: var(--site-canvas); }
@@ -1016,7 +1016,7 @@
    length is the 19π circumference of the 44-box circle, and the sweep runs
    over the very `--dwell` the auto-walk uses for the screen on show. */
 .site-app-pickup { display: flex; justify-content: center; margin-block-start: 16px; padding-inline: 8px; }
-.ph-pickup { display: inline-flex; align-items: center; gap: 10px; max-width: 100%; border: 0; padding: 4px 8px 4px 2px; background: none; color: var(--site-primary); cursor: pointer; }
+.ph-pickup { min-height: 44px; display: inline-flex; align-items: center; gap: 10px; max-width: 100%; border: 0; padding: 4px 8px 4px 2px; background: none; color: var(--site-primary); cursor: pointer; }
 .ph-pickup:focus-visible { outline: 2px solid var(--site-primary); outline-offset: 4px; }
 .ph-pickup-dial { position: relative; flex: none; display: grid; place-items: center; width: 36px; height: 36px; }
 .ph-pickup-ring { width: 36px; height: 36px; overflow: visible; }
@@ -1031,6 +1031,42 @@
 .ph-pickup-label { font-size: 13px; font-weight: 600; line-height: 1.9; color: var(--site-text); white-space: nowrap; }
 .ph-pickup.is-paused .ph-pickup-ring.is-idle circle { stroke-opacity: .32; stroke-dasharray: 4 5; }
 .ph-pickup.is-paused .ph-pickup-icon svg { width: 17px; height: 17px; margin-inline-start: 2px; }
+
+.marketing-site .site-demo-preview:is(:hover, :focus-within) { outline: 2px solid var(--site-primary); outline-offset: 3px; }
+.site-demo-launch {
+  position: absolute; inset: 6px; z-index: 5; padding: 0;
+  border: 0; background: rgb(var(--color-neutral-rgb) / .08); color: #fff; cursor: pointer;
+}
+.site-demo-launch-label {
+  position: absolute; inset-inline: 8%; inset-block-start: 74%;
+  display: flex; align-items: center; justify-content: center; gap: 10px; min-height: max(56px, calc(44px / var(--ph-scale, 1)));
+  padding: 9px 12px; border: 1px solid #785b80; background-color: #523954;
+  background-image: radial-gradient(circle, rgb(255 255 255 / .16) .7px, transparent .9px);
+  background-size: 8px 8px;
+  box-shadow: 0 6px 18px rgb(29 17 34 / .28);
+  font-size: calc(15px / var(--ph-scale, 1)); font-weight: 600; line-height: 1.5;
+}
+.site-demo-launch-label svg { flex: none; }
+.site-demo-launch:is(:hover, :focus-visible) .site-demo-launch-label { background-color: #67466b; }
+.site-demo-launch:focus-visible .site-demo-launch-label { outline: 2px solid var(--site-canvas); outline-offset: -5px; }
+
+.site-demo-launch-label .site-demo-pointer {
+  position: absolute; inset-inline-start: 44%; inset-block-end: calc(100% + 5px);
+  color: var(--site-primary); filter: drop-shadow(0 1px 1px var(--site-canvas));
+}
+.site-demo-active .ph-step {
+  background: rgb(var(--color-primary-rgb) / .07); cursor: pointer;
+}
+.site-demo-active :is(.ph-step, .ph-nav-tab, .ph-tab, .rec-appbar-back):hover {
+  background: rgb(var(--color-primary-rgb) / .14);
+}
+.site-demo-active :is(.ph-step, .ph-start-btn, .ph-ctl, .ph-nav-tab, .ph-tab):focus-visible {
+  outline: 2px solid var(--site-primary); outline-offset: 2px;
+}
+
+@media (max-width: 860px) {
+  .site-demo-launch-label { inset-block-start: min(74%, calc(100svh - 205px)); }
+}
 
 /* Night theme: the phone itself turns white — a white titanium rail, black
    bezel — instead of the black slab dissolving into the page, and the panel

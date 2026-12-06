@@ -64,3 +64,11 @@ test("the attendee picker puts the name first and its checkbox trailing", () => 
   assert.match(css, /\.ph-check-row > span:first-child \{ flex: 1; min-width: 0; \}/);
   assert.doesNotMatch(css, /\.ph-check-row > span:nth-child\(2\) \{ flex: 1/);
 });
+
+test("the preview has one keyboard-accessible launcher and keeps playback separate", () => {
+  assert.match(page, /deck\.inert = !demoActive/);
+  assert.match(page, /!demoActive && <button[^>]+className="site-demo-launch" onClick=\{\(\) => switchDemo\("setup"\)\}/);
+  assert.match(page, /onClick=\{\(\) => setPreviewPaused\(!previewPaused\)\}/);
+  assert.doesNotMatch(page, /site-demo-dialog/);
+  assert.match(css, /\.site-demo-launch-label \.site-demo-pointer/);
+});
