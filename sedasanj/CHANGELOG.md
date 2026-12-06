@@ -1,5 +1,7 @@
 ## 2026-12-06 — AMINAZADI
 
+- Added conversation artwork and a selection prompt to the empty playlist details pane.
+
 - Replaced playlist pagination with cursor-based infinite scrolling for calls and voicemail.
 
 - Preserved the two-pane calls and voicemail playlist layout while loading and when empty.

@@ -7,6 +7,7 @@ import { CAN_HEAR_AUDIO, useAuth } from "../auth";
 import { canQueueCall, nextPlaylistRecording, selectedPlaylistIndex } from "../lib/callsView.mjs";
 import type { CallDetail, CallPage, CallSummary } from "../types";
 import AudioWaveformPlayer from "./AudioWaveformPlayer";
+import { CallStateArt } from "./CallStateArt";
 import { SentimentBadge, StatusBadge, TrajectoryBadge } from "./Widgets";
 
 const buttonClass = "inline-flex min-h-10 items-center justify-center gap-2 border border-[color:var(--line)] bg-canvas px-3 text-sm text-ink hover:bg-[var(--color-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-primary)] disabled:cursor-not-allowed disabled:opacity-40";
@@ -365,9 +366,9 @@ export default function CallsPlaylist({
                 <Skeleton className="h-4 w-1/2" />
               </div>
             ) : (
-              <div className="grid min-h-48 place-content-center gap-3 p-6 text-center text-sm text-[var(--color-neutral)] xl:min-h-[24rem]">
-                <span className="mx-auto grid h-14 w-14 place-items-center border border-[color:var(--line)] bg-[var(--color-selected)]"><PlayIcon /></span>
-                جزئیات تماس یا پیام صوتی در این بخش نمایش داده می‌شود.
+              <div className="grid min-h-48 place-content-center justify-items-center gap-3 p-6 text-center text-sm text-[var(--color-neutral)] xl:min-h-[24rem]">
+                <CallStateArt section="conversation" compact />
+                <p>برای نمایش جزئیات تماس لطفن یک تماس رو انتخاب کنید</p>
               </div>
             )}
           </>
