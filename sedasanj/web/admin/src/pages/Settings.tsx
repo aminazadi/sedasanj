@@ -653,11 +653,11 @@ export default function Settings() {
   );
 
   return (
-    <div className="settings-workspace mx-auto max-w-6xl space-y-5">
+    <div className="w-full min-w-0 space-y-5">
+      <header>
+        <h1 className="text-2xl font-bold">تنظیمات سامانه</h1>
+      </header>
       <div className="card space-y-4">
-        <header className="settings-heading border-s-4 border-[var(--color-primary)] ps-3">
-          <h1 className="text-xl font-bold text-slate-900">تنظیمات سامانه</h1>
-        </header>
         <div className="space-y-3 sm:hidden">
           <div>
             <label className="label" htmlFor="mobile-settings-group">گروه تنظیمات</label>

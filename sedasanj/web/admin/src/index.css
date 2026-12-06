@@ -444,18 +444,6 @@ body {
 }
 
 
-.settings-heading {
-  background-image: repeating-linear-gradient(
-    135deg,
-    transparent 0 8px,
-    rgb(var(--color-primary-rgb) / 0.13) 8px 9px,
-    transparent 9px 13px
-  );
-  background-repeat: no-repeat;
-  background-size: min(28%, 9rem) 100%;
-  background-position: left center;
-}
-
 .settings-nav-link {
   min-height: 2.75rem;
   display: inline-flex;
