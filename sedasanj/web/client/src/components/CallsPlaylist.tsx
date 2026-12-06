@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Skeleton } from "@cbi/web-shared/components/Skeleton";
+import ToggleSwitch from "@cbi/web-shared/components/ToggleSwitch";
 import { useResource } from "@cbi/web-shared/lib/useResource";
 import { fmt, INTENT_LABELS, request } from "../api";
 import { CAN_HEAR_AUDIO, useAuth } from "../auth";
@@ -300,8 +301,8 @@ export default function CallsPlaylist({
           <h2 className="text-base font-medium text-ink">فهرست پخش</h2>
           <span className="text-xs tabular-nums text-[var(--color-neutral)]">{fmt.int(call ? index + 1 : 0)} / {fmt.int(items.length)}</span>
         </header>
-        <ul ref={list} className="max-h-64 flex-1 divide-y divide-[color:var(--line)] overflow-y-auto xl:max-h-none">
-          {!call && (loading ? Array.from({ length: 5 }, (_, index) => (
+        <ul ref={list} className={`max-h-64 flex-1 divide-y divide-[color:var(--line)] overflow-y-auto xl:max-h-none ${!items.length && !loading ? "flex flex-col" : ""}`}>
+          {!items.length && (loading ? Array.from({ length: 5 }, (_, index) => (
             <li key={index} aria-hidden="true" className="flex items-center justify-between gap-3 border-s-2 border-transparent px-3 py-2.5">
               <div className="space-y-2">
                 <Skeleton className="h-4 w-28" />
@@ -310,7 +311,10 @@ export default function CallsPlaylist({
               <span className="grid h-10 w-10 place-items-center border border-[color:var(--line)] text-[var(--color-neutral)]"><PlayIcon /></span>
             </li>
           )) : (
-            <li className="p-4 text-sm text-[var(--color-neutral)]">موردی در فهرست پخش نیست.</li>
+            <li className="grid min-h-48 flex-1 place-content-center justify-items-center gap-3 p-6 text-center text-sm text-[var(--color-neutral)]">
+              <CallStateArt section="conversation" compact />
+              <p>موردی در فهرست پخش نیست.</p>
+            </li>
           ))}
           {items.map((item) => {
             const selected = item.id === call?.id;
@@ -365,10 +369,7 @@ export default function CallsPlaylist({
               <button type="button" className={buttonClass} disabled={!call || loading || index + 1 === items.length} onClick={() => choose(items[index + 1], Boolean(playingId === call?.id && canQueueCall(items[index + 1])))}>بعدی</button>
             </div>
             {canHear && (
-              <label className="inline-flex min-h-10 items-center gap-2 text-xs text-ink">
-                <input type="checkbox" className="accent-[var(--color-primary)]" disabled={!call || loading} checked={autoNext} onChange={(event) => setAutoNext(event.target.checked)} />
-                پخش خودکار بعدی
-              </label>
+              <ToggleSwitch checked={autoNext} onChange={setAutoNext} disabled={!call || loading} label="پخش خودکار بعدی" labelClassName="text-xs text-ink" />
             )}
           </div>
           {canHear && call && (

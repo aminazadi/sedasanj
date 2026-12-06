@@ -1,5 +1,7 @@
 ## 2026-12-06 — AMINAZADI
 
+- Matched the empty playlist sidebar to the details empty state and replaced the autoplay checkbox with the shared switch.
+
 - Further softened Hooshyar borders in the full page and both chat widgets in light and dark themes.
 
 - Opened playlist details on demand in a mobile dialog and added a playback skeleton to the playlist.
