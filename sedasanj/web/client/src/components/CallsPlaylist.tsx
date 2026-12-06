@@ -344,7 +344,7 @@ export default function CallsPlaylist({
           )}
         </div>
       </aside>
-      <section className="min-h-0 min-w-0 xl:overflow-y-auto" aria-label="جزئیات مورد انتخاب‌شده">
+      <section className={`min-h-0 min-w-0 xl:overflow-y-auto ${call ? "" : "flex flex-col"}`} aria-label="جزئیات مورد انتخاب‌شده">
         {call ? <PlaylistDetails call={call} detail={currentDetail} /> : (
           <>
             <header className="border-b border-[color:var(--line)] px-4 py-4 sm:px-6">
@@ -366,9 +366,9 @@ export default function CallsPlaylist({
                 <Skeleton className="h-4 w-1/2" />
               </div>
             ) : (
-              <div className="grid min-h-48 place-content-center justify-items-center gap-3 p-6 text-center text-sm text-[var(--color-neutral)] xl:min-h-[24rem]">
+              <div className="grid min-h-48 flex-1 place-content-center justify-items-center gap-3 p-6 text-center text-sm text-[var(--color-neutral)]">
                 <CallStateArt section="conversation" compact />
-                <p>برای نمایش جزئیات تماس لطفن یک تماس رو انتخاب کنید</p>
+                <p>برای نمایش جزئیات تماس لطفا یک تماس رو انتخاب کنید</p>
               </div>
             )}
           </>

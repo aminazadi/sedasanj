@@ -1,5 +1,7 @@
 ## 2026-12-06 — AMINAZADI
 
+- Centered the empty playlist details artwork and corrected its Persian prompt.
+
 - Added conversation artwork and a selection prompt to the empty playlist details pane.
 
 - Replaced playlist pagination with cursor-based infinite scrolling for calls and voicemail.
