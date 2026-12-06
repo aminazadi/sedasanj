@@ -59,28 +59,31 @@ LOGO_PATH = Path(__file__).resolve().parents[1] / "assets/sedasanj-logo.svg"
 
 
 @cache
-def _logo_contours() -> tuple[tuple[tuple[str, tuple[float, ...]], ...], tuple[float, ...]]:
-    """Parse the M/C/Z-only logo path and return (commands, (min_x, min_y, max_x, max_y))."""
+def _logo_artwork() -> tuple[tuple[tuple[str, tuple[float, ...]], ...], tuple[float, ...], str]:
+    """Return the logo path commands, bounds, and print color."""
     source = LOGO_PATH.read_text(encoding="utf-8")
-    match = re.search(r'<path[^>]+\sd="([^"]+)"', source)
+    match = re.search(r'<path[^>]+\sd="([^"]+)"[^>]*>', source)
     if not match:
         raise ValueError("logo path missing")
+    fill = re.search(r'\bfill="(#[0-9a-fA-F]{6})"', match[0])
+    if not fill:
+        raise ValueError("logo print color missing")
     commands: list[tuple[str, tuple[float, ...]]] = []
     for command, args in re.findall(r"([MCZ])([^MCZ]*)", match[1]):
         commands.append((command, tuple(float(n) for n in re.findall(r"-?\d+(?:\.\d+)?", args))))
     xs = [v for _, a in commands for v in a[0::2]]
     ys = [v for _, a in commands for v in a[1::2]]
-    return tuple(commands), (min(xs), min(ys), max(xs), max(ys))
+    return tuple(commands), (min(xs), min(ys), max(xs), max(ys)), fill[1]
 
 
 def logo_width(height: float) -> float:
-    _, (min_x, min_y, max_x, max_y) = _logo_contours()
+    _, (min_x, min_y, max_x, max_y), _ = _logo_artwork()
     return (max_x - min_x) * height / (max_y - min_y)
 
 
-def draw_logo(canvas: Any, x: float, y: float, height: float, color: str = "#4B6E48") -> float:
+def draw_logo(canvas: Any, x: float, y: float, height: float, color: str | None = None) -> float:
     """Draw the logo with its bottom-left at (x, y); return the drawn width."""
-    commands, (min_x, min_y, max_x, max_y) = _logo_contours()
+    commands, (min_x, min_y, max_x, max_y), print_color = _logo_artwork()
     scale = height / (max_y - min_y)
     path = canvas.beginPath()
 
@@ -95,13 +98,13 @@ def draw_logo(canvas: Any, x: float, y: float, height: float, color: str = "#4B6
         else:
             path.close()
     canvas.saveState()
-    canvas.setFillColor(HexColor(color))
+    canvas.setFillColor(HexColor(color or print_color))
     canvas.drawPath(path, stroke=0, fill=1, fillMode=FILL_EVEN_ODD)
     canvas.restoreState()
     return (max_x - min_x) * scale
 
 
-def draw_site_footer(canvas: Any, center_x: float, baseline: float, color: str = "#5B655A") -> None:
+def draw_site_footer(canvas: Any, center_x: float, baseline: float, color: str = "#514753") -> None:
     """Centered logo + site address, sized for a small page footer (logo ~11pt high)."""
     size, gap, logo_height = 8.5, 6.0, 11.0
     text_width = pdfmetrics.stringWidth(SITE_URL, "Helvetica", size)

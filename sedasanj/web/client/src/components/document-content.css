@@ -1,4 +1,4 @@
-.document-body, :is(.document-body .markdown-message, .document-content) { color: #263226; font-size: 14px; line-height: 2; overflow-wrap: anywhere; }
+.document-body, :is(.document-body .markdown-message, .document-content) { color: var(--ink); font-size: 14px; line-height: 2; overflow-wrap: anywhere; }
 :is(.document-body .markdown-message, .document-content) h1 { font-size: 24px; }
 :is(.document-body .markdown-message, .document-content) h2 { font-size: 20px; }
 :is(.document-body .markdown-message, .document-content) h3 { font-size: 16px; }

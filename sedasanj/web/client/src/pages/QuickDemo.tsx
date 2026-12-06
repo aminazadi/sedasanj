@@ -1,6 +1,6 @@
 import { Icon } from "../components/SiteIcon";
 import { useEffect, useRef, useState } from "react";
-import { QRCodeSVG } from "qrcode.react";
+import { BrandQrCode } from "../components/BrandQrCode";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { request } from "../api";
 import { useAuth } from "../auth";
@@ -140,7 +140,7 @@ export default function QuickDemo() {
         {activePath === "mobile" && <div id="quick-demo-panel" className="mx-auto max-w-sm text-center">
       {error && !demo && <p className="demo-error" role="alert">{error}</p>}
       {demo && !expired && <div className="quick-demo-qr-content">
-        <div className="demo-qr quick-demo-entry-qr"><div className="quick-demo-qr-frame"><QRCodeSVG value={link} size={244} level="H" marginSize={3} fgColor="#294c2b" bgColor="#ffffff" title="کد ورود به تست موبایل"/></div></div>
+        <div className="demo-qr quick-demo-entry-qr"><div className="quick-demo-qr-frame"><BrandQrCode value={link} size={244} level="H" marginSize={3} title="کد ورود به تست موبایل"/></div></div>
         <p className="quick-demo-qr-guide">دوربین گوشی را باز کنید و کد را اسکن کنید</p>
       </div>}
       {(!demo || expired) && busy && <ProcessingIndicator size="lg" className="quick-demo-qr-spinner" label="در حال ساخت QR"/>}

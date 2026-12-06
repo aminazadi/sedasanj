@@ -532,7 +532,7 @@
 .site-app { min-height: 0; padding: 56px 0; }
 .site-app::after { display: none; }
 .site-app { position: relative; isolation: isolate; }
-.site-app::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background-image: radial-gradient(circle, rgb(160 155 124 / 24%) .8px, transparent .9px); background-size: 16px 16px; -webkit-mask-image: radial-gradient(ellipse 62% 70% at 32% 50%, rgb(0 0 0 / .05) 0%, rgb(0 0 0 / .05) 38%, #000 100%); mask-image: radial-gradient(ellipse 62% 70% at 32% 50%, rgb(0 0 0 / .05) 0%, rgb(0 0 0 / .05) 38%, #000 100%); }
+.site-app::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background-image: radial-gradient(circle, rgb(var(--color-accent-rgb) / calc(24% * var(--pattern-opacity))) .8px, transparent .9px); background-size: 16px 16px; -webkit-mask-image: radial-gradient(ellipse 62% 70% at 32% 50%, rgb(0 0 0 / .05) 0%, rgb(0 0 0 / .05) 38%, #000 100%); mask-image: radial-gradient(ellipse 62% 70% at 32% 50%, rgb(0 0 0 / .05) 0%, rgb(0 0 0 / .05) 38%, #000 100%); }
 .site-app-visual { order: -1; }
 .site-app-grid { grid-template-columns: minmax(0, 1fr) auto; gap: 40px; }
 .site-app-copy h2 { text-align: start; }
@@ -845,7 +845,7 @@
 .ph-diamond svg { width: calc(var(--dp) * var(--d) * .8); height: calc(var(--dp) * var(--d) * .8); }
 .ph-diamond-outline { background: var(--site-canvas); color: var(--site-primary); }
 .ph-diamond-stop { border-color: var(--site-danger); color: #fff; background: linear-gradient(to bottom right, #e5484d, var(--site-danger) 55%, #8f0e2e); box-shadow: 0 calc(var(--dp) * 3) calc(var(--dp) * 8) rgb(var(--color-danger-rgb) / .4) !important; }
-.ph-diamond-green { border-color: var(--site-primary); color: #fff; background: linear-gradient(to bottom right, #744f7b, #563d5c 55%, #38243e); box-shadow: 0 calc(var(--dp) * 5) calc(var(--dp) * 14) rgb(var(--color-primary-rgb) / .35) !important; }
+.ph-diamond-green { border-color: var(--site-primary); color: #fff; background: linear-gradient(to bottom right, var(--brand-plum-raised), var(--brand-plum) 55%, var(--brand-plum-deep)); box-shadow: 0 calc(var(--dp) * 5) calc(var(--dp) * 14) rgb(var(--color-primary-rgb) / .35) !important; }
 /* `pulse` sets `red = danger || pulse`, so the setup screen's start diamond is
    the record diamond again: the same gradient, the deeper shadow of a primary
    action, and the gloss band sweeping inside its own rounded clip. */
@@ -1121,7 +1121,7 @@
 .site-links a[aria-current="page"] { color: var(--site-primary); font-weight: 700; }
 .marketing-site .site-login-button { display: inline-flex; align-items: center; gap: 12px; flex-shrink: 0; min-height: 44px; padding: 9px 18px; border: 1px solid #47304d; background: var(--color-primary-solid); color: #fff; font-size: 13px; font-weight: 600; white-space: nowrap; transition: background-color .18s ease, border-color .18s ease; }
 .site-login-arrow { flex: none; transition: transform .18s ease; }
-.marketing-site .site-login-button:hover { color: #fff; background: #354f32; border-color: #354f32; }
+.marketing-site .site-login-button:hover { color: #fff; background: var(--brand-plum-deep); border-color: var(--brand-plum-deep); }
 .site-login-button:hover .site-login-arrow { transform: translateX(-3px); }
 @media (min-width: 761px) and (max-width: 1100px) {
   .site-nav { gap: 16px; }

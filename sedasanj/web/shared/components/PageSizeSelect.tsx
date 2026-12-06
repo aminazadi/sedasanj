@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import chevronDownUrl from "../assets/chevron-down.webp";
+import { SelectChevron } from "./SelectChevron";
 import { PAGE_SIZES } from "../lib/tablePagination.mjs";
 
 const useMenuLayoutEffect = typeof document === "undefined" ? useEffect : useLayoutEffect;
@@ -72,7 +72,7 @@ export function PageSizeSelect({ value, onChange }: { value: number; onChange: (
     >
       <span>تعداد نمایش</span>
       <span>{value.toLocaleString("fa-IR")}</span>
-      <img src={chevronDownUrl} alt="" aria-hidden="true" width={12} height={12} className="h-3 w-3 shrink-0" />
+      <SelectChevron className="h-3 w-3" />
     </button>
     {open && createPortal(
       <div

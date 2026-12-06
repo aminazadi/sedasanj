@@ -22,14 +22,14 @@ function inlineFont(): Promise<string> {
 }
 
 const SITE_URL = "sedasanj.ir";
-const LOGO_COLOR = "#563d5c";
+const LOGO_COLOR = logoSource.match(/<path[^>]+\sfill="(#[\da-f]{6})"/i)?.[1];
 let footerLogo: Promise<{ data: string; ratio: number }> | undefined;
 // Rasterise the vector logo, cropped to its own bounds, for the per-page PDF footer.
 function logoImage(): Promise<{ data: string; ratio: number }> {
   footerLogo ??= (async () => {
     const path = logoSource.match(/<path[^>]+\sd="([^"]+)"/)?.[1];
     const numbers = path?.match(/-?\d+(?:\.\d+)?/g)?.map(Number);
-    if (!path || !numbers || numbers.length < 2) throw new Error("Logo unavailable");
+    if (!LOGO_COLOR || !path || !numbers || numbers.length < 2) throw new Error("Logo unavailable");
     const xs = numbers.filter((_, i) => i % 2 === 0), ys = numbers.filter((_, i) => i % 2 === 1);
     const [x, y] = [Math.min(...xs), Math.min(...ys)];
     const [w, h] = [Math.max(...xs) - x, Math.max(...ys) - y];

@@ -183,3 +183,18 @@ def test_pdf_footer_has_site_address_and_vector_logo() -> None:
     assert report.startswith(b"%PDF") and export.startswith(b"%PDF")
     # The footer draws the logo as an even-odd filled vector path ("f*").
     assert b"f*" in export or b"f*" in report or len(export) > 2500
+
+
+def test_vector_logo_uses_the_svg_print_fill() -> None:
+    from unittest.mock import Mock
+    from xml.etree.ElementTree import parse
+
+    from reportlab.lib.colors import HexColor
+
+    from app.services.pdf_text import LOGO_PATH, draw_logo
+
+    wordmark = parse(LOGO_PATH).find("{http://www.w3.org/2000/svg}path")
+    assert wordmark is not None
+    canvas = Mock()
+    draw_logo(canvas, 0, 0, 11)
+    canvas.setFillColor.assert_called_once_with(HexColor(wordmark.attrib["fill"]))

@@ -98,7 +98,7 @@ $helpIcon = function ($title, $content) {
 	.sedasanj-panel .form-control { height: 38px; border: 1px solid var(--sj-border); background-color: var(--sj-canvas); color: var(--sj-ink); font-family: inherit; transition: border-color .15s; }
 	.sedasanj-panel .form-control:focus { border-color: var(--sj-primary); outline: none; }
 	.sedasanj-panel .form-control::placeholder { color: var(--sj-neutral); }
-	.sedasanj-panel select.form-control { appearance: none; -webkit-appearance: none; padding-right: 36px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20' fill='none'%3E%3Cpath d='m5 7.5 5 5 5-5' stroke='%23898989' stroke-width='1.5' stroke-linecap='square' stroke-linejoin='miter'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 10px center; background-size: 18px; }
+	.sedasanj-panel select.form-control { appearance: none; -webkit-appearance: none; padding-right: 36px; background-image: linear-gradient(45deg, transparent 50%, var(--sj-neutral) 50% 68%, transparent 68%), linear-gradient(135deg, transparent 32%, var(--sj-neutral) 32% 50%, transparent 50%); background-repeat: no-repeat; background-position: right 15px center, right 10px center; background-size: 5px 5px; }
 	.sedasanj-panel .sj-log-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; margin-bottom: 16px; }
 	.sedasanj-panel .sj-log-field { display: flex; align-items: center; gap: 10px; }
 	.sedasanj-panel .sj-log-field label { margin: 0; color: var(--sj-label); font-size: 13px; font-weight: 500; white-space: nowrap; }

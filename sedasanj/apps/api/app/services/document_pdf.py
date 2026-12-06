@@ -32,11 +32,11 @@ from app.services.pdf_text import (
 )
 
 logger = logging.getLogger(__name__)
-GREEN = HexColor("#4B6E48")
-INK = HexColor("#263226")
-MUTED = HexColor("#5B655A")
-LINE = HexColor("#CBD5C7")
-PALE = HexColor("#F2F5F0")
+PRIMARY = HexColor("#563D5C")
+INK = HexColor("#29242B")
+MUTED = HexColor("#514753")
+LINE = HexColor("#DFD3DF")
+PALE = HexColor("#F7F4F1")
 DIGITS = str.maketrans("0123456789.,", "۰۱۲۳۴۵۶۷۸۹٫٬")
 TITLE_LINE = re.compile(r"^#[ \t]+(.+?)[ \t]*#*$")
 MARKDOWN = MarkdownIt("commonmark", {"html": False}).enable("table")
@@ -100,13 +100,13 @@ class _Layout:
         canvas = self.canvas
         if self.y:
             canvas.showPage()
-        canvas.setFillColor(GREEN)
+        canvas.setFillColor(PRIMARY)
         canvas.rect(self.margin, self.height - 42, 6, 6, stroke=0, fill=1)
         canvas.rect(self.margin + 9, self.height - 42, 6, 6, stroke=0, fill=1)
         canvas.rect(self.margin, self.height - 33, 6, 6, stroke=0, fill=1)
         canvas.setFont(FONT, 10)
         canvas.drawRightString(self.right, self.height - 41, visual_text("صداسنج  |  " + self.kind))
-        canvas.setStrokeColor(GREEN)
+        canvas.setStrokeColor(PRIMARY)
         canvas.line(self.margin, self.height - 50, self.right, self.height - 50)
         canvas.setStrokeColor(LINE)
         canvas.line(self.margin, 39, self.right, 39)
@@ -136,7 +136,7 @@ class _Layout:
         for line in wrap_rtl(text, size, self.body_width - indent):
             self.ensure(leading)
             self.canvas.setFont(FONT, size)
-            self.canvas.setFillColor(GREEN if heading else INK)
+            self.canvas.setFillColor(PRIMARY if heading else INK)
             self.canvas.drawRightString(self.right - indent, self.y - size, line)
             self.y -= leading
         self.y -= 6
@@ -210,7 +210,7 @@ class _Layout:
                     self.canvas.setFillColor(LINE)
                     self.canvas.rect(left, y, bar_width, 5, stroke=0, fill=1)
                     filled = bars[index] * bar_width
-                    self.canvas.setFillColor(GREEN)
+                    self.canvas.setFillColor(PRIMARY)
                     self.canvas.rect(left + bar_width - filled, y, filled, 5, stroke=0, fill=1)
         self.y -= 12
 

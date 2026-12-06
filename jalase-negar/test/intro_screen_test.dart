@@ -13,18 +13,24 @@ void main() {
       duration: kIntroArtLoop,
     );
     addTearDown(controller.dispose);
-    for (final scene in IntroScene.values) {
-      for (final v in [0.0, 0.1, 0.3, 0.6, 0.8, 0.99]) {
-        controller.value = v;
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: buildAppTheme(),
-            home: Center(
-              child: IntroArt(scene: scene, animation: controller),
+    for (final brightness in Brightness.values) {
+      for (final scene in IntroScene.values) {
+        for (final v in [0.0, 0.1, 0.3, 0.6, 0.8, 0.99]) {
+          controller.value = v;
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: buildAppTheme(brightness),
+              home: Center(
+                child: IntroArt(scene: scene, animation: controller),
+              ),
             ),
-          ),
-        );
-        expect(tester.takeException(), isNull, reason: '$scene @ $v');
+          );
+          expect(
+            tester.takeException(),
+            isNull,
+            reason: '$brightness $scene @ $v',
+          );
+        }
       }
     }
   });

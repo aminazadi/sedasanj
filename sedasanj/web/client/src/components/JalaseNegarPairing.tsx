@@ -12,7 +12,7 @@ import unlinkIcon from "@iconify-icons/lucide/unlink";
 import xIcon from "@iconify-icons/lucide/x";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { QRCodeSVG } from "qrcode.react";
+import { BrandQrCode } from "./BrandQrCode";
 import { jalaseNegarConfig } from "../agentConfig";
 import { fmt, request } from "../api";
 import { downloadJsonFile } from "../utils/download";
@@ -254,7 +254,7 @@ export default function JalaseNegarPairing() {
             <div className="pair-modal-body">
               <div className="pair-code">
                 <div className="pair-qr">
-                  <QRCodeSVG value={config} size={184} level="M" marginSize={2} fgColor="#294c2b" bgColor="#ffffff" title="کد اتصال اپ جلسه‌نگار" />
+                  <BrandQrCode value={config} size={184} level="M" marginSize={2} title="کد اتصال اپ جلسه‌نگار" />
                   <span>اسکن با دوربین اپ</span>
                 </div>
                 <div className="pair-code-info">

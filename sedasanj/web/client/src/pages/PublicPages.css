@@ -26,14 +26,14 @@
 .contact-hero { padding-bottom: 56px; }
 .contact-content { padding: 56px 0 88px; }
 .contact-layout { display: grid; grid-template-columns: .8fr 1.2fr; gap: 24px; align-items: stretch; }
-.contact-aside { display: flex; flex-direction: column; padding: 40px; background: #38243e; color: #f7f4f1; background-image: radial-gradient(circle, rgb(230 206 233 / .14) 1.4px, transparent 1.8px); background-size: 16px 16px; }
+.contact-aside { display: flex; flex-direction: column; padding: 40px; background: var(--brand-plum-deep); color: #f7f4f1; background-image: radial-gradient(circle, rgb(230 206 233 / .14) 1.4px, transparent 1.8px); background-size: 16px 16px; }
 .contact-aside h2 { margin-top: 14px; font-size: 26px; text-align: start; color: #fff; }
 .contact-methods { display: grid; gap: 10px; margin-top: 32px; }
 .contact-methods > a, .contact-methods > div { display: flex; align-items: center; gap: 14px; padding: 14px; border: 1px solid rgb(230 206 233 / .22); background: rgb(255 255 255 / .05); color: inherit; transition: background-color .2s, border-color .2s; }
-.marketing-site .contact-methods > a:hover { background: rgb(255 255 255 / .12); border-color: #8fb58a; color: #fff; }
-.contact-methods i { display: grid; place-items: center; flex: 0 0 auto; width: 44px; height: 44px; border: 1px solid rgb(230 206 233 / .3); color: #e6cee9; }
+.marketing-site .contact-methods > a:hover { background: rgb(255 255 255 / .12); border-color: var(--brand-rose-pale); color: #fff; }
+.contact-methods i { display: grid; place-items: center; flex: 0 0 auto; width: 44px; height: 44px; border: 1px solid rgb(230 206 233 / .3); color: var(--brand-highlight); }
 .contact-methods span { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
-.contact-methods small { color: #a9bfa4; font-size: 12px; }
+.contact-methods small { color: var(--brand-rose-pale); font-size: 12px; }
 .contact-methods strong { font-size: 14px; font-weight: 700; overflow-wrap: anywhere; }
 .contact-form-card { padding: 40px; border: 1px solid var(--site-border, #ded2dd); background: var(--site-canvas); }
 .contact-form-head h2 { margin-top: 12px; font-size: 24px; text-align: start; }
@@ -108,11 +108,11 @@
 .auth-aside-art i:nth-child(4) { width: 320px; height: 320px; inset-inline-end: -160px; inset-block-start: -160px; }
 .auth-aside-body { position: relative; width: min(100%, 460px); display: flex; flex-direction: column; align-items: center; gap: 28px; text-align: center; }
 .auth-aside-text { min-height: 3.6em; color: #fff; font-size: clamp(28px, 2.8vw, 40px); font-weight: 400; line-height: 1.8; text-align: center; text-wrap: balance; }
-.auth-aside-caret { display: inline-block; width: 2px; height: 1.1em; margin-inline-start: 4px; vertical-align: -.15em; background: #e6cee9; animation: auth-caret 1s steps(1) infinite; }
+.auth-aside-caret { display: inline-block; width: 2px; height: 1.1em; margin-inline-start: 4px; vertical-align: -.15em; background: var(--brand-highlight); animation: auth-caret 1s steps(1) infinite; }
 .auth-aside-caret.is-typing { animation: none; }
 .auth-aside-cta { min-height: 52px; opacity: 0; transform: translateY(8px); transition: opacity .35s ease, transform .35s ease; pointer-events: none; }
 .auth-aside-cta.is-visible { opacity: 1; transform: none; pointer-events: auto; }
-.marketing-site .auth-aside-button { display: inline-flex; align-items: center; gap: 10px; min-height: 48px; padding: 10px 24px; border: 1px solid #e6cee9; background: transparent; color: #fff; font-size: 14px; font-weight: 600; transition: background-color .25s ease, color .25s ease; }
+.marketing-site .auth-aside-button { display: inline-flex; align-items: center; gap: 10px; min-height: 48px; padding: 10px 24px; border: 1px solid var(--brand-highlight); background: transparent; color: #fff; font-size: 14px; font-weight: 600; transition: background-color .25s ease, color .25s ease; }
 .marketing-site .auth-aside-button:hover { background: #f7f4f1; color: #47304d; }
 .marketing-site .auth-aside :is(a, button):focus-visible { outline-color: #fff; }
 .auth-aside-steps { display: flex; gap: 8px; margin: 0; padding: 0; list-style: none; }

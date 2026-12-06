@@ -307,7 +307,7 @@ class _LogoMotion extends ChangeNotifier {
         ny * (18 + _rng.nextDouble() * 30),
         1 + _rng.nextDouble() * 2.3,
         0.48 + _rng.nextDouble() * 0.5,
-        _rng.nextDouble() > 0.25 ? const Color(0xFFA98540) : SsBrand.plum,
+        _rng.nextDouble() > 0.25 ? SsBrand.rose : SsBrand.highlight,
       ),
     );
   }
@@ -460,12 +460,8 @@ class _StaticLogoPainter extends CustomPainter {
   bool shouldRepaint(_StaticLogoPainter old) => old.color != color;
 }
 
-/// The wordmark's ink color on the current canvas: near-black in light mode,
-/// white in dark mode (the artwork itself stays the same strokes either way).
-Color ssBrandLogoColor(BuildContext context) =>
-    Theme.of(context).brightness == Brightness.dark
-    ? Colors.white
-    : const Color(0xFF101113);
+/// The wordmark reads as the primary brand color on either app canvas.
+Color ssBrandLogoColor(BuildContext context) => SsColors.of(context).primary;
 
 /// The SedaSanj wordmark. With [animated] it is written stroke by stroke with
 /// sparks, exactly like the web panel's `BrandLogo animated`.
@@ -473,7 +469,7 @@ class SsBrandLogo extends StatefulWidget {
   const SsBrandLogo({
     super.key,
     required this.width,
-    this.color = const Color(0xFF101113),
+    this.color = SsBrand.plum,
     this.animated = true,
     this.seconds = kLogoMotionSeconds,
     this.onComplete,

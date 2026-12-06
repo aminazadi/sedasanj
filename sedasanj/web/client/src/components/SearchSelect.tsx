@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import chevronDownUrl from "@cbi/web-shared/assets/chevron-down.webp";
+import { SelectChevron } from "@cbi/web-shared/components/SelectChevron";
 import { selectPosition } from "../lib/selectPosition";
 
 import { searchSelectOptions, type SearchSelectOption } from "../lib/searchSelectOptions";
@@ -124,7 +124,7 @@ export default function SearchSelect({ options, value, onChange, emptyLabel = "Ø
         onClick={toggle}
       >
         <span className={(selected || selectedLabel) ? "truncate" : "truncate text-neutral-400"}>{selected?.label ?? selectedLabel ?? (emptyLabel || "â€”")}</span>
-        <img src={chevronDownUrl} alt="" aria-hidden="true" width={20} height={20} className="h-5 w-5 shrink-0" />
+        <SelectChevron className="h-5 w-5" />
       </button>
       {open ? createPortal(
         <div

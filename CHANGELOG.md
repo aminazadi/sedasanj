@@ -8,6 +8,8 @@
 
 - Softened FreePBX and Issabel administration borders in light and dark themes.
 
+- Matched the remaining QR codes, chart and control SVG colors, standalone wordmarks, and Jalase-Negar onboarding illustrations to the plum theme while keeping QR contrast and PDF print colors stable.
+
 - Changed SedaSanj and Jalase-Negar to a shared plum brand direction across the web panels, public pages, app, and PBX administration, with separate light and dark palettes and theme-aware illustrations.
 
 - Added `docs/pbx-wiki/SEDASANJ-INDEX.md`: an AI-optimized lookup index of the most relevant PBX documentation for SedaSanj (recording, AMI/ARI, PJSIP, CDR/CEL, queues, AGI, FreePBX module dev, Issabel) with exact file paths to minimize token usage; added an "initial check" rule to `AGENTS.md` requiring agents to consult it before working on PBX topics.
