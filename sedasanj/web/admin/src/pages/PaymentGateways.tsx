@@ -57,7 +57,7 @@ function GatewayCard({ gateway, onSaved }: { gateway: Gateway; onSaved: (value: 
           {gateway.usable ? "فعال و نمایش داده می‌شود" : gateway.configured ? "پیکربندی شده، غیرفعال" : "پیکربندی نشده"}
         </span>
       </header>
-      <ErrorBox message={error} />
+      <details className="border-t border-slate-200 pt-3"><summary className="cursor-pointer font-bold">تنظیم و آزمایش درگاه</summary><div className="mt-3 space-y-4"><ErrorBox message={error} />
       {notice ? <div className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</div> : null}
       <p className="text-xs leading-6 text-slate-500">{SETUP_HINTS[gateway.code]}</p>
       <div className="grid gap-3 md:grid-cols-2">
@@ -82,14 +82,17 @@ function GatewayCard({ gateway, onSaved }: { gateway: Gateway; onSaved: (value: 
         <div>حداقل مبلغ: {fmt.toman(gateway.min_toman)}</div>
         <div>حداکثر مبلغ: {gateway.max_toman ? fmt.toman(gateway.max_toman) : "بدون سقف"}</div>
         <div>برگشت خودکار از پنل: {gateway.supports_reverse ? "پشتیبانی می‌شود" : "ندارد (بازپرداخت دستی)"}</div>
-        <div className="md:col-span-2">آدرس callback برای ثبت نزد بانک: <bdi dir="ltr" className="select-all font-mono">{gateway.callback_url}</bdi></div>
+        <div className="md:col-span-2">آدرس بازگشت برای ثبت نزد بانک: <bdi dir="ltr" className="select-all font-mono">{gateway.callback_url}</bdi></div>
       </dl>
+      {/^(?:https?:\/\/)(?:localhost|127\.0\.0\.1|\[::1\])(?:[:/]|$)/i.test(gateway.callback_url) && (
+        <p className="text-sm text-amber-800">این آدرس محلی است. برای ثبت نزد بانک، آدرس عمومی سامانه را در تنظیمات استقرار بررسی کنید.</p>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <button className="btn" disabled={busy || Object.values(values).every((value) => !value.trim())} onClick={() => void save({})}>ذخیره اطلاعات</button>
         <button className="btn-ghost" disabled={busy || !gateway.configured} onClick={() => void runTest()}>تست اتصال</button>
         {test ? <span className={`text-sm ${test.ok ? "text-emerald-700" : "text-rose-700"}`}>{test.ok ? `اتصال موفق (${test.mode === "sandbox" ? "آزمایشی" : "واقعی"}، ${fmt.int(test.latency_ms ?? 0)} میلی‌ثانیه)` : `ناموفق: ${test.message} — کد ${test.code}`}</span> : null}
       </div>
-    </section>
+    </div></details></section>
   );
 }
 

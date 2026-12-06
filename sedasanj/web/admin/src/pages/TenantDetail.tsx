@@ -1,3 +1,4 @@
+import { SectionNav, useSection } from "../components/SectionNav";
 import { DataTable } from "../components/DataTable";
 import { useTablePageSize, useTableOffset } from "../lib/useTablePagination";
 import { useCallback, useEffect, useState } from "react";
@@ -18,7 +19,17 @@ function TenantAiInstructions({ tenantId }: { tenantId: string }) {
   return <AiInstructionsEditor load={load} save={save} audience="staff" />;
 }
 
+const SECTIONS = [
+  ["overview", "خلاصه"], ["users", "کاربران"], ["billing", "اشتراک و اعتبار"], ["settings", "تنظیمات"],
+] as const;
+const LABELS: Record<string, string> = {
+  expired: "منقضی‌شده", active: "فعال", trial: "آزمایشی", monthly: "ماهانه", yearly: "سالانه",
+  monthly_plan: "اعتبار ماهانه پلن", expiration: "انقضای اعتبار", subscription_credit: "اعتبار اشتراک",
+};
+const label = (value: unknown) => LABELS[String(value)] ?? String(value);
+
 export default function TenantDetailPage() {
+  const tab = useSection(SECTIONS);
   const [limit] = useTablePageSize();
   const [userOffset, setUserOffset] = useTableOffset("user_offset");
   const [userPage, setUserPage] = useState<Page<TenantUser> | null>(null);
@@ -159,6 +170,8 @@ export default function TenantDetailPage() {
         </div>
       </div>
 
+      <SectionNav sections={SECTIONS} active={tab} />
+      <div hidden={tab !== "overview"}><div className="space-y-4">
       <div className="grid gap-4 md:grid-cols-4">
         <Stat title="اعتبار" value={fmt.toman(tenant.balance_toman)} />
         <Stat title="اعتبار دقیقه" value={fmt.minutes(tenant.balance_seconds)} />
@@ -180,7 +193,7 @@ export default function TenantDetailPage() {
         </form>
       ) : null}
 
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid gap-4">
         <form className="card grid gap-3" onSubmit={submitTopup}>
           <h2 className="font-bold">شارژ دستی</h2>
           <div>
@@ -219,6 +232,11 @@ export default function TenantDetailPage() {
           <button className="btn">اعمال شارژ</button>
         </form>
 
+
+      </div>
+
+      </div></div>
+      <div hidden={tab !== "settings"}><div className="space-y-4">
         <div className="card space-y-3">
           <h2 className="font-bold">تنظیمات سازمان</h2>
           <div>
@@ -261,13 +279,17 @@ export default function TenantDetailPage() {
           </div>
           <button className="btn" type="button" disabled={savingSettings}
             onClick={() => void patchTenant(settingsDraft)}>ذخیره تنظیمات</button>
-        </div>
-      </div>
+        </div>      {tenantId ? <div className="card">
+        <h2 className="mb-2 font-bold">دستورهای سفارشی هوش مصنوعی</h2>
+        <TenantAiInstructions tenantId={tenantId} />
+      </div> : null}
 
+      </div></div>
+<div hidden={tab !== "users"}><div className="space-y-4">
       <div className="card">
         <h2 className="mb-2 font-bold">کاربران</h2>
         {!userPage || userPage.items.length === 0 ? (
-          <Empty />
+          <Empty>کاربری برای این سازمان ثبت نشده است.</Empty>
         ) : (
           <table className="table">
             <thead>
@@ -306,30 +328,27 @@ export default function TenantDetailPage() {
           {fmt.int(tenant.max_operators)} مجاز
         </p>
       </div>
+</div></div>
+      <div hidden={tab !== "billing"}><div className="space-y-4">
       {commerce ? <div className="grid gap-4 md:grid-cols-2">
         <section className="card md:col-span-2 overflow-x-auto"><h2 className="mb-3 font-bold">اشتراک و مصرف</h2><p className="mb-2 text-sm">پیام‌های موفق دستیار: {fmt.int(commerce.assistant_messages_total)}</p>
-          {commerce.subscriptions.length === 0 ? <Empty /> : <DataTable tableId="tenantdetail_1" className="table"><thead><tr><th>وضعیت</th><th>دوره</th><th>شروع</th><th>پایان</th><th>ظرفیت</th><th>نرخ دقیقه</th><th>پیام دستیار</th></tr></thead><tbody>{commerce.subscriptions.map((row) => <tr key={String(row.id)}><td>{String(row.status)}{row.cancel_at_period_end ? <small className="block text-amber-600">لغو در پایان دوره</small> : null}</td><td>{String(row.billing_period)}</td><td>{fmt.date(String(row.period_start))}</td><td>{fmt.date(String(row.period_end))}</td><td>{fmt.int(Number(row.base_operators) + Number(row.extra_operators))}</td><td>{fmt.toman(Number(row.price_per_minute_toman))}</td><td>{fmt.int(Number(row.assistant_monthly_messages))}</td></tr>)}</tbody></DataTable>}
+          {commerce.subscriptions.length === 0 ? <Empty>اشتراکی برای این سازمان ثبت نشده است.</Empty> : <DataTable tableId="tenantdetail_1" className="table"><thead><tr><th>وضعیت</th><th>دوره</th><th>شروع</th><th>پایان</th><th>ظرفیت</th><th>نرخ دقیقه</th><th>پیام دستیار</th></tr></thead><tbody>{commerce.subscriptions.map((row) => <tr key={String(row.id)}><td>{label(row.status)}{row.cancel_at_period_end ? <small className="block text-amber-600">لغو در پایان دوره</small> : null}</td><td>{label(row.billing_period)}</td><td>{fmt.date(String(row.period_start))}</td><td>{fmt.date(String(row.period_end))}</td><td>{fmt.int(Number(row.base_operators) + Number(row.extra_operators))}</td><td>{fmt.toman(Number(row.price_per_minute_toman))}</td><td>{fmt.int(Number(row.assistant_monthly_messages))}</td></tr>)}</tbody></DataTable>}
         </section>
         <section className="card overflow-x-auto"><h2 className="mb-3 font-bold">اعتبارها</h2>
-          {commerce.credit_grants.length === 0 ? <Empty /> : <DataTable tableId="tenantdetail_2" className="table"><thead><tr><th>منبع</th><th>کل</th><th>باقی‌مانده</th><th>انقضا</th></tr></thead><tbody>{commerce.credit_grants.map((row) => <tr key={String(row.id)}><td>{String(row.source)}</td><td>{fmt.minutes(Number(row.total_seconds))}</td><td>{fmt.minutes(Number(row.remaining_seconds))}</td><td>{row.expires_at ? fmt.date(String(row.expires_at)) : "—"}</td></tr>)}</tbody></DataTable>}
+          {commerce.credit_grants.length === 0 ? <Empty>اعتباری برای این سازمان ثبت نشده است.</Empty> : <DataTable tableId="tenantdetail_2" className="table"><thead><tr><th>منبع</th><th>کل</th><th>باقی‌مانده</th><th>انقضا</th></tr></thead><tbody>{commerce.credit_grants.map((row) => <tr key={String(row.id)}><td>{label(row.source)}</td><td>{fmt.minutes(Number(row.total_seconds))}</td><td>{fmt.minutes(Number(row.remaining_seconds))}</td><td>{row.expires_at ? fmt.date(String(row.expires_at)) : "—"}</td></tr>)}</tbody></DataTable>}
         </section>
         <section className="card overflow-x-auto"><h2 className="mb-3 font-bold">رزروهای باز</h2>
-          {commerce.reservations.length === 0 ? <Empty /> : <DataTable tableId="tenantdetail_3" className="table"><thead><tr><th>وضعیت</th><th>مدت</th><th>زمان</th></tr></thead><tbody>{commerce.reservations.map((row) => <tr key={String(row.id)}><td>{String(row.status)}</td><td>{fmt.minutes(Number(row.seconds))}</td><td>{fmt.dateTime(String(row.created_at))}</td></tr>)}</tbody></DataTable>}
+          {commerce.reservations.length === 0 ? <Empty>رزرو بازی وجود ندارد.</Empty> : <DataTable tableId="tenantdetail_3" className="table"><thead><tr><th>وضعیت</th><th>مدت</th><th>زمان</th></tr></thead><tbody>{commerce.reservations.map((row) => <tr key={String(row.id)}><td>{label(row.status)}</td><td>{fmt.minutes(Number(row.seconds))}</td><td>{fmt.dateTime(String(row.created_at))}</td></tr>)}</tbody></DataTable>}
         </section>
         <section className="card md:col-span-2 overflow-x-auto"><h2 className="mb-3 font-bold">سفارش‌های سازمان</h2>
-          {commerce.orders.length === 0 ? <Empty /> : <DataTable tableId="tenantdetail_4" className="table"><thead><tr><th>شماره</th><th>نوع</th><th>وضعیت</th><th>مبلغ</th><th>ایجاد</th><th>پرداخت</th></tr></thead><tbody>{commerce.orders.map((row) => <tr key={String(row.id)}><td dir="ltr">{String(row.number)}</td><td>{String(row.kind)}</td><td>{String(row.status)}</td><td>{fmt.toman(Number(row.amount_toman))}</td><td>{fmt.dateTime(String(row.created_at))}</td><td>{row.paid_at ? fmt.dateTime(String(row.paid_at)) : "—"}</td></tr>)}</tbody></DataTable>}
+          {commerce.orders.length === 0 ? <Empty>سفارشی برای این سازمان ثبت نشده است.</Empty> : <DataTable tableId="tenantdetail_4" className="table"><thead><tr><th>شماره</th><th>نوع</th><th>وضعیت</th><th>مبلغ</th><th>ایجاد</th><th>پرداخت</th></tr></thead><tbody>{commerce.orders.map((row) => <tr key={String(row.id)}><td dir="ltr">{String(row.number)}</td><td>{label(row.kind)}</td><td>{label(row.status)}</td><td>{fmt.toman(Number(row.amount_toman))}</td><td>{fmt.dateTime(String(row.created_at))}</td><td>{row.paid_at ? fmt.dateTime(String(row.paid_at)) : "—"}</td></tr>)}</tbody></DataTable>}
         </section>
-      </div> : null}
-
-      {tenantId ? <div className="card">
-        <h2 className="mb-2 font-bold">دستورهای سفارشی هوش مصنوعی</h2>
-        <TenantAiInstructions tenantId={tenantId} />
       </div> : null}
 
       <div className="card">
         <h2 className="mb-2 font-bold">تراکنش‌های اعتبار</h2>
         {ledger.length === 0 ? (
-          <Empty />
+          <Empty>تراکنشی برای این سازمان ثبت نشده است.</Empty>
         ) : (
           <table className="table">
             <thead>
@@ -344,7 +363,7 @@ export default function TenantDetailPage() {
               {ledger.map((entry) => (
                 <tr key={entry.id}>
                   <td>{fmt.dateTime(entry.created_at)}</td>
-                  <td>{entry.kind}</td>
+                  <td>{label(entry.kind)}</td>
                   <td dir="ltr">{fmt.int(entry.seconds_delta)}</td>
                   <td dir="ltr">{fmt.int(entry.toman_delta)}</td>
                 </tr>
@@ -354,6 +373,7 @@ export default function TenantDetailPage() {
         )}
         <Pagination offset={ledgerOffset} limit={limit} total={ledgerTotal} onChange={setLedgerOffset} />
       </div>
+      </div></div>
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { MessengerNav } from "../components/MessengerNav";
 import { useEffect, useState } from "react";
 import ToggleSwitch from "@cbi/web-shared/components/ToggleSwitch";
 import { fmt, request } from "../api";
@@ -99,6 +100,7 @@ function ProxyCard({ route, onSaved }: { route: ProxyRoute; onSaved: (value: Pro
         </div>
         <span className={`rounded-full px-3 py-1 text-xs font-bold ${tone}`}>{status}</span>
       </header>
+      <details><summary className="cursor-pointer font-bold">تنظیم پروکسی</summary><div className="mt-3 space-y-4">
       <ErrorBox message={error} />
       {notice ? <div className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</div> : null}
       <div className="grid gap-3 md:grid-cols-2">
@@ -146,6 +148,7 @@ function ProxyCard({ route, onSaved }: { route: ProxyRoute; onSaved: (value: Pro
         ) : null}
       </div>
       {route.hint ? <p className="text-xs text-slate-500">مسیر فعلی: <bdi dir="ltr" className="font-mono">{route.hint}</bdi></p> : null}
+      </div></details>
     </section>
   );
 }
@@ -160,13 +163,9 @@ export default function MessengerSettings() {
   return (
     <div className="w-full min-w-0 space-y-4">
       <div>
-        <h1 className="text-2xl font-bold">اتصال پیام‌رسان‌ها</h1>
-        <p className="mt-1 text-sm leading-6 text-slate-500">
-          در ایران دسترسی به تلگرام معمولاً فقط از طریق پروکسی ممکن است، در حالی که بله، روبیکا و سروش
-          گاهی مستقیم در دسترس‌اند. به همین دلیل پروکسی برای هر مسیر جداگانه تنظیم می‌شود. رمز عبور
-          رمزنگاری ذخیره می‌شود و دیگر نمایش داده نمی‌شود.
-        </p>
+        <h1 className="text-2xl font-bold">پیام‌رسان‌ها</h1>
       </div>
+      <MessengerNav />
       <ErrorBox message={error} />
       {routes.map((route) => (
         <ProxyCard key={route.route} route={route}

@@ -96,8 +96,7 @@ const NAVIGATION: NavigationGroup[] = [
       { to: "/audit", label: "گزارش رویدادها", icon: icons.file },
       { to: "/payment-gateways", label: "درگاه‌های پرداخت", icon: icons.card },
       { to: "/commerce-settings", label: "تنظیمات تجاری", icon: icons.settings },
-      { to: "/messenger-settings", label: "اتصال پیام‌رسان‌ها", icon: icons.settings },
-      { to: "/messenger-default-bots", label: "ربات پیش‌فرض پیام‌رسان‌ها", icon: icons.settings },
+      { to: "/messenger-default-bots", label: "پیام‌رسان‌ها", icon: icons.settings },
       { to: "/settings", label: "تنظیمات", icon: icons.settings },
     ],
   },
@@ -114,6 +113,10 @@ function MenuIcon({ close = false }: { close?: boolean }) {
 function Sidebar({ closeMenu }: { closeMenu?: () => void }) {
   const { session, logout } = useAuth();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const [search, setSearch] = useState("");
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const query = search.trim();
 
   return (
     <div className="panel-sidebar flex h-full flex-col overflow-hidden text-white">
@@ -127,11 +130,24 @@ function Sidebar({ closeMenu }: { closeMenu?: () => void }) {
       </div>
 
       <nav className="sidebar-scroll flex-1 overflow-y-auto px-3 py-5" aria-label="منوی اصلی">
-        {NAVIGATION.map((group) => (
-          <div className="mb-5" key={group.label}>
-            <p className="mb-2 px-3 text-[11px] font-medium text-[#B2AC88]">{group.label}</p>
-            <div className="space-y-1">
-              {group.items.filter((item) => (item.to !== "/jalase-negar-push" && item.to !== "/jalase-negar-intro" && item.to !== "/jalase-negar-downloads" && item.to !== "/jalase-negar-categories" && item.to !== "/jalase-negar-badges" && item.to !== "/jalase-negar-store" && item.to !== "/logs") || session?.role === "super_admin").map((item) => (
+        <input type="search" className="input mb-3 rounded-none" aria-label="جست‌وجوی منو"
+          placeholder="جست‌وجوی منو" value={search} onChange={(event) => setSearch(event.target.value)} />
+        {NAVIGATION.map((group) => {
+          const items = group.items.filter((item) => (item.to !== "/jalase-negar-push" && item.to !== "/jalase-negar-intro" && item.to !== "/jalase-negar-downloads" && item.to !== "/jalase-negar-categories" && item.to !== "/jalase-negar-badges" && item.to !== "/jalase-negar-store" && item.to !== "/logs") || session?.role === "super_admin")
+            .filter((item) => !query || group.label.includes(query) || item.label.includes(query));
+          if (!items.length) return null;
+          const active = (pathname === "/messenger-settings" && items.some(({ to }) => to === "/messenger-default-bots")) || items.some(({ to }) => pathname === to || (to !== "/" && pathname.startsWith(to + "/")));
+          const open = Boolean(query) || (expanded[group.label] ?? active);
+          const standalone = group.items.length === 1;
+          return (
+          <div className="mb-2" key={group.label}>
+            {!standalone && <button type="button" className="flex w-full justify-between px-3 py-2 text-sm"
+              aria-expanded={open} disabled={Boolean(query)}
+              onClick={() => setExpanded((previous) => ({ ...previous, [group.label]: !open }))}>
+              {group.label}<span aria-hidden="true">{open ? "−" : "+"}</span>
+            </button>}
+            <div className="space-y-1" hidden={!open && !standalone}>
+              {items.map((item) => (
                 <NavLink
                   key={item.to}
                   to={item.to}
@@ -149,7 +165,8 @@ function Sidebar({ closeMenu }: { closeMenu?: () => void }) {
               ))}
             </div>
           </div>
-        ))}
+          );
+        })}
       </nav>
 
       <div className="shrink-0 border-t border-[#B2AC88] p-3">

@@ -1,5 +1,6 @@
 ## 2026-12-06 — AMINAZADI
 
+- Simplified admin navigation, organization and commerce sections, messenger and payment setup, advanced AI controls, and processing summaries.
 - Expanded admin pages to use the full available panel width, including commerce settings, payment gateways, and messenger settings.
 
 - Fixed MCP log authentication by passing the shared internal token to the API and routed `/mcp` through the existing panel hosts without a custom Nginx Proxy Manager location.

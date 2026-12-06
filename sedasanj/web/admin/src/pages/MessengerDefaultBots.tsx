@@ -1,3 +1,4 @@
+import { MessengerNav } from "../components/MessengerNav";
 import { useEffect, useState } from "react";
 import ToggleSwitch from "@cbi/web-shared/components/ToggleSwitch";
 import { request } from "../api";
@@ -324,9 +325,9 @@ function PlatformCard({
           />
         </div>
       </div>
-      {!bot.available ? (
+<details className="border-t border-slate-200 pt-3"><summary className="cursor-pointer font-bold">تنظیم ربات</summary><div className="mt-3 space-y-4">      {!bot.available ? (
         <p className="rounded-lg bg-amber-50 p-3 text-sm leading-6 text-amber-800">
-          {bot.unavailable_reason ?? "این پیام‌رسان در نسخهٔ فعلی فعال نیست."}
+          {"این پیام‌رسان در نسخهٔ فعلی فعال نیست. برای بررسی امکان فعال‌سازی با مدیر سرور تماس بگیرید."}
         </p>
       ) : null}
       <p className="text-xs leading-6 text-slate-500">{bot.token_help}</p>
@@ -421,7 +422,7 @@ function PlatformCard({
       {diagnosis ? <DiagnosisBox result={diagnosis} /> : null}
       {error ? <p className="text-sm text-rose-700">{error}</p> : null}
       {notice ? <p className="text-sm text-emerald-700">{notice}</p> : null}
-    </section>
+    </div></details></section>
   );
 }
 
@@ -440,17 +441,12 @@ export default function MessengerDefaultBots() {
   return (
     <div className="w-full min-w-0 space-y-4">
       <div>
-        <h1 className="text-2xl font-bold">ربات پیش‌فرض پیام‌رسان‌ها</h1>
-        <p className="mt-1 text-sm leading-6 text-slate-500">
-          ربات پیش‌فرض مخصوص کل سامانه است، نه یک سازمان. سازمانی که ربات اختصاصی ندارد، گفتگو را با
-          همین ربات به حساب خود متصل می‌کند. توکن رمزنگاری ذخیره می‌شود و فقط چهار کاراکتر آخر آن
-          نمایش داده می‌شود. اگر پیام‌رسانی را فعال نکنید، حتی با وجود توکن، در صفحهٔ سازمان‌ها دیده
-          نمی‌شود. با دکمهٔ «بررسی وضعیت» می‌توانید ببینید پیام‌رسان کدام مرحله را رد می‌کند.
-        </p>
+        <h1 className="text-2xl font-bold">پیام‌رسان‌ها</h1>
       </div>
+      <MessengerNav />
       <ErrorBox message={error} />
-      <OnboardingCard />
-      {bots.map((bot) => (
+<details className="border-t border-slate-200 pt-3"><summary className="cursor-pointer font-bold">پیام خوش‌آمد</summary><div className="mt-3 space-y-4">      <OnboardingCard />
+</div></details>      {bots.map((bot) => (
         <PlatformCard
           key={bot.platform}
           bot={bot}

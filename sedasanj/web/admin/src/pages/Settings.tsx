@@ -1163,9 +1163,8 @@ export default function Settings() {
         ) : null}
       </section>
 
-      <section className={(activeTab === "asr" || activeTab === "analysis") ? "card space-y-4" : "hidden"}>
+      <details className={(activeTab === "asr" || activeTab === "analysis") ? "card space-y-4" : "hidden"}><summary className="cursor-pointer font-bold">پیشرفته: مسیرهای جایگزین</summary>
         <div>
-          <h2 className="font-bold text-slate-900">زنجیرهٔ اجرا و مسیرهای پشتیبان</h2>
           <p className="mt-1 text-xs leading-6 text-slate-500">
             با تعریف زنجیره، ردیف اول مسیر اصلی می‌شود. در خطاهای قابل انتقال مانند قطعی شبکه یا محدودیت سرویس، ردیف بعدی اجرا می‌شود. درخواست نامعتبر (400/422) به مسیر بعدی نمی‌رود. حداکثر سه ردیف.
           </p>
@@ -1243,7 +1242,7 @@ export default function Settings() {
             </div>
           );
         })}
-      </section>
+      </details>
 
       <section className={`${activeTab === "correction" ? "" : "hidden"} space-y-5 rounded-none border border-slate-200 bg-slate-50 p-4`}>
         <div className="flex items-start justify-between gap-4">
@@ -1357,9 +1356,8 @@ export default function Settings() {
         />
       </section>
 
-      <section className={`${activeTab === "assistant" ? "" : "hidden"} space-y-5 rounded-none border border-slate-200 bg-slate-50 p-4`}>
+      <details className={`${activeTab === "assistant" ? "" : "hidden"} space-y-5 rounded-none border border-slate-200 bg-slate-50 p-4`}><summary className="cursor-pointer font-bold">پیشرفته: ابزارهای دستیار</summary>
         <div>
-          <h2 className="font-bold text-slate-900">عامل ابزارمحور دستیار</h2>
           <p className="mt-1 text-xs leading-6 text-slate-500">دسترسی به داده‌ها و ساخت فایل خروجی در سرور کنترل می‌شود؛ ابزارها و مهلت اعتبار فایل را در این بخش مدیریت کنید.</p>
         </div>
         <div className="grid gap-4 md:grid-cols-3">
@@ -1393,7 +1391,7 @@ export default function Settings() {
         </div>
         {knowledge?.latest_error ? <p className="border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">{knowledge.latest_error}</p> : null}
         <button type="button" className="btn-ghost" disabled={retryingKnowledge || !knowledge?.failed} onClick={() => void retryKnowledge()}>{retryingKnowledge ? "در حال تلاش مجدد…" : "تلاش مجدد برای ایندکس‌های ناموفق"}</button>
-      </section>
+      </details>
 
       <section className={`${activeTab === "public" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>
         <div>

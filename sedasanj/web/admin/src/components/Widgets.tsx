@@ -102,6 +102,7 @@ export function Pagination({
   onChange: (offset: number) => void;
 }) {
   const [pageSize, setPageSize] = useTablePageSize();
+  if (offset === 0 && total <= limit) return null;
   const page = Math.floor(offset / limit) + 1;
   const pages = Math.max(1, Math.ceil(total / limit));
   return (

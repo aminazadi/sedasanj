@@ -121,12 +121,13 @@ export default function Jobs() {
 
   return (
     <div className="space-y-4">
+      <h1 className="text-2xl font-bold">عملیات پردازش</h1>
       <ErrorBox message={jobsData.error ?? error} />
       {notice ? <p className="text-sm text-emerald-700" role="status">{notice}</p> : null}
       <FilterBar
         hasActive={Boolean(kind) || status !== DEFAULT_STATUS}
         onClear={() => { setFilters({ kind: "", status: DEFAULT_STATUS, offset: "0" }); }}
-        actions={<div className="flex gap-2">{BULK_REQUEUE_STATUSES.has(status) ? <button type="button" className="btn min-h-[42px]" disabled={requeuingBulk} onClick={() => void requeueBulk()}>{requeuingBulk ? "در حال اجرای مجدد گروهی…" : "اجرای مجدد گروهی"}</button> : null}<button type="button" className="btn min-h-[42px]" disabled={reconciling} onClick={() => void reconcileStuck()}>{reconciling ? "در حال بازیابی…" : "بازیابی تماس‌های گیرکرده"}</button><button type="button" className="btn min-h-[42px]" onClick={() => void reload()}>بازخوانی</button></div>}
+        actions={<div className="flex gap-2">{BULK_REQUEUE_STATUSES.has(status) ? <button type="button" className="btn min-h-[42px]" disabled={requeuingBulk || jobsData.loading || !page?.total} onClick={() => void requeueBulk()}>{requeuingBulk ? "در حال اجرای مجدد گروهی…" : "اجرای مجدد گروهی"}</button> : null}<button type="button" className="btn min-h-[42px]" disabled={reconciling} onClick={() => void reconcileStuck()}>{reconciling ? "در حال بازیابی…" : "بازیابی تماس‌های گیرکرده"}</button><button type="button" className="btn min-h-[42px]" onClick={() => void reload()}>بازخوانی</button></div>}
         fields={[
           { id: "status", label: "وضعیت", pinned: true, active: status !== DEFAULT_STATUS, onRemove: () => { setStatus(DEFAULT_STATUS); }, control: <FilterSelect allLabel={null} value={status} onChange={(value) => { setStatus(value); }} options={Object.entries(STATUS_LABELS).map(([value, label]) => ({ value, label }))} /> },
           { id: "kind", label: "نوع کار", active: Boolean(kind), onRemove: () => { setKind(""); }, control: <FilterSelect value={kind} onChange={(value) => { setKind(value); }} options={KINDS.filter(Boolean).map((item) => ({ value: item, label: KIND_LABELS[item] ?? item }))} /> },
@@ -137,7 +138,7 @@ export default function Jobs() {
         {jobsData.loading ? (
           <SkeletonTable columns={COLUMNS} rows={jobs?.length ? Math.min(jobs.length, limit) : 8} />
         ) : !jobs || jobs.length === 0 ? (
-          <Empty />
+          <Empty>کاری با این وضعیت پیدا نشد. برای دیدن کارهای دیگر، فیلتر وضعیت را تغییر دهید.</Empty>
         ) : (
           <table className="table">
             <thead>
@@ -190,7 +191,7 @@ export default function Jobs() {
         )}
       </div>
       {page ? <Pagination offset={offset} limit={limit} total={page.total} onChange={setOffset} /> : null}
-      {operations ? <div className="card overflow-x-auto"><h2 className="mb-3 font-bold">Outbox پایدار</h2>{operations.outbox_pending.length===0?<Empty/>:<table className="table"><thead><tr><th>صف</th><th>تابع</th><th>تلاش</th><th>انتظار</th><th>آخرین خطا</th></tr></thead><tbody>{operations.outbox_pending.map(item=><tr key={item.id}><td>{item.queue_name}</td><td dir="ltr">{item.function_name}</td><td>{fmt.int(item.attempts)}</td><td>{fmt.int(item.wait_seconds)} ثانیه</td><td className="max-w-md whitespace-normal text-xs text-rose-700">{item.last_error??'—'}</td></tr>)}</tbody></table>}<Pagination offset={outboxOffset} limit={limit} total={operations.outbox_total} onChange={setOutboxOffset}/></div>:null}
+      {operations ? <div className="card overflow-x-auto"><h2 className="mb-3 font-bold">درخواست‌های در انتظار ارسال به صف</h2>{operations.outbox_pending.length===0?<Empty>درخواستی در انتظار ارسال نیست.</Empty>:<table className="table"><thead><tr><th>صف</th><th>تابع</th><th>تلاش</th><th>انتظار</th><th>آخرین خطا</th></tr></thead><tbody>{operations.outbox_pending.map(item=><tr key={item.id}><td>{item.queue_name}</td><td dir="ltr">{item.function_name}</td><td>{fmt.int(item.attempts)}</td><td>{fmt.int(item.wait_seconds)} ثانیه</td><td className="max-w-md whitespace-normal text-xs text-rose-700">{item.last_error??'—'}</td></tr>)}</tbody></table>}<Pagination offset={outboxOffset} limit={limit} total={operations.outbox_total} onChange={setOutboxOffset}/></div>:null}
     </div>
   );
 }

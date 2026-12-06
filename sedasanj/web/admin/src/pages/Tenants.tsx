@@ -60,9 +60,9 @@ export default function Tenants() {
     <div className="space-y-4">
       <ErrorBox message={tenantsData.error ?? error} />
       <div className="flex justify-between">
-        <h1 className="text-lg font-bold">مشتریان</h1>
+        <h1 className="text-lg font-bold">سازمان‌ها</h1>
         <button className="btn" onClick={() => setOpen(!open)}>
-          {open ? "بستن" : "مشتری جدید"}
+          {open ? "بستن" : "سازمان جدید"}
         </button>
       </div>
 

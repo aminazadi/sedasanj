@@ -8,6 +8,8 @@ import type { Kpis } from "../types";
 const QUEUE_LABELS: Record<string, string> = {
   asr: "پیاده‌سازی صوت",
   llm: "تحلیل زبانی",
+  emotion: "تحلیل لحن",
+  assistant: "دستیار",
   notify: "اطلاع‌رسانی",
 };
 
@@ -45,7 +47,7 @@ export default function Dashboard() {
 
       <div className="grid gap-4 md:grid-cols-2">
         <div className="card">
-          <h2 className="mb-3 font-bold">عمق صف‌ها</h2>
+          <h2 className="mb-3 font-bold">پردازش‌های در انتظار</h2>
           <DataTable tableId="dashboard_0" className="table">
             <thead>
               <tr>
@@ -56,7 +58,7 @@ export default function Dashboard() {
             <tbody>
               {Object.entries(kpis.queue_depth).map(([queue, depth]) => (
                 <tr key={queue}>
-                  <td>{QUEUE_LABELS[queue] ?? queue}</td>
+                  <td>{QUEUE_LABELS[queue.replace(/^q:/, "")] ?? "پردازش دیگر"}</td>
                   <td>{fmt.int(depth)}</td>
                 </tr>
               ))}
