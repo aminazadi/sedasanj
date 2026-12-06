@@ -293,7 +293,7 @@ export default function AudioWaveformPlayer({ audioRef, downloadName, src, onErr
         {compact ? (
           <details className="relative col-start-4 row-start-1">
             <summary className="flex h-9 w-9 cursor-pointer list-none items-center justify-center text-[var(--color-neutral)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-primary)]" aria-label="گزینه‌های پخش" title="گزینه‌های پخش">
-              <svg viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.7" /><circle cx="12" cy="12" r="1.7" /><circle cx="19" cy="12" r="1.7" /></svg>
+              <svg viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.7" /><circle cx="12" cy="12" r="1.7" /><circle cx="12" cy="19" r="1.7" /></svg>
             </summary>
             <div className="absolute bottom-full end-0 z-20 mb-1 flex items-center border border-[color:var(--line)] bg-canvas p-1 shadow-lg">{secondaryControls}</div>
           </details>

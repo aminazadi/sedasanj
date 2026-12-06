@@ -1,5 +1,7 @@
 ## 2026-12-07 — AMINAZADI
 
+- Changed the compact call audio player's options icon to use vertical dots.
+
 - Fixed call ingest so valid audio can replace an earlier missed-call status on the same record and concurrent retries wait for storage to finish.
 
 - Fixed bot message formatting for Persian text, ordered lists, tables, and links, with one chat message and access to the full answer or report when it exceeds the message limit.
