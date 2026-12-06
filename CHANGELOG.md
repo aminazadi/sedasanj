@@ -4,6 +4,15 @@
 
 # Changelog
 
+## 2026-12-06 — AMINAZADI
+
+- Fixed FreePBX recording direction by passing the full CDR context to the hook and retaining legacy filename support. Documented and tested the WAV duration fallback. ⚠ lab-required: generated dialplan, trunk, internal and queue recordings.
+- Fixed voicemail sweeps to stop with SS-SVC-1006 when the cutoff cannot be persisted, skip malformed sidecars during initialization, and avoid persisting cutoff or message status in report mode. ⚠ lab-required: read-only state directory, full disk and restart.
+- Normalized CDR session time zone across the recording, party resolution and missed-call lookups and exposed CANCEL disposition in diagnostics. ⚠ lab-required: non-UTC CDR and daylight-saving transitions.
+- Fixed Issabel dialplan reapplication to preserve existing recording legs and report which MixMonitor entry drifted. ⚠ lab-required: Issabel 4/5 generated dialplan.
+- Limited the FreePBX dialplan hook to supported framework majors and kept both recording targets intact when a tag drifts. ⚠ lab-required: FreePBX 15/16/17 reload.
+- Made Issabel recovery publish complete recording copies atomically, use CDR for ambiguous filenames, and report missing lsof. ⚠ lab-required: separate filesystems and activation boundaries.
+
 ## 2026-12-05 — AMINAZADI
 
 - Fixed internal calls (module 1.5.9) being reported as inbound: FreePBX records them on the FROM-EXTEN channel (`from-internal-...` → `in-` filename), so the dialplan now passes `FILTER(iox,${CDR(dcontext)})` as the ninth hook argument and an explicit direction wins over the filename prefix. ⚠ The `CDR(dcontext)` value at `MIXMON_POST` time needs lab confirmation.

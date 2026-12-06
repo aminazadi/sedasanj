@@ -116,7 +116,7 @@
         "severity": "warning",
         "retryable": false,
         "title": "The voicemail cutoff could not be persisted",
-        "action": "Make /var/lib/asterisk-recording-uploader writable by asterisk; until then the voicemail cutoff is recomputed from the newest message on every sweep."
+        "action": "Check free space, state directory permissions and the voicemail-enabled-at file. Recover the existing cutoff or enable backfill to process messages received during the outage."
     },
     {
         "code": "SS-HOOK-1001",

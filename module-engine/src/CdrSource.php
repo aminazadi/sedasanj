@@ -9,7 +9,7 @@ class CdrSource
 
     public function __construct($db, string $table)
     {
-        if (!preg_match('/^[A-Za-z0-9_]+$/', $table)) {
+        if (!preg_match('/^[A-Za-z0-9_]+$/D', $table)) {
             throw new \RuntimeException('Unsafe CDR table name');
         }
         $this->db = $db;
@@ -18,15 +18,31 @@ class CdrSource
 
     public static function connect(): self
     {
-        global $amp_conf, $db, $freepbx_conf, $bootstrap_settings;
-
         static $source = null;
         if ($source instanceof self) {
             return $source;
         }
-        [$cdrDb, $table] = \Engine\Host\Factory::create()->cdr();
-        $cdrDb->exec("SET time_zone = 'SYSTEM'");
-        return $source = new self($cdrDb, (string) $table);
+        [$cdrDb, $table] = self::connection(Host\Factory::create());
+        return $source = new self($cdrDb, $table);
+    }
+
+    public static function connection(Host\Adapter $host): array
+    {
+        [$db, $table] = $host->cdr();
+        if (!preg_match('/^[A-Za-z0-9_]+$/D', $table)) {
+            throw new \RuntimeException('SS-CDR-1002: Check the configured CDR table name.');
+        }
+        // CDR DATETIME values use the PBX database's local time. Use the same
+        // session time zone for every conversion to or from a Unix epoch.
+        try {
+            $initialized = $db->exec("SET time_zone = 'SYSTEM'") !== false;
+        } catch (\PDOException $exception) {
+            $initialized = false;
+        }
+        if (!$initialized) {
+            throw new \RuntimeException('SS-CDR-1003: Check the CDR session time zone.');
+        }
+        return [$db, $table];
     }
 
     public function recordingRows(string $uniqueId): array
@@ -49,6 +65,7 @@ class CdrSource
                 'missing_columns' => $missing,
                 'cdr_settings' => $settings,
                 'unanswered_ready' => ($settings['unanswered'] ?? null) === 'yes',
+                'cancel_disposition_enabled' => ($settings['canceldispositionenabled'] ?? null) === 'yes',
                 'congestion_ready' => ($settings['congestion'] ?? null) === 'yes',
             ];
         } catch (\Throwable $exc) {

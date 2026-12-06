@@ -13,9 +13,15 @@ class IssabelRecording
             throw new \RuntimeException('SS-HOOK-1002');
         }
         if (!is_file($directory . '/' . $name . '.wav')) {
+            $uniqueId = (string) ($args[3] ?? '');
             $matches = [];
-            foreach (glob($directory . '/*.wav') ?: [] as $candidate) {
-                if (str_replace('-', '', basename($candidate, '.wav')) === str_replace('-', '', $name)) { $matches[] = basename($candidate, '.wav'); }
+            if (preg_match('/^[0-9]+\.[0-9]+$/D', $uniqueId)) {
+                foreach (glob($directory . '/*-' . $uniqueId . '.wav') ?: [] as $candidate) {
+                    $stem = basename($candidate, '.wav');
+                    if (!is_link($candidate) && str_replace('-', '', $stem) === str_replace('-', '', $name)) {
+                        $matches[] = $stem;
+                    }
+                }
             }
             if (count($matches) !== 1) { throw new \RuntimeException('SS-HOOK-1011'); }
             $name = $matches[0]; $args[2] = $name;
@@ -23,6 +29,9 @@ class IssabelRecording
         // Do not copy a recording still opened by another MixMonitor leg after a transfer.
         exec('lsof -t -- ' . escapeshellarg($directory . '/' . $name . '.wav') . ' 2>/dev/null', $open, $status);
         if ($status === 0) { return 1; }
+        if ($status === 127) {
+            throw new \RuntimeException('SS-DEP-1002: Install lsof on the Issabel host and retry.');
+        }
         if ($status !== 1) { throw new \RuntimeException('SS-HOOK-1011'); }
         $work = rtrim($cfg['watcher']['watch_dir'], '/') . '/' . hash('sha256', $directory . '/' . $name);
         if (!is_dir($work) && !mkdir($work, 0750, true) && !is_dir($work)) { throw new \RuntimeException('SS-SYS-1007'); }
@@ -32,7 +41,9 @@ class IssabelRecording
             if (is_file($work . '/prepared')) { return 0; }
             foreach (['', 'recv_', 'trans_'] as $prefix) {
                 $source = $directory . '/' . $prefix . $name . '.wav';
-                if (is_file($source) && !is_link($source) && !copy($source, $work . '/' . $prefix . $name . '.wav')) { throw new \RuntimeException('SS-STG-1001'); }
+                if (is_file($source) && !is_link($source)) {
+                    self::copyRecording($source, $work . '/' . $prefix . $name . '.wav');
+                }
             }
             $args[1] = $work . '/';
             try {
@@ -64,6 +75,32 @@ class IssabelRecording
         } finally { flock($lock, LOCK_UN); fclose($lock); }
     }
 
+    private static function copyRecording(string $source, string $destination): void
+    {
+        $temporary = $destination . '.' . bin2hex(random_bytes(8)) . '.part';
+        try {
+            if (!@copy($source, $temporary) || !@chmod($temporary, 0640) || !@rename($temporary, $destination)) {
+                throw new \RuntimeException('SS-STG-1001: Check the Issabel recording spool permissions and free space.');
+            }
+        } finally {
+            if (is_file($temporary)) {
+                @unlink($temporary);
+            }
+        }
+    }
+
+    private static function recoveryArgs(string $path, string $name): ?array
+    {
+        if (!preg_match('/^(?:in|out|exten|q|internal)-([0-9A-Za-z*#+_.-]+)-[0-9]{8}-[0-9]{6}-([0-9]+\.[0-9]+)$/D', $name, $matches)) {
+            return null;
+        }
+        // With additional hyphens the caller/destination boundary is ambiguous.
+        // Leave both empty and let the existing CDR lookup supply the parties.
+        $parties = explode('-', $matches[1]);
+        [$dialed, $caller] = count($parties) === 2 ? $parties : ['', ''];
+        return ['hook', $path, $name, $matches[2], $caller, $dialed, '', $dialed, ''];
+    }
+
     public static function recover(array $cfg, Logger $log): void
     {
         $host = json_decode((string) @file_get_contents(\Engine\Host\Factory::CONFIG), true);
@@ -73,14 +110,22 @@ class IssabelRecording
             if ($file->getMTime() < ($host['activated_at'] ?? 0)) { continue; }
             if (!$file->isFile() || $file->isLink() || $file->getExtension() !== 'wav' || time() - $file->getMTime() < 60) { continue; }
             $name = $file->getBasename('.wav');
-            if (!preg_match('/^(in|out|exten|q|internal)-([^-]+)-([^-]+)-(\d{8})-(\d{6})-([\d.]+)$/', $name, $m)) { continue; }
+            $args = self::recoveryArgs($file->getPath(), $name);
+            if ($args === null) {
+                continue;
+            }
+            ob_start();
             try {
-                ob_start();
-                self::process(['hook', $file->getPath(), $name, $m[6], $m[3], $m[2], '', $m[2], ''], $cfg, $host);
-                ob_end_clean();
+                self::process($args, $cfg, $host);
             } catch (\Throwable $exception) {
-                if (ob_get_level()) { ob_end_clean(); }
-                $log->coded('SS-HOOK-1011', 'Recording recovery failed; run the Issabel health checks.');
+                $missingDependency = strpos($exception->getMessage(), 'SS-DEP-1002:') === 0;
+                $log->coded(
+                    $missingDependency ? 'SS-DEP-1002' : 'SS-HOOK-1011',
+                    $missingDependency ? 'Install lsof on the Issabel host and retry.'
+                        : 'Recording recovery failed; run the Issabel health checks.'
+                );
+            } finally {
+                ob_end_clean();
             }
         }
     }

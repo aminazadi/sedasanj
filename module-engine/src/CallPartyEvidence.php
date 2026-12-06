@@ -140,10 +140,7 @@ class CallPartyEvidence
             return [];
         }
         try {
-            [$db, $table] = Host\Factory::create()->cdr();
-            if (!preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $table)) {
-                return [];
-            }
+            [$db, $table] = CdrSource::connection(Host\Factory::create());
             $statement = $db->prepare(
                 'SELECT disposition, channel, dstchannel, src, dst, uniqueid FROM `' . $table
                 . ' WHERE uniqueid = :uniqueid ORDER BY calldate LIMIT 51'
@@ -166,10 +163,7 @@ class CallPartyEvidence
             return false;
         }
         try {
-            [$db, $table] = Host\Factory::create()->cdr();
-            if (!preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $table)) {
-                return false;
-            }
+            [$db, $table] = CdrSource::connection(Host\Factory::create());
             $statement = $db->prepare('SELECT 1 FROM `' . $table . '` WHERE uniqueid = :uniqueid LIMIT 1');
             $statement->execute(['uniqueid' => $uniqueId]);
             return $statement->fetchColumn() !== false;
@@ -184,10 +178,7 @@ class CallPartyEvidence
             return [];
         }
         try {
-            [$db, $table] = Host\Factory::create()->cdr();
-            if (!preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $table)) {
-                return [];
-            }
+            [$db, $table] = CdrSource::connection(Host\Factory::create());
             $filename = preg_replace('/^stereo_/', '', basename($filename));
             $stem = pathinfo($filename, PATHINFO_FILENAME);
             $root = $db->prepare('SELECT DISTINCT linkedid FROM `' . $table . '` WHERE uniqueid = :id LIMIT 2');

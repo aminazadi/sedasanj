@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — AMINAZADI
+
+- Fixed CDR context handling for recording direction and verified the WAV duration fallback.
+- Stopped voicemail sweeps when the cutoff cannot be saved and made voicemail reports leave the cutoff and message status alone.
+- Rejected unsupported FreePBX framework versions and partial recording-hook replacements.
+- Applied the same MariaDB session time zone to all CDR lookups.
+
 ## 1.5.9 — AMINAZADI
 
 - Fixed internal calls being uploaded as inbound: FreePBX records many extension-to-extension calls on the FROM-EXTEN channel, whose `CALLFILENAME` starts with `in-` (`from-internal-1002-...`), so the hook reported them as inbound and the CDR fallback looked in the wrong place. The dialplan now passes `FILTER(iox,${CDR(dcontext)})` as the ninth argument, `mix-stereo.php` maps `i`/`o`/`x` to inbound/outbound/internal, and an explicit direction wins over the filename; an older globals block without the argument keeps the filename rule. ⚠ The `CDR(dcontext)` value seen at `MIXMON_POST` time still needs lab confirmation.

@@ -70,7 +70,7 @@ function sweeper_main(array $argv): int
             ? VoicemailSweeper::sweepOnce($cfg, $log, false)
             : Sweeper::sweepOnce($cfg, $log, false);
         $log->info('Sweep complete: ' . json_encode($summary));
-        return 0;
+        return $voicemail && !empty($summary['problems']) ? 1 : 0;
     }
 
     $interval = $voicemail ? $cfg['voicemail']['sweep_interval_seconds'] : $cfg['state']['sweep_interval_seconds'];

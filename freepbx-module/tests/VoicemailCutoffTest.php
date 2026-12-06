@@ -1,7 +1,5 @@
 <?php
-// Voicemail cutoff: when the state directory is not writable the old code
-// returned time(), so every pre-existing message was marked "ignored" and lost.
-// The cutoff must always come from the newest existing message instead.
+// Voicemail must never ingest or mark messages ignored without a durable cutoff.
 require __DIR__ . '/../engine/autoload.php';
 
 use Engine\Config;
@@ -42,21 +40,27 @@ $epoch->setAccessible(true);
 
 // 1. The cutoff file cannot be written (a directory sits in its place).
 @mkdir("$root/state/voicemail-enabled-at", 0755, true);
-$first = (int) $epoch->invoke(null, $cfg, $log);
-if (abs($first - $old) > 5) {
-	$fail('an unwritable cutoff fell back to now (' . $first . ' vs message mtime ' . $old . ') and would ignore every message');
+$summary = VoicemailSweeper::sweepOnce($cfg, $log);
+if (($summary['problems'][0]['code'] ?? '') !== 'SS-SVC-1006'
+    || $summary['ignored'] !== 0 || $summary['uploaded'] !== 0 || $summary['spooled'] !== 0) {
+    $fail('an invalid cutoff must stop the sweep before changing message status');
 }
 if (!is_dir("$root/state/voicemail-enabled-at")) { $fail('the fixture did not block the cutoff file'); }
 
 // 2. With a writable state directory the cutoff is persisted and stable, even
 //    when a newer message appears afterwards.
 rmdir("$root/state/voicemail-enabled-at");
-$second = (int) $epoch->invoke(null, $cfg, $log);
+file_put_contents(dirname($stem) . '/msg0001.txt', "[message]\ninvalid=yes\n");
+VoicemailSweeper::sweepOnce($cfg, $log, true);
+if (file_exists("$root/state/voicemail-enabled-at")) {
+    $fail('a dry run persisted a cutoff');
+}
+$second = (int) $epoch->invoke(null, $cfg, $log, false);
 if (abs($second - $old) > 5) { $fail('the first persisted cutoff is not the newest existing message'); }
 if (!is_file("$root/state/voicemail-enabled-at")) { $fail('the cutoff was not persisted'); }
 file_put_contents($stem . '.txt', "[message]\norigtime=$old\ncallerid=\"Test\" <09121234567>\nduration=12\n");
 touch($stem . '.wav', time());
-$third = (int) $epoch->invoke(null, $cfg, $log);
+$third = (int) $epoch->invoke(null, $cfg, $log, false);
 if ($third !== $second) { $fail('a persisted cutoff changed just because a message got newer'); }
 
 echo "OK VoicemailCutoffTest\n";

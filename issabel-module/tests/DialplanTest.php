@@ -19,10 +19,15 @@ foreach (array('4', '5') as $version) {
         sj_assert(strpos($command->postcommand, 'FILTER(') !== false, 'Caller input must be filtered');
         sj_assert(strpos($command->postcommand, 'sedasanj-recording-hook') !== false, 'Use the installed runtime launcher');
     }
+    $applied = serialize($ext);
+    sj_assert(SedaSanjDialplan::apply($ext, true, '/var/spool/asterisk/monitor'), 'A second apply must succeed');
+    sj_assert(serialize($ext) === $applied, 'A second apply must leave existing legs alone');
+
     $ext = new TestExtensions(); require __DIR__ . '/fixtures/issabel' . $version . '-recording.php';
     $ext->_exts['sub-record-check'][' recq '][0]['cmd']->postcommand = 'custom-hook';
     $before = serialize($ext);
-    sj_assert(!SedaSanjDialplan::apply($ext, true, '/var/spool/asterisk/monitor'), 'Unknown post command must fail closed');
+    sj_assert(!SedaSanjDialplan::apply($ext, true, '/var/spool/asterisk/monitor', $drift), 'Unknown post command must fail closed');
+    sj_assert(strpos($drift, 'sub-record-check/recq priority') === 0, 'Report which extension drifted');
     sj_assert(serialize($ext) === $before, 'All target checks must happen before any mutation');
 }
 echo "Issabel dialplan fixtures passed\n";

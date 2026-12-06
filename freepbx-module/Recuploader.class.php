@@ -154,7 +154,12 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 		if ($engine !== 'asterisk') {
 			return;
 		}
-		$result = \FreePBX\modules\Recuploader\DialplanHook::apply($ext);
+		try {
+			$major = $this->freePbxMajor();
+		} catch (\RuntimeException $exc) {
+			$major = null;
+		}
+		$result = \FreePBX\modules\Recuploader\DialplanHook::apply($ext, $major);
 		$this->writeHookState(array(
 			'mode' => 'dialplan',
 			'priority' => (int) $priority,
@@ -167,7 +172,7 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 			// The generated dialplan is only written after every hook ran, so the authoritative
 			// check is the diagnostics pass over extensions_additional.conf (SS-HOOK-1005);
 			// this line makes the cause visible in the FreePBX log even before that.
-			error_log('recuploader: dialplan hook incomplete: ' . implode('; ', $result['skipped']));
+			error_log('SS-HOOK-1005: recuploader dialplan hook incomplete. Check the FreePBX version and reload after resolving: ' . implode('; ', $result['skipped']));
 		}
 	}
 
@@ -499,7 +504,7 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 			throw new \RuntimeException('Cannot determine the FreePBX version (SS-SYS-1003).');
 		}
 		$major = (int) $match[1];
-		if (!in_array($major, array(15, 16, 17), true)) {
+		if (!in_array($major, \FreePBX\modules\Recuploader\DialplanHook::SUPPORTED_MAJORS, true)) {
 			throw new \RuntimeException("Seda Sanj supports FreePBX 15, 16 and 17; detected {$major} (SS-SYS-1003).");
 		}
 		return $major;

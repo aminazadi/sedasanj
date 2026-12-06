@@ -76,12 +76,20 @@ class DialplanHook
      * leave dead dialplan behind a Return() and make a silent "no hook" state look healthy.
      *
      * @param object $ext FreePBX extensions object
+     * @param int $major FreePBX framework major
      * @return array{ok: bool, applied: array<int, string>, skipped: array<int, string>}
      */
-    public static function apply($ext)
+    public static function apply($ext, $major)
     {
         $result = array('ok' => true, 'applied' => array(), 'skipped' => array());
-        if (!is_object($ext) || !method_exists($ext, 'replace')) {
+        if (!in_array($major, self::SUPPORTED_MAJORS, true)) {
+            return array(
+                'ok' => false,
+                'applied' => array(),
+                'skipped' => array('Unsupported or unknown FreePBX framework version; check the supported versions.'),
+            );
+        }
+        if (!is_object($ext) || !is_callable(array($ext, 'replace'))) {
             $result['ok'] = false;
             $result['skipped'][] = 'dialplan object does not expose replace()';
             return $result;
@@ -91,6 +99,7 @@ class DialplanHook
             $result['skipped'][] = 'FreePBX extensions library is not loaded (ext_mixmonitor)';
             return $result;
         }
+        $replacements = array();
         foreach (self::targets() as $target) {
             $label = $target['section'] . ',' . $target['exten'] . '(' . $target['tag'] . ')';
             $priority = self::tagPriority($ext, $target['section'], $target['exten'], $target['tag']);
@@ -99,6 +108,13 @@ class DialplanHook
                 $result['skipped'][] = $label . ': tag not found';
                 continue;
             }
+            $replacements[] = array($target, $label, $priority);
+        }
+        if (!$result['ok']) {
+            return $result;
+        }
+        foreach ($replacements as $replacement) {
+            list($target, $label, $priority) = $replacement;
             $class = 'ext_mixmonitor';
             $ext->replace(
                 $target['section'],
@@ -126,7 +142,7 @@ class DialplanHook
             $property = new \ReflectionProperty($ext, '_exts');
             $property->setAccessible(true);
             $exts = $property->getValue($ext);
-        } catch (\ReflectionException $exc) {
+        } catch (\Throwable $exc) {
             return null;
         }
         $key = ' ' . $exten . ' ';

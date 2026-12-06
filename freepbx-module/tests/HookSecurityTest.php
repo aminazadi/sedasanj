@@ -18,7 +18,7 @@ foreach (explode("\n", $conf) as $line) {
 if ($post === '') {
 	$fail('MIXMON_POST line not found');
 }
-foreach (array('CALLFILENAME', 'UNIQUEID', 'CALLERID(num)', 'CDR(dnid)', 'CDR(duration)', 'CDR(dst)', 'FROM_DID') as $variable) {
+foreach (array('CALLFILENAME', 'UNIQUEID', 'CALLERID(num)', 'CDR(dnid)', 'CDR(duration)', 'CDR(dst)', 'FROM_DID', 'CDR(dcontext)') as $variable) {
 	$wrapped = '{FILTER(';
 	$needle = '${SS}{' . $variable . '}';
 	$count = substr_count($post, $needle);

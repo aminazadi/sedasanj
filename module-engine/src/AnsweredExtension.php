@@ -28,10 +28,7 @@ class AnsweredExtension
             return null;
         }
         try {
-            [$cdrDb, $table] = \Engine\Host\Factory::create()->cdr();
-            if (preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $table) !== 1) {
-                return null;
-            }
+            [$cdrDb, $table] = CdrSource::connection(Host\Factory::create());
             $stmt = $cdrDb->prepare(
                 'SELECT disposition, dstchannel FROM `' . $table . '` WHERE uniqueid = :uniqueid LIMIT 50'
             );

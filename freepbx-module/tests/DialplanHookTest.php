@@ -81,7 +81,7 @@ $ext->add('sub-record-check', 'recordcheck', 'monitorcmd', new ext_mixmonitor('$
 $ext->add('sub-record-check', 'recordcheck', '', new ext_mixmonitor('unused', 'x', 'y'));
 $ext->add('macro-one-touch-record', 's', 'startrec', new ext_mixmonitor('${MIXMON_DIR}${CALLFILENAME}.${MON_FMT}', 'ai(LOCAL_MIXMON_ID)', '${EVAL(${MIXMON_POST})}'));
 
-$result = DialplanHook::apply($ext);
+$result = DialplanHook::apply($ext, 16);
 if (!$result['ok'] || count($result['applied']) !== 2 || $result['skipped'] !== array()) {
     $fail('apply() should report two applied targets: ' . json_encode($result));
 }
@@ -102,12 +102,22 @@ if (strpos($onetouch, '(startrec),MixMonitor(${MIXMON_DIR}${YEAR}/${MONTH}/${DAY
 //    not found, which would leave the MixMonitor behind a Return() and look healthy.
 $ext2 = new FakeExtensions();
 $ext2->add('sub-record-check', 'recordcheck', 'somethingelse', new ext_mixmonitor('x', 'y', 'z'));
-$result = DialplanHook::apply($ext2);
+$result = DialplanHook::apply($ext2, 17);
 if ($result['ok'] || count($result['skipped']) !== 2 || $ext2->replaced !== array()) {
     $fail('missing tags must be reported and must not be appended: ' . json_encode($result));
 }
 if (strpos($result['skipped'][0], 'tag not found') === false) {
     $fail('skip reason should name the missing tag: ' . json_encode($result['skipped']));
+}
+
+$ext2->add('macro-one-touch-record', 's', 'startrec', new ext_mixmonitor('x', 'y', 'z'));
+$result = DialplanHook::apply($ext2, 15);
+if ($result['ok'] || count($result['skipped']) !== 1 || $ext2->replaced !== array()) {
+    $fail('one missing tag must leave both targets alone');
+}
+$result = DialplanHook::apply($ext, 18);
+if ($result['ok'] || count($ext->replaced) !== 2 || strpos($result['skipped'][0], 'Unsupported') === false) {
+    $fail('an unsupported major must leave the complete dialplan alone');
 }
 
 // 3. verifyGenerated() accepts the patched shape and rejects the upstream (unpatched) one.

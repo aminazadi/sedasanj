@@ -13,6 +13,7 @@
  *   $6  ${CDR(duration)}         usually EMPTY here - see note below.
  *   $7  ${CDR(dst)}              fallback destination.
  *   $8  ${FROM_DID}              preferred inbound DID.
+ *   $9  ${CDR(dcontext)}         shell-filtered context or legacy direction.
  *
  * Steps:
  *   1. Merge MixMonitor's per-leg recv_/trans_ files into one stereo WAV
@@ -20,8 +21,8 @@
  *      (replaces `sox -M`), then delete the legs and the raw file.
  *   2. Read the merged file's own duration directly from its data chunk
  *      (replaces `soxi -D` / `ffprobe`) - this is exact, and doesn't
- *      depend on ${CDR(duration)}, which is not yet finalized at hangup
- *      and is usually empty when this script runs.
+ *      depend on ${CDR(duration)}. MixMonitor expands the command when recording
+ *      starts and executes it at recording stop, so the duration argument may be empty.
  *   3. Hand off to uploader.php (same process model as before: this
  *      script does the audio work, uploader.php does staging/upload).
  */
@@ -103,10 +104,6 @@ function mixstereo_main(array $argv): int
         mixstereo_say('SS-HOOK-1002', 'rejected unsafe directory, uniqueid or duration argument');
         return 1;
     }
-    // FreePBX names extension-to-extension recordings with the "exten-" prefix.
-    $direction = str_starts_with($name, 'in-') ? 'inbound'
-        : (str_starts_with($name, 'out-') ? 'outbound'
-        : (strncmp($name, 'exten-', 6) === 0 ? 'internal' : ''));
 
     if ($dir === '' || $name === '') {
         mixstereo_say('SS-HOOK-1001', 'missing required arguments (recording dir, CALLFILENAME)');
@@ -154,18 +151,7 @@ function mixstereo_main(array $argv): int
     } elseif (is_file($base)) {
         $name = pathinfo($base, PATHINFO_FILENAME);
     }
-    // FreePBX names extension-to-extension recordings with the "exten-" prefix.
-    $direction = str_starts_with($name, 'in-') ? 'inbound'
-        : (str_starts_with($name, 'out-') ? 'outbound'
-        : (strncmp($name, 'exten-', 6) === 0 ? 'internal' : ''));
-    // $9: direction code from the dialplan (optional for older globals blocks):
-    // CDR(dcontext) filtered to i/o/x, or a full direction name. A call recorded on the
-    // FROM-EXTEN channel ("from-internal-1002-...") has an "in-" prefix and would be
-    // classified inbound although it is internal; the CDR fallback at upload time needs
-    // the real direction, so an explicit one wins over the filename.
-    $directionCodes = ['i' => 'inbound', 'o' => 'outbound', 'x' => 'internal'];
-    $explicitDirection = $directionCodes[$argv[9] ?? ''] ?? ($argv[9] ?? '');
-    if (in_array($explicitDirection, ['inbound', 'outbound', 'internal'], true)) { $direction = $explicitDirection; }
+    $direction = Engine\RecordingDirection::resolve($argv[9] ?? '', $name);
 
     // MIXMON_POST often yields a dialplan label (for example FreePBX's
     // callrecording "recordcheck" context) instead of a destination number.

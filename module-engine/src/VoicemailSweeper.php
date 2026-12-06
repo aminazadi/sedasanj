@@ -23,30 +23,59 @@ class VoicemailSweeper
         return $items;
     }
 
-    private static function enableEpoch(array $cfg, Logger $log): int
+    private static function enableEpoch(array $cfg, Logger $log, bool $dryRun): ?int
     {
         $path = dirname($cfg['state']['state_file']) . '/voicemail-enabled-at';
-        if (is_file($path)) {
-            $stored = trim((string) @file_get_contents($path));
-            if ($stored !== '' && ctype_digit($stored)) {
+        $lock = $dryRun ? null : @fopen($path . '.lock', 'c');
+        if (!$dryRun && ($lock === false || !flock($lock, LOCK_EX))) {
+            if (is_resource($lock)) {
+                fclose($lock);
+            }
+            $log->coded('SS-SVC-1006', 'Cannot lock voicemail cutoff; check state directory permissions and disk space.');
+            return null;
+        }
+        try {
+            if (file_exists($path) || is_link($path)) {
+                $stored = is_file($path) && !is_link($path) ? trim((string) @file_get_contents($path)) : '';
+                if ($stored === '' || !ctype_digit($stored) || strlen($stored) > strlen((string) PHP_INT_MAX)
+                    || (string) (int) $stored !== $stored) {
+                    throw new \RuntimeException('Invalid voicemail cutoff file');
+                }
                 return (int) $stored;
             }
+            $epoch = self::initialEpoch($cfg, $log);
+            if (!$dryRun) {
+                IssabelSettings::atomic($path, (string) $epoch);
+            }
+            return $epoch;
+        } catch (\Throwable $exc) {
+            $log->coded('SS-SVC-1006', 'Cannot load or persist voicemail cutoff; check the cutoff file, permissions and disk space.');
+            return null;
+        } finally {
+            if (is_resource($lock)) {
+                fclose($lock);
+            }
         }
-        // First sweep: the cutoff is the newest message that already existed, so the
-        // pre-existing mailbox is neither uploaded as a backfill nor discarded. The
-        // old code fell back to time() when the state directory was not writable,
-        // which marked every message as pre-existing (ignored) and lost them all.
+    }
+
+    private static function initialEpoch(array $cfg, Logger $log): int
+    {
         $stateStore = StateStore::create($cfg);
         $firstObserved = null;
         foreach (self::directories($cfg['voicemail']['spool_dir']) as $contextPath) {
             foreach (self::directories($contextPath) as $mailboxPath) {
                 foreach (self::directories($mailboxPath) as $folderPath) {
                     foreach (self::textFiles($folderPath) as $textPath) {
-                        $message = @VoicemailMessage::fromTextFile(
-                            $cfg['voicemail']['spool_dir'],
-                            $textPath,
-                            array_values(array_filter(array_map('trim', explode(',', $cfg['voicemail']['audio_preference']))))
-                        );
+                        try {
+                            $message = VoicemailMessage::fromTextFile(
+                                $cfg['voicemail']['spool_dir'],
+                                $textPath,
+                                array_values(array_filter(array_map('trim', explode(',', $cfg['voicemail']['audio_preference']))))
+                            );
+                        } catch (StagingError $exc) {
+                            $log->coded('SS-VMX-1003', 'Invalid voicemail metadata; check the message sidecar in the PBX spool.', ['path' => $textPath]);
+                            continue;
+                        }
                         if ($message === null || $stateStore->get($message['state_key']) !== null) {
                             continue;
                         }
@@ -57,14 +86,7 @@ class VoicemailSweeper
                 }
             }
         }
-        $epoch = $firstObserved ?? time();
-        if (@file_put_contents($path, (string) $epoch, LOCK_EX) === false) {
-            $log->coded('SS-SVC-1006', 'Could not persist the voicemail enable epoch at ' . $path
-                . '; the cutoff is recomputed from the newest message on every sweep', ['path' => $path]);
-        } else {
-            @chmod($path, 0640);
-        }
-        return $epoch;
+        return $firstObserved ?? time();
     }
 
     private static function textFiles(string $folder): array
@@ -92,7 +114,14 @@ class VoicemailSweeper
         $mailboxFilter = array_values(array_filter(array_map('trim', explode(',', $cfg['voicemail']['mailbox_filter']))));
         $preference = array_values(array_filter(array_map('trim', explode(',', $cfg['voicemail']['audio_preference']))));
         $minAge = (int) $cfg['watcher']['min_file_age_seconds'];
-        $enabledAt = !empty($cfg['voicemail']['backfill']) ? 0 : self::enableEpoch($cfg, $log);
+        $enabledAt = !empty($cfg['voicemail']['backfill']) ? 0 : self::enableEpoch($cfg, $log, $dryRun);
+        if ($enabledAt === null) {
+            $summary['problems'][] = [
+                'code' => 'SS-SVC-1006',
+                'error' => 'Check the voicemail cutoff file, state directory permissions and disk space before retrying.',
+            ];
+            return $summary;
+        }
         $store = StateStore::create($cfg);
         $queue = Queue::create($cfg);
         $now = time();
@@ -127,7 +156,9 @@ class VoicemailSweeper
                                 continue;
                             }
                             if ($enabledAt > 0 && max($audioMtime, $textMtime) <= $enabledAt) {
-                                StateStore::record($cfg, $message['state_key'], 'ignored', ['source' => 'voicemail_sweeper', 'metadata' => ['mailbox' => $message['mailbox'], 'folder' => $message['folder']]]);
+                                if (!$dryRun) {
+                                    StateStore::record($cfg, $message['state_key'], 'ignored', ['source' => 'voicemail_sweeper', 'metadata' => ['mailbox' => $message['mailbox'], 'folder' => $message['folder']]]);
+                                }
                                 $summary['ignored']++;
                                 continue;
                             }
@@ -179,7 +210,7 @@ class VoicemailSweeper
                         } catch (\Throwable $exc) {
                             $summary['problems'][] = ['file' => $textPath, 'error' => $exc->getMessage()];
                             $log->coded('SS-VMX-1003', "Voicemail processing failed for {$textPath}: {$exc->getMessage()}");
-                            if (isset($message) && is_array($message)) {
+                            if (!$dryRun && is_array($message)) {
                                 StateStore::record($cfg, $message['state_key'], 'failed', ['source' => 'voicemail_sweeper', 'last_error' => $exc->getMessage()]);
                             }
                         }

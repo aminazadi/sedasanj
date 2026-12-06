@@ -1,3 +1,9 @@
+## Unreleased — AMINAZADI
+
+- Fixed repeated dialplan application and reported the location of a conflicting MixMonitor entry.
+
+- Made recovery copies atomic and reported missing lsof with installation guidance.
+
 ## 1.6.1 — 2026-11-26 — AMINAZADI
 
 - Added installation guards: a mismatched Issabel bootstrap or framework version is rejected before anything is written.

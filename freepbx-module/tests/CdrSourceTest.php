@@ -34,4 +34,32 @@ assertCdr(($settings['unanswered'] ?? null) === 'yes', 'recursive include guard'
 array_map('unlink', glob($dir . '/*'));
 rmdir($dir);
 
+$host = new class implements Engine\Host\Adapter {
+    public $db;
+    public function cdr(): array {
+        return [$this->db, 'asterisk_cdr'];
+    }
+    public function extensions(): array {
+        return [];
+    }
+};
+$host->db = new class {
+    public $statements = [];
+    public $result = 0;
+    public function exec($sql) {
+        $this->statements[] = $sql;
+        return $this->result;
+    }
+};
+[$connection, $table] = Engine\CdrSource::connection($host);
+assertCdr($connection === $host->db && $table === 'asterisk_cdr', 'shared CDR handle');
+assertCdr($connection->statements === ["SET time_zone = 'SYSTEM'"], 'explicit session timezone');
+$connection->result = false;
+try {
+    Engine\CdrSource::connection($host);
+    throw new RuntimeException('failed timezone initialization was accepted');
+} catch (RuntimeException $error) {
+    assertCdr(strpos($error->getMessage(), 'SS-CDR-1003') === 0, 'actionable CDR initialization error');
+}
+
 echo "CDR settings verification passed.\n";

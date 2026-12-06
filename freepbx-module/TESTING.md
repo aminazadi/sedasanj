@@ -47,3 +47,10 @@ Everything below was verified only in containers (PHP 7.4 to 8.3, stub servers, 
 
 ## What to send back
 Exact error codes and messages, `doctor.php --json` output, the log lines around any failure and the Health tab screenshot. A support bundle (Health tab, or `support-bundle.php`) contains all of it with secrets removed.
+
+## آزمون‌های اصلاح VoIP
+
+- `RecordingDirectionTest.php` و `HookPipelineTest.php` نگاشت context و خواندن مدت از WAV را پس از ارسال آرگومان خالی CDR بررسی می‌کنند.
+- `VoicemailCutoffTest.php` توقف پویش در صورت نامعتبر بودن مرز زمانی، پایداری مقدار ذخیره‌شده و اجرای گزارش بدون ذخیرهٔ مرز را بررسی می‌کند.
+- `CdrSourceTest.php` تنظیم نشست MariaDB و واکنش به خطای آن را بررسی می‌کند.
+- ⚠ lab-required — ضبط و ارتقا روی PBX واقعی، تغییر ساعت تابستانی و بازیابی پیام‌گیر روی دیسک پر در [ماتریس](../docs/plans/voip-remediation-status.md) باز هستند.

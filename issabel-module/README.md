@@ -72,3 +72,7 @@ bash /var/www/html/admin/modules/recuploader/uninstall.sh
 - Issabel 4 profile: IssabelFoundation/issabelPBX commit `27a09b06dca6f6649322edbacc83e6e49ac14fa4`, branch `2.11.0.49`.
 - Issabel 5 profile and command objects: commit `0f77edaade296e929f2159f3165ceecc7f74b267`.
 - فایل‌های fixture بخش‌های محدود منبع GPLv3+ رسمی‌اند؛ جایگزین آزمون روی نسخه نصب‌شده نیستند.
+
+در خطای `SS-HOOK-1010`، لاگ فراخوانی dialplan بخش، داخلی و اولویت ورودی ناسازگار MixMonitor را گزارش می‌کند. پس از بررسی فرمان پس از ضبط و گزینه‌های ضبط هر سمت، فعال‌سازی را تکرار کنید و وجود فقط یک جفت فایل `recv_` و `trans_` را برای تماس آزمایشی بررسی کنید. ⚠ lab-required — اعمال مجدد روی Issabel 4 و 5.
+
+اگر بازیابی خطای `SS-DEP-1002` ثبت کرد، نصب بودن `lsof` و دسترسی سرویس به آن را بررسی کنید. برای `SS-STG-1001`، فضای آزاد و مجوز نوشتن پوشهٔ پایش را بررسی کنید. فایل کامل در همان پوشه با تغییر نام اتمی در دسترس قرار می‌گیرد. در نام‌های مبهم، شماره‌ها از CDR خوانده می‌شوند. ⚠ lab-required — بازیابی از فایل‌سیستم جدا و حین فعال‌سازی.

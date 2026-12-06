@@ -2,31 +2,65 @@
 /* The adapter changes generated objects only; installed core files remain intact. */
 class SedaSanjDialplan
 {
-    public static function apply($ext, $enabled, $monitorDir) {
-        if (!$enabled) { return true; }
+    public static function apply($ext, $enabled, $monitorDir, &$drift = null)
+    {
+        $drift = null;
+        if (!$enabled) {
+            return true;
+        }
+        if (!preg_match('~^/[A-Za-z0-9_./-]+$~D', $monitorDir)
+            || in_array('..', explode('/', $monitorDir), true)) {
+            $drift = 'invalid monitor directory';
+            return false;
+        }
+        if (!is_object($ext) || !is_callable(array($ext, 'replace')) || !isset($ext->_exts['sub-record-check'])) {
+            $drift = 'missing sub-record-check dialplan';
+            return false;
+        }
+
+        $base = rtrim($monitorDir, '/') . '/${YEAR}/${MONTH}/${DAY}/';
+        $legs = 'r(' . $base . 'recv_${CALLFILENAME}.wav)t(' . $base . 'trans_${CALLFILENAME}.wav)';
+        $post = '/usr/local/sbin/sedasanj-recording-hook "' . $base . '" "${FILTER(0-9A-Za-z*#+_.\\x2d,${CALLFILENAME})}" "${FILTER(0-9.,${UNIQUEID})}" "${FILTER(0-9A-Za-z*#+_.\\x2d,${CALLERID(num)})}" "${FILTER(0-9A-Za-z*#+_.\\x2d,${CDR(dnid)})}" "${FILTER(0-9.,${CDR(duration)})}" "${FILTER(0-9A-Za-z*#+_.\\x2d,${CDR(dst)})}" "${FILTER(0-9A-Za-z*#+_.\\x2d,${FROM_DID})}"';
+        $files = array(
+            '${MIXMON_DIR}${YEAR}/${MONTH}/${DAY}/${CALLFILENAME}.${MIXMON_FORMAT}',
+            '${MONITOR_FILENAME}.${MIXMON_FORMAT}'
+        );
         $targets = array();
-        if (!isset($ext->_exts['sub-record-check'])) { return false; }
         foreach (array('s', 'record', 'recq') as $extension) {
-            $commands = isset($ext->_exts['sub-record-check'][' ' . $extension . ' ']) ? $ext->_exts['sub-record-check'][' ' . $extension . ' '] : array();
+            $key = ' ' . $extension . ' ';
+            $commands = isset($ext->_exts['sub-record-check'][$key])
+                ? $ext->_exts['sub-record-check'][$key] : array();
             $count = 0;
             foreach ($commands as $priority => $entry) {
-                if (!isset($entry['cmd']) || !is_object($entry['cmd']) || get_class($entry['cmd']) !== 'ext_mixmonitor') { continue; }
-                $command = $entry['cmd'];
-                $vars = get_object_vars($command);
-                if (!isset($vars['file'], $vars['options'], $vars['postcommand'])) { return false; }
-                $parts = array($vars['file'], $vars['options'], $vars['postcommand']);
-                if (count($parts) !== 3 || $parts[2] !== '${MIXMON_POST}' || !in_array($parts[0], array('${MIXMON_DIR}${YEAR}/${MONTH}/${DAY}/${CALLFILENAME}.${MIXMON_FORMAT}', '${MONITOR_FILENAME}.${MIXMON_FORMAT}'), true)) { return false; }
-                $targets[] = array($extension, $priority, $parts); $count++;
+                if (!isset($entry['cmd']) || !($entry['cmd'] instanceof ext_mixmonitor)) {
+                    continue;
+                }
+                $count++;
+                $vars = get_object_vars($entry['cmd']);
+                $label = 'sub-record-check/' . $extension . ' priority ' . $priority;
+                if (!isset($vars['file'], $vars['options'], $vars['postcommand'])
+                    || !is_string($vars['options']) || !in_array($vars['file'], $files, true)) {
+                    $drift = $label . ': unexpected MixMonitor filename or option fields';
+                    return false;
+                }
+                if ($vars['postcommand'] === $post && substr($vars['options'], -strlen($legs)) === $legs) {
+                    continue;
+                }
+                if ($vars['postcommand'] !== '${MIXMON_POST}'
+                    || strpos($vars['options'], 'r(') !== false || strpos($vars['options'], 't(') !== false) {
+                    $drift = $label . ': conflicting MixMonitor post command or recording legs';
+                    return false;
+                }
+                $targets[] = array($extension, $priority, $vars['file'], $vars['options'] . $legs);
             }
-            if ($count !== 1) { return false; }
+            if ($count !== 1) {
+                $drift = 'sub-record-check/' . $extension . ': expected one MixMonitor, found ' . $count;
+                return false;
+            }
         }
-        if (!preg_match('~^/[A-Za-z0-9_./-]+$~', $monitorDir)) { return false; }
         foreach ($targets as $target) {
-            list($extension, $priority, $parts) = $target;
-            $base = rtrim($monitorDir, '/') . '/${YEAR}/${MONTH}/${DAY}/';
-            $options = $parts[1] . 'r(' . $base . 'recv_${CALLFILENAME}.wav)t(' . $base . 'trans_${CALLFILENAME}.wav)';
-            $post = '/usr/local/sbin/sedasanj-recording-hook "' . rtrim($monitorDir, '/') . '/${YEAR}/${MONTH}/${DAY}/" "${FILTER(0-9A-Za-z*#+_.\\x2d,${CALLFILENAME})}" "${FILTER(0-9.,${UNIQUEID})}" "${FILTER(0-9A-Za-z*#+_.\\x2d,${CALLERID(num)})}" "${FILTER(0-9A-Za-z*#+_.\\x2d,${CDR(dnid)})}" "${FILTER(0-9.,${CDR(duration)})}" "${FILTER(0-9A-Za-z*#+_.\\x2d,${CDR(dst)})}" "${FILTER(0-9A-Za-z*#+_.\\x2d,${FROM_DID})}"';
-            $ext->replace('sub-record-check', $extension, $priority, new ext_mixmonitor($parts[0], $options, $post));
+            list($extension, $priority, $file, $options) = $target;
+            $ext->replace('sub-record-check', $extension, $priority, new ext_mixmonitor($file, $options, $post));
         }
         return true;
     }
