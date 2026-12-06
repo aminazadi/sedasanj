@@ -1035,13 +1035,13 @@
 .marketing-site .site-demo-preview:is(:hover, :focus-within) { outline: 2px solid var(--site-primary); outline-offset: 3px; }
 .site-demo-launch {
   position: absolute; inset: 6px; z-index: 5; padding: 0;
-  border: 0; background: rgb(var(--color-neutral-rgb) / .08); color: #fff; cursor: pointer;
+  border: 0; background: rgb(var(--color-neutral-rgb) / .15); color: #fff; cursor: pointer;
 }
 .site-demo-launch-label {
   position: absolute; inset-inline: 8%; inset-block-start: 74%;
   display: flex; align-items: center; justify-content: center; gap: 10px; min-height: max(56px, calc(44px / var(--ph-scale, 1)));
   padding: 9px 12px; border: 1px solid #785b80; background-color: #523954;
-  background-image: radial-gradient(circle, rgb(255 255 255 / .16) .7px, transparent .9px);
+  background-image: radial-gradient(circle, rgb(255 255 255 / .065) .7px, transparent .9px);
   background-size: 8px 8px;
   box-shadow: 0 6px 18px rgb(29 17 34 / .28);
   font-size: calc(15px / var(--ph-scale, 1)); font-weight: 600; line-height: 1.5;
@@ -1051,8 +1051,15 @@
 .site-demo-launch:focus-visible .site-demo-launch-label { outline: 2px solid var(--site-canvas); outline-offset: -5px; }
 
 .site-demo-launch-label .site-demo-pointer {
-  position: absolute; inset-inline-start: 44%; inset-block-end: calc(100% + 5px);
-  color: var(--site-primary); filter: drop-shadow(0 1px 1px var(--site-canvas));
+  position: absolute; inset-inline-start: 43%; inset-block-end: calc(100% + 7px);
+  color: var(--site-primary); filter: drop-shadow(0 1px 2px var(--site-canvas));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .site-demo-launch[data-pointer-motion="true"] .site-demo-pointer { animation: site-demo-point 1.55s ease-in-out 3; }
+}
+@keyframes site-demo-point {
+  0%, 100% { transform: translateY(0); }
+  48%, 64% { transform: translateY(6px); }
 }
 .site-demo-active .ph-step {
   background: rgb(var(--color-primary-rgb) / .07); cursor: pointer;

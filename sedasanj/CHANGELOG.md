@@ -1,5 +1,7 @@
 ## 2026-12-06 — AMINAZADI
 
+- Refined the demo pointer with a short motion cue, increased the phone overlay contrast, and softened the launcher’s dot pattern.
+
 - Added a visible in-phone launcher for the Jalase Negar interactive demo, with a subtle overlay and pointer, inline controls, and reloadable demo tabs.
 
 - Fixed MCP log queries and diagnostics returning HTTP 401 with a valid internal service token.

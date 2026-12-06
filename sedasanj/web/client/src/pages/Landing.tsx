@@ -1015,10 +1015,10 @@ function AppDownload() {
                 onScreen={(next) => setDemoView(PH_DEMO_ENTRY[next])}/>
             : <PhDeck screen={screen} running={previewRunning}/>}
         </div>
-        {!demoActive && <button ref={demoLauncher} type="button" className="site-demo-launch" onClick={() => switchDemo("setup")}>
+        {!demoActive && <button ref={demoLauncher} type="button" className="site-demo-launch" onClick={() => switchDemo("setup")} data-pointer-motion={previewRunning ? "true" : undefined}>
           <span className="site-demo-launch-label">
-            <svg className="site-demo-pointer" viewBox="0 0 40 48" width="40" height="48" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M34 4C19 9 12 22 12 40m-7-9 7 9 8-8"/>
+            <svg className="site-demo-pointer" viewBox="0 0 56 52" width="56" height="52" fill="none" stroke="currentColor" strokeWidth="2.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M50 6C29 6 17 18 17 43m-9-9 9 9 9-9"/>
             </svg>
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M8 12V9a1.5 1.5 0 0 1 3 0v4l1-.5a1.5 1.5 0 0 1 2 .5l1-.2a1.5 1.5 0 0 1 1.8 1.2H18a1.5 1.5 0 0 1 1.5 1.5V17a5 5 0 0 1-5 5h-1.3a5 5 0 0 1-4-2l-3.6-4.5a1.5 1.5 0 0 1 2.2-2L8 14"/>
