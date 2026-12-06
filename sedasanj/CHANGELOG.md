@@ -1,5 +1,7 @@
 ## 2026-12-06 — AMINAZADI
 
+- Changed the frontend development scripts to proxy API and socket requests to api.sedasanj.ir by default.
+
 - Improved mobile public reports with touch-sized controls, visible tabs, wrapping metadata, and independently scrolling wide tables.
 
 - Fixed the public report logo overlapping the header on narrow and wide screens.
