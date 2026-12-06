@@ -65,7 +65,7 @@ function PlaylistDetails({ call, detail }: { call: CallSummary; detail?: CallDet
   return (
     <>
       <header className={headerClass}>
-        <h2 className="flex items-center gap-3 text-base font-medium text-ink"><span aria-hidden="true" className="h-5 w-1 bg-[var(--color-primary)]" />{call.call_type === "voicemail" ? "جزئیات پیام صوتی" : "جزئیات تماس"}</h2>
+        <h2 className="text-base font-bold text-[var(--color-primary)]">{call.call_type === "voicemail" ? "جزئیات پیام صوتی" : "جزئیات تماس"}</h2>
         <Link className={`${buttonClass} shrink-0 !px-2 text-xs sm:!px-3 sm:text-sm`} to={`/calls/${call.id}`}>مشاهده جزئیات کامل</Link>
       </header>
       <div className="space-y-6 p-4 sm:p-6">

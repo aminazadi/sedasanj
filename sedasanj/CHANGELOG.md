@@ -1,5 +1,7 @@
 ## 2026-12-06 — AMINAZADI
 
+- Matched the playlist details heading to other section titles and removed its accent mark.
+
 - Simplified the playlist call details header with a subtle geometric accent.
 
 - Improved playlist call metadata with prominent numbers and a compact, unified layout.
