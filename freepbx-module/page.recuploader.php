@@ -51,7 +51,7 @@ $helpIcon = function ($title, $content) {
 	@font-face { font-family: "SedaSanj YekanBakh"; src: url("modules/recuploader/assets/fonts/YekanBakh-Regular.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
 	@font-face { font-family: "SedaSanj YekanBakh"; src: url("modules/recuploader/assets/fonts/YekanBakh-SemiBold.woff2") format("woff2"); font-weight: 600; font-style: normal; font-display: swap; }
 	@font-face { font-family: "SedaSanj YekanBakh"; src: url("modules/recuploader/assets/fonts/YekanBakh-Bold.woff2") format("woff2"); font-weight: 700; font-style: normal; font-display: swap; }
-	.sedasanj-panel { --sj-primary: #563d5c; --sj-primary-emphasis: #47304d; --sj-border: #a16b78; --sj-canvas: #f7f4f1; --sj-neutral: #716671; --sj-label: #625565; --sj-ink: #29242b; --sj-surface: #fff; --sj-solid: #563d5c; --sj-solid-hover: #47304d; --sj-on-solid: #f7f4f1; --sj-on-solid-muted: #e6c0ca; --sj-selected: #eee3ef; --sj-success: #176b34; --sj-success-bg: #e4f4e9; --sj-warning: #8a5a00; --sj-warning-bg: #fff3d1; --sj-danger: #b42318; --sj-danger-bg: #fdebea; color-scheme: light; --sj-dots-light: radial-gradient(circle, rgb(247 244 241 / 0.1) 0 1px, transparent 1.15px) 0 0 / 7px 7px; --sj-dots-grey: radial-gradient(circle, rgb(113 102 113 / 0.14) 0 1px, transparent 1.15px) 0 0 / 7px 7px; margin: 0 -15px; padding: 24px 24px 32px; min-height: 100vh; background: var(--sj-canvas); color: var(--sj-neutral); font-family: "SedaSanj YekanBakh", YekanBakh, system-ui, -apple-system, "Segoe UI", sans-serif; }
+	.sedasanj-panel { --sj-primary: #563d5c; --sj-primary-emphasis: #47304d; --sj-border: rgba(161, 107, 120, 0.25); --sj-canvas: #f7f4f1; --sj-neutral: #716671; --sj-label: #625565; --sj-ink: #29242b; --sj-surface: #fff; --sj-solid: #563d5c; --sj-solid-hover: #47304d; --sj-on-solid: #f7f4f1; --sj-on-solid-muted: #e6c0ca; --sj-selected: #eee3ef; --sj-success: #176b34; --sj-success-bg: #e4f4e9; --sj-warning: #8a5a00; --sj-warning-bg: #fff3d1; --sj-danger: #b42318; --sj-danger-bg: #fdebea; color-scheme: light; --sj-dots-light: radial-gradient(circle, rgb(247 244 241 / 0.1) 0 1px, transparent 1.15px) 0 0 / 7px 7px; --sj-dots-grey: radial-gradient(circle, rgb(113 102 113 / 0.14) 0 1px, transparent 1.15px) 0 0 / 7px 7px; margin: 0 -15px; padding: 24px 24px 32px; min-height: 100vh; background: var(--sj-canvas); color: var(--sj-neutral); font-family: "SedaSanj YekanBakh", YekanBakh, system-ui, -apple-system, "Segoe UI", sans-serif; }
 	.sedasanj-panel *, .sedasanj-panel *::before, .sedasanj-panel *::after { border-radius: 0 !important; box-shadow: none !important; }
 	.sedasanj-panel h1, .sedasanj-panel h3, .sedasanj-panel h4 { font-family: inherit; color: var(--sj-ink); }
 	.sedasanj-panel a { color: var(--sj-primary); }
@@ -214,7 +214,7 @@ $helpIcon = function ($title, $content) {
 			--sj-primary-emphasis: #ebd0ef;
 			--sj-solid: #785780;
 			--sj-solid-hover: #65466c;
-			--sj-border: #705968;
+			--sj-border: rgba(214, 162, 175, 0.25);
 			--sj-canvas: #1d1920;
 			--sj-surface: #27202a;
 			--sj-selected: #382b3d;

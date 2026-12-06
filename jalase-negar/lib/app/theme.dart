@@ -81,9 +81,9 @@ class SsColors extends ThemeExtension<SsColors> {
     danger: Color(0xFFBE123C),
     success: Color(0xFF5F805B),
     warning: Color(0xFF9C9678),
-    // rgb(161 107 120 / 0.5)
+    // rgb(161 107 120 / 0.25)
     line: Color(0x40A16B78),
-    // rgb(113 102 113 / 0.5)
+    // rgb(113 102 113 / 0.32)
     lineStrong: Color(0x52716671),
   );
 
@@ -100,9 +100,9 @@ class SsColors extends ThemeExtension<SsColors> {
     danger: Color(0xFFFF6B85),
     success: Color(0xFF7FBF78),
     warning: Color(0xFFD8C98B),
-    // rgb(214 162 175 / 0.5)
+    // rgb(214 162 175 / 0.25)
     line: Color(0x40D6A2AF),
-    // rgb(191 176 192 / 0.5)
+    // rgb(191 176 192 / 0.32)
     lineStrong: Color(0x52BFB0C0),
   );
 

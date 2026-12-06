@@ -24,6 +24,8 @@
   --brand-highlight: #f3d2df;
   --brand-highlight-rgb: 243 210 223;
   --brand-on-dark: var(--brand-cream);
+  --select-chevron: linear-gradient(45deg, transparent 50%, var(--color-neutral) 50% 68%, transparent 68%),
+    linear-gradient(135deg, transparent 32%, var(--color-neutral) 32% 50%, transparent 50%);
   --sidebar-top: var(--brand-plum-raised);
   --sidebar-center: var(--brand-plum);
   --sidebar-bottom: var(--brand-plum-deep);
@@ -86,6 +88,11 @@
      texture instead of glowing on the near-black canvas. */
   --pattern-opacity: 1;
   color-scheme: light;
+}
+
+/* Keep legacy neutral and accent utilities aligned with the shared border palette. */
+:root :is([class~="border-slate-100"], [class~="border-slate-200"], [class~="border-slate-200/80"], [class~="border-slate-300"], [class~="border-[var(--color-accent)]"]) {
+  border-color: var(--line);
 }
 
 @media (prefers-color-scheme: dark) {

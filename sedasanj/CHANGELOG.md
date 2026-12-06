@@ -1,5 +1,7 @@
 ## 2026-12-06 — AMINAZADI
 
+- Aligned legacy neutral and accent borders in panel sections with the softer theme palette.
+
 - Softened shared border colors in light and dark themes across the web panels and public pages.
 
 - Matched call illustrations, the assistant mascot, file icons, and public artwork to the plum palette in light and dark mode while preserving status colors and animations.

@@ -474,7 +474,7 @@ class SsBadge extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
         color: resolved.withValues(alpha: 0.1),
-        border: Border.all(color: resolved.withValues(alpha: 0.5)),
+        border: Border.all(color: resolved.withValues(alpha: 0.25)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,

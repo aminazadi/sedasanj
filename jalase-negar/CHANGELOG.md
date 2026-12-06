@@ -1,5 +1,7 @@
 ## 2026-12-06 — AMINAZADI
 
+- Softened status badge borders throughout the app.
+
 - Softened shared border colors in light and dark themes.
 
 ## 2026-12-02 — AMINAZADI
