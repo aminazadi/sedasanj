@@ -160,6 +160,7 @@ async def accept_upload(
         tenant_id,
         unique_id,
         parties=(caller_number, dialed_number) if idempotency_key else None,
+        promote_missed=call_type == "answered",
     )
     if replay is not None:
         ingest_total.labels(result="replay").inc()
@@ -238,7 +239,7 @@ async def accept_upload(
                 evidence=pbx_evidence,
                 call_type=call_type,
             )
-            call = Call(
+            call_values = dict(
                 tenant_id=tenant_id,
                 asterisk_uniqueid=unique_id,
                 caller_number=caller_number,
@@ -263,7 +264,35 @@ async def accept_upload(
                 status="received",
                 **progress.values_for_status("received"),
             )
-            session.add(call)
+            call = None
+            if call_type == "answered":
+                call = await session.scalar(
+                    select(Call)
+                    .where(
+                        Call.tenant_id == tenant_id,
+                        Call.asterisk_uniqueid == unique_id,
+                        Call.status == "missed",
+                        Call.audio_id.is_(None),
+                    )
+                    .with_for_update()
+                )
+            if call is None:
+                call = Call(**call_values)
+                session.add(call)
+            else:
+                for field, value in call_values.items():
+                    setattr(call, field, value)
+                call.updated_at = now
+                # The missed event may have assigned a different operator or party role.
+                await session.execute(
+                    update(CallOperatorAssignment)
+                    .where(
+                        CallOperatorAssignment.tenant_id == tenant_id,
+                        CallOperatorAssignment.call_id == call.id,
+                        CallOperatorAssignment.superseded_at.is_(None),
+                    )
+                    .values(superseded_at=now)
+                )
             await session.flush()
             if manual_operator_id is not None and agent_extension is not None:
                 session.add(
@@ -323,7 +352,12 @@ async def accept_upload(
             reservation_id = reservation.id if reservation is not None else None
             retention_days = tenant.audio_retention_days
     except IntegrityError:
-        replay = await _replay(tenant_id, unique_id)
+        replay = await _replay(
+            tenant_id,
+            unique_id,
+            parties=(caller_number, dialed_number) if idempotency_key else None,
+            promote_missed=call_type == "answered",
+        )
         if replay is None:
             raise ApiError(
                 "internal", "upload conflicted with a failed attempt; retry", retryable=True
@@ -500,11 +534,13 @@ async def _replay(
     tenant_id: UUID,
     unique_id: str,
     parties: tuple[str | None, str] | None = None,
+    *,
+    promote_missed: bool = False,
 ) -> IngestAccepted | None:
-    """§4.4: the same `asterisk_uniqueid` always resolves to the original call.
+    """Resolve an upload retry against an existing call with the same unique ID.
 
     With `parties` (caller, dialed), a replay whose numbers differ from the stored call raises
-    `conflict_idempotency` instead of silently returning the original call.
+    `conflict_idempotency`. A metadata-only missed event is provisional until audio arrives.
     """
     async with session_scope(tenant_id) as session:
         existing = (
@@ -514,13 +550,19 @@ async def _replay(
         ).scalar_one_or_none()
         if existing is None:
             return None
+        if promote_missed and existing.status == "missed" and existing.audio_id is None:
+            return None
         if existing.status == "failed_terminal" and existing.audio_id is None:
             # Upload-stage failure: no audio was stored, so a 200 replay would make the
             # FreePBX module delete its only copy. Retire the dead row (its credit hold was
             # already released) so this retry ingests the recording as a fresh call.
             await session.execute(
                 update(Call)
-                .where(Call.id == existing.id, Call.status == "failed_terminal")
+                .where(
+                    Call.id == existing.id,
+                    Call.asterisk_uniqueid == unique_id,
+                    Call.status == "failed_terminal",
+                )
                 .values(asterisk_uniqueid=f"{unique_id}#failed-{existing.id}")
             )
             return None
@@ -528,6 +570,12 @@ async def _replay(
             raise ApiError(
                 "conflict_idempotency",
                 "این شناسه تماس قبلاً با شماره‌های دیگری ثبت شده؛ برای تماس جدید شناسه جدید بفرستید",
+            )
+        if existing.audio_id is None and existing.status in {"received", "reserved"}:
+            raise ApiError(
+                "internal",
+                "ذخیرهٔ صوت هنوز کامل نشده است. ارسال را دوباره امتحان کنید.",
+                retryable=True,
             )
         return IngestAccepted(
             call_id=existing.id,

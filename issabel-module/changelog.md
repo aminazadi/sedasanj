@@ -1,3 +1,8 @@
+## Unreleased — AMINAZADI
+
+- Updated the shared engine to recheck pending missed-call events and retain valid recordings when the server only acknowledges a missed-call event.
+- Fixed missed-call polling with Issabel's native PDO prepares.
+
 ## 1.6.2 — 2026-12-06 — AMINAZADI
 
 - Matched filtered recording legs to the original MixMonitor file.

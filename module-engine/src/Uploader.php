@@ -336,6 +336,16 @@ class Uploader
 
         if ($statusCode >= 200 && $statusCode < 300) {
             $decoded = json_decode($body, true);
+            if (($decoded['status'] ?? null) === 'missed') {
+                throw new UploadError(
+                    'Server only registered a missed-call event; keep the recording and retry after updating Seda Sanj',
+                    $statusCode,
+                    true,
+                    false,
+                    'SS-UPL-1005',
+                    $info
+                );
+            }
             $replayed = is_array($decoded) && !empty($decoded['replayed']);
             $log("Uploaded {$filepath} -> {$g['endpoint']} [{$statusCode}]" . ($replayed ? ' (server reports it was already received) [SS-UPL-1003]' : ''));
             return ['status_code' => $statusCode, 'body' => $body, 'replayed' => $replayed,

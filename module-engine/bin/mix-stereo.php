@@ -184,6 +184,7 @@ function mixstereo_main(array $argv): int
     // sidecar exists, so the sweeper never sees a half-written or metadata-less stereo file.
     $part = $destination . '.part';
     $mergedFrom = 'stereo';
+    $emptyLegs = false;
     $trace = ['uniqueid' => $uniqueId, 'file' => basename($destination)];
     try {
         // Wav::read() loads each leg and copies its data chunk, and the merge
@@ -201,6 +202,10 @@ function mixstereo_main(array $argv): int
         }
         $left = Wav::read($in);
         $right = Wav::read($out);
+        $emptyLegs = $left->durationSeconds() <= 0 && $right->durationSeconds() <= 0;
+        if ($emptyLegs) {
+            throw new WavError('Neither recording leg contains audio samples');
+        }
         // Streams to disk: memory stays near the size of the two legs even for very long calls.
         Wav::mergeStereoToFile($left, $right, $part);
         unset($left, $right);
@@ -213,16 +218,13 @@ function mixstereo_main(array $argv): int
         if (is_file($base) && filesize($base) > 44 && @copy($base, $part)) {
             $mergedFrom = 'mono';
             mixstereo_say('SS-HOOK-1003', 'delivering the mono mix instead of the stereo merge', $trace);
+        } elseif ($emptyLegs && (!is_file($base) || filesize($base) <= 44)) {
+            mixstereo_say('SS-AUD-1005', 'No audio samples; check the recording policy and media bridge for answered calls', $trace);
+            return 0;
         } else {
             return 1;
         }
     }
-
-    if ($mergedFrom === 'stereo') {
-        @unlink($in);
-        @unlink($out);
-    }
-    @unlink($base);
 
     // Duration: read directly from the merged file (exact); CDR duration
     // is the last-resort fallback, same rationale as the old bash script.
@@ -345,6 +347,11 @@ function mixstereo_main(array $argv): int
         mixstereo_say('SS-HOOK-1004', "could not move {$part} into place", $trace);
         return 1;
     }
+    if ($mergedFrom === 'stereo') {
+        @unlink($in);
+        @unlink($out);
+    }
+    @unlink($base);
 
     $php = PHP_BINARY ?: 'php';
     $uploaderScript = __DIR__ . '/uploader.php';

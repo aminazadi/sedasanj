@@ -143,7 +143,7 @@ class CdrSource
             . 'WHERE linkedid IS NOT NULL AND linkedid <> \'\' AND calldate >= FROM_UNIXTIME(:after) '
             . 'AND calldate <= FROM_UNIXTIME(:before) GROUP BY linkedid '
             . 'HAVING latest_epoch >= :window_start AND latest_epoch <= :before_group '
-            . 'AND (latest_epoch > :page_after_epoch OR (latest_epoch = :page_after_epoch AND linkedid > :after_linkedid)) '
+            . 'AND (latest_epoch > :page_after_epoch OR (latest_epoch = :page_tie_epoch AND linkedid > :after_linkedid)) '
             . 'ORDER BY latest_epoch ASC, linkedid ASC LIMIT ' . max(1, min(2000, $limit));
         $stmt = $this->db->prepare($sql);
         $stmt->execute([
@@ -152,6 +152,7 @@ class CdrSource
             'window_start' => $windowStart,
             'before_group' => $beforeEpoch,
             'page_after_epoch' => $afterEpoch,
+            'page_tie_epoch' => $afterEpoch,
             'after_linkedid' => $afterLinkedId,
         ]);
         return $stmt->fetchAll(\PDO::FETCH_ASSOC);

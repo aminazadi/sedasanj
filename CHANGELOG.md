@@ -1,3 +1,10 @@
+## 2026-12-07 — AMINAZADI
+
+- Fixed PBX modules sending stale missed-call events after a related CDR reported an answer.
+- Fixed missed-call pagination on hosts that use native PDO prepares, including Issabel.
+- Fixed stereo preparation sending WAV headers without samples and falling back to the original mix when it contains audio.
+- Kept queued audio when an older Seda Sanj server acknowledges only a missed-call entry.
+
 ## 2026-12-02 — AMINAZADI
 
 - Fixed both image builds' package sources, which pointed at a mirror that no longer serves PyPI: `mirror.novin.cloud` exposes no PyPI repository at all (its Artifactory catalogue lists only YUM, Alpine, Docker, NPM, Debian and Generic repos, and every `/artifactory/api/pypi/...` path returns 404), so `PIP_INDEX_URL` now defaults to the Iranian Liara mirror (`https://package-mirror.liara.ir/repository/pypi/simple/`), which serves the full PyPI index with every dependency this project needs. The CPU-only PyTorch wheel is a separate problem: no general PyPI mirror carries the `+cpu` build, and the plain PyPI Linux wheel pulls about 2 GB of unused NVIDIA CUDA packages into the CPU image, so `TORCH_INDEX_URL` became the ordered list `TORCH_INDEX_URLS` (default: the SJTU `pytorch-wheels/cpu` index, then `download.pytorch.org/whl/cpu`), tried in turn by the emotion stage of `deploy/Dockerfile.api` and by `aiservice/Dockerfile`, and failing the build with `SS-DEP-0001` when none of them answers. Verified on this network with real downloads: the Liara index installs `requests`, `fastapi`, `asyncpg`, `pydantic` and `numpy`, and the SJTU index resolved and downloaded the exact 196 MB `torch-2.14.0+cpu-cp312-cp312-manylinux_2_28_x86_64.whl` for the emotion pin and resolved the aiservice `torch==2.7.1+cpu` pin for cp311. New tests in `tests/test_install_project_dependencies.py` pin the Dockerfile defaults and the ordered torch retry so a dead mirror fails there instead of at build time. No image build was run on this Mac, and the aiservice tests were not run.

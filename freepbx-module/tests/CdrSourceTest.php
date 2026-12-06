@@ -62,4 +62,56 @@ try {
     assertCdr(strpos($error->getMessage(), 'SS-CDR-1003') === 0, 'actionable CDR initialization error');
 }
 
-echo "CDR settings verification passed.\n";
+$nativeDb = new class {
+    public string $sql = '';
+    public function query(string $sql) { return $this; }
+    public function prepare(string $sql) { $this->sql = $sql; return $this; }
+    public function execute(array $params): void
+    {
+        preg_match_all('/:(\w+)/', $this->sql, $matches);
+        assertCdr($matches[1] === array_keys($params), 'native PDO requires distinct bound parameters');
+        assertCdr($params['page_after_epoch'] === $params['page_tie_epoch'], 'the page uses one time boundary');
+    }
+    public function fetchAll(int $mode): array
+    {
+        return $mode === PDO::FETCH_COLUMN ? ['calldate', 'linkedid'] : [];
+    }
+};
+(new Engine\CdrSource($nativeDb, 'cdr'))->candidates(100, 110, '110.1', 123);
+
+$attempt = [
+    'uniqueid' => '123.1', 'disposition' => 'BUSY', 'call_epoch' => 123,
+    'duration' => 2, 'src' => '101', 'dst' => '102', 'dcontext' => 'ext-local',
+    'channel' => 'PJSIP/101-0000a',
+];
+$answer = array_replace($attempt, ['uniqueid' => '123.2', 'disposition' => ' answered ']);
+$event = Engine\MissedCallPoller::toEvent([$attempt], '123.1');
+assertCdr(($event['call_type'] ?? null) === 'busy', 'a genuinely busy call is reported');
+assertCdr(Engine\MissedCallPoller::toEvent([$attempt, $answer], '123.1') === null, 'answer wins over busy');
+assertCdr(Engine\MissedCallPoller::toEvent([$answer], '123.1') === null, 'answer alone is suppressed');
+
+$spool = sys_get_temp_dir() . '/sj-cdr-queue-' . bin2hex(random_bytes(4));
+mkdir($spool);
+$path = $spool . '/pending.json';
+file_put_contents($path, json_encode($event));
+$flush = new ReflectionMethod(Engine\MissedCallPoller::class, 'flushQueue');
+$flush->setAccessible(true);
+$source = new class(null, 'cdr') extends Engine\CdrSource {
+    public array $rows = [];
+    public function group(string $linkedid): array
+    {
+        return $this->rows;
+    }
+};
+$source->rows = [$attempt];
+$logger = new Engine\Logger([
+    'logging' => ['log_level' => 'DEBUG', 'use_syslog' => false, 'log_file' => $spool . '/test.log'],
+], 'test');
+assertCdr($flush->invoke(null, [], $source, $spool, $spool, $spool, 124, $logger) === 0, 'unsettled call is held');
+assertCdr(is_file($path), 'pending event is kept until the leg settles');
+$source->rows[] = $answer;
+assertCdr($flush->invoke(null, [], $source, $spool, $spool, $spool, 126, $logger) === 0, 'later answer is not sent as busy');
+assertCdr(!is_file($path), 'stale event is removed from the queue');
+rmdir($spool);
+
+echo "CDR settings and missed-call verification passed.\n";

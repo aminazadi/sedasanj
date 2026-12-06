@@ -193,7 +193,7 @@
         "severity": "warning",
         "retryable": false,
         "title": "Recording has no audio samples",
-        "action": "The call was never bridged; the file is ignored."
+        "action": "For an answered call, check the internal recording policy and whether MixMonitor captured audio from the bridge."
     },
     {
         "code": "SS-STG-1001",
@@ -280,6 +280,13 @@
         "action": "Usually the CDR has not finalized. The module retries for 30 minutes, then keeps the recording in failed/; run recover-unresolved.php after the CDR is available."
     },
     {
+        "code": "SS-UPL-1005",
+        "severity": "error",
+        "retryable": true,
+        "title": "Server only registered a missed-call event",
+        "action": "Keep the recording. Update Seda Sanj to accept audio for the same call ID, then retry the upload."
+    },
+    {
         "code": "SS-UPL-2001",
         "severity": "error",
         "retryable": true,
@@ -360,8 +367,8 @@
         "code": "SS-UPL-0415",
         "severity": "error",
         "retryable": false,
-        "title": "Upload format does not match the API key (HTTP 415)",
-        "action": "Set the upload format (gzip/zip) to the one configured for the key."
+        "title": "Upload or audio format was rejected (HTTP 415)",
+        "action": "Check that the archive format matches the API key and that the WAV contains audio samples in 8 or 16 kHz PCM."
     },
     {
         "code": "SS-UPL-0422",

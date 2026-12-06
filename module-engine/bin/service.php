@@ -182,7 +182,7 @@ function service_main(array $argv): int
                     $summary = MissedCallPoller::tick($cfg, $log);
                     $log->info('Missed-call poll complete: ' . json_encode($summary));
                 } catch (\Throwable $exc) {
-                    $log->error('Unexpected error during missed-call poll: ' . $exc->getMessage());
+                    $log->coded('SS-MCP-1001', 'Cannot check call outcomes; verify the CDR source and retry the poll.');
                 }
             }
             $nextMissedCallsTick = $now + $missedCallsIntervalSeconds;

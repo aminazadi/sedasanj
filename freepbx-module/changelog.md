@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — AMINAZADI
+
+- Rechecked pending missed-call events against the CDR before transmission.
+- Fixed missed-call polling with native PDO prepares.
+- Recovered the original mix when both recording legs are empty and kept recordings when the server only acknowledges a missed-call event.
+
 ## 1.5.10 — 2026-12-06 — AMINAZADI
 
 - Filtered filenames in both MixMonitor audio leg options.

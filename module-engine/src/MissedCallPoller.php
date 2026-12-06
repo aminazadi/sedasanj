@@ -29,7 +29,6 @@ class MissedCallPoller
             }
         }
         self::pruneSentMarkers($sentDir, time() - (int) $cfg['missed_calls']['overlap_seconds'] - (int) $cfg['missed_calls']['settle_seconds']);
-        self::flushQueue($cfg, $queueDir, $failedDir, $sentDir, $log);
         $now = time();
         $settle = (int) $cfg['missed_calls']['settle_seconds'];
         $overlap = (int) $cfg['missed_calls']['overlap_seconds'];
@@ -43,7 +42,7 @@ class MissedCallPoller
         try {
             $source = CdrSource::connect();
         } catch (\Throwable $exc) {
-            $log->warning('CDR connection failed; retrying on next poll: ' . $exc->getMessage());
+            $log->coded('SS-MCP-1001', 'Cannot check call outcomes; check CDR access before the next poll.');
             return ['candidates' => 0, 'queued' => 0, 'delivered' => 0, 'source_error' => true];
         }
         $diagnostics = $source->diagnostics();
@@ -96,7 +95,7 @@ class MissedCallPoller
             $maxEpoch = max($maxEpoch, $now - $settle);
             self::atomicJson($cursorPath, ['epoch' => $maxEpoch, 'initialized' => true, 'updated_at' => gmdate(DATE_ATOM)]);
         }
-        $delivered = self::flushQueue($cfg, $queueDir, $failedDir, $sentDir, $log);
+        $delivered = self::flushQueue($cfg, $source, $queueDir, $failedDir, $sentDir, $now - $settle, $log);
         return ['candidates' => count($rows), 'queued' => $queued, 'delivered' => $delivered];
     }
 
@@ -105,14 +104,9 @@ class MissedCallPoller
         if (!$rows) {
             return null;
         }
-        foreach ($rows as $row) {
-            if (strtoupper((string) $row['disposition']) === 'ANSWERED') {
-                return null;
-            }
+        if (self::hasAnswered($rows)) {
+            return null;
         }
-        $rows = array_values(array_filter($rows, static function ($row) {
-            return strtoupper(trim((string) $row['disposition'])) !== 'ANSWERED';
-        }));
         $root = array_values(array_filter($rows, static function ($row) use ($linkedid) {
             return (string) $row['uniqueid'] === $linkedid;
         }));
@@ -157,19 +151,52 @@ class MissedCallPoller
         ];
     }
 
-    private static function flushQueue(array $cfg, string $queueDir, string $failedDir, string $sentDir, Logger $log): int
+    private static function hasAnswered(array $rows): bool
+    {
+        foreach ($rows as $row) {
+            if (strtoupper(trim((string) $row['disposition'])) === 'ANSWERED') {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static function flushQueue(
+        array $cfg,
+        CdrSource $source,
+        string $queueDir,
+        string $failedDir,
+        string $sentDir,
+        int $settledBefore,
+        Logger $log
+    ): int
     {
         $delivered = 0;
         foreach (glob($queueDir . '/*.json') ?: [] as $path) {
             $event = json_decode((string) file_get_contents($path), true);
-            if (!is_array($event)) {
+            if (!is_array($event) || empty($event['asterisk_uniqueid'])) {
                 rename($path, $failedDir . '/' . basename($path));
+                continue;
+            }
+            $linkedid = (string) $event['asterisk_uniqueid'];
+            $rows = $source->group($linkedid);
+            if (self::hasAnswered($rows)) {
+                unlink($path);
+                continue;
+            }
+            // calldate is the leg's start time. A long ringing leg only becomes
+            // eligible after its end has had time to settle in the CDR database.
+            $latestEnd = (int) strtotime((string) ($event['ended_at'] ?? ''));
+            foreach ($rows as $row) {
+                $latestEnd = max($latestEnd, (int) $row['call_epoch'] + max(0, (int) $row['duration']));
+            }
+            if ($latestEnd > $settledBefore) {
                 continue;
             }
             try {
                 Uploader::uploadMissedCall($cfg, $event, $log->asClosure('WARNING'));
-                self::atomicJson($sentDir . '/' . hash('sha256', (string) $event['asterisk_uniqueid']) . '.json', [
-                    'asterisk_uniqueid' => $event['asterisk_uniqueid'],
+                self::atomicJson($sentDir . '/' . hash('sha256', $linkedid) . '.json', [
+                    'asterisk_uniqueid' => $linkedid,
                     'sent_at' => gmdate(DATE_ATOM),
                 ]);
                 unlink($path);

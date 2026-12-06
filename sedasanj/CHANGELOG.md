@@ -1,5 +1,7 @@
 ## 2026-12-07 — AMINAZADI
 
+- Fixed call ingest so valid audio can replace an earlier missed-call status on the same record and concurrent retries wait for storage to finish.
+
 - Fixed bot message formatting for Persian text, ordered lists, tables, and links, with one chat message and access to the full answer or report when it exceeds the message limit.
 
 - Added linked users' display names to messenger bot settings and the delivery picker when creating or editing scheduled reports.

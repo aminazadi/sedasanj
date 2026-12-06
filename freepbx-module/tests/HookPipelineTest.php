@@ -27,6 +27,7 @@ file_put_contents(dirname(__FILE__) . '/hits.log', json_encode([
 ]) . "\n", FILE_APPEND);
 http_response_code($status);
 if ($status === 401) { echo json_encode(['error' => ['code' => 'unauthorized', 'message' => 'bad key', 'retryable' => false]]); }
+elseif (($parts[1] ?? '') === 'missed') { echo json_encode(['call_id' => 'c1', 'status' => 'missed']); }
 else { echo json_encode(['call_id' => 'c1']); }
 PHP);
 $port = 19000 + (getmypid() % 1000);
@@ -72,14 +73,14 @@ function leg(string $path, int $seconds = 1): void
 	Wav::write($path, new WavFile(1, 8000, 16, str_repeat("\x10\x00", 8000 * $seconds)));
 }
 
-function run(string $root, string $ini, string $uid, bool $corruptLeg): array
+function run(string $root, string $ini, string $uid, bool $corruptLeg, int $legSeconds = 1, int $mixSeconds = 1): array
 {
 	$dir = "$root/monitor/2026/10/29/";
 	@mkdir($dir, 0755, true);
 	$name = "out-1002-1001-20261029-100000-$uid";
-	leg("{$dir}recv_$name.wav");
-	leg("{$dir}trans_$name.wav");
-	leg("{$dir}$name.wav");
+	leg("{$dir}recv_$name.wav", $legSeconds);
+	leg("{$dir}trans_$name.wav", $legSeconds);
+	leg("{$dir}$name.wav", $mixSeconds);
 	if ($corruptLeg) { file_put_contents("{$dir}recv_$name.wav", 'not a wav'); }
 	putenv("ARU_CONFIG=$ini");
 	$cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/../engine/bin/mix-stereo.php')
@@ -134,6 +135,27 @@ if ($code !== 0) { $fail("B: exit $code: $out"); }
 if (strpos(file_get_contents("$root/log/uploader.log"), 'SS-HOOK-1003') === false) { $fail('B: merge failure not logged with SS-HOOK-1003'); }
 if (count(array_filter(explode("\n", (string) @file_get_contents("$root/hits.log")))) !== 1) { $fail('B: mono fallback was not uploaded'); }
 foreach (glob("{$dir}*.part") ?: [] as $p) { $fail('B: .part left behind'); }
+
+@unlink("$root/hits.log");
+[$code, $out] = run($root, $ini, '1730000000.21', false, 0);
+if ($code !== 0 || !is_file("$root/hits.log")) {
+    $fail("Empty legs should fall back to the recorded mix: $out");
+}
+@unlink("$root/hits.log");
+[$code, $out] = run($root, $ini, '1730000000.25', false, 0, 0);
+if ($code !== 0 || is_file("$root/hits.log") || strpos($out, 'SS-AUD-1005') === false) {
+    $fail("A header-only recording should be logged without uploading it: $out");
+}
+
+$ini = writeConfig($root, $port, '200/missed');
+[$code, $out] = run($root, $ini, '1730000000.26', false);
+$queue = Engine\Queue::create(Engine\Config::load($ini));
+$job = $queue->get(Engine\Queue::jobId('', ['uniqueid' => '1730000000.26']));
+if ($code !== 2 || $job === null || !is_file($job['filepath'])
+    || strpos((string) file_get_contents("$root/log/uploader.log"), 'SS-UPL-1005') === false) {
+    $fail("A success response for a missed event should spool the recording: $out");
+}
+$ini = writeConfig($root, $port, '200/-');
 
 // B2. Asterisk filename normalization removes hyphens only from the hook argument.
 @unlink("$root/hits.log");
