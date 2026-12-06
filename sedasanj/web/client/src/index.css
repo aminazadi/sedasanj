@@ -1171,7 +1171,11 @@ select {
     @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 disabled:cursor-not-allowed disabled:opacity-50;
   }
   .btn {
-    @apply bg-primary-solid text-white hover:bg-primary-solid/90;
+    @apply text-white;
+    background-color: var(--color-primary-solid, var(--color-primary));
+  }
+  .btn:hover {
+    background-color: rgb(var(--color-primary-solid-rgb, var(--color-primary-rgb)) / 0.9);
   }
   .btn-ghost {
     @apply border border-slate-300 text-slate-700 hover:bg-slate-100;

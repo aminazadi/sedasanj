@@ -1,5 +1,7 @@
 ## 2026-12-06 — AMINAZADI
 
+- Fixed a stylesheet compilation failure in both web panels when a running development server still has the previous Tailwind palette loaded.
+
 - Moved admin creation forms out of list views into modal dialogs while preserving existing dedicated creation pages.
 - Simplified admin navigation, organization and commerce sections, messenger and payment setup, advanced AI controls, and processing summaries.
 - Expanded admin pages to use the full available panel width, including commerce settings, payment gateways, and messenger settings.
