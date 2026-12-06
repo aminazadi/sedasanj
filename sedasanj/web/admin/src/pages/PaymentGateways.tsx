@@ -99,7 +99,7 @@ export default function PaymentGateways() {
   useEffect(() => { request<Gateway[]>("/v1/admin/commerce/gateways").then(setGateways).catch((reason) => setError(reason.message)); }, []);
   if (!gateways) return error ? <ErrorBox message={error} /> : <Loading />;
   return (
-    <div className="max-w-4xl space-y-4">
+    <div className="w-full min-w-0 space-y-4">
       <div>
         <h1 className="text-2xl font-bold">درگاه‌های پرداخت</h1>
         <p className="mt-1 text-sm text-slate-500">فقط درگاه‌های فعال و کامل‌شده در صفحه‌ی پرداخت مشتریان نمایش داده می‌شوند. اطلاعات حساس رمزنگاری ذخیره می‌شود و دوباره نمایش داده نمی‌شود.</p>

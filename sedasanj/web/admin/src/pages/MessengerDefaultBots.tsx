@@ -438,7 +438,7 @@ export default function MessengerDefaultBots() {
   if (!bots) return error ? <ErrorBox message={error} /> : <Loading />;
 
   return (
-    <div className="max-w-4xl space-y-4">
+    <div className="w-full min-w-0 space-y-4">
       <div>
         <h1 className="text-2xl font-bold">ربات پیش‌فرض پیام‌رسان‌ها</h1>
         <p className="mt-1 text-sm leading-6 text-slate-500">
