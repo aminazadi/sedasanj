@@ -839,3 +839,62 @@ async def test_delete_run_removes_only_finished_reports(monkeypatch, status, del
             await api.delete_run(run_id, None, principal, session)
         assert error.value.code == "conflict"
         session.delete.assert_not_awaited()
+
+
+async def test_shared_run_is_readable_without_login_and_rejects_invalid_links(monkeypatch):
+    app = FastAPI()
+    app.include_router(api.router)
+    install_error_handlers(app)
+    tenant_id, run_id = uuid4(), uuid4()
+    run = SimpleNamespace(
+        name="Daily",
+        title="Call report",
+        from_date=datetime(2026, 12, 5, tzinfo=UTC),
+        to_date=datetime(2026, 12, 6, tzinfo=UTC),
+        timezone="Asia/Tehran",
+        instructions="Count calls",
+        content="## Full report",
+        charts=[{"type": "bar"}],
+        coverage={"calls": 4, "internal": "not public"},
+        sources=[{"call_id": str(uuid4())}],
+        memory_snapshot=[{"content": "not public"}],
+    )
+    get = AsyncMock(return_value=SimpleNamespace(status="active"))
+    execute = AsyncMock(return_value=Result(run))
+
+    @asynccontextmanager
+    async def tenant_session(lookup_id):
+        assert lookup_id == tenant_id
+        yield SimpleNamespace(get=get, execute=execute)
+
+    monkeypatch.setattr(api, "session_scope", tenant_session)
+    monkeypatch.setattr(api.ratelimit, "enforce", AsyncMock())
+    token = "".join(api.report_share.parts(tenant_id, run_id))[1:]
+    wrong_token = ("B" if token[0] == "A" else "A") + token[1:]
+    path = "/v1/scheduled-reports/shared"
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        for invalid in ("", str(run_id), wrong_token):
+            response = await client.get(path, headers={"X-Report-Share": invalid})
+            assert response.status_code == 404
+            assert response.json()["error"]["code"] == "scheduled_report_link_unavailable"
+        execute.assert_not_awaited()
+
+        response = await client.get(path, headers={"X-Report-Share": token})
+        assert response.status_code == 200
+        assert response.headers["cache-control"] == "private, no-store"
+        assert response.headers["x-robots-tag"] == "noindex, nofollow"
+        data = response.json()
+        assert data["content"] == run.content
+        assert data["charts"] == run.charts
+        assert data["coverage"]["calls"] == 4
+        assert data["source_count"] == 1
+        assert "internal" not in data["coverage"]
+        assert not {"memory_snapshot", "sources", "id", "model", "report_id"} & data.keys()
+        filters = execute.call_args.args[0].compile().params.values()
+        assert {tenant_id, run_id, "succeeded"} <= set(filters)
+
+        execute.return_value = Result()
+        assert (await client.get(path, headers={"X-Report-Share": token})).status_code == 404
+        assert (await client.patch(path, headers={"X-Report-Share": token})).status_code == 405

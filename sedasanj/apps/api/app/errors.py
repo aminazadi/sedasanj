@@ -61,6 +61,7 @@ ERROR_STATUS: dict[str, int] = {
     "jalase_push_installation": status.HTTP_403_FORBIDDEN,
     "meeting_not_found": status.HTTP_404_NOT_FOUND,
     "output_type_not_found": status.HTTP_404_NOT_FOUND,
+    "scheduled_report_link_unavailable": status.HTTP_404_NOT_FOUND,
     "document_not_found": status.HTTP_404_NOT_FOUND,
     "document_input_invalid": status.HTTP_422_UNPROCESSABLE_ENTITY,
     "document_generation_failed": status.HTTP_502_BAD_GATEWAY,

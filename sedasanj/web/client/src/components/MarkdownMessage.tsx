@@ -10,10 +10,11 @@ import { appendExportLinks, exportDownloadPath } from "./assistantExportLinks.mj
 type MarkdownMessageProps = {
   content: string;
   print?: boolean;
+  standalone?: boolean;
   files?: AssistantExportFile[];
 };
 
-export default function MarkdownMessage({ content, print, files = [] }: MarkdownMessageProps) {
+export default function MarkdownMessage({ content, print, standalone, files = [] }: MarkdownMessageProps) {
   return (
     <div className="markdown-message min-w-0">
       <ReactMarkdown
@@ -23,7 +24,7 @@ export default function MarkdownMessage({ content, print, files = [] }: Markdown
           a: ({ children, href, node: _node, ...props }) => {
             const file = files.find((item) => exportDownloadPath(item) === href);
             if (file) return <ExportFileLink file={file}>{children}</ExportFileLink>;
-            return href?.startsWith("/calls/")
+            return !standalone && href?.startsWith("/calls/")
               ? <Link {...props} to={href}>{children}</Link>
               : <a {...props} href={href} target="_blank" rel="noreferrer noopener">{children}</a>;
           },

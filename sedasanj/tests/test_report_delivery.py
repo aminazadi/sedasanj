@@ -14,13 +14,15 @@ the platform, the storage and the bot token faked — no network, no database.
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import pytest
 
-from app.services import report_delivery
+from app.services import report_delivery, report_share
 from app.services.messenger.base import SendResult
 from app.services.report_delivery_config import DeliveryConfig
 
@@ -179,7 +181,7 @@ def test_the_xlsx_sheet_is_rtl_and_keeps_the_report_tables():
     assert "نارضایتی" in flat and "2" in flat
 
 
-def test_markdown_text_flattens_tables_and_appends_the_panel_link():
+def test_markdown_text_flattens_tables_and_appends_the_report_link():
     """`markdown` is a chat message, not an attachment: no pipes, no markers, a tacked URL."""
     from app.services import report_export
 
@@ -187,12 +189,12 @@ def test_markdown_text_flattens_tables_and_appends_the_panel_link():
         title="گزارش هفتگی",
         window="۱ تا ۷ آذر",
         content="## خلاصه\n\n| موضوع | تعداد |\n| --- | --- |\n| نارضایتی | 2 |",
-        panel_url="https://panel.test/scheduled-reports/runs/1",
+        report_url="https://panel.test/report#r-test",
     )
     assert body.startswith("گزارش هفتگی\n۱ تا ۷ آذر")
     assert "|" not in body and "##" not in body
     assert "نارضایتی" in body
-    assert body.endswith("https://panel.test/scheduled-reports/runs/1")
+    assert body.endswith("https://panel.test/report#r-test")
 
 
 def test_a_filename_has_no_character_a_platform_rejects():
@@ -238,8 +240,11 @@ async def test_a_sent_markdown_report_records_its_time_and_clears_the_error(monk
         assert control_link_id is not None
         return _target()
 
+    run = _run()
+
     async def deliver(_target, parts):
         assert parts and "گزارش روزانه" in parts[0]
+        assert parts[-1].endswith(report_share.url(run.tenant_id, run.id))
         return True, "ok"
 
     monkeypatch.setattr(report_delivery.messenger_ingress, "open_chat_by_link", open_link)
@@ -251,7 +256,7 @@ async def test_a_sent_markdown_report_records_its_time_and_clears_the_error(monk
         error_code="messenger_send_failed",
         error_detail="old",
     )
-    await report_delivery._deliver_one(row, _run())
+    await report_delivery._deliver_one(row, run)
     assert row.status == "sent"
     assert row.sent_at is not None
     assert row.error_code is None and row.error_detail is None
@@ -267,10 +272,12 @@ async def test_a_document_send_keeps_the_platform_file_id(monkeypatch) -> None:
         assert fmt == "pdf"
         return b"%PDF-1.4 fake"
 
+    run = _run()
     seen: dict[str, str | None] = {}
 
-    async def deliver_file(_target, file, *, file_id=None):
+    async def deliver_file(_target, file, *, file_id=None, caption=None):
         assert file.filename.endswith(".pdf")
+        assert caption.endswith(report_share.url(run.tenant_id, run.id))
         seen["file_id"] = file_id
         return SendResult(True, "ok", message_id="555", file_id="rubika-file")
 
@@ -279,7 +286,7 @@ async def test_a_document_send_keeps_the_platform_file_id(monkeypatch) -> None:
     monkeypatch.setattr(report_delivery.messenger_ingress, "deliver_file", deliver_file)
 
     row = _row(format="pdf", destination={"control_link_id": str(uuid4())})
-    await report_delivery._deliver_one(row, _run())
+    await report_delivery._deliver_one(row, run)
     assert row.status == "sent"
     assert row.provider_message_id == "555"
     assert row.file_id == "rubika-file"
@@ -299,7 +306,7 @@ async def test_a_retry_hands_the_cached_file_id_back_to_the_adapter(monkeypatch)
 
     seen: dict[str, str | None] = {}
 
-    async def deliver_file(_target, _file, *, file_id=None):
+    async def deliver_file(_target, _file, *, file_id=None, caption=None):
         seen["file_id"] = file_id
         return SendResult(True, "ok", message_id="556", file_id=file_id)
 
@@ -337,7 +344,7 @@ async def test_a_transient_failure_leaves_the_row_retryable(monkeypatch) -> None
     async def render(_run, _fmt):
         return b"bytes"
 
-    async def deliver_file(_target, _file, *, file_id=None):
+    async def deliver_file(_target, _file, *, file_id=None, caption=None):
         return SendResult(False, "provider_unreachable")
 
     monkeypatch.setattr(report_delivery.messenger_ingress, "open_chat_by_link", open_link)
@@ -752,3 +759,44 @@ async def test_a_digest_row_is_sent_as_plain_text_not_a_document(monkeypatch) ->
     await report_delivery._deliver_one(row, run)
     assert row.status == "sent"
     assert sent and "مقصد" in "".join(sent[0])
+
+
+async def test_sms_only_stages_a_notify_job_on_success(monkeypatch):
+    stage = AsyncMock()
+    monkeypatch.setattr(report_delivery.outbox, "stage", stage)
+    session = _StagingSession(_report({"sms_to_admins": True}))
+    run = _run()
+
+    await report_delivery.stage_for_run(session, run, "error")
+    stage.assert_not_awaited()
+    await report_delivery.stage_for_run(session, run, "success")
+
+    stage.assert_awaited_once_with(
+        session,
+        tenant_id=run.tenant_id,
+        queue_name=report_delivery.queue.QUEUE_NOTIFY,
+        function_name=report_delivery.queue.JOB_REPORT_SMS,
+        payload={"tenant_id": str(run.tenant_id), "run_id": str(run.id)},
+    )
+
+
+async def test_sms_worker_queues_the_run_reference_for_org_admins(monkeypatch):
+    run = _run()
+    query = AsyncMock(return_value=_Result(run.id))
+
+    @asynccontextmanager
+    async def tenant_session(tenant_id):
+        assert tenant_id == run.tenant_id
+        yield SimpleNamespace(execute=query)
+
+    enqueue = AsyncMock(return_value=1)
+    monkeypatch.setattr(report_delivery, "session_scope", tenant_session)
+    monkeypatch.setattr(report_delivery.sms_notify, "enqueue_for_org_admins", enqueue)
+    assert await report_delivery.queue_report_sms(run.tenant_id, run.id) == 1
+    assert "succeeded" in query.call_args.args[0].compile().params.values()
+    enqueue.assert_awaited_once_with(
+        run.tenant_id,
+        report_delivery.sms_notify.REPORT_READY,
+        {"RUN_ID": run.id},
+        f"scheduled-report-ready:{run.id}",
+    )

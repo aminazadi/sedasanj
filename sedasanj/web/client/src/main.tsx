@@ -4,20 +4,24 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import { ThemeProvider } from "@cbi/web-shared/lib/theme";
 import App from "./App";
+import SharedScheduledReport from "./pages/SharedScheduledReport";
 import { AuthProvider } from "./auth";
 import RouteSeo from "./seo/RouteSeo";
 import "./index.css";
 import "@cbi/web-shared/styles/skeleton.css";
 
+// A shared report has its own document entry so configured site scripts cannot read it.
+const sharedReport = window.location.pathname === "/report";
+
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <ThemeProvider>
       <BrowserRouter>
-        <AuthProvider>
+        {sharedReport ? <SharedScheduledReport /> : <AuthProvider>
           <RouteSeo />
           <SiteScripts />
           <App />
-        </AuthProvider>
+        </AuthProvider>}
       </BrowserRouter>
     </ThemeProvider>
   </React.StrictMode>,

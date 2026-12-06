@@ -235,3 +235,48 @@ async def test_token_alerts_fire_once_per_level_and_window(scratch) -> None:  # 
         async with db.control_session_scope() as session:
             await session.execute(delete(SmsDelivery).where(SmsDelivery.tenant_id == org.tenant_id))
         await drop_org(org)
+
+
+async def test_report_sms_renders_short_template_parts_from_the_run_reference(monkeypatch):
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from urllib.parse import urlsplit
+
+    from app.services import report_share
+
+    tenant_id, run_id = uuid4(), uuid4()
+    row = SimpleNamespace(
+        id=uuid4(),
+        tenant_id=tenant_id,
+        event_key=sms_notify.REPORT_READY,
+        mobile="09120000000",
+        params={"RUN_ID": str(run_id)},
+        attempts=0,
+    )
+    template = SimpleNamespace(
+        enabled=True,
+        template_id=80,
+        parameters={"A": "PART1", "B": "PART2", "C": "PART3"},
+    )
+    result = SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: [row]))
+
+    @asynccontextmanager
+    async def session_scope():
+        async def get(_model, key):
+            return template if key == sms_notify.REPORT_READY else row
+
+        yield SimpleNamespace(execute=AsyncMock(return_value=result), get=get)
+
+    send = AsyncMock()
+    monkeypatch.setattr(sms_notify, "control_session_scope", session_scope)
+    monkeypatch.setattr(sms_notify.demo_settings, "load", AsyncMock(return_value=SETTINGS))
+    monkeypatch.setattr(sms_notify, "send_template", send)
+
+    assert (await sms_notify.deliver_pending())["sent"] == 1
+    sent = send.call_args.args[2]
+    assert all(len(part) <= 25 for part in sent.values())
+    fragment = ".".join(sent[key] for key in ("A", "B", "C"))[1:]
+    assert fragment == urlsplit(report_share.url(tenant_id, run_id)).fragment
+    assert report_share.verify(fragment.replace(".", "")) == (tenant_id, run_id)
+    assert row.params == {"RUN_ID": str(run_id)}

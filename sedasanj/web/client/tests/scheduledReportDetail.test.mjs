@@ -34,7 +34,7 @@ function render({ detail = fixture, tab = "report", draft = null, error = null }
   new Function("React", "require", "exports", compiled)(React, require, exports);
   const tree = exports.default();
   const nodes = [];
-  function visit(node) { if (!node || typeof node !== "object") return; if (Array.isArray(node)) return node.forEach(visit); nodes.push(node); visit(node.props?.children); visit(node.props?.actions); }
+  function visit(node) { if (!node || typeof node !== "object") return; if (Array.isArray(node)) return node.forEach(visit); nodes.push(node); visit(node.props?.children); visit(node.props?.actions); visit(node.props?.editor); }
   visit(tree);
   const find = name => nodes.find(node => node.type === component(name));
   return { tree, nodes, find, effects, reloads, fetcher, calls, navigations, setRequestResult: value => { requestResult = value; }, get changedParams() { return changedParams; } };
@@ -61,18 +61,19 @@ test("completed detail contains document actions and editor without archive or c
   assert.equal(view.find("DocumentEditor").props.path, "/v1/scheduled-reports/runs/run-1");
   view.find("DocumentEditor").props.onSaved("New text");
   assert.deepEqual(view.reloads, [{ silent: true }]);
-  const tabs = view.find("DocumentTabs");
-  assert.equal(tabs.props.align, "start");
-  tabs.props.onChange("criteria");
+  const sections = view.find("ReportSections");
+  assert.equal(sections.props.tab, "report");
+  sections.props.onTabChange("criteria");
   assert.equal(view.changedParams.get("detail_tab"), "criteria");
   assert.equal(view.changedParams.get("offset"), "20");
 });
 
 test("sources are visible only on their own URL-selected tab", () => {
   const view = render({ tab: "sources" });
-  assert.ok(view.find("ReportCoverage"));
+  const sections = view.find("ReportSections");
+  assert.equal(sections.props.tab, "sources");
   assert.equal(view.find("DocumentEditor"), undefined);
-  assert.ok(view.nodes.some(node => node.props?.to === "/calls/call-1"));
+  assert.equal(sections.props.sources.props.children[0].props.to, "/calls/call-1");
 });
 
 test("only active reports poll and detail fetch forwards cancellation", () => {

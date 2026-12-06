@@ -173,6 +173,7 @@ export default function ScheduledReports() {
           <div className="flex justify-between gap-2"><dt className="text-slate-500">زمان‌بندی</dt><dd>{scheduleText(report)}</dd></div>
           <div className="flex justify-between gap-2"><dt className="text-slate-500">اجرای بعدی</dt><dd>{report.next_run_at ? fmt.dateTime(report.next_run_at) : "—"}</dd></div>
           <div className="flex justify-between gap-2"><dt className="text-slate-500">ارسال به پیام‌رسان</dt><dd>{deliveryText(report)}</dd></div>
+          <div className="flex justify-between gap-2"><dt className="text-slate-500">پیامک مدیران</dt><dd>{report.delivery?.sms_to_admins ? "روشن" : "خاموش"}</dd></div>
           <div className="flex justify-between gap-2"><dt className="text-slate-500">تلاش مجدد</dt><dd>{fmt.int(report.max_retries)} بار</dd></div>
           <div className="flex justify-between gap-2"><dt className="text-slate-500">فاصلهٔ پایه</dt><dd>{fmt.int(report.retry_base_minutes)} دقیقه</dd></div>
         </dl>

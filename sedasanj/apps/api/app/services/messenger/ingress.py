@@ -295,7 +295,11 @@ def _failed(reason: str) -> SendResult:
 
 
 async def deliver_file(
-    target: ChatTarget, file: OutboundFile, *, file_id: str | None = None
+    target: ChatTarget,
+    file: OutboundFile,
+    *,
+    file_id: str | None = None,
+    caption: str | None = None,
 ) -> SendResult:
     """Send one document to a linked chat, recording the platform's own id when it gives one.
 
@@ -307,7 +311,13 @@ async def deliver_file(
     if adapter is None:
         return SendResult(False, SEND_PLATFORM_UNSUPPORTED)
     try:
-        return await adapter.send_document(target.link.chat_id, file, file_id=file_id)
+        result = await adapter.send_document(
+            target.link.chat_id, file, file_id=file_id, caption=caption
+        )
+        if result.ok and caption and target.bot.platform == "rubika":
+            # Rubika file captions do not make links tappable.
+            await send_reply(target.bot.platform, target.token, target.link.chat_id, caption)
+        return result
     except MessengerSendError as exc:
         return SendResult(False, exc.reason)
 

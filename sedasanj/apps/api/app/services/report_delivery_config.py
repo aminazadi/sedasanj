@@ -76,6 +76,7 @@ class DeliveryConfig(BaseModel):
     # 0–23 in the report's own timezone; only used by the failure digest (`report_delivery.py`).
     send_hour: int | None = Field(default=None, ge=0, le=23)
     digest_on_failure: bool = True
+    sms_to_admins: bool = False
 
     @model_validator(mode="after")
     def validate_channels_and_formats(self) -> DeliveryConfig:

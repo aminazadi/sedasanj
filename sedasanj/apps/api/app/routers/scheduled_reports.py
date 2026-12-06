@@ -11,6 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
+from app.db import session_scope
 from app.deps import OrgAdminDep, Principal, TenantSession, client_ip
 from app.errors import ApiError
 from app.models import (
@@ -21,7 +22,7 @@ from app.models import (
     Tenant,
 )
 from app.schemas import DocumentEdit
-from app.services import audit, document_pdf, outbox, queue, report_export
+from app.services import audit, document_pdf, outbox, queue, ratelimit, report_export, report_share
 from app.services.call_export import TEHRAN, to_jalali
 from app.services.messenger.links import masked_chat_id
 from app.services.report_delivery_config import DeliveryConfig
@@ -100,6 +101,27 @@ class RunOut(RunSummary):
     model: str | None
     started_at: datetime | None
     completed_at: datetime | None
+
+
+class SharedReportCoverage(BaseModel):
+    calls: int = 0
+    indexed_calls: int = 0
+    semantic_results: int = 0
+    warnings: list[str] = Field(default_factory=list)
+
+
+class SharedReportOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    name: str
+    title: str | None
+    from_date: datetime
+    to_date: datetime
+    timezone: str
+    instructions: str
+    content: str | None
+    charts: list[dict[str, Any]] = Field(default_factory=list)
+    coverage: SharedReportCoverage
+    source_count: int = 0
 
 
 class RunPage(BaseModel):
@@ -422,6 +444,39 @@ async def list_runs(
         "total": total,
         "items": [RunSummary.model_validate(row).model_dump(mode="json") for row in rows],
     }
+
+
+@router.get("/shared", response_model=SharedReportOut)
+async def read_shared_report(request: Request, response: Response) -> SharedReportOut:
+    await ratelimit.enforce(f"shared-report:{client_ip(request) or 'unknown'}", 60)
+    unavailable = ApiError(
+        "scheduled_report_link_unavailable",
+        "این گزارش در دسترس نیست؛ لینک کامل را از پیام باز کنید یا از فرستنده کمک بگیرید.",
+    )
+    share = report_share.verify(request.headers.get("X-Report-Share", ""))
+    if share is None:
+        raise unavailable
+    tenant_id, run_id = share
+    async with session_scope(tenant_id) as session:
+        tenant = await session.get(Tenant, tenant_id)
+        if tenant is None or tenant.status != "active":
+            raise unavailable
+        run = (
+            await session.execute(
+                select(ScheduledReportRun).where(
+                    ScheduledReportRun.tenant_id == tenant_id,
+                    ScheduledReportRun.id == run_id,
+                    ScheduledReportRun.status == "succeeded",
+                )
+            )
+        ).scalar_one_or_none()
+        if run is None:
+            raise unavailable
+        detail = SharedReportOut.model_validate(run)
+        detail.source_count = len(run.sources or [])
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["X-Robots-Tag"] = "noindex, nofollow"
+    return detail
 
 
 @router.get("/runs/{run_id}", response_model=RunOut)

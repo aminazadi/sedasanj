@@ -25,6 +25,9 @@ SAMPLE_VALUES = {
     "REMAINING": "120",
     "NAME": "کاربر نمونه",
     "MESSAGE": "پیام نمونه",
+    "PART1": "#" + "A" * 24,
+    "PART2": "B" * 20,
+    "PART3": "C" * 20,
 }
 
 
@@ -85,6 +88,14 @@ async def save_template(
         )
     if payload.enabled and not payload.template_id:
         raise ApiError("invalid_request", "برای فعال‌سازی، شناسه قالب sms.ir را وارد کنید.")
+    if (
+        payload.enabled
+        and event_key == sms_notify.REPORT_READY
+        and not set(event.values) <= set(payload.parameters.values())
+    ):
+        raise ApiError(
+            "invalid_request", "هر سه بخش لینک گزارش را به مقادیر PART1، PART2 و PART3 وصل کنید."
+        )
     row = await session.get(SmsTemplate, event_key)
     if row is None:
         row = SmsTemplate(event_key=event_key)

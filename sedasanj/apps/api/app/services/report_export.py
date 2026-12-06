@@ -154,14 +154,18 @@ def outbound_file(*, title: str, run_id: UUID, fmt: str, content: bytes) -> Any:
     )
 
 
-def text(*, title: str, window: str, content: str, panel_url: str) -> str:
-    """The chat-sized form: a plain-text rendering with the panel link at the end.
+def view_link(url: str) -> str:
+    return f"مشاهدهٔ گزارش کامل و نمودارها:\n{url}"
+
+
+def text(*, title: str, window: str, content: str, report_url: str) -> str:
+    """The chat-sized form: a plain-text rendering with the shared report link at the end.
 
     No `*.md` attachment. A phone cannot open one usefully, and Rubika does not auto-link a URL in
     a caption, so the link has to be in the body text where it can be tapped.
     """
     body = _flatten(SyntaxTreeNode(MARKDOWN.parse(document_pdf.without_title(content, title))))
-    tail = f"\n\nمتن کامل در پنل: {panel_url}"
+    tail = f"\n\n{view_link(report_url)}"
     return f"{title}\n{window}\n\n{body.strip()}{tail}"
 
 

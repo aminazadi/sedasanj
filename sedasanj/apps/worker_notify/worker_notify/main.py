@@ -538,6 +538,13 @@ async def deliver_report_message(ctx: dict[str, Any], payload: dict[str, Any]) -
     return status
 
 
+async def deliver_report_sms(ctx: dict[str, Any], payload: dict[str, Any]) -> str:
+    from app.services.report_delivery import queue_report_sms
+
+    created = await queue_report_sms(UUID(payload["tenant_id"]), UUID(payload["run_id"]))
+    return f"report-sms:{created}"
+
+
 async def report_delivery_cron(ctx: dict[str, Any]) -> str:
     """Pick up rows whose backoff has elapsed: a lost enqueue must not strand a report forever."""
     from app.services import report_delivery
@@ -655,7 +662,7 @@ async def shutdown(ctx: dict[str, Any]) -> None:
 class WorkerSettings:
     job_serializer = queue.job_serializer
     job_deserializer = queue.job_deserializer
-    functions = [deliver_event, deliver_report_message]
+    functions = [deliver_event, deliver_report_message, deliver_report_sms]
     cron_jobs = [
         cron(jalase_push_cron, second={10, 40}),
         cron(retention_cron, hour=2, minute=15),

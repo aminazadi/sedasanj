@@ -46,7 +46,7 @@ from app.models import (
     ScheduledReportRun,
     User,
 )
-from app.services import document_pdf, outbox, queue, report_export
+from app.services import document_pdf, outbox, queue, report_export, report_share, sms_notify
 from app.services.call_export import TEHRAN, to_jalali
 from app.services.messenger import health as messenger_health
 from app.services.messenger import ingress as messenger_ingress
@@ -153,6 +153,14 @@ async def _stage(session: AsyncSession, run: ScheduledReportRun, outcome: str) -
         )
     ).scalar_one_or_none()
     config = DeliveryConfig.parse(report.delivery if report is not None else {})
+    if outcome == "success" and config.sms_to_admins:
+        await outbox.stage(
+            session,
+            tenant_id=run.tenant_id,
+            queue_name=queue.QUEUE_NOTIFY,
+            function_name=queue.JOB_REPORT_SMS,
+            payload={"tenant_id": str(run.tenant_id), "run_id": str(run.id)},
+        )
     wanted = config.wants_success() if outcome == "success" else config.wants_failure()
     if not wanted:
         return 0
@@ -454,8 +462,29 @@ async def _render_once(run: ScheduledReportRun, fmt: str) -> bytes:
     return content
 
 
+async def queue_report_sms(tenant_id: UUID, run_id: UUID) -> int:
+    async with session_scope(tenant_id) as session:
+        run = (
+            await session.execute(
+                select(ScheduledReportRun.id).where(
+                    ScheduledReportRun.tenant_id == tenant_id,
+                    ScheduledReportRun.id == run_id,
+                    ScheduledReportRun.status == "succeeded",
+                )
+            )
+        ).scalar_one_or_none()
+    if run is None:
+        return 0
+    return await sms_notify.enqueue_for_org_admins(
+        tenant_id,
+        sms_notify.REPORT_READY,
+        {"RUN_ID": run_id},
+        f"scheduled-report-ready:{run_id}",
+    )
+
+
 def _panel_url(run: ScheduledReportRun) -> str:
-    base = get_settings().public_base_url.rstrip("/")
+    base = get_settings().public_app_url.rstrip("/")
     return f"{base}/scheduled-reports/runs/{run.id}"
 
 
@@ -487,7 +516,7 @@ async def _deliver_one(row: ScheduledReportDelivery, run: ScheduledReportRun) ->
             title=run.title or run.name,
             window=_window(zone, run),
             content=(run.content or "").strip(),
-            panel_url=_panel_url(run),
+            report_url=report_share.url(run.tenant_id, run.id),
         )
         parts = messenger_ingress.chunk_for(target, text_body)
         sent, reason = await messenger_ingress.deliver(target, parts)
@@ -516,6 +545,7 @@ async def _deliver_one(row: ScheduledReportDelivery, run: ScheduledReportRun) ->
                 # Only Rubika uploads separately, and only a successful upload leaves an id worth
                 # reusing; for the other platforms this is None and the bytes go with the send.
                 file_id=row.file_id,
+                caption=report_export.view_link(report_share.url(run.tenant_id, run.id)),
             )
             outcome = (result.ok, result.reason)
             row.provider_message_id = result.message_id

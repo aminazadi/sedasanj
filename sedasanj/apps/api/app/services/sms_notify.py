@@ -19,13 +19,14 @@ from sqlalchemy.dialects.postgresql import insert
 from app.db import control_session_scope, session_scope
 from app.errors import ApiError
 from app.models import SmsDelivery, SmsTemplate, User
-from app.services import demo_settings
+from app.services import demo_settings, report_share
 from app.services.phone_identity import normalize_mobile
 from app.services.smsir import SmsDeliveryError, send_template
 
 logger = logging.getLogger(__name__)
 
 MAX_ATTEMPTS = 3
+REPORT_READY = "scheduled_report_ready"
 
 
 @dataclass(frozen=True)
@@ -38,6 +39,7 @@ class SmsEvent:
 EVENTS: dict[str, SmsEvent] = {
     event.key: event
     for event in (
+        SmsEvent(REPORT_READY, "آماده‌شدن گزارش زمان‌بندی‌شده", ("PART1", "PART2", "PART3")),
         SmsEvent("welcome", "خوش‌آمدگویی پس از ثبت‌نام", ("ORG",)),
         SmsEvent("payment_success", "پرداخت موفق", ("ORG", "AMOUNT", "ORDER")),
         SmsEvent("renewal_due", "نزدیک‌شدن سررسید تمدید", ("ORG", "DAYS", "DATE")),
@@ -69,9 +71,14 @@ async def enqueue(
         if event_key not in EVENTS:
             raise ValueError(f"unknown sms event {event_key}")
         number = normalize_mobile(mobile)
-        clean = {
-            key: str(value) for key, value in params.items() if key in EVENTS[event_key].values
-        }
+        if event_key == REPORT_READY:
+            if tenant_id is None:
+                raise ValueError("report SMS requires a tenant")
+            clean = {"RUN_ID": str(UUID(str(params.get("RUN_ID"))))}
+        else:
+            clean = {
+                key: str(value) for key, value in params.items() if key in EVENTS[event_key].values
+            }
         async with control_session_scope() as session:
             result = await session.execute(
                 insert(SmsDelivery)
@@ -145,17 +152,22 @@ async def deliver_pending(limit: int = 50) -> dict[str, int]:
             .scalars()
             .all()
         )
-        work: list[tuple[UUID, str, str, dict[str, Any]]] = []
+        work: list[tuple[UUID, UUID | None, str, str, dict[str, Any]]] = []
         for row in rows:
             row.attempts += 1
-            work.append((row.id, row.event_key, row.mobile, dict(row.params or {})))
-    for delivery_id, event_key, mobile, params in work:
+            work.append((row.id, row.tenant_id, row.event_key, row.mobile, dict(row.params or {})))
+    for delivery_id, tenant_id, event_key, mobile, params in work:
         status, error, sent = "pending", None, None
         async with control_session_scope() as session:
             template = await session.get(SmsTemplate, event_key)
         if template is None or not template.enabled or not template.template_id:
             status, error = "skipped", "template missing or disabled"
+        elif event_key == REPORT_READY and (tenant_id is None or not params.get("RUN_ID")):
+            status, error = "skipped", "scheduled report reference missing"
         else:
+            if event_key == REPORT_READY and tenant_id is not None:
+                parts = report_share.parts(tenant_id, UUID(params["RUN_ID"]))
+                params = dict(zip(EVENTS[REPORT_READY].values, parts, strict=True))
             try:
                 await send_template(
                     mobile, template.template_id, build_parameters(template, params), settings

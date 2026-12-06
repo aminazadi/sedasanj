@@ -1,5 +1,7 @@
 ## 2026-12-06 — AMINAZADI
 
+- Added public read-only scheduled report links to messenger deliveries and opt-in SMS, with panel-style text, charts, and PDF actions.
+
 - Started playback automatically when selecting a playlist row with audio.
 
 - Tinted playlist rows using the matching call status badge colors.

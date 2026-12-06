@@ -135,7 +135,7 @@ export default function ReportDeliveryFields({ value, onChange, open }: ReportDe
     : expanded
       ? "هیچ مقصدی انتخاب نشده"
       : "خاموش";
-  return <div className="border border-[var(--line)] px-4 py-3">
+  return <><div className="border border-[var(--line)] px-4 py-3">
     <div className="flex items-center justify-between gap-3">
       <span className={`menu-toggle-label ${expanded ? "" : "is-off"}`}>
         ارسال به پیام‌رسان
@@ -216,7 +216,15 @@ export default function ReportDeliveryFields({ value, onChange, open }: ReportDe
       />
       {incomplete ? <p className="text-xs text-rose-700" role="alert">حداقل یک قالب خروجی انتخاب کنید؛ بدون قالب چیزی ارسال نمی‌شود.</p> : null}
     </div> : null}
-  </div>;
+  </div>
+  <div className="border border-[var(--line)] px-4 py-3">
+      <SwitchRow
+        checked={value.sms_to_admins ?? false}
+        onChange={sms_to_admins => onChange({ ...value, sms_to_admins })}
+        label="ارسال پیامک به مدیران سازمان"
+        hint="پس از آماده شدن گزارش، مدیران دارای شمارهٔ موبایل لینک عمومی گزارش را دریافت می‌کنند."
+      />
+  </div></>;
 }
 
 function ErrorLine({ message }: { message: string }) {
