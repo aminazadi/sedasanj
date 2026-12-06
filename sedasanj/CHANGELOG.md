@@ -1,5 +1,7 @@
 ## 2026-12-07 — AMINAZADI
 
+- Added borders to both sides of the playlist call metadata.
+
 - Added matching loading skeletons for playlist rows, call details, coaching, and the compact audio player.
 
 - Kept playlist scrolling inside its panels and added the shared loading indicator to pagination.

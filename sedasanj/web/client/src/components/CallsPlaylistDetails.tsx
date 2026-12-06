@@ -105,7 +105,7 @@ export default function CallsPlaylistDetails({
             <button type="button" className={playlistButtonClass} onClick={onRetry}>تلاش دوباره</button>
           </div>
         )}
-        <dl className="grid grid-cols-2 gap-px border-y border-[color:var(--line)] bg-[color:var(--line)] xl:grid-cols-4">
+        <dl className="grid grid-cols-2 gap-px border border-[color:var(--line)] bg-[color:var(--line)] xl:grid-cols-4">
           {[
             { label: "تماس‌گیرنده", icon: phoneIncomingIcon, value: call && <Party number={call.caller_number} name={call.caller_name} />, width: "w-24" },
             { label: "شماره مقصد", icon: phoneOutgoingIcon, value: call && <Party number={call.dialed_number} name={call.dialed_name} />, width: "w-24" },
