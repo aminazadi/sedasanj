@@ -232,8 +232,9 @@ services:
       MCP_HOST: "0.0.0.0"
       MCP_PORT: ${MCP_PORT:-8765}
       MCP_PASSWORD_HASH: ${MCP_PASSWORD_HASH:?Set MCP_PASSWORD_HASH}
+      MCP_INTERNAL_TOKEN: ${MCP_INTERNAL_TOKEN:?Set MCP_INTERNAL_TOKEN}
       SEDASANJ_API_BASE_URL: http://api:8000
-      SEDASANJ_ADMIN_TOKEN: ${SEDASANJ_ADMIN_TOKEN:?Set SEDASANJ_ADMIN_TOKEN}
+      SEDASANJ_ADMIN_TOKEN: ${SEDASANJ_ADMIN_TOKEN:-}
     depends_on:
       api: { condition: service_healthy }
     healthcheck:

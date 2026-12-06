@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hmac
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
@@ -380,3 +381,14 @@ ControlSession = Annotated[AsyncSession, Depends(control_session)]
 def client_ip(request: Request) -> str | None:
     # uvicorn --proxy-headers already resolves X-Forwarded-For from trusted proxies.
     return request.client.host if request.client else None
+
+
+async def internal_logs_access(request: Request, settings: SettingsDep) -> str:
+    presented = request.headers.get("x-internal-token")
+    configured = settings.mcp_internal_token
+    if not configured or not presented or not hmac.compare_digest(presented, configured):
+        raise ApiError("unauthorized", "invalid internal token")
+    return "internal"
+
+
+InternalLogsDep = Annotated[str, Depends(internal_logs_access)]

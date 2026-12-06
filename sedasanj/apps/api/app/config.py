@@ -262,6 +262,7 @@ class Settings(BaseSettings):
     cors_origins: str = ""
     worker_metrics_port: int = 9100
     metrics_token: str | None = None
+    mcp_internal_token: str | None = None
     audio_presign_ttl_seconds: int = 60
     storage_backend: Literal["s3", "memory"] = "s3"
     queue_backend: Literal["redis", "memory"] = "redis"
@@ -425,6 +426,8 @@ class Settings(BaseSettings):
             raise ValueError("MINIO_SECRET_KEY must be set to a strong value in production")
         if not self.metrics_token or len(self.metrics_token) < 32:
             raise ValueError("METRICS_TOKEN must be set to at least 32 characters in production")
+        if self.mcp_internal_token and len(self.mcp_internal_token) < 32:
+            raise ValueError("MCP_INTERNAL_TOKEN must be at least 32 characters when set")
         if not self.cors_origin_list:
             raise ValueError("CORS_ORIGINS must list the panel origins in production")
         if self.tenant_databases_enabled:

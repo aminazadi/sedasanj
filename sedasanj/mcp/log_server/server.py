@@ -34,13 +34,24 @@ def _config() -> tuple[str, str, float]:
     return base, token, timeout
 
 
+def _internal_token() -> str:
+    return (os.environ.get("MCP_INTERNAL_TOKEN") or "").strip()
+
+
 def _headers() -> dict[str, str]:
+    internal = _internal_token()
+    if internal:
+        return {"X-Internal-Token": internal, "Accept": "application/json"}
     _, token, _ = _config()
     if not token:
         raise RuntimeError(
-            "SEDASANJ_ADMIN_TOKEN is not set; obtain a super-admin JWT first"
+            "Set MCP_INTERNAL_TOKEN or SEDASANJ_ADMIN_TOKEN"
         )
     return {"Authorization": f"Bearer {token}", "Accept": "application/json"}
+
+
+def _prefix() -> str:
+    return "/internal/logs" if _internal_token() else "/v1/admin/logs"
 
 
 async def _request(method: str, path: str, params: dict[str, Any] | None = None) -> Any:
@@ -62,7 +73,7 @@ async def _request(method: str, path: str, params: dict[str, Any] | None = None)
 @mcp.tool()
 async def logs_meta() -> dict[str, Any]:
     """Describe which log sources/containers this deployment can read (Loki + AI service)."""
-    return await _request("GET", "/v1/admin/logs/meta")
+    return await _request("GET", f"{_prefix()}/meta")
 
 
 @mcp.tool()
@@ -101,7 +112,7 @@ async def query_logs(
         params["start"] = start
     if end:
         params["end"] = end
-    return await _request("GET", "/v1/admin/logs/query", params=params)
+    return await _request("GET", f"{_prefix()}/query", params=params)
 
 
 @mcp.tool()
@@ -112,7 +123,7 @@ async def diagnostics(source: str = "platform", minutes: int = 15) -> dict[str, 
     with recent error lines.
     """
     return await _request(
-        "GET", "/v1/admin/logs/diagnostics", params={"source": source, "minutes": minutes}
+        "GET", f"{_prefix()}/diagnostics", params={"source": source, "minutes": minutes}
     )
 
 
@@ -125,7 +136,7 @@ async def recent_errors(
     """Convenience: only error/fatal lines from the last window."""
     return await _request(
         "GET",
-        "/v1/admin/logs/query",
+        f"{_prefix()}/query",
         params={
             "source": source,
             "minutes": minutes,
