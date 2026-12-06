@@ -13,9 +13,13 @@ Configuration (environment):
 from __future__ import annotations
 
 import argparse
+import asyncio
 import hashlib
 import hmac
 import os
+import socket
+import ssl
+from datetime import datetime
 from typing import Any
 
 import httpx
@@ -145,6 +149,46 @@ async def recent_errors(
             "direction": "backward",
         },
     )
+
+
+@mcp.tool()
+async def ssl_certificates(domains: list[str] | None = None) -> dict[str, Any]:
+    """Check TLS certificate status for the given domains (or MCP_SSL_DOMAINS env).
+
+    Returns subject, issuer, validity window, days remaining and any error.
+    """
+    if not domains:
+        raw = os.environ.get("MCP_SSL_DOMAINS", "")
+        domains = [d.strip() for d in raw.split(",") if d.strip()]
+    if not domains:
+        return {"error": "no domains configured (pass domains or set MCP_SSL_DOMAINS)"}
+
+    def _check(domain: str) -> dict[str, Any]:
+        result: dict[str, Any] = {"domain": domain}
+        try:
+            ctx = ssl.create_default_context()
+            with socket.create_connection((domain, 443), timeout=10) as sock:
+                with ctx.wrap_socket(sock, server_hostname=domain) as ssock:
+                    cert = ssock.getpeercert()
+            not_before = datetime.strptime(cert["notBefore"], "%b %d %H:%M:%S %Y %Z")
+            not_after = datetime.strptime(cert["notAfter"], "%b %d %H:%M:%S %Y %Z")
+            now = datetime.utcnow()
+            result.update(
+                {
+                    "ok": now <= not_after and now >= not_before,
+                    "subject": dict(x[0] for x in cert.get("subject", [])),
+                    "issuer": dict(x[0] for x in cert.get("issuer", [])),
+                    "not_before": not_before.isoformat() + "Z",
+                    "not_after": not_after.isoformat() + "Z",
+                    "days_remaining": (not_after - now).days,
+                }
+            )
+        except Exception as exc:  # noqa: BLE001
+            result.update({"ok": False, "error": str(exc)})
+        return result
+
+    results = await asyncio.gather(*[asyncio.to_thread(_check, d) for d in domains])
+    return {"domains": list(results)}
 
 
 class _MCPAuthMiddleware(BaseHTTPMiddleware):
