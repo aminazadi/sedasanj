@@ -7,7 +7,8 @@
 #   ./scripts/dev.sh
 #
 # Ctrl-C stops the app processes. Docker infra stays up so the next run is faster.
-#   ./scripts/dev.sh --down     # stop Postgres/Redis/MinIO only
+#   ./scripts/dev.sh --down       # stop Postgres/Redis/MinIO only
+#   ./scripts/dev.sh --remote-api # run both panels against the remote API
 
 set -euo pipefail
 
@@ -89,6 +90,14 @@ run() {
   PIDS+=("$!")
 }
 
+if (($# > 1)); then
+  die "usage: ./scripts/dev.sh [--remote-api|--down]"
+fi
+case "${1:-}" in
+  ""|--remote-api|--down) ;;
+  *) die "unknown argument: $1; use ./scripts/dev.sh [--remote-api|--down]" ;;
+esac
+
 if [[ "${1:-}" == "--down" ]]; then
   ensure_docker
   "${COMPOSE[@]}" down
@@ -106,6 +115,21 @@ cleanup() {
 }
 
 trap cleanup EXIT INT TERM
+
+if [[ "${1:-}" == "--remote-api" ]]; then
+  for panel in client admin; do
+    if [[ ! -d "${ROOT}/web/${panel}/node_modules" ]]; then
+      log "Installing ${panel} panel packages…"
+      (cd "web/${panel}" && npm install)
+    fi
+    run "${panel}" env API_URL=https://api.sedasanj.ir npm --prefix "web/${panel}" run dev
+  done
+  wait_port 127.0.0.1 5173 "client panel"
+  wait_port 127.0.0.1 5174 "admin panel"
+  log "Panels are using https://api.sedasanj.ir. Ctrl-C stops the panels."
+  wait
+  exit 0
+fi
 
 [[ -f "${ROOT}/.env" ]] || die "missing .env; run: cp .env.example .env"
 command -v uv >/dev/null 2>&1 || die "uv is not on PATH"

@@ -6,7 +6,7 @@
 
 - Reduced the contrast of dotted background patterns across the public site, client panel, and admin panel.
 
-- Changed the frontend development scripts to proxy API and socket requests to api.sedasanj.ir by default.
+- Added the `--remote-api` development script option to run both panels against api.sedasanj.ir.
 
 - Improved mobile public reports with touch-sized controls, visible tabs, wrapping metadata, and independently scrolling wide tables.
 
