@@ -24,6 +24,9 @@ export function createLogoMotion(svg: SVGSVGElement, canvas: HTMLCanvasElement, 
   const artwork = svg.querySelector<SVGPathElement>("[data-logo-artwork]")!;
   const finish = svg.querySelector<SVGRectElement>("[data-mask-finish]")!;
   const particles: Particle[] = [];
+  const colors = getComputedStyle(svg);
+  const accentRgb = colors.getPropertyValue("--color-accent-rgb").trim();
+  const primaryRgb = colors.getPropertyValue("--color-primary-rgb").trim();
   const speed = duration / PEN_TIMELINE_DURATION;
   const states = paths.map((path, index) => {
     const length = path.getTotalLength();
@@ -74,7 +77,7 @@ export function createLogoMotion(svg: SVGSVGElement, canvas: HTMLCanvasElement, 
       x = point.x + normal.x * distance;
       y = point.y + normal.y * distance;
     }
-    particles.push({ x, y, vx: normal.x * (18 + Math.random() * 32) - 6, vy: normal.y * (18 + Math.random() * 30), radius: 1 + Math.random() * 2.3, life: 0.48 + Math.random() * 0.5, age: 0, color: Math.random() > 0.25 ? "169,133,64" : "75,110,72" });
+    particles.push({ x, y, vx: normal.x * (18 + Math.random() * 32) - 6, vy: normal.y * (18 + Math.random() * 30), radius: 1 + Math.random() * 2.3, life: 0.48 + Math.random() * 0.5, age: 0, color: Math.random() > 0.25 ? accentRgb : primaryRgb });
   };
 
   const timeline = gsap.timeline({ onComplete: () => { completed = true; finish.style.opacity = "1"; onComplete?.(); } });
@@ -134,7 +137,7 @@ export function createLogoMotion(svg: SVGSVGElement, canvas: HTMLCanvasElement, 
       particle.y += particle.vy * dt;
       const remaining = 1 - particle.age / particle.life;
       const fadeIn = Math.min(particle.age / 0.06, 1);
-      context.fillStyle = `rgba(${particle.color},${remaining * remaining * fadeIn * 0.85})`;
+      context.fillStyle = `rgb(${particle.color} / ${remaining * remaining * fadeIn * 0.85})`;
       context.beginPath();
       context.arc(particle.x, particle.y, particle.radius * (0.65 + remaining * 0.35), 0, Math.PI * 2);
       context.fill();

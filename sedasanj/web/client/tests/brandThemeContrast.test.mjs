@@ -38,6 +38,9 @@ for (const [mode, overrides] of [["light", []], ["explicit dark", explicitDark],
       ["var(--color-primary-dark)", "var(--color-selected)"],
       ["#ffffff", "var(--color-primary-solid)"],
       ["var(--brand-on-dark)", "var(--sidebar-top)"],
+      ...["success", "danger", "warning", "info", "neutral", "orange", "violet"].map(
+        (tone) => [`var(--badge-${tone}-text)`, `var(--badge-${tone}-bg)`],
+      ),
     ]) {
       const values = [ink, surface].map((value) => luminance(resolve(value)));
       const contrast = (Math.max(...values) + 0.05) / (Math.min(...values) + 0.05);

@@ -18,7 +18,7 @@ type BrandLogoProps = {
   onComplete?: () => void;
 };
 
-export function BrandLogo({ animated = false, className = "", title, color = "#101113", duration = LOGO_MOTION_DURATION, onComplete }: BrandLogoProps) {
+export function BrandLogo({ animated = false, className = "", title, color = "var(--ink)", duration = LOGO_MOTION_DURATION, onComplete }: BrandLogoProps) {
   const id = `brand-${useId().replace(/:/g, "")}`;
   const svgRef = useRef<SVGSVGElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);

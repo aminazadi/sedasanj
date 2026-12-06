@@ -439,54 +439,23 @@ select {
   64% { opacity: .72; transform: scale(.8); }
 }
 
-/* The mascot's plastic-shell palette was tuned for a dark canvas (pale cream
-   bevel highlights). On a light canvas those same pale tones sit too close
-   to the page color to read as a shell at all, so light mode gets a
-   darker, more saturated variant of the same gradient; dark mode keeps the
-   original pale tones. */
-:root {
-  --mark-shell-0: var(--brand-highlight);
-  --mark-shell-38: var(--color-accent);
-  --mark-shell-72: var(--color-primary);
-  --mark-shell-100: var(--brand-plum-deep);
-  --mark-shell-stroke: var(--color-accent);
-  --mark-shell-stroke-opacity: .4;
-  --mark-trim: var(--brand-rose-pale);
-  --mark-trim-highlight: var(--brand-rose-pale);
-  --mark-arm-stroke: var(--brand-rose-pale);
-  --mark-leg-detail-1: var(--brand-rose-pale);
-  --mark-leg-detail-2: var(--brand-rose-pale);
-}
-:root[data-theme="dark"] {
-  --mark-shell-0: var(--brand-highlight);
-  --mark-shell-38: var(--color-accent);
-  --mark-shell-72: var(--color-primary);
-  --mark-shell-100: var(--brand-plum-deep);
-  --mark-shell-stroke: var(--color-accent);
-  --mark-shell-stroke-opacity: .7;
-  --mark-trim: var(--brand-rose-pale);
-  --mark-trim-highlight: var(--brand-rose-pale);
-  --mark-arm-stroke: var(--brand-rose-pale);
-  --mark-leg-detail-1: var(--brand-rose-pale);
-  --mark-leg-detail-2: var(--brand-rose-pale);
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --mark-shell-0: var(--brand-highlight);
-    --mark-shell-38: var(--color-accent);
-    --mark-shell-72: var(--color-primary);
-    --mark-shell-100: var(--brand-plum-deep);
-    --mark-shell-stroke: var(--color-accent);
-    --mark-shell-stroke-opacity: .7;
-    --mark-trim: var(--brand-rose-pale);
-    --mark-trim-highlight: var(--brand-rose-pale);
-    --mark-arm-stroke: var(--brand-rose-pale);
-    --mark-leg-detail-1: var(--brand-rose-pale);
-    --mark-leg-detail-2: var(--brand-rose-pale);
-  }
+.csa {
+  --art-layer: color-mix(in srgb, var(--color-selected), var(--color-primary) 12%);
+  --art-inset: color-mix(in srgb, var(--color-selected), var(--color-accent) 28%);
 }
 
-.assistant-mark { cursor: pointer; }
+.assistant-mark {
+  --mark-shell-light: var(--brand-highlight);
+  --mark-shell-mid: var(--color-accent);
+  --mark-shell-shade: var(--color-primary);
+  --mark-screen-top: var(--brand-plum-deep);
+  --mark-screen-bottom: color-mix(in srgb, var(--brand-plum-deep), black 54%);
+  --mark-eye-top: var(--brand-cream);
+  --mark-eye-bottom: var(--brand-highlight);
+  --mark-detail: var(--brand-rose-pale);
+  --mark-detail-shade: var(--brand-rose);
+  cursor: pointer;
+}
 
 .assistant-mark-body { transform-box: fill-box; transform-origin: center; }
 
