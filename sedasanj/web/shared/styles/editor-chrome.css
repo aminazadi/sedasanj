@@ -1,17 +1,106 @@
 /* TinyMCE dialogs and floating menus are portalled outside the editor wrapper. */
-.rich-text-editor .tox, .document-editor .tox, .tox-tinymce-aux { font-family: YekanBakh, Tahoma, system-ui, sans-serif; }
-:is(.rich-text-editor, .document-editor) .tox-tinymce { border: 1px solid var(--line); border-radius: 0; }
-:is(.rich-text-editor, .document-editor) .tox :is(.tox-toolbar, .tox-toolbar__primary, .tox-toolbar__overflow, .tox-editor-header, .tox-statusbar),
-.tox.tox-tinymce-aux :is(.tox-dialog, .tox-dialog__header, .tox-dialog__footer, .tox-dialog__body, .tox-menu, .tox-textfield, .tox-listbox) { background: var(--color-canvas); color: var(--ink); }
-.tox.tox-tinymce-aux :is(.tox-label, .tox-collection__item, .tox-dialog__title, .tox-icon) { color: var(--ink); }
-:is(.rich-text-editor, .document-editor) .tox .tox-toolbar__group { border-color: var(--line); }
-:is(.rich-text-editor, .document-editor) .tox .tox-tbtn,
-.tox.tox-tinymce-aux :is(.tox-button, .tox-label, .tox-textfield, .tox-listbox, .tox-collection__item, .tox-dialog__title) { font-family: YekanBakh, Tahoma, system-ui, sans-serif; font-weight: 400; }
-:is(.rich-text-editor, .document-editor) .tox .tox-tbtn { color: var(--color-primary); }
-:is(.rich-text-editor, .document-editor) .tox .tox-tbtn svg { fill: var(--color-primary); }
-:is(.rich-text-editor, .document-editor) .tox :is(.tox-tbtn:hover, .tox-tbtn--enabled, .tox-tbtn--enabled:hover),
-.tox.tox-tinymce-aux .tox-collection__item--active { background: var(--color-selected); }
-.tox.tox-tinymce-aux .tox-button { border-color: var(--color-primary); background: var(--color-primary-solid); color: var(--brand-on-dark); }
-.tox.tox-tinymce-aux .tox-button--secondary { background: var(--color-canvas); color: var(--color-primary); }
-.tox.tox-tinymce-aux :is(.tox-dialog, .tox-textfield, .tox-listbox) { border-color: var(--line); }
-:is(.rich-text-editor, .document-editor) .tox *, .tox-tinymce-aux * { border-radius: 0 !important; box-shadow: none !important; }
+:is(.rich-text-editor, .document-editor) .tox,
+.tox-tinymce-aux {
+  font-family: YekanBakh, Tahoma, system-ui, sans-serif;
+}
+
+:is(.rich-text-editor, .document-editor) .tox-tinymce {
+  border: 1px solid var(--line);
+  border-radius: 0;
+}
+
+:is(.rich-text-editor .tox.tox-tinymce, .document-editor .tox.tox-tinymce, .tox.tox-tinymce-aux)
+  :is(.tox-editor-header, .tox-toolbar-overlord, .tox-toolbar, .tox-toolbar__primary, .tox-toolbar__overflow, .tox-statusbar, .tox-pop__dialog),
+.tox.tox-tinymce-aux
+  :is(.tox-dialog, .tox-dialog__header, .tox-dialog__footer, .tox-dialog__body, .tox-menu, .tox-textfield, .tox-textarea, .tox-listbox, .tox-insert-table-picker) {
+  background: var(--color-canvas);
+  color: var(--ink);
+  border-color: var(--line);
+}
+
+:is(.rich-text-editor, .document-editor) .tox.tox-tinymce .tox-editor-header {
+  border-block-end: 1px solid var(--line);
+}
+
+:is(.rich-text-editor .tox.tox-tinymce, .document-editor .tox.tox-tinymce, .tox.tox-tinymce-aux) .tox-toolbar__group {
+  border-color: var(--line);
+}
+
+:is(.rich-text-editor .tox.tox-tinymce, .document-editor .tox.tox-tinymce, .tox.tox-tinymce-aux)
+  :is(.tox-tbtn, .tox-split-button) {
+  background: transparent;
+  color: var(--color-primary);
+  font-family: inherit;
+  font-weight: 400;
+}
+
+:is(.rich-text-editor .tox.tox-tinymce, .document-editor .tox.tox-tinymce, .tox.tox-tinymce-aux)
+  .tox-tbtn:is(:hover, :active, .tox-tbtn--active, .tox-tbtn--enabled) {
+  background: var(--color-selected);
+  color: var(--color-primary);
+}
+
+:is(.rich-text-editor .tox.tox-tinymce, .document-editor .tox.tox-tinymce, .tox.tox-tinymce-aux)
+  :is(.tox-tbtn, .tox-split-button):is(:disabled, .tox-tbtn--disabled, [aria-disabled="true"]) {
+  background: transparent;
+  color: var(--color-neutral);
+  opacity: 0.65;
+}
+
+:is(.rich-text-editor .tox.tox-tinymce, .document-editor .tox.tox-tinymce, .tox.tox-tinymce-aux)
+  :is(.tox-tbtn, .tox-split-button):focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+
+:is(.rich-text-editor, .document-editor) .tox.tox-tinymce .tox-statusbar__wordcount {
+  color: var(--ink-soft);
+}
+
+.tox.tox-tinymce-aux :is(.tox-label, .tox-dialog__title, .tox-icon, .tox-insert-table-picker__label) {
+  color: var(--ink);
+}
+
+.tox.tox-tinymce-aux .tox-collection .tox-collection__item:not(.tox-collection__item--state-disabled) {
+  background: var(--color-canvas);
+  color: var(--ink);
+}
+
+.tox.tox-tinymce-aux .tox-collection
+  :is(.tox-collection__item--enabled, .tox-collection__item--active):not(.tox-collection__item--state-disabled) {
+  background: var(--color-selected);
+}
+
+.tox.tox-tinymce-aux .tox-insert-table-picker > div {
+  border-color: var(--line);
+}
+
+.tox.tox-tinymce-aux .tox-insert-table-picker .tox-insert-table-picker__selected {
+  background: var(--color-primary-solid);
+}
+
+.tox.tox-tinymce-aux :is(.tox-textfield, .tox-textarea, .tox-listbox):focus {
+  background: var(--color-canvas);
+  border-color: var(--color-primary);
+}
+
+.tox.tox-tinymce-aux :is(.tox-button, .tox-label, .tox-textfield, .tox-textarea, .tox-listbox, .tox-collection__item, .tox-dialog__title) {
+  font-family: YekanBakh, Tahoma, system-ui, sans-serif;
+  font-weight: 400;
+}
+
+.tox.tox-tinymce-aux .tox-button {
+  border-color: var(--color-primary);
+  background: var(--color-primary-solid);
+  color: var(--brand-on-dark);
+}
+
+.tox.tox-tinymce-aux .tox-button--secondary {
+  background: var(--color-canvas);
+  color: var(--color-primary);
+}
+
+:is(.rich-text-editor, .document-editor) .tox *, .tox-tinymce-aux * {
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}

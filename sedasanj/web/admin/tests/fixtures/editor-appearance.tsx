@@ -67,7 +67,17 @@ function App() {
     </MemoryRouter>
   );
 }
+document.documentElement.dataset.theme = "light";
 createRoot(document.getElementById("root")!).render(<ToastProvider><App /></ToastProvider>);
+
+function themeColor(token: string) {
+  const sample = document.createElement("span");
+  sample.style.color = `var(${token})`;
+  document.body.append(sample);
+  const color = getComputedStyle(sample).color;
+  sample.remove();
+  return color;
+}
 
 const timer = setInterval(async () => {
   const frames = Array.from(document.querySelectorAll<HTMLIFrameElement>("iframe.tox-edit-area__iframe"));
@@ -93,14 +103,34 @@ const timer = setInterval(async () => {
   if (!headingStyle.fontFamily.startsWith("YekanBakh") || headingStyle.fontSize !== "22px") {
     failures.push("Help heading must use normalized YekanBakh typography");
   }
-  for (const button of document.querySelectorAll(".tox-tbtn")) {
-    if (getComputedStyle(button).color !== "rgb(75, 110, 72)") failures.push("Toolbar color mismatch");
-  }
   const cases = [
     [0, "release", ".release-notes"],
     [1, "help", ".prose-help"],
     [2, "document", ".document-body .markdown-message"],
   ] as const;
+  function checkToolbars() {
+    const canvas = themeColor("--color-canvas");
+    const primary = themeColor("--color-primary");
+    const selected = themeColor("--color-selected");
+    const disabled = themeColor("--color-neutral");
+    for (const [, id] of cases) {
+      const wrapper = document.getElementById(id)!;
+      for (const surface of wrapper.querySelectorAll(".tox-editor-header, .tox-toolbar-overlord, .tox-toolbar, .tox-statusbar")) {
+        const style = getComputedStyle(surface);
+        if (style.backgroundColor !== canvas || style.backgroundImage !== "none") failures.push(`${id} toolbar surface mismatch`);
+      }
+      for (const button of wrapper.querySelectorAll(".tox-tbtn")) {
+        const style = getComputedStyle(button);
+        const isDisabled = button.matches('.tox-tbtn--disabled, [aria-disabled="true"], :disabled');
+        const isActive = button.matches(".tox-tbtn--active, .tox-tbtn--enabled");
+        if (style.color !== (isDisabled ? disabled : primary)) failures.push(`${id} toolbar icon color mismatch`);
+        if (style.backgroundColor !== (!isDisabled && isActive ? selected : "rgba(0, 0, 0, 0)")) {
+          failures.push(`${id} toolbar button background mismatch`);
+        }
+      }
+    }
+  }
+  checkToolbars();
   for (const [index, id, selector] of cases) {
     const frame = frames[index];
     const reader = document.querySelector(`#${id} ${selector}`)!;
@@ -124,6 +154,7 @@ const timer = setInterval(async () => {
         }
       }
       for (const property of properties) {
+        if (property === "border-top-color" && actual.borderTopWidth === "0px" && expected.borderTopWidth === "0px") continue;
         const a = actual.getPropertyValue(property);
         const b = expected.getPropertyValue(property);
         if (a !== b) failures.push(`${id} ${tag} ${property}: ${a} != ${b}`);
@@ -131,6 +162,22 @@ const timer = setInterval(async () => {
     }
   }
   const releaseEditor = tinymce.get(frames[0].id.replace(/_ifr$/, ""));
+  document.documentElement.dataset.theme = "dark";
+  await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+  checkToolbars();
+  for (const frame of frames) {
+    if (frame.contentDocument!.documentElement.dataset.theme !== "dark") failures.push("Editor content did not switch to dark mode");
+  }
+
+  const blockMenu = document.querySelector<HTMLButtonElement>("#document .tox-tbtn--bespoke");
+  blockMenu?.click();
+  await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+  const menu = document.querySelector(".tox-tinymce-aux .tox-menu:not([aria-hidden=true])");
+  const menuItem = menu?.querySelector(".tox-collection__item--active");
+  if (!menu || getComputedStyle(menu).backgroundColor !== themeColor("--color-canvas")) failures.push("Block menu surface mismatch");
+  if (menuItem && getComputedStyle(menuItem).backgroundColor !== themeColor("--color-selected")) failures.push("Block menu selection mismatch");
+  blockMenu?.click();
+
   if (!releaseEditor) failures.push("Release editor unavailable");
   else {
     releaseEditor.execCommand("mceLink");
@@ -140,8 +187,11 @@ const timer = setInterval(async () => {
     if (!save) failures.push("Link dialog unavailable");
     else {
       const style = getComputedStyle(save);
-      if (style.backgroundColor !== "rgb(75, 110, 72)") failures.push("Dialog button color mismatch");
+      if (style.backgroundColor !== themeColor("--color-primary-solid")) failures.push("Dialog button color mismatch");
       if (!style.fontFamily.includes("YekanBakh")) failures.push("Dialog font mismatch");
+      const field = dialog!.querySelector<HTMLInputElement>(".tox-textfield");
+      field?.focus();
+      if (!field || getComputedStyle(field).backgroundColor !== themeColor("--color-canvas")) failures.push("Focused dialog field surface mismatch");
     }
     document.querySelector<HTMLButtonElement>(".tox-dialog__header .tox-button")?.click();
   }

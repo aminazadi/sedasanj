@@ -1,5 +1,7 @@
 ## 2026-12-06 — AMINAZADI
 
+- Fixed dark-mode contrast for rich editor toolbars, menus, and dialogs in the client and admin panels.
+
 - Added connected chat titles to the messenger destination picker when creating or editing scheduled reports.
 
 - Reduced the contrast of dotted background patterns across the public site, client panel, and admin panel.

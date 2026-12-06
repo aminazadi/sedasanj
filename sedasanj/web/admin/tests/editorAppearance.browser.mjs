@@ -67,7 +67,7 @@ try {
       const screenshot = await cdp("Page.captureScreenshot");
       await writeFile(join(process.env.EDITOR_TEST_SCREENSHOTS, `editor-${width}.png`), Buffer.from(screenshot.data, "base64"));
     }
-    console.log(`PASS ${width}px: help, releases, documents, local fonts, and dialogs`);
+    console.log(`PASS ${width}px: help, releases, documents, local fonts, and light/dark editor controls`);
   }
 } finally {
   socket?.close();
