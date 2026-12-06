@@ -16,6 +16,9 @@ foreach (array('4', '5') as $version) {
     foreach ($ext->_exts['sub-record-check'] as $commands) {
         $command = $commands[0]['cmd'];
         sj_assert(strpos($command->options, 'r(') !== false && strpos($command->options, 't(') !== false, 'Stereo legs required');
+        foreach (array('recv_', 'trans_') as $leg) {
+            sj_assert(strpos($command->options, $leg . '${FILTER(0-9A-Za-z*#+_.\x2d,${CALLFILENAME})}.wav') !== false, 'Both leg paths must use the filtered filename');
+        }
         sj_assert(strpos($command->postcommand, 'FILTER(') !== false, 'Caller input must be filtered');
         sj_assert(strpos($command->postcommand, 'sedasanj-recording-hook') !== false, 'Use the installed runtime launcher');
     }

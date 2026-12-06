@@ -2,6 +2,7 @@
 
 ## Unreleased — AMINAZADI
 
+- Filtered filenames in both MixMonitor audio leg options.
 - Fixed CDR context handling for recording direction and verified the WAV duration fallback.
 - Stopped voicemail sweeps when the cutoff cannot be saved and made voicemail reports leave the cutoff and message status alone.
 - Rejected unsupported FreePBX framework versions and partial recording-hook replacements.

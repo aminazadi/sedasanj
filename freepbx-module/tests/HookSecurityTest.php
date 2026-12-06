@@ -28,6 +28,14 @@ foreach (array('CALLFILENAME', 'UNIQUEID', 'CALLERID(num)', 'CDR(dnid)', 'CDR(du
 	}
 }
 
+preg_match('/^MONITOR_REC_OPTION=(.+)$/m', $conf, $options);
+$filename = '${SS}{FILTER(0-9A-Za-z*#+_.\x2d,${SS}{CALLFILENAME})}';
+foreach (array('recv_', 'trans_') as $leg) {
+    if (strpos($options[1] ?? '', $leg . $filename . '.${SS}{MON_FMT}') === false) {
+        $fail("MixMonitor {$leg} path must apply the same filename filter as the post command");
+    }
+}
+
 // 2. The PHP module must install that same file (single source of truth).
 $class = file_get_contents($root . '/Recuploader.class.php');
 if (strpos($class, "dialplan/globals-custom-mixmon.conf") === false || strpos($class, 'CALLERID(num)') !== false) {

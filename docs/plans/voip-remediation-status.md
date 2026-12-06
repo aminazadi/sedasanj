@@ -27,7 +27,7 @@
 | F-09/F-11 | دامنهٔ قالب‌ها و سیاست پوشه‌های سفارشی و حذف‌شده باز هستند. ⚠ lab-required | `SS-VMX-1003` | تیم PBX |
 | F-10 | توقف پویش بدون مرز معتبر و ذخیرهٔ اتمی. ⚠ lab-required | `VoicemailCutoffTest.php`، `SS-SVC-1006`، [بازیابی](../../freepbx-module/docs/module-upload-recovery.md)، [تغییرات](../../CHANGELOG.md) | تیم PBX |
 | F-12/F-13/F-18 | تا زمان تصمیم دربارهٔ عامل آزمایشی به تعویق افتاد. | ماتریس آزمایشی پس از تصمیم پشتیبانی | تیم محصول |
-| F-14 | استریوی صف، بررسی فایل هسته و سخت‌سازی مسیرها باز هستند. ⚠ lab-required | `CorePatchTest.php` | تیم PBX |
+| F-14 | نام فایل هر دو سمت در FreePBX و Issabel فیلتر می‌شود. استریوی صف و بررسی فایل هسته باز هستند. ⚠ lab-required | `HookSecurityTest.php`، `DialplanTest.php`، `SS-HOOK-1002`، [بازیابی](../../freepbx-module/docs/module-upload-recovery.md) | تیم PBX |
 | F-15 | اعتبارسنجی نام جدول در ورودی مشترک و نمایش تنظیم CANCEL در diagnostics. سازگاری با schema بدون `recordingfile` باز است. ⚠ lab-required | `CdrSourceTest.php`، راهنمای `SS-MCP-1001`، [تغییرات](../../CHANGELOG.md) | تیم PBX |
 | F-16 | قالب نام فایل قدیمی و تقدم sidecar باز هستند. ⚠ lab-required | `IngestDestinationTest.php` | تیم PBX |
 | F-17 | خطای sidecar خراب در مقداردهی اولیه ثبت می‌شود. بررسی فایل صوتی درحال‌نوشتن باز است. ⚠ lab-required | `VoicemailCutoffTest.php`، `SS-VMX-1003`، [بازیابی](../../freepbx-module/docs/module-upload-recovery.md) | تیم PBX |

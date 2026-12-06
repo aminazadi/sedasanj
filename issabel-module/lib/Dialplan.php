@@ -19,8 +19,9 @@ class SedaSanjDialplan
         }
 
         $base = rtrim($monitorDir, '/') . '/${YEAR}/${MONTH}/${DAY}/';
-        $legs = 'r(' . $base . 'recv_${CALLFILENAME}.wav)t(' . $base . 'trans_${CALLFILENAME}.wav)';
-        $post = '/usr/local/sbin/sedasanj-recording-hook "' . $base . '" "${FILTER(0-9A-Za-z*#+_.\\x2d,${CALLFILENAME})}" "${FILTER(0-9.,${UNIQUEID})}" "${FILTER(0-9A-Za-z*#+_.\\x2d,${CALLERID(num)})}" "${FILTER(0-9A-Za-z*#+_.\\x2d,${CDR(dnid)})}" "${FILTER(0-9.,${CDR(duration)})}" "${FILTER(0-9A-Za-z*#+_.\\x2d,${CDR(dst)})}" "${FILTER(0-9A-Za-z*#+_.\\x2d,${FROM_DID})}"';
+        $filename = '${FILTER(0-9A-Za-z*#+_.\x2d,${CALLFILENAME})}';
+        $legs = 'r(' . $base . 'recv_' . $filename . '.wav)t(' . $base . 'trans_' . $filename . '.wav)';
+        $post = '/usr/local/sbin/sedasanj-recording-hook "' . $base . '" "' . $filename . '" "${FILTER(0-9.,${UNIQUEID})}" "${FILTER(0-9A-Za-z*#+_.\\x2d,${CALLERID(num)})}" "${FILTER(0-9A-Za-z*#+_.\\x2d,${CDR(dnid)})}" "${FILTER(0-9.,${CDR(duration)})}" "${FILTER(0-9A-Za-z*#+_.\\x2d,${CDR(dst)})}" "${FILTER(0-9A-Za-z*#+_.\\x2d,${FROM_DID})}"';
         $files = array(
             '${MIXMON_DIR}${YEAR}/${MONTH}/${DAY}/${CALLFILENAME}.${MIXMON_FORMAT}',
             '${MONITOR_FILENAME}.${MIXMON_FORMAT}'
