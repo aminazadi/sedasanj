@@ -679,7 +679,7 @@ export default function CallDetailPage() {
             </div>
             <div className="call-header-status flex flex-wrap items-center gap-2">
               <StatusBadge status={hasAudioAnalysis ? call.status : call.call_type} />
-              <span className="bg-[var(--color-accent)] px-2.5 py-1 text-[11px] text-[#000000]">
+              <span className="bg-[var(--color-accent)] px-2.5 py-1 text-[11px] text-white">
                 شناسه {fmt.digits(call.id.slice(0, 8))}
               </span>
             </div>

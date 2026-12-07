@@ -1054,7 +1054,7 @@ select:not([multiple], [size]) {
 .call-header-status > :last-child {
   border-color: var(--line) !important;
   background: var(--color-accent) !important;
-  color: #000 !important;
+  color: #fff !important;
 }
 
 .call-detail-hero .btn-ghost {

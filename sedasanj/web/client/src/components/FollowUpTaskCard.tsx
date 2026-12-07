@@ -160,7 +160,7 @@ export default function FollowUpTaskCard({
               </p>
               <span
                 className={`badge px-1.5 py-0.5 text-[10px] ${
-                  done ? "bg-[var(--color-primary)] text-white" : "bg-[var(--color-accent)] text-black"
+                  done ? "bg-[var(--color-primary)] text-white" : "bg-[var(--color-accent)] text-white"
                 }`}
               >
                 {TASK_STATUS_LABELS[task.status]}
