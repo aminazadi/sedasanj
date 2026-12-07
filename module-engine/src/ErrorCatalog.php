@@ -112,6 +112,7 @@ class ErrorCatalog
         'SS-SYS-1005' => ['error', true, 'Disk is full or nearly full', 'Free space on the volume holding /var/spool and /var/lib.'],
         'SS-SYS-1006' => ['warning', false, 'System clock differs from the server', 'Fix NTP on the PBX; skew breaks TLS and scheduling.'],
         'SS-SYS-1007' => ['error', false, 'A required directory is not writable', 'Fix ownership: chown -R asterisk:asterisk on the module directories.'],
+        'SS-SYS-1008' => ['warning', false, 'Selected PBX log source is unreadable', 'Check that the log channel is enabled and FreePBX can read its file.'],
         // Updates
         // Extension sync
         'SS-EXT-1001' => ['error', false, 'FreePBX extension list is unavailable', 'Run the sync from a FreePBX host with the core module enabled (needs /etc/freepbx.conf).'],

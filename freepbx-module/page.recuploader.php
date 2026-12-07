@@ -23,12 +23,17 @@ $serviceStatus = $recuploader->getServiceStatus();
 $moduleVersion = $recuploader->getModuleVersion();
 $logoSvg = @file_get_contents(__DIR__ . '/assets/images/sedasanj-logo.svg');
 
-$logLevels   = array('ALL', 'DEBUG', 'INFO', 'WARNING', 'ERROR');
-$logMinLevel = (isset($_REQUEST['log_min_level']) && in_array($_REQUEST['log_min_level'], $logLevels, true))
-	? $_REQUEST['log_min_level']
-	: 'INFO';
-$logMaxLines = isset($_REQUEST['log_max_lines']) ? max(10, min(2000, (int) $_REQUEST['log_max_lines'])) : 200;
-$logLines    = $recuploader->readLogLines($logMinLevel, $logMaxLines);
+$logLevels = array_merge(array('ALL'), array_keys(\FreePBX\modules\LogViewer::LEVELS));
+$logSources = array(
+	'module' => 'ارسال صداسنج',
+	'asterisk' => 'استریسک (full)',
+	'messages' => 'پیام‌های استریسک (messages)',
+	'security' => 'امنیت استریسک (security)',
+	'queue' => 'رویدادهای صف استریسک (queue_log)',
+);
+$logView = $recuploader->getLogView($_GET, $s);
+$logUnavailable = 'فایل لاگ در دسترس نیست. فعال بودن این خروجی و دسترسی خواندن آن را در FreePBX بررسی کنید.';
+$logEmpty = 'در بخش خوانده‌شده، سطری با این فیلتر پیدا نشد.';
 
 /**
  * Renders a FreePBX-style inline help popover icon.
@@ -136,6 +141,10 @@ $helpIcon = function ($title, $content) {
 	.sedasanj-panel .table-striped > tbody > tr:nth-of-type(odd) { background: rgb(247 244 241 / 0.6); }
 	.sedasanj-panel code { border: 1px solid rgb(161 107 120 / 0.75); background: var(--sj-canvas); padding: 1px 5px; color: var(--sj-ink); font-size: .85em; }
 	.sedasanj-panel .sj-log { display: block; box-sizing: border-box; width: 100%; max-width: 100%; max-height: 500px; overflow: auto; margin: 0 0 10px; padding: 12px; border: 1px solid var(--sj-border); background: #1e293b; color: var(--sj-on-solid); font-size: 12px; line-height: 1.6; white-space: pre; overflow-wrap: normal; }
+	.sedasanj-panel #log-viewer-results { min-width: 0; max-width: 100%; }
+	.sedasanj-panel #log-viewer-text { max-height: 280px; max-height: min(280px, 32vh); overscroll-behavior: contain; border-radius: 0; text-align: left; }
+	.sedasanj-panel #log-viewer-text[hidden] { display: none; }
+	.sedasanj-panel #log-viewer-results code { overflow-wrap: anywhere; }
 
 	/* ---- Service information & footer ---- */
 	.sedasanj-panel .sj-info { margin-top: 20px; }
@@ -720,58 +729,61 @@ $helpIcon = function ($title, $content) {
 				     main settings form (nested <form> elements are invalid HTML). -->
 				<hr>
 
-				<h4 style="margin-top: 0;">
-					<i class="fa fa-list-alt"></i> <?php echo _("Recent Log Entries"); ?>
-				</h4>
-
 				<div class="sj-log-controls">
 					<input form="log-viewer-form" type="hidden" name="display" value="recuploader">
+					<input form="log-viewer-form" type="hidden" name="tab" value="logging">
 
 					<div class="sj-log-field">
-						<label for="log_min_level"><?php echo _("Minimum level"); ?></label>
-						<select form="log-viewer-form" class="form-control" id="log_min_level" name="log_min_level">
-							<?php foreach ($logLevels as $lvl): ?>
-								<option value="<?php echo $lvl; ?>" <?php echo ($logMinLevel === $lvl ? 'selected' : ''); ?>><?php echo $lvl; ?></option>
+						<label for="log_source">منبع لاگ</label>
+						<select form="log-viewer-form" class="form-control" id="log_source" name="log_source">
+							<?php foreach ($logSources as $source => $label): ?>
+								<option value="<?php echo $source; ?>" <?php echo ($logView['source'] === $source ? 'selected' : ''); ?>><?php echo $label; ?></option>
 							<?php endforeach; ?>
 						</select>
 					</div>
 
 					<div class="sj-log-field">
-						<label for="log_max_lines"><?php echo _("Lines"); ?></label>
+						<label for="log_min_level">حداقل سطح</label>
+						<select form="log-viewer-form" class="form-control" id="log_min_level" name="log_min_level" dir="ltr"
+							<?php echo ($logView['source'] === 'queue' ? 'disabled' : ''); ?>>
+							<?php foreach ($logLevels as $lvl): ?>
+								<option value="<?php echo $lvl; ?>" <?php echo ($logView['min_level'] === $lvl ? 'selected' : ''); ?>><?php echo $lvl === 'ALL' ? 'همه' : $lvl; ?></option>
+							<?php endforeach; ?>
+						</select>
+					</div>
+
+					<div class="sj-log-field">
+						<label for="log_max_lines">تعداد سطر</label>
 						<input form="log-viewer-form" type="number" class="form-control" id="log_max_lines" name="log_max_lines"
-							value="<?php echo (int) $logMaxLines; ?>" min="10" max="2000">
+							value="<?php echo $logView['max_lines']; ?>" min="10" max="<?php echo \FreePBX\modules\LogViewer::MAX_LINES; ?>" required>
 					</div>
 
 					<button id="log-refresh-btn" form="log-viewer-form" type="submit" class="btn btn-default">
-						<i class="fa fa-refresh"></i> <?php echo _("Refresh Logs"); ?>
+						<i class="fa fa-refresh" aria-hidden="true"></i> تازه‌سازی
+					</button>
+					<button id="log-copy-btn" type="button" class="btn btn-default" <?php echo ($logView['count'] === 0 ? 'disabled' : ''); ?>>
+						<i class="fa fa-clipboard" aria-hidden="true"></i> کپی کل نمای لاگ
 					</button>
 				</div>
 
-				<!-- Replaced in place by AJAX on "Refresh Logs" (see script block below) -
-				     this id is the only thing that gets rewritten, so refreshing never
-				     touches the rest of the page or the active tab. Server-rendered here
-				     for the initial page load only. -->
 				<div id="log-viewer-results">
-				<?php if (empty($logLines)): ?>
-					<p class="text-muted">
-						<?php echo _("No log lines found at this level yet (or the log file isn't readable)."); ?>
-						<code>/var/log/asterisk-recording-uploader/uploader.log</code>
-					</p>
-				<?php else: ?>
-					<pre class="sj-log"><?php
-						foreach (array_reverse($logLines) as $line) {
-							echo htmlspecialchars($line) . "\n";
-						}
+					<pre class="sj-log" id="log-viewer-text" dir="ltr" tabindex="0" aria-label="متن لاگ" <?php echo ($logView['count'] === 0 ? 'hidden' : ''); ?>><?php
+						echo htmlspecialchars(implode("\n", $logView['lines']), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 					?></pre>
 					<p class="text-muted">
-						<?php printf(
-							_('Showing the most recent %1$d line(s) at %2$s level and above, newest first.'),
-							count($logLines),
-							htmlspecialchars($logMinLevel, ENT_QUOTES, 'UTF-8')
-						); ?>
+						<code id="log-viewer-path" dir="ltr"><?php echo htmlspecialchars($logView['path'], ENT_QUOTES, 'UTF-8'); ?></code>
+						<span id="log-viewer-summary"><?php
+							if ($logView['code'] !== '') {
+								echo $logUnavailable . ' (' . $logView['code'] . ')';
+							} elseif ($logView['count'] === 0) {
+								echo $logEmpty;
+							} else {
+								echo $logView['count'] . ' سطر';
+							}
+						?></span>
 					</p>
-				<?php endif; ?>
-				</div><!-- /log-viewer-results -->
+					<div id="log-viewer-status" role="status"></div>
+				</div>
 
 			</div><!-- /tab-logging -->
 
@@ -914,76 +926,113 @@ $helpIcon = function ($title, $content) {
 			}
 		}).data('previous', $('select[name="upload_format"]').val());
 
-		/* ---- Log viewer refresh (AJAX, no page reload) -------------------
-		 * This used to be a plain GET <form> submit to config.php, which
-		 * reloaded the whole admin page - and since Bootstrap tabs reset to
-		 * whichever pane has class="active" in the markup (Upload Endpoint)
-		 * on every fresh page load, that made "Refresh Logs" look like it
-		 * was kicking the admin back to a different section. Routing this
-		 * through BMO's ajax.php instead (Recuploader::ajaxHandler(),
-		 * command=getlogs) means only the #log-viewer-results markup below
-		 * is replaced - no navigation, no tab change, nothing else on the
-		 * page is touched. */
-		var aruLogNoneMsg = <?php echo json_encode(
-			_("No log lines found at this level yet (or the log file isn't readable).")
-		); ?>;
-		var aruLogErrorMsg = <?php echo json_encode(_('Could not refresh logs - see the browser console for details.')); ?>;
-		var aruLogSummaryFmt = <?php echo json_encode(
-			_('Showing the most recent %1$d line(s) at %2$s level and above, newest first.')
-		); ?>;
-
 		function aruEscapeHtml(str) {
 			return $('<div>').text(String(str)).html();
 		}
 
-		function aruRenderLogResults(data) {
-			var $results = $('#log-viewer-results');
-			if (!data || data.status !== true) {
-				$results.html('<p class="text-danger">' + aruEscapeHtml(aruLogErrorMsg) + '</p>');
-				return;
-			}
-			var lines = data.lines || [];
-			if (!lines.length) {
-				$results.html(
-					'<p class="text-muted">' + aruEscapeHtml(aruLogNoneMsg) +
-					' <code>/var/log/asterisk-recording-uploader/uploader.log</code></p>'
-				);
-				return;
-			}
-			var html = '<pre class="sj-log">';
-			$.each(lines, function (i, line) {
-				html += aruEscapeHtml(line) + '\n';
-			});
-			html += '</pre>';
-			var summary = aruLogSummaryFmt
-				.replace('%1$d', data.count)
-				.replace('%2$s', aruEscapeHtml(data.min_level));
-			html += '<p class="text-muted">' + summary + '</p>';
-			$results.html(html);
+		var $logText = $('#log-viewer-text');
+		var $logStatus = $('#log-viewer-status');
+		var $logCopy = $('#log-copy-btn');
+		var $logRefresh = $('#log-refresh-btn');
+		var $logSource = $('#log_source');
+		var $logLevel = $('#log_min_level');
+		var $logLimit = $('#log_max_lines');
+		var logRequest;
+		var logUnavailable = <?php echo json_encode($logUnavailable); ?>;
+		var logEmpty = <?php echo json_encode($logEmpty); ?>;
+
+		function renderLog(data) {
+			$logText.text(data.lines.join('\n')).prop('hidden', data.count === 0);
+			$logText.scrollTop(0).scrollLeft(0);
+			$logCopy.prop('disabled', data.count === 0);
+			$('#log-viewer-path').text(data.path);
+			$('#log-viewer-summary').text(data.code ? logUnavailable + ' (' + data.code + ')'
+				: (data.count ? data.count + ' سطر' : logEmpty));
+
+			$logSource.val(data.source);
+			$logLevel.val(data.min_level).prop('disabled', data.source === 'queue');
+			$logLimit.val(data.max_lines);
+			var url = new URL(window.location.href);
+			url.searchParams.set('log_source', data.source);
+			url.searchParams.set('log_min_level', data.min_level);
+			url.searchParams.set('log_max_lines', data.max_lines);
+			window.history.replaceState({}, '', url.toString());
 		}
 
-		$('#log-refresh-btn').on('click', function (e) {
-			e.preventDefault(); // do NOT let this fall through to the GET form submit
-			var $btn = $(this);
-			var ajaxUrl = (window.FreePBX && FreePBX.ajaxurl) ? FreePBX.ajaxurl : 'ajax.php';
-			$btn.prop('disabled', true);
-			$.ajax({
-				url: ajaxUrl,
-				method: 'GET',
+		$('#log-viewer-form').on('submit', function (event) {
+			event.preventDefault();
+			if (logRequest) {
+				logRequest.abort();
+			}
+			$logRefresh.prop('disabled', true);
+			$logStatus.text('');
+			$('#log-viewer-results').attr('aria-busy', 'true');
+			logRequest = $.ajax({
+				url: (window.FreePBX && FreePBX.ajaxurl) ? FreePBX.ajaxurl : 'ajax.php',
+				method: 'POST',
 				dataType: 'json',
 				data: {
 					module: 'recuploader',
 					command: 'getlogs',
-					log_min_level: $('#log_min_level').val(),
-					log_max_lines: $('#log_max_lines').val()
+					sj_csrf: sjCsrf,
+					log_source: $logSource.val(),
+					log_min_level: $logLevel.val(),
+					log_max_lines: $logLimit.val()
 				}
 			}).done(function (data) {
-				aruRenderLogResults(data);
-			}).fail(function () {
-				aruRenderLogResults(null);
+				if (data && data.status === true) {
+					renderLog(data);
+				} else {
+					$logStatus.text('بارگیری لاگ انجام نشد. دوباره تازه‌سازی کنید.');
+				}
+			}).fail(function (xhr, status) {
+				if (status !== 'abort') {
+					$logStatus.text('بارگیری لاگ انجام نشد. دوباره تازه‌سازی کنید.');
+				}
 			}).always(function () {
-				$btn.prop('disabled', false);
+				logRequest = null;
+				$logRefresh.prop('disabled', false);
+				$('#log-viewer-results').attr('aria-busy', 'false');
 			});
+		});
+
+		$logSource.on('change', function () {
+			$logLevel.prop('disabled', $logSource.val() === 'queue');
+			$('#log-viewer-form').triggerHandler('submit');
+		});
+
+		$logCopy.on('click', function () {
+			var value = $logText.text();
+			if (!value) {
+				return;
+			}
+			function copied() {
+				$logStatus.text('همهٔ سطرهای این نما کپی شد.');
+			}
+			function copySelection() {
+				$logText.focus();
+				var selection = window.getSelection();
+				var range = document.createRange();
+				range.selectNodeContents($logText[0]);
+				selection.removeAllRanges();
+				selection.addRange(range);
+				try {
+					if (document.execCommand('copy')) {
+						selection.removeAllRanges();
+						$logCopy.focus();
+						copied();
+						return;
+					}
+				} catch (error) {
+					// Keep the selection available for the browser's copy shortcut.
+				}
+				$logStatus.text('متن انتخاب شد. برای کپی از Ctrl+C یا Command+C استفاده کنید.');
+			}
+			if (navigator.clipboard && navigator.clipboard.writeText) {
+				navigator.clipboard.writeText(value).then(copied, copySelection);
+			} else {
+				copySelection();
+			}
 		});
 
 		/* ---- Self-update ------------------------------------------------

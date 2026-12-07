@@ -39,6 +39,7 @@ if (!defined('FREEPBX_IS_AUTH')) {
 
 require_once __DIR__ . '/engine/autoload.php';
 require_once __DIR__ . '/lib/DialplanHook.php';
+require_once __DIR__ . '/lib/LogViewer.php';
 
 class Recuploader extends \FreePBX_Helpers implements \BMO {
 
@@ -84,11 +85,10 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 	const LEGACY_DIALPLAN_BEGIN = '; BEGIN recuploader dialplan hook - managed by the Recording Uploader module, do not edit by hand';
 	const LEGACY_DIALPLAN_END   = '; END recuploader dialplan hook';
 
-	// Tailed by the GUI's log viewer (see readLogLines()). Must match the
+	// Tailed by the GUI's log viewer (see getLogView()). Must match the
 	// [logging] log_file this module writes in writeConfigIni(), and the
 	// line format Engine\Logger writes it in.
 	const LOG_FILE = '/var/log/asterisk-recording-uploader/uploader.log';
-	const LOG_LEVELS = array('DEBUG' => 10, 'INFO' => 20, 'WARNING' => 30, 'ERROR' => 40);
 
 	protected $FreePBX = null;
 
@@ -1036,23 +1036,13 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 			case 'updatestatus':
 				return $this->getUpdateStatus(isset($_REQUEST['job']) ? (string) $_REQUEST['job'] : '');
 			case 'getlogs':
-				break;
+				if (!$this->csrfValid()) {
+					return array('status' => false, 'message' => 'Reload the module page and refresh the logs again.');
+				}
+				return $this->getLogView($_POST);
 			default:
 				return false;
 		}
-		$logLevels = array('ALL', 'DEBUG', 'INFO', 'WARNING', 'ERROR');
-		$minLevel = (isset($_REQUEST['log_min_level']) && in_array($_REQUEST['log_min_level'], $logLevels, true))
-			? $_REQUEST['log_min_level']
-			: 'INFO';
-		$maxLines = isset($_REQUEST['log_max_lines']) ? max(10, min(2000, (int) $_REQUEST['log_max_lines'])) : 200;
-		$lines = $this->readLogLines($minLevel, $maxLines);
-		return array(
-			'status'    => true,
-			'lines'     => array_reverse($lines), // newest first, matching the page's own display order
-			'count'     => count($lines),
-			'min_level' => $minLevel,
-			'max_lines' => $maxLines,
-		);
 	}
 
 	/* ------------------------------------------------------------------ *
@@ -2470,52 +2460,18 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 		}
 	}
 
-	/**
-	 * Tails this module's own log file for the GUI's log viewer, filtering
-	 * by minimum severity. Best-effort: only reads the last ~2MB of the
-	 * file (logs rotate at 10MB, see Engine\Logger) so a large log can't
-	 * stall the page.
-	 *
-	 * Lines are matched against the format Engine\Logger::log() uses
-	 * ("<ts> [<pid>] LEVEL name: message") to find the level; a line that
-	 * doesn't look like the start of a record (e.g. a continuation line of a
-	 * multi-line error) is only kept when showing every level, so it can't
-	 * be misattributed to a level it didn't declare.
-	 */
-	public function readLogLines($minLevel = 'INFO', $maxLines = 200) {
-		if (!file_exists(self::LOG_FILE) || !is_readable(self::LOG_FILE)) {
-			return array();
+	public function getLogView(array $query, $settings = null) {
+		if ($settings === null) {
+			$settings = $this->getSettings();
 		}
-		$minSeverity = ($minLevel === 'ALL') ? self::LOG_LEVELS['DEBUG'] : (isset(self::LOG_LEVELS[$minLevel]) ? self::LOG_LEVELS[$minLevel] : self::LOG_LEVELS['INFO']);
-
-		$maxBytes = 2 * 1024 * 1024; // 2MB
-		$size = filesize(self::LOG_FILE);
-		$fh = @fopen(self::LOG_FILE, 'r');
-		if ($fh === false) {
-			return array();
+		$logDir = (string) $this->FreePBX->Config->get('ASTLOGDIR');
+		if ($logDir === '' || $logDir[0] !== '/') {
+			$logDir = '/var/log/asterisk';
 		}
-		if ($size !== false && $size > $maxBytes) {
-			fseek($fh, $size - $maxBytes);
-			fgets($fh); // discard the partial first line from seeking mid-line
-		}
-
-		$matched = array();
-		while (($line = fgets($fh)) !== false) {
-			if (preg_match('/\]\s+(DEBUG|INFO|WARNING|ERROR)\s/', $line, $m)) {
-				if (self::LOG_LEVELS[$m[1]] < $minSeverity) {
-					continue;
-				}
-			} elseif ($minSeverity > self::LOG_LEVELS['DEBUG']) {
-				continue;
-			}
-			$matched[] = rtrim($line, "\r\n");
-		}
-		fclose($fh);
-
-		if (count($matched) > $maxLines) {
-			$matched = array_slice($matched, -$maxLines);
-		}
-		return $matched;
+		return LogViewer::read($query, self::LOG_FILE, rtrim($logDir, '/'), array(
+			$settings['api_key'],
+			$settings['archive_password'],
+		));
 	}
 
 	protected function reloadDialplan() {

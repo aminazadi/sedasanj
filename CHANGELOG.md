@@ -1,5 +1,7 @@
 ## 2026-12-07 — AMINAZADI
 
+- Added Asterisk log sources to the FreePBX module and kept the viewer independently scrollable with one-click copying of all loaded rows.
+
 - Refined the storage plan rollout gates for online tenant migration, paused meeting uploads, account cleanup, and retired store purchases.
 
 - Added the storage plan design for SedaSanj and Jalase-Negar, covering free allowances, paid capacity, retention, tenant migration, and staged activation.

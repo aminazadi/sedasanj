@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — AMINAZADI
+
+- Added Asterisk and queue logs with URL-based filters, a compact scrolling viewer, and one-click copying of all loaded rows.
+
 ## 1.5.11 — 2026-12-07 — AMINAZADI
 
 - Rechecked pending missed-call events against the CDR before transmission.

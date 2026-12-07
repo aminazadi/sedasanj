@@ -567,6 +567,13 @@
         "action": "Fix ownership: chown -R asterisk:asterisk on the module directories."
     },
     {
+        "code": "SS-SYS-1008",
+        "severity": "warning",
+        "retryable": false,
+        "title": "Selected PBX log source is unreadable",
+        "action": "Check that the log channel is enabled and FreePBX can read its file."
+    },
+    {
         "code": "SS-EXT-1001",
         "severity": "error",
         "retryable": false,
