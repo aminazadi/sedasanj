@@ -1,5 +1,9 @@
 ## 2026-12-07 — AMINAZADI
 
+- Positioned playlist playback and details controls on opposite sides of each row and matched the loading skeleton.
+
+- Prevented call and voicemail playlists from playing audio on initial page load.
+
 - Redesigned call and meeting processing reports as chronological timelines with stage details.
 
 - Fixed direct 9Router call analysis by building the client from the admin settings resolved for each execution.

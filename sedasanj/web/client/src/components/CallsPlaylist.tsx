@@ -37,6 +37,7 @@ function PlayIcon({ playing = false }: { playing?: boolean }) {
 function PlaylistRowsSkeleton({ count, canHear }: { count: number; canHear: boolean }) {
   return Array.from({ length: count }, (_, index) => (
     <li key={index} aria-hidden="true" className={`${rowClass} border-transparent bg-canvas`}>
+      {canHear && <Skeleton className="h-10 w-[42px] shrink-0" />}
       <div className={rowContentClass}>
         <div className="flex h-6 items-center gap-1.5">
           <Skeleton className={`h-3.5 ${index % 2 ? "w-20" : "w-28"}`} />
@@ -49,7 +50,7 @@ function PlaylistRowsSkeleton({ count, canHear }: { count: number; canHear: bool
           <Skeleton className="h-3 w-24" />
         </div>
       </div>
-      {canHear && <Skeleton className="h-10 w-[42px] shrink-0" />}
+      <Skeleton className="h-10 w-[42px] shrink-0" />
     </li>
   ));
 }
@@ -69,23 +70,32 @@ function PlaylistAudio({
   const [src, setSrc] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [removed, setRemoved] = useState(false);
+  const [retryRequested, setRetryRequested] = useState(false);
+  const onRequestHandledRef = useRef(onRequestHandled);
+  onRequestHandledRef.current = onRequestHandled;
   const loading = !src && !failed && !removed;
 
   useEffect(() => {
-    if (!requested || available === undefined) return;
-    onRequestHandled();
-    if (!available || loading || removed) return;
+    if ((!requested && !retryRequested) || available === undefined) return;
+    if (!available || removed) {
+      onRequestHandledRef.current();
+      setRetryRequested(false);
+      return;
+    }
+    if (loading) return;
     if (src && audioRef.current) {
       const audio = audioRef.current;
+      onRequestHandledRef.current();
+      setRetryRequested(false);
       if (audio.paused) void audio.play().catch(() => {
         if (audioRef.current === audio) setFailed(true);
       });
       else audio.pause();
-    } else {
+    } else if (failed) {
       setFailed(false);
       setAttempt((value) => value + 1);
     }
-  }, [requested, available, loading, removed, src, onRequestHandled]);
+  }, [requested, retryRequested, available, loading, removed, src, failed]);
 
   useEffect(() => {
     if (!attempt || available !== true) return;
@@ -97,6 +107,8 @@ function PlaylistAudio({
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
+        onRequestHandledRef.current();
+        setRetryRequested(false);
         if (error instanceof ApiError && error.status === 404) setRemoved(true);
         else setFailed(true);
       });
@@ -122,6 +134,7 @@ function PlaylistAudio({
           title={call.call_type === "voicemail" ? "فایل پیام صوتی" : "فایل صوتی تماس"}
           streaming
           compact
+          autoPlay={false}
           onPlayingChange={(playing) => {
             if (playing) setFailed(false);
             onPlayingChange(playing);
@@ -136,7 +149,7 @@ function PlaylistAudio({
           type="button"
           className="flex h-9 w-9 items-center justify-center bg-[var(--color-primary)] text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]"
           aria-label="تلاش دوباره برای پخش"
-          onClick={() => { setFailed(false); setAttempt((value) => value + 1); }}
+          onClick={() => setRetryRequested(true)}
         >
           <PlayIcon />
         </button>
@@ -356,6 +369,11 @@ export default function CallsPlaylist({
                 style={{ "--playlist-status-color": `var(--badge-${statusTone(status)}-text)`, "--playlist-status-soft": `var(--badge-${statusTone(status)}-border)`, borderInlineStartColor: "var(--playlist-border-color)" } as CSSProperties}
                 className={`playlist-status-row ${rowClass} transition-colors hover:bg-[var(--color-selected)] ${selected ? "bg-[var(--color-selected)]" : "bg-canvas"}`}
               >
+                {hasAudio ? (
+                  <button type="button" className={playlistButtonClass} disabled={loading} onClick={() => choose(item, true)} aria-label={`${playing ? "مکث" : "پخش"} · ${title}`}>
+                    <PlayIcon playing={playing} />
+                  </button>
+                ) : canHear ? <span className="h-10 w-[42px] shrink-0" aria-hidden="true" /> : null}
                 <button
                   type="button"
                   className={`${rowContentClass} text-start text-ink focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--color-primary)]`}
@@ -381,11 +399,9 @@ export default function CallsPlaylist({
                     {item.sentiment && <SentimentBadge sentiment={item.sentiment} />}
                   </span>
                 </button>
-                {hasAudio && (
-                  <button type="button" className={playlistButtonClass} disabled={loading} onClick={() => choose(item, true)} aria-label={`${playing ? "مکث" : "پخش"} · ${title}`}>
-                    <PlayIcon playing={playing} />
-                  </button>
-                )}
+                <button type="button" className={playlistButtonClass} disabled={loading} aria-label={`مشاهده جزئیات · ${title}`} aria-haspopup={desktop ? undefined : "dialog"} onClick={() => { choose(item); if (!desktop) setDialogOpen(true); }}>
+                  <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m14 5-7 7 7 7" /></svg>
+                </button>
               </li>
             );
           })}

@@ -55,6 +55,7 @@ type AudioWaveformPlayerProps = {
   onPlayingChange?: (playing: boolean) => void;
   onEnded?: () => void;
   onAutoplayBlocked?: () => void;
+  autoPlay?: boolean;
 };
 
 const controlClassName = "flex h-11 w-11 shrink-0 items-center justify-center border border-[color:var(--line)] bg-[var(--color-canvas)] text-ink transition hover:border-[var(--color-primary)] hover:bg-[var(--color-accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]";
@@ -95,7 +96,7 @@ export function CompactAudioPlayerSkeleton({ preparing = false }: { preparing?: 
   );
 }
 
-export default function AudioWaveformPlayer({ audioRef, downloadName, src, onError, onWaveformReady, streaming = false, compact = false, title = "فایل صوتی تماس", onTimeChange, onPlayingChange, onEnded, onAutoplayBlocked }: AudioWaveformPlayerProps) {
+export default function AudioWaveformPlayer({ audioRef, downloadName, src, onError, onWaveformReady, streaming = false, compact = false, title = "فایل صوتی تماس", onTimeChange, onPlayingChange, onEnded, onAutoplayBlocked, autoPlay = true }: AudioWaveformPlayerProps) {
   const [duration, setDuration] = useState(0);
   const [currentTime, setCurrentTime] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -161,11 +162,12 @@ export default function AudioWaveformPlayer({ audioRef, downloadName, src, onErr
   const autoplayBlocked = useRef(onAutoplayBlocked);
   autoplayBlocked.current = onAutoplayBlocked;
   useEffect(() => {
+    if (!autoPlay) return;
     const audio = audioRef.current;
     void audio?.play().catch(() => {
       if (audioRef.current === audio) autoplayBlocked.current?.();
     });
-  }, [audioRef, src]);
+  }, [audioRef, autoPlay, src]);
 
   const waveformLabel = useMemo(
     () => `موقعیت پخش ${formatTime(currentTime)} از ${formatTime(duration)}${peaks ? "" : "، موج نمایشی"}`,

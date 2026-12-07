@@ -184,12 +184,23 @@ try {
   assert.equal(await evaluate("scrollY"), 0);
   assert.equal(await evaluate("document.documentElement.scrollHeight"), 1000);
   await until("document.body.innerText.includes('امتیاز آزمایشی') && document.querySelector('aside summary[aria-label]')");
+  assert.equal(await evaluate("document.querySelector('audio').paused"), true);
+  assert.equal(await evaluate("document.querySelector('audio').currentTime"), 0);
+  assert.equal(await evaluate(`(() => {
+    const row = document.querySelector("aside li.playlist-status-row");
+    const play = row.querySelector("button[aria-label^=پخش]").getBoundingClientRect();
+    const details = row.querySelector("button[aria-label^=مشاهده]").getBoundingClientRect();
+    return play.left > details.left;
+  })()`), true);
+  await evaluate("document.querySelector('aside li.playlist-status-row button[aria-label^=پخش]').click()");
   await until("document.querySelector('audio')?.currentTime > 0");
   assert.equal(await evaluate("document.querySelector('[role=switch]').getAttribute('aria-checked')"), "false");
   await evaluate("document.querySelector('[role=switch]').click()");
   await until("localStorage.getItem('sedasanj.callsPlaylist.autoNext') === '1'");
   await cdp("Page.reload");
   await until("document.querySelector('[role=switch]')?.getAttribute('aria-checked') === 'true'");
+  await until("document.querySelector('audio') && document.querySelector('aside summary[aria-label]')");
+  assert.equal(await evaluate("document.querySelector('audio').paused"), true);
   await cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await cdp("Page.navigate", { url: host + "/voicemails" });
   await until("document.querySelector('aside button[aria-haspopup=dialog]')");
