@@ -1,13 +1,20 @@
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
+from uuid import uuid4
 
+import httpx
 import pytest
+from cryptography.fernet import Fernet
 
 from app.config import Settings
 from app.services import platform
+from app.services.platform_secrets import encrypt_secret
 from app.services.provider_errors import ProviderError
+from worker_llm import main as llm_main
+from worker_llm.client import LlamaClient
 
 
 def _session(rows: list[SimpleNamespace]) -> SimpleNamespace:
@@ -52,6 +59,79 @@ async def test_direct_analysis_does_not_overwrite_the_decision_model(monkeypatch
     assert runtime.decision_model != "claude-free"
 
 
+@pytest.mark.parametrize("gateway", ["ninerouter", "bifrost"])
+@pytest.mark.parametrize("status", [200, 402])
+async def test_direct_analysis_uses_the_gateway_from_admin_settings(
+    monkeypatch: pytest.MonkeyPatch, gateway: str, status: int
+) -> None:
+    settings = Settings(
+        llm_client="llama",
+        platform_secrets_key=Fernet.generate_key().decode(),
+        tenant_databases_enabled=False,
+        worker_metrics_port=0,
+    )
+    monkeypatch.setattr(platform, "get_settings", lambda: settings)
+    monkeypatch.setattr("app.services.platform_secrets.get_settings", lambda: settings)
+    monkeypatch.setattr(llm_main, "get_settings", lambda: settings)
+    monkeypatch.setattr(llm_main, "configure_logging", lambda *args: None)
+    monkeypatch.setattr(llm_main, "start_metrics_server", lambda *args: None)
+    monkeypatch.setattr(llm_main, "_report", AsyncMock())
+    monkeypatch.setattr(LlamaClient, "_record", AsyncMock())
+    content = json.dumps(
+        {
+            "summary": "Test summary",
+            "sentiment": {"overall": "neutral", "score": 0},
+            "intent": "other",
+        }
+    )
+    response = (
+        {"choices": [{"message": {"content": content}}]}
+        if status == 200
+        else {"error": {"code": "insufficient_balance_error"}}
+    )
+    post = AsyncMock(return_value=httpx.Response(status, json=response))
+    monkeypatch.setattr(LlamaClient, "_post_chat", post)
+    ctx = {}
+    await llm_main.startup(ctx)
+
+    session = _session(
+        _rows(
+            analysis_provider=f"{gateway}_direct",
+            **{
+                f"{gateway}_base_url": "https://gateway.test",
+                f"{gateway}_analysis_model": "test/analysis-model",
+                f"{gateway}_api_key": encrypt_secret("synthetic-credential"),
+            },
+        )
+    )
+    runtime = await platform.resolve_provider_settings(session, capability="analysis")
+    analysis = llm_main._run_model_analysis(
+        client=ctx["client"],
+        runtime=runtime,
+        tenant_id=uuid4(),
+        call_id=uuid4(),
+        text="Synthetic transcript.",
+        prompt_version="extract-fa-v3",
+        system_prompt=None,
+        memory_context=None,
+        model=runtime.llm_model,
+        run_id=uuid4(),
+    )
+    if status == 200:
+        result, _ = await analysis
+        assert result.summary == "Test summary"
+    else:
+        with pytest.raises(ProviderError) as error:
+            await analysis
+        assert error.value.code == "llm_provider_credit"
+        assert error.value.retryable is False
+
+    post.assert_awaited_once()
+    url, body = post.call_args.args
+    assert url == "https://gateway.test/v1/chat/completions"
+    assert body["model"] == "test/analysis-model"
+
+
 async def test_gateway_tagged_models_stay_selectable(monkeypatch) -> None:
     from app.services.voicesanj import _from_gateway
 
@@ -79,10 +159,6 @@ async def test_diarization_defaults_to_aiservice(monkeypatch) -> None:
 
 
 async def test_diarization_runs_on_the_selected_gateway(monkeypatch) -> None:
-    from cryptography.fernet import Fernet
-
-    from app.services.platform_secrets import encrypt_secret
-
     key = Fernet.generate_key().decode()
     monkeypatch.setattr(platform, "get_settings", lambda: Settings())
     monkeypatch.setattr(

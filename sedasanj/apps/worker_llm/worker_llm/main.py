@@ -209,11 +209,9 @@ async def _run_model_analysis(
     run_id: UUID,
 ) -> tuple[ExtractionResult, str]:
     owned_client = False
-    if runtime.llm_client in {"voicesanj", "llama", "ninerouter", "bifrost"}:
+    if runtime.llm_client != "fixture" or client is None:
         client = build_client(runtime, request_namespace=str(run_id))
         owned_client = True
-    if client is None:
-        raise RuntimeError("LLM client was not initialized")
     try:
         await _report(tenant_id, call_id, 62, "در حال آماده‌سازی متن مکالمه")
         await _report(tenant_id, call_id, 68, "متن آماده شد؛ در حال برنامه‌ریزی تحلیل")
@@ -1191,11 +1189,7 @@ async def startup(ctx: dict[str, Any]) -> None:
     start_metrics_server(settings)
     # HTTP-backed clients are rebuilt per job from DB-backed platform settings.
     # Only the fixture client is safe and useful to initialize before a DB session.
-    ctx["client"] = (
-        None
-        if settings.llm_client in {"voicesanj", "llama", "ninerouter", "bifrost"}
-        else build_client(settings)
-    )
+    ctx["client"] = build_client(settings) if settings.llm_client == "fixture" else None
 
 
 async def shutdown(ctx: dict[str, Any]) -> None:
