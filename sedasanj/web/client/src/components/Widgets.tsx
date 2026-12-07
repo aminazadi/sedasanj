@@ -151,7 +151,6 @@ export function ProcessingCard({
   const safeProgress = complete ? 100 : Math.max(0, Math.min(progressPct, 100));
   const activeIndex =
     current >= 0 ? current : failed ? Math.min(steps.length - 1, Math.max(0, Math.floor(safeProgress / (100 / steps.length)))) : 0;
-  const stepProgress = Math.max(0, Math.min(1, safeProgress / (100 / steps.length) - activeIndex));
   return (
     <section className="processing-card-dots card overflow-hidden !p-0">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
@@ -192,7 +191,7 @@ export function ProcessingCard({
       <ol className="grid gap-0 px-4 py-5 sm:grid-cols-4 sm:px-6">
         {steps.map((step, index) => {
           const done = complete || activeIndex > index;
-          const connectorProgress = complete || index < activeIndex ? 100 : index === activeIndex ? stepProgress * 100 : 0;
+          const connectorReached = complete || index < activeIndex;
           const active = !complete && activeIndex === index;
           return (
             <li
@@ -201,11 +200,11 @@ export function ProcessingCard({
             >
               {index < steps.length - 1 ? (
                 <>
-                  <span className="absolute right-[15px] top-4 h-full w-px bg-slate-200 sm:hidden" aria-hidden="true">
-                    <span className="block w-full bg-[var(--color-primary)] transition-[height] duration-700" style={{ height: `${connectorProgress}%` }} />
+                  <span className="absolute right-[15px] top-4 h-full w-0.5 bg-neutral/30 sm:hidden" aria-hidden="true">
+                    <span className="block w-full bg-primary-solid transition-[height] duration-700" style={{ height: connectorReached ? "100%" : "0%" }} />
                   </span>
-                  <span className="absolute right-1/2 top-4 hidden h-px w-full bg-slate-200 sm:block" aria-hidden="true">
-                    <span className="absolute right-0 block h-full bg-[var(--color-primary)] transition-[width] duration-700" style={{ width: `${connectorProgress}%` }} />
+                  <span className="absolute right-1/2 top-[15px] hidden h-0.5 w-full bg-neutral/30 sm:block" aria-hidden="true">
+                    <span className="absolute right-0 block h-full bg-primary-solid transition-[width] duration-700" style={{ width: connectorReached ? "100%" : "0%" }} />
                   </span>
                 </>
               ) : null}

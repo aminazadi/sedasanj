@@ -1,5 +1,7 @@
 ## 2026-12-07 — AMINAZADI
 
+- Strengthened processing stepper connectors through the reached stage.
+
 - Integrated processing progress into the call and meeting steppers and colored reached stages.
 
 - Changed accent-colored call identifiers and follow-up labels to use white text.
