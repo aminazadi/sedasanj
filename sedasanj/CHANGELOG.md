@@ -1,5 +1,10 @@
 ## 2026-12-07 — AMINAZADI
 
+- Fixed call transcription so every configured fallback can run and the transcript records the model that responded.
+- Fixed direct gateway model selection for execution chains and meeting document types with explicit routes.
+- Fixed Bifrost chat, streaming, and tool calls to report the correct configuration error and validate model identifiers before sending requests.
+- Fixed call processing to skip disabled correction settings and record configuration failures from the correction worker.
+
 - Added matching spacing around playlist row controls and loading skeletons.
 
 - Added scheduled platform disaster-recovery backups with FTP, FTPS, and SFTP, offsite checksum verification, and restore drill tracking.

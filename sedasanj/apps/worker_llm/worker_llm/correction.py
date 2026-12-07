@@ -188,11 +188,7 @@ async def _fail(tenant_id: UUID, call_id: UUID, revision_id: UUID, exc: Exceptio
     code, detail, retryable = classify_failure(exc, kind="llm")
     async with session_scope(tenant_id) as session:
         revision = await session.get(TranscriptRevision, revision_id)
-        runtime = await resolve_provider_settings(
-            session,
-            capability="correction",
-            provider_override=revision.ai_provider if revision is not None else None,
-        )
+        runtime = await resolve_provider_settings(session)
         previous_status = (revision.metrics or {}).get("previous_status") if revision else None
         reanalysis = revision is not None and (
             revision.trigger == "manual" or isinstance(previous_status, str)

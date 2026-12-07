@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import json
+from contextlib import asynccontextmanager
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -112,6 +113,20 @@ async def test_attempts_record_every_failed_provider() -> None:
     assert [row["code"] for row in chained.attempts] == ["gateway_unreachable", "quota_exceeded"]
 
 
+async def test_failure_to_build_a_fallback_still_allows_the_last_step() -> None:
+    primary = _Engine("local", ProviderError("gateway_unreachable", "First provider is down"))
+    last = _Engine("bifrost", [_segment("آخرین مسیر")])
+    builder = AsyncMock(side_effect=[ProviderError("ninerouter_configuration", "No key"), last])
+    chain = ChainedAsrEngine(
+        primary, _steps("aiservice", "ninerouter_direct", "bifrost_direct"), builder
+    )
+
+    rows = await chain.transcribe(Path("call.wav"))
+
+    assert rows[0].text == "آخرین مسیر"
+    assert [attempt["provider"] for attempt in chain.attempts] == ["aiservice", "ninerouter_direct"]
+
+
 def _builder_from(engines: list[AsrEngine]):
     async def build(step: ChainStep) -> AsrEngine:
         return engines.pop(0)
@@ -136,7 +151,13 @@ def _runtime(provider: str) -> Settings:
     )
 
 
-async def _job_engine(monkeypatch: pytest.MonkeyPatch, steps: list[ChainStep], pinned: str | None):
+async def _job_engine(
+    monkeypatch: pytest.MonkeyPatch,
+    steps: list[ChainStep],
+    pinned: str | None,
+    *,
+    unavailable: str | None = None,
+):
     """Run ``_engine_for_job`` against a configured chain, without a database."""
     built: list[Settings] = []
     values = {"asr_chain": json.dumps([{"provider": s.provider, "model": s.model} for s in steps])}
@@ -145,15 +166,28 @@ async def _job_engine(monkeypatch: pytest.MonkeyPatch, steps: list[ChainStep], p
         return ordered_steps(values, "asr", resume_from=resume_from)
 
     async def resolve(session: object, **kwargs: object) -> Settings:
-        return _runtime(str(kwargs["provider_override"]))
+        provider = str(kwargs["provider_override"])
+        if provider == unavailable:
+            raise ProviderError("ninerouter_model_missing", "No model", retryable=False)
+        return _runtime(provider)
 
-    def build(settings: Settings) -> SimpleNamespace:
+    @asynccontextmanager
+    async def session_scope(*args: object, **kwargs: object):
+        yield object()
+
+    def build(settings: Settings) -> _Engine:
         built.append(settings)
-        return SimpleNamespace(model_name=settings.whisper_model, model_version="test")
+        result = (
+            ProviderError("asr_provider_credit", "First provider has no credit", retryable=False)
+            if settings.active_ai_provider == "ninerouter_direct"
+            else [_segment("متن مسیر پشتیبان")]
+        )
+        return _Engine(settings.whisper_model, result)
 
     monkeypatch.setattr(main, "_asr_chain_steps", chain)
     monkeypatch.setattr(main, "resolve_provider_settings", resolve)
     monkeypatch.setattr(main, "build_engine", build)
+    monkeypatch.setattr(main, "session_scope", session_scope)
     engine, _preprocessing, _used = await main._engine_for_job(
         {},
         object(),
@@ -176,7 +210,26 @@ async def test_the_first_configured_step_runs_first(monkeypatch: pytest.MonkeyPa
 
     assert [settings.active_ai_provider for settings in built] == ["ninerouter_direct"]
     assert isinstance(engine, main.ChainedAsrEngine)
-    assert [step.provider for step in engine._steps] == ["bifrost_direct"]  # noqa: SLF001
+
+    rows = await engine.transcribe(Path("call.wav"))
+
+    assert rows[0].text == "متن مسیر پشتیبان"
+    assert rows[0].metadata == {"asr_model": "openai/whisper-1"}
+    assert [settings.active_ai_provider for settings in built] == [
+        "ninerouter_direct",
+        "bifrost_direct",
+    ]
+    assert [attempt["provider"] for attempt in engine.attempts] == ["ninerouter_direct"]
+
+
+async def test_invalid_primary_configuration_allows_another_provider(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    steps = _steps("ninerouter_direct", "bifrost_direct")
+    engine, built = await _job_engine(monkeypatch, steps, None, unavailable="ninerouter_direct")
+
+    assert (await engine.transcribe(Path("call.wav")))[0].text == "متن مسیر پشتیبان"
+    assert [settings.active_ai_provider for settings in built] == ["bifrost_direct"]
 
 
 async def test_a_retranscription_resumes_at_the_provider_it_was_queued_for(

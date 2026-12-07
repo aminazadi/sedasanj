@@ -54,6 +54,16 @@ class GatewayFlavor:
     per_kind_catalog: bool = True
     requires_provider_prefix: bool = False
 
+    def check_model(self, model: str) -> None:
+        """Reject identifiers the gateway cannot route before spending a request."""
+        if self.requires_provider_prefix and "/" not in model:
+            raise ProviderError(
+                f"{self.name}_model_format",
+                f"شناسهٔ مدل {self.label} باید به شکل provider/model باشد "
+                "(نمونه: openai/gpt-4o-mini).",
+                retryable=False,
+            )
+
 
 NINE_ROUTER = GatewayFlavor(
     name="nine_router",
@@ -189,14 +199,7 @@ class GatewayClient:
         await self._client.aclose()
 
     def check_model(self, model: str) -> None:
-        """Reject identifiers the gateway cannot route before spending a request."""
-        if self._flavor.requires_provider_prefix and "/" not in model:
-            raise ProviderError(
-                f"{self._flavor.name}_model_format",
-                f"شناسهٔ مدل {self._flavor.label} باید به شکل provider/model باشد "
-                "(نمونه: openai/gpt-4o-mini).",
-                retryable=False,
-            )
+        self._flavor.check_model(model)
 
     async def _request(
         self,

@@ -268,7 +268,6 @@ async def _load_context(tenant_id: UUID, document_id: UUID) -> _Context | None:
                 "متن جلسه خالی است؛ در اپ «ارسال متن این جلسه» را بزنید",
             )
         models = await effective_models(session)
-        runtime = await resolve_provider_settings(session, capability="meeting")
         org_instructions = await tenant_ai_instructions.get(session, tenant_id, "meeting")
         values = {str(k): str(v) for k, v in dict(document.input_values or {}).items()}
         code, version = document.output_type_code, document.output_type_version
@@ -280,19 +279,12 @@ async def _load_context(tenant_id: UUID, document_id: UUID) -> _Context | None:
             document.user_note,
         )
     type_version, field_labels = await _load_type_version(code, version)
-    if type_version.llm_provider:
-        # The type names its own provider: resolve the runtime again for that provider.
-        async with session_scope(tenant_id) as session:
-            runtime = await resolve_provider_settings(
-                session, capability="meeting", provider_override=type_version.llm_provider
-            )
-    if type_version.llm_model:
-        # Same fields the direct-provider route sets for the meeting model.
-        runtime = runtime.model_copy(
-            update={
-                "llm_model": type_version.llm_model,
-                "voicesanj_llm_model": type_version.llm_model,
-            }
+    async with session_scope(tenant_id) as session:
+        runtime = await resolve_provider_settings(
+            session,
+            capability="meeting",
+            provider_override=type_version.llm_provider,
+            model_override=type_version.llm_model,
         )
     return _Context(
         document_id=document_id,
@@ -311,7 +303,7 @@ async def _load_context(tenant_id: UUID, document_id: UUID) -> _Context | None:
         org_instructions=org_instructions,
         block_chars=int(models["meeting_block_chars"]),
         runtime=runtime,
-        provider=type_version.llm_provider or models["meeting_provider"],
+        provider=runtime.active_ai_provider,
         model_override=type_version.llm_model,
     )
 

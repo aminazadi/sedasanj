@@ -10,6 +10,7 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import pytest
@@ -168,6 +169,34 @@ def _payload() -> dict[str, Any]:
         "correction_run_id": str(REVISION_ID),
         "tenant_id": str(TENANT_ID),
     }
+
+
+async def test_invalid_correction_route_is_recorded_without_resolving_it_twice(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    revision = _revision()
+    revision.ai_provider = "bifrost_direct"
+    session = FakeSession(revision=revision, transcript=_transcript())
+    fail = correction._fail
+    _patch_pipeline(monkeypatch, session, "stop")
+    monkeypatch.setattr(correction, "_fail", fail)
+
+    async def resolve(_session: object, *, capability: str | None = None, **_: Any):
+        if capability == "correction":
+            raise ProviderError(
+                "bifrost_configuration", "Invalid gateway settings", retryable=False
+            )
+        return SimpleNamespace(correction_max_retries=2)
+
+    monkeypatch.setattr(correction, "resolve_provider_settings", resolve)
+    failure = AsyncMock(return_value=False)
+    monkeypatch.setattr(correction.pipeline, "handle_failure", failure)
+
+    assert await correction.start_transcript_correction({}, _payload()) == "failed_terminal"
+    assert revision.status == "failed"
+    assert revision.error_code == "bifrost_configuration"
+    assert failure.await_args.kwargs["retryable"] is False
+    assert failure.await_args.kwargs["max_attempts_override"] == 2
 
 
 @pytest.mark.asyncio

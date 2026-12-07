@@ -231,8 +231,6 @@ class LlamaClient(LlmClient):
 
     def __init__(self, settings: Settings) -> None:
         self._urls = settings.llama_urls
-        if not self._urls:
-            raise RuntimeError("LLAMA_SERVER_URLS is empty")
         self._cycle = itertools.cycle(self._urls)
         self._model = settings.llm_model
         self._max_tokens = settings.llm_max_tokens
@@ -246,12 +244,14 @@ class LlamaClient(LlmClient):
         headers: dict[str, str] = {}
         api_key = normalize_api_key(settings.openai_api_key)
         self._secret = api_key
-        if self._direct and not api_key:
+        if self._gateway is not None and (not self._urls or not api_key):
             raise ProviderError(
-                "ninerouter_configuration",
-                "کلید اتصال مسیر مستقیم تنظیم نشده است.",
+                self._gateway.configuration_code,
+                f"آدرس یا کلید اتصال مستقیم {self._gateway.label} تنظیم نشده است.",
                 retryable=False,
             )
+        if not self._urls:
+            raise RuntimeError("LLAMA_SERVER_URLS is empty")
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
         timeout: float | httpx.Timeout = settings.llm_timeout_seconds
@@ -269,6 +269,12 @@ class LlamaClient(LlmClient):
             )
         self._client = httpx.AsyncClient(timeout=timeout, headers=headers)
 
+    def _checked_model(self, model: str | None) -> str:
+        selected = model or self._model
+        if self._gateway is not None:
+            self._gateway.check_model(selected)
+        return selected
+
     async def _post_chat(self, url: str, body: dict[str, Any]) -> httpx.Response:
         if self._direct:
             return await post_streamed_chat(self._client, url, body)
@@ -280,7 +286,7 @@ class LlamaClient(LlmClient):
         if self._extra_prompt:
             system = f"{system.rstrip()}\n\n{self._extra_prompt}"
         body: dict[str, Any] = {
-            "model": model or self._model,
+            "model": self._checked_model(model),
             "temperature": 0.2,
             "max_tokens": self._max_tokens,
             "messages": [
@@ -384,7 +390,7 @@ class LlamaClient(LlmClient):
         if self._extra_prompt:
             system = f"{system.rstrip()}\n\n{self._extra_prompt}"
         body: dict[str, Any] = {
-            "model": model or self._model,
+            "model": self._checked_model(model),
             "temperature": 0.2,
             "max_tokens": self._max_tokens,
             "stream": True,
@@ -454,7 +460,7 @@ class LlamaClient(LlmClient):
         if self._extra_prompt:
             system = f"{system.rstrip()}\n\n{self._extra_prompt}"
         body = {
-            "model": model or self._model,
+            "model": self._checked_model(model),
             "temperature": 0.2,
             "max_tokens": self._max_tokens,
             "messages": [

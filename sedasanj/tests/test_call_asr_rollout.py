@@ -344,13 +344,8 @@ async def test_retranscription_reuses_unbilled_analysis_after_emotion(monkeypatc
 
     stage = AsyncMock(return_value=uuid4())
     monkeypatch.setattr(emotion, "session_scope", scope)
-    monkeypatch.setattr(
-        emotion,
-        "resolve_provider_settings",
-        AsyncMock(
-            return_value=Settings(correction_enabled=False),
-        ),
-    )
+    settings = AsyncMock(return_value=Settings(correction_enabled=False))
+    monkeypatch.setattr(emotion, "resolve_provider_settings", settings)
     monkeypatch.setattr(emotion.processing_events, "record", AsyncMock())
     monkeypatch.setattr(emotion.outbox, "stage_job", stage)
     await emotion._stage_llm(
@@ -361,6 +356,7 @@ async def test_retranscription_reuses_unbilled_analysis_after_emotion(monkeypatc
     )
     assert stage.await_args.kwargs["reanalysis"] is True
     assert stage.await_args.kwargs["previous_status"] == "complete"
+    settings.assert_awaited_once_with(session)
 
 
 async def test_manual_correction_resolves_its_own_capability(monkeypatch) -> None:
@@ -421,10 +417,10 @@ async def test_emotion_handoff_resolves_the_correction_capability(monkeypatch) -
 
     async def resolve(_session, *, capability=None, **_kwargs):
         seen.append(capability)
-        return Settings(correction_enabled=False)
+        return Settings(correction_enabled=True)
 
     session = SimpleNamespace(
-        get=AsyncMock(side_effect=[call, SimpleNamespace(result={})]),
+        get=AsyncMock(side_effect=[call, SimpleNamespace(result={}), object()]),
         execute=AsyncMock(return_value=SimpleNamespace(scalar_one_or_none=lambda: None)),
         add=lambda row: None,
         flush=AsyncMock(),
@@ -436,14 +432,17 @@ async def test_emotion_handoff_resolves_the_correction_capability(monkeypatch) -
 
     monkeypatch.setattr(emotion, "session_scope", scope)
     monkeypatch.setattr(emotion, "resolve_provider_settings", resolve)
-    monkeypatch.setattr(emotion.processing_events, "record", AsyncMock())
-    monkeypatch.setattr(emotion.outbox, "stage_job", AsyncMock(return_value=uuid4()))
+    correction_outbox = uuid4()
+    create_revision = AsyncMock(return_value=(None, None, correction_outbox, True))
+    monkeypatch.setattr(emotion, "create_revision", create_revision)
 
-    await emotion._stage_llm(
+    result = await emotion._stage_llm(
         tenant_id=uuid4(), call_id=uuid4(), analysis_run_id=uuid4(), message=""
     )
 
-    assert seen == ["correction"]
+    assert result == correction_outbox
+    assert seen == [None, "correction"]
+    create_revision.assert_awaited_once()
 
 
 def test_asr_rollout_help_covers_all_new_errors(monkeypatch) -> None:

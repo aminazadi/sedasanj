@@ -482,7 +482,6 @@ async def _analyze_call(
             prompt_version = run.prompt_version
             run_system_prompt = run.system_prompt
             run_memory_context = run.memory_context
-            run_llm_model = run.llm_model
             await pipeline.mark_job(
                 session, tenant_id=tenant_id, call_id=call_id, kind="llm", status="running"
             )
@@ -500,7 +499,10 @@ async def _analyze_call(
         async def run_step(step: ChainStep, budget: float) -> tuple[ExtractionResult, str]:
             async with session_scope(None, staff=True) as session:
                 runtime = await resolve_provider_settings(
-                    session, capability="analysis", provider_override=step.provider
+                    session,
+                    capability="analysis",
+                    provider_override=step.provider,
+                    model_override=step.model,
                 )
             async with asyncio.timeout(budget):
                 return await _run_model_analysis(
@@ -512,7 +514,7 @@ async def _analyze_call(
                     prompt_version=prompt_version,
                     system_prompt=run_system_prompt,
                     memory_context=run_memory_context,
-                    model=step.model or run_llm_model,
+                    model=runtime.llm_model,
                     run_id=run_id,
                 )
 

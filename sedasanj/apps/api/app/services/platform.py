@@ -797,6 +797,7 @@ async def resolve_provider_settings(
     *,
     capability: str | None = None,
     provider_override: str | None = None,
+    model_override: str | None = None,
     call_tenant: Tenant | None = None,
 ) -> Settings:
     """Env settings overlaid with admin platform overrides for provider calls."""
@@ -894,10 +895,11 @@ async def resolve_provider_settings(
             }
         )
     if capability == "meeting":
+        meeting_model = (model_override or "").strip() or overrides["meeting_model"]
         runtime = runtime.model_copy(
             update={
-                "llm_model": overrides["meeting_model"] or runtime.llm_model,
-                "voicesanj_llm_model": overrides["meeting_model"] or runtime.voicesanj_llm_model,
+                "llm_model": meeting_model or runtime.llm_model,
+                "voicesanj_llm_model": meeting_model or runtime.voicesanj_llm_model,
                 "aiservice_chat_path": _chat_path(overrides["meeting_route"]),
             }
         )
@@ -927,7 +929,9 @@ async def resolve_provider_settings(
         # model for it; the local aiservice bundle stays the default.
         "diarization": f"{prefix}_diarization_model",
     }.get(capability)
-    direct_model = (overrides.get(model_key, "") if model_key else "").strip()
+    direct_model = ""
+    if model_key:
+        direct_model = (model_override or "").strip() or overrides.get(model_key, "").strip()
     if model_key and not direct_model:
         raise ProviderError(
             f"{prefix}_model_missing",

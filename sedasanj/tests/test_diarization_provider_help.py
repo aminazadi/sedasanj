@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import importlib.util
 import re
+from contextlib import asynccontextmanager
 from pathlib import Path
 from types import ModuleType
 from unittest.mock import AsyncMock
@@ -42,6 +43,14 @@ async def test_a_gateway_without_a_model_returns_the_code_the_app_renders(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(platform, "get_settings", lambda: Settings())
+    control = object()
+
+    @asynccontextmanager
+    async def session_scope(tenant_id: None, *, staff: bool):
+        assert tenant_id is None and staff
+        yield control
+
+    monkeypatch.setattr(diarization_proxy, "session_scope", session_scope)
     # The proxy imports the function by name, so the patch has to land on its own module.
     monkeypatch.setattr(
         diarization_proxy,

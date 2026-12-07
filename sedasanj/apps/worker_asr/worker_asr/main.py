@@ -53,7 +53,13 @@ from app.services.platform import effective_models, resolve_provider_settings
 from app.services.provider_errors import ASR_NO_SPEECH_DETAIL, ProviderError, classify_failure
 from app.services.storage import get_storage
 from app.services.transcript_corrections import create_revision
-from worker_asr.engine import AsrEngine, AsrSegment, ChainedAsrEngine, build_engine
+from worker_asr.engine import (
+    AsrEngine,
+    AsrSegment,
+    ChainedAsrEngine,
+    build_engine,
+    should_fallback_asr,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -322,7 +328,11 @@ async def _step_engine(
     async with session_scope(None, staff=True) as session:
         tenant = await session.get(Tenant, tenant_id) if tenant_id is not None else None
         runtime = await resolve_provider_settings(
-            session, capability="asr", provider_override=step.provider, call_tenant=tenant
+            session,
+            capability="asr",
+            provider_override=step.provider,
+            model_override=step.model,
+            call_tenant=tenant,
         )
         chosen = _step_model(step, model_override, legacy=runtime.call_asr_mode == "legacy")
         if chosen:
@@ -358,12 +368,29 @@ async def _engine_for_job(
     tenant = await session.get(Tenant, tenant_id) if tenant_id is not None else None
     pinned = provider_override if provider_override and is_direct(provider_override) else None
     steps = await _asr_chain_steps(session, pinned)
-    first, rest = steps[0], steps[1:]
-    runtime = await resolve_provider_settings(
-        session, capability="asr", provider_override=first.provider, call_tenant=tenant
-    )
+    for index, step in enumerate(steps):
+        try:
+            runtime = await resolve_provider_settings(
+                session,
+                capability="asr",
+                provider_override=step.provider,
+                model_override=step.model,
+                call_tenant=tenant,
+            )
+        except ProviderError as exc:
+            if index == len(steps) - 1 or not should_fallback_asr(exc):
+                raise
+            logger.warning(
+                "ASR provider configuration failed, trying the next provider",
+                extra={"extra_fields": {"provider": step.provider, "error_code": exc.code}},
+            )
+            continue
+        break
+    else:
+        raise RuntimeError("asr chain has no steps")
+    steps = steps[index:]
     mode = runtime.call_asr_mode
-    chosen = _step_model(first, model_override, legacy=mode == "legacy")
+    chosen = _step_model(step, model_override, legacy=mode == "legacy")
     if chosen:
         runtime = _with_model(runtime, chosen)
     engine = _engine_for_runtime(ctx, runtime)
@@ -377,10 +404,10 @@ async def _engine_for_job(
     preprocessing.validate()
     # Resolved after validation so a broken audio configuration fails before any
     # gateway work, and so the chain never hides a configuration error.
-    if rest:
+    if len(steps) > 1:
         engine = ChainedAsrEngine(
             engine,
-            rest,
+            steps,
             lambda step: _step_engine(ctx, step, model_override, tenant_id),
         )
     return engine, preprocessing, runtime
@@ -670,8 +697,10 @@ async def transcribe_call(ctx: dict[str, Any], payload: dict[str, Any]) -> str:
                     "_previous_status": previous_status,
                 }
             emotion_enabled = runtime.voice_sentiment_enabled
-            correction_runtime = await resolve_provider_settings(session, capability="correction")
-            correction_enabled = correction_runtime.correction_enabled
+            correction_enabled = (
+                not emotion_enabled
+                and (await resolve_provider_settings(session)).correction_enabled
+            )
             next_status = (
                 "emotion_queued"
                 if emotion_enabled
@@ -699,6 +728,9 @@ async def transcribe_call(ctx: dict[str, Any], payload: dict[str, Any]) -> str:
             )
             if next_kind == "correction":
                 assert call is not None
+                correction_runtime = await resolve_provider_settings(
+                    session, capability="correction"
+                )
                 _revision, _job, outbox_id, _created = await create_revision(
                     session,
                     call=call,

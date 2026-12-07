@@ -229,9 +229,7 @@ async def _stage_llm(
     *, tenant_id: UUID, call_id: UUID, analysis_run_id: UUID, message: str
 ) -> UUID | None:
     async with session_scope(tenant_id) as session:
-        # Correction has its own provider switch; resolving without the capability made
-        # the created revision snapshot the global provider and run on the wrong gateway.
-        runtime = await resolve_provider_settings(session, capability="correction")
+        runtime = await resolve_provider_settings(session)
         call = await session.get(Call, call_id)
         run = await session.get(AnalysisRun, analysis_run_id)
         metadata = (run.result or {}) if run is not None else {}
@@ -243,6 +241,7 @@ async def _stage_llm(
             transcript = await session.get(Transcript, call_id)
             if transcript is None:
                 raise RuntimeError("call has no transcript")
+            runtime = await resolve_provider_settings(session, capability="correction")
             _revision, _job, outbox_id, created = await create_revision(
                 session,
                 call=call,

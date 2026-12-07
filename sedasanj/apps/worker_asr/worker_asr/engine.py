@@ -375,12 +375,14 @@ class ChainedAsrEngine(AsrEngine):
         self.attempts: list[dict[str, Any]] = []
 
     async def transcribe(self, path: Path, *, diarize: bool = False) -> list[AsrSegment]:
-        engine = self._primary
         for index, step in enumerate(self._steps):
-            if index:
-                engine = await self._builder(step)
             try:
-                return await engine.transcribe(path, diarize=diarize)
+                engine = await self._builder(step) if index else self._primary
+                segments = await engine.transcribe(path, diarize=diarize)
+                return [
+                    replace(row, metadata={"asr_model": engine.model_name, **(row.metadata or {})})
+                    for row in segments
+                ]
             except Exception as exc:
                 if index == len(self._steps) - 1 or not should_fallback_asr(exc):
                     raise

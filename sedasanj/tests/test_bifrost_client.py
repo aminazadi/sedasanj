@@ -9,6 +9,7 @@ from app.config import Settings
 from app.services.ai_gateways import BIFROST, NINE_ROUTER
 from app.services.ninerouter import BifrostClient, direct_client, is_direct
 from app.services.provider_errors import ProviderError
+from worker_llm.client import LlamaClient
 
 
 def _settings(**updates: object) -> Settings:
@@ -122,6 +123,45 @@ async def test_a_bare_model_id_is_rejected_before_spending_a_request() -> None:
 
     assert excinfo.value.code == "bifrost_model_format"
     assert calls == []
+
+
+def test_shared_llm_client_reports_missing_bifrost_credentials() -> None:
+    with pytest.raises(ProviderError) as raised:
+        LlamaClient(_settings(active_ai_provider="bifrost_direct", openai_api_key=None))
+
+    assert raised.value.code == "bifrost_configuration"
+    assert raised.value.retryable is False
+
+
+@pytest.mark.parametrize("mode", ["complete", "tools", "stream"])
+async def test_shared_llm_client_validates_the_requested_bifrost_model(mode: str) -> None:
+    settings = _settings(
+        active_ai_provider="bifrost_direct",
+        llama_server_urls="http://bifrost.test:8080",
+        openai_api_key="synthetic-credential",
+        llm_model="openai/default",
+    )
+    client = LlamaClient(settings)
+    await client._client.aclose()  # noqa: SLF001 - replace the transport for this test
+
+    def unexpected_request(request: httpx.Request) -> httpx.Response:
+        pytest.fail("An invalid Bifrost model must be rejected before making a request")
+
+    client._client = httpx.AsyncClient(transport=httpx.MockTransport(unexpected_request))  # noqa: SLF001
+    try:
+        with pytest.raises(ProviderError) as raised:
+            if mode == "stream":
+                async for _ in client.stream("system", "user", model="bare-model"):
+                    pass
+            elif mode == "tools":
+                await client.complete_with_tools("system", "user", [], model="bare-model")
+            else:
+                await client.complete("system", "user", model="bare-model")
+    finally:
+        await client.close()
+
+    assert raised.value.code == "bifrost_model_format"
+    assert raised.value.retryable is False
 
 
 @pytest.mark.asyncio

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import json
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
 import httpx
@@ -10,7 +12,7 @@ import pytest
 from cryptography.fernet import Fernet
 
 from app.config import Settings
-from app.services import platform
+from app.services import meeting_documents, platform
 from app.services.platform_secrets import encrypt_secret
 from app.services.provider_errors import ProviderError
 from worker_llm import main as llm_main
@@ -57,6 +59,85 @@ async def test_direct_analysis_does_not_overwrite_the_decision_model(monkeypatch
     assert runtime.active_ai_provider == "ninerouter_direct"
     assert runtime.llm_model == "claude-free"
     assert runtime.decision_model != "claude-free"
+
+
+@pytest.mark.parametrize("capability", ["asr", "analysis"])
+async def test_chain_step_can_select_a_model_without_a_gateway_default(
+    monkeypatch: pytest.MonkeyPatch, capability: str
+) -> None:
+    monkeypatch.setattr(platform, "get_settings", lambda: Settings(tenant_databases_enabled=False))
+
+    runtime = await platform.resolve_provider_settings(
+        _session([]),
+        capability=capability,
+        provider_override="bifrost_direct",
+        model_override="test/chain-model",
+    )
+
+    assert runtime.active_ai_provider == "bifrost_direct"
+    assert (
+        getattr(runtime, "asr_model_name" if capability == "asr" else "llm_model")
+        == "test/chain-model"
+    )
+
+
+async def test_meeting_document_uses_its_explicit_route_when_the_default_is_incomplete(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(platform, "get_settings", lambda: Settings(tenant_databases_enabled=False))
+    settings_session = _session(_rows(meeting_provider="ninerouter_direct"))
+    document = SimpleNamespace(
+        status="queued",
+        meeting_id=uuid4(),
+        output_type_code="summary",
+        output_type_version=1,
+        input_values={},
+        user_note=None,
+    )
+    meeting = SimpleNamespace(
+        id=document.meeting_id, title="Test", started_at=datetime.now(UTC), duration_ms=0
+    )
+    rows = MagicMock()
+    rows.all.return_value = []
+    session = SimpleNamespace(
+        get=AsyncMock(side_effect=[document, meeting]),
+        execute=AsyncMock(return_value=SimpleNamespace(scalars=lambda: rows)),
+    )
+
+    @asynccontextmanager
+    async def session_scope(*args: object, **kwargs: object):
+        yield session
+
+    async def resolve(_session: object, **kwargs):
+        return await platform.resolve_provider_settings(settings_session, **kwargs)
+
+    output_type = SimpleNamespace(
+        llm_provider="bifrost_direct",
+        llm_model="test/document-model",
+        mode="summarize",
+        map_instruction="Summarize",
+        system_prompt="Summarize this document",
+    )
+    monkeypatch.setattr(meeting_documents, "session_scope", session_scope)
+    monkeypatch.setattr(
+        meeting_documents,
+        "effective_models",
+        AsyncMock(
+            return_value={"meeting_provider": "ninerouter_direct", "meeting_block_chars": "1000"}
+        ),
+    )
+    monkeypatch.setattr(meeting_documents, "resolve_provider_settings", resolve)
+    monkeypatch.setattr(meeting_documents, "format_transcript", lambda *_: "Synthetic text")
+    monkeypatch.setattr(meeting_documents.tenant_ai_instructions, "get", AsyncMock(return_value=""))
+    monkeypatch.setattr(
+        meeting_documents, "_load_type_version", AsyncMock(return_value=(output_type, {}))
+    )
+
+    ctx = await meeting_documents._load_context(uuid4(), uuid4())
+
+    assert ctx is not None
+    assert ctx.provider == ctx.runtime.active_ai_provider == "bifrost_direct"
+    assert ctx.runtime.llm_model == "test/document-model"
 
 
 @pytest.mark.parametrize("gateway", ["ninerouter", "bifrost"])
