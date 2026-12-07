@@ -1,5 +1,7 @@
 ## 2026-12-07 — AMINAZADI
 
+- Restored subtle visibility to dotted backgrounds across the client panel.
+
 - Strengthened processing stepper connectors through the reached stage.
 
 - Integrated processing progress into the call and meeting steppers and colored reached stages.

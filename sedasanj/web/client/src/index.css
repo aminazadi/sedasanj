@@ -192,7 +192,7 @@ select:not([multiple], [size]) {
   position: relative;
   padding-inline-end: 3rem !important;
   list-style: none;
-  background-image: radial-gradient(circle, rgb(var(--color-neutral-rgb) / calc(0.05 * var(--pattern-opacity))) 0 1px, transparent 1.15px);
+  background-image: radial-gradient(circle, rgb(var(--color-neutral-rgb) / calc(0.35 * var(--pattern-opacity))) 0 1px, transparent 1.15px);
   background-size: 7px 7px;
 }
 .dashboard-details__summary::-webkit-details-marker { display: none; }
@@ -1062,7 +1062,7 @@ select:not([multiple], [size]) {
 }
 
 .processing-card-dots {
-  background: var(--color-canvas) radial-gradient(circle, rgb(var(--color-neutral-rgb) / calc(0.05 * var(--pattern-opacity))) 0 1px, transparent 1.15px) 0 0 / 7px 7px !important;
+  background: var(--color-canvas) radial-gradient(circle, rgb(var(--color-neutral-rgb) / calc(0.35 * var(--pattern-opacity))) 0 1px, transparent 1.15px) 0 0 / 7px 7px !important;
 }
 
 .panel-shell .panel-stat-card {
@@ -1072,7 +1072,7 @@ select:not([multiple], [size]) {
   border: 1px solid var(--line);
   background:
     radial-gradient(circle at 2.75rem 2.75rem, var(--color-canvas) 0 2.5rem, rgb(var(--color-canvas-rgb) / 0.94) 3rem, rgb(var(--color-canvas-rgb) / 0.78) 4rem, rgb(var(--color-canvas-rgb) / 0.52) 5rem, rgb(var(--color-canvas-rgb) / 0.24) 6rem, transparent 7rem),
-    radial-gradient(circle, rgb(var(--color-neutral-rgb) / calc(0.055 * var(--pattern-opacity))) 0 1px, transparent 1.15px) 0 0 / 7px 7px,
+    radial-gradient(circle, rgb(var(--color-neutral-rgb) / calc(0.35 * var(--pattern-opacity))) 0 1px, transparent 1.15px) 0 0 / 7px 7px,
     var(--color-canvas);
   box-shadow: none;
 }
@@ -1084,7 +1084,7 @@ select:not([multiple], [size]) {
   border: 1px solid var(--line);
   background:
     radial-gradient(circle at 2.75rem 2.75rem, var(--color-canvas) 0 2.5rem, rgb(var(--color-canvas-rgb) / 0.94) 3rem, rgb(var(--color-canvas-rgb) / 0.78) 4rem, rgb(var(--color-canvas-rgb) / 0.52) 5rem, rgb(var(--color-canvas-rgb) / 0.24) 6rem, transparent 7rem),
-    radial-gradient(circle, rgb(var(--color-neutral-rgb) / calc(0.055 * var(--pattern-opacity))) 0 1px, transparent 1.15px) 0 0 / 7px 7px,
+    radial-gradient(circle, rgb(var(--color-neutral-rgb) / calc(0.35 * var(--pattern-opacity))) 0 1px, transparent 1.15px) 0 0 / 7px 7px,
     var(--color-canvas);
 }
 
@@ -1670,7 +1670,7 @@ html {
   min-height: 0;
   padding: 0.875rem 1.25rem;
   border: 1px solid var(--line);
-  background: var(--color-canvas) radial-gradient(circle, rgb(var(--color-neutral-rgb) / calc(0.05 * var(--pattern-opacity))) 0 1px, transparent 1.15px) 0 0 / 7px 7px;
+  background: var(--color-canvas) radial-gradient(circle, rgb(var(--color-neutral-rgb) / calc(0.35 * var(--pattern-opacity))) 0 1px, transparent 1.15px) 0 0 / 7px 7px;
 }
 
 .panel-hero::after {
@@ -1785,7 +1785,7 @@ html {
   z-index: -1;
   content: "";
   pointer-events: none;
-  background: radial-gradient(circle, rgb(var(--color-neutral-rgb) / calc(0.11 * var(--pattern-opacity))) 0 1px, transparent 1.15px) 0 0 / 7px 7px;
+  background: radial-gradient(circle, rgb(var(--color-neutral-rgb) / calc(0.35 * var(--pattern-opacity))) 0 1px, transparent 1.15px) 0 0 / 7px 7px;
   -webkit-mask-image: linear-gradient(to right, #000 0%, rgb(0 0 0 / 0.55) 45%, transparent 100%);
   mask-image: linear-gradient(to right, #000 0%, rgb(0 0 0 / 0.55) 45%, transparent 100%);
 }
@@ -1830,7 +1830,7 @@ html {
   z-index: -1;
   content: "";
   pointer-events: none;
-  background: radial-gradient(circle, rgb(var(--color-neutral-rgb) / calc(0.11 * var(--pattern-opacity))) 0 1px, transparent 1.15px) 0 0 / 7px 7px;
+  background: radial-gradient(circle, rgb(var(--color-neutral-rgb) / calc(0.35 * var(--pattern-opacity))) 0 1px, transparent 1.15px) 0 0 / 7px 7px;
   -webkit-mask-image: linear-gradient(to right, #000 0%, rgb(0 0 0 / 0.55) 45%, transparent 100%);
   mask-image: linear-gradient(to right, #000 0%, rgb(0 0 0 / 0.55) 45%, transparent 100%);
 }
@@ -2411,7 +2411,7 @@ img.article-thumbnail-fallback { object-fit: cover; background: var(--color-canv
   z-index: -1;
   content: "";
   pointer-events: none;
-  background: radial-gradient(circle, rgb(var(--color-neutral-rgb) / calc(0.11 * var(--pattern-opacity))) 0 1px, transparent 1.15px) 0 0 / 7px 7px;
+  background: radial-gradient(circle, rgb(var(--color-neutral-rgb) / calc(0.35 * var(--pattern-opacity))) 0 1px, transparent 1.15px) 0 0 / 7px 7px;
   -webkit-mask-image: linear-gradient(to right, #000 0%, rgb(0 0 0 / 0.55) 45%, transparent 100%);
   mask-image: linear-gradient(to right, #000 0%, rgb(0 0 0 / 0.55) 45%, transparent 100%);
 }
