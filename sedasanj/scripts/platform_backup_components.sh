@@ -54,6 +54,39 @@ validate_capture_services() {
   done <<< "${running}"
 }
 
+validate_database_capture() {
+  docker compose exec -T postgres psql -U cbi -d cbi -v ON_ERROR_STOP=1 -q <<'SQL'
+DO $capture$
+BEGIN
+  IF to_regclass('public.tenant_restores') IS NOT NULL THEN
+    IF EXISTS (
+      SELECT FROM tenant_restores WHERE status IN ('staging', 'staged', 'apply_requested', 'applying')
+    ) THEN
+      RAISE EXCEPTION 'Finish or cancel pending tenant restores before capturing the platform';
+    END IF;
+  END IF;
+  IF to_regclass('public.tenant_database_registry') IS NOT NULL
+     AND EXISTS (
+       SELECT FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'tenant_database_registry'
+          AND column_name = 'database_name'
+     ) THEN
+    IF EXISTS (
+      SELECT FROM tenant_database_registry AS registry
+       WHERE registry.status = 'maintenance'
+          OR (registry.status = 'ready' AND NOT EXISTS (
+            SELECT FROM pg_database AS db
+             WHERE db.datname = registry.database_name AND db.datallowconn
+          ))
+    ) THEN
+      RAISE EXCEPTION 'Reconcile tenant database maintenance and registry before capturing the platform';
+    END IF;
+  END IF;
+END
+$capture$;
+SQL
+}
+
 platform_volume() {
   docker compose config --format json | python3 -c '
 import json, sys

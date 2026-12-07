@@ -1,5 +1,7 @@
 ## 2026-12-07 — AMINAZADI
 
+- Guarded platform backup capture during tenant database recovery and reused the sealed deployment configuration for isolated restores.
+
 - Fixed call transcription so every configured fallback can run and the transcript records the model that responded.
 - Fixed direct gateway model selection for execution chains and meeting document types with explicit routes.
 - Fixed Bifrost chat, streaming, and tool calls to report the correct configuration error and validate model identifiers before sending requests.

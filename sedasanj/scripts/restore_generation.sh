@@ -24,6 +24,8 @@ fi
 PROJECT="${COMPOSE_PROJECT_NAME:-}"
 [[ "${PROJECT}" =~ ^sedasanj-restore-[a-z0-9][a-z0-9-]{0,39}$ ]] \
   || die "set COMPOSE_PROJECT_NAME to a new sedasanj-restore-<name> project"
+# Compose reads dotenv syntax directly. Recovered settings are never sourced by the shell.
+export COMPOSE_ENV_FILES="${BACKUP_RESTORE_COMPOSE_ENV_FILE:-${SRC}/secrets/env}"
 export POSTGRES_VOLUME_NAME="${PROJECT}_pgdata"
 export MINIO_VOLUME_NAME="${PROJECT}_miniodata"
 export MODULE_RELEASE_SIGNING_VOLUME_NAME="${PROJECT}_module-release-signing"

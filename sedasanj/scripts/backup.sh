@@ -133,6 +133,9 @@ dump_database() {
 }
 
 log "control database"
+if [ "${PLATFORM_BACKUP_CAPTURE:-0}" = 1 ]; then
+  validate_database_capture
+fi
 dump_database cbi "${WORK}/cbi.dump"
 
 log "tenant databases"
