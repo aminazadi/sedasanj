@@ -151,6 +151,7 @@ export function ProcessingCard({
   const safeProgress = complete ? 100 : Math.max(0, Math.min(progressPct, 100));
   const activeIndex =
     current >= 0 ? current : failed ? Math.min(steps.length - 1, Math.max(0, Math.floor(safeProgress / (100 / steps.length)))) : 0;
+  const stepProgress = Math.max(0, Math.min(1, safeProgress / (100 / steps.length) - activeIndex));
   return (
     <section className="processing-card-dots card overflow-hidden !p-0">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
@@ -188,17 +189,10 @@ export function ProcessingCard({
           </span>
         </div>
       </div>
-      <div className="h-1 bg-slate-100" aria-hidden="true">
-        <div
-          className={`h-full transition-[width] duration-700 ${
-            failed ? "bg-rose-500" : complete ? "bg-emerald-500" : "bg-[var(--color-primary)]"
-          }`}
-          style={{ width: `${safeProgress}%` }}
-        />
-      </div>
       <ol className="grid gap-0 px-4 py-5 sm:grid-cols-4 sm:px-6">
         {steps.map((step, index) => {
-          const done = complete || (!failed && activeIndex > index);
+          const done = complete || activeIndex > index;
+          const connectorProgress = complete || index < activeIndex ? 100 : index === activeIndex ? stepProgress * 100 : 0;
           const active = !complete && activeIndex === index;
           return (
             <li
@@ -206,12 +200,14 @@ export function ProcessingCard({
               className="relative flex min-h-16 items-start gap-3 pb-4 last:pb-0 sm:block sm:min-h-0 sm:px-2 sm:pb-0 sm:text-center"
             >
               {index < steps.length - 1 ? (
-                <span
-                  className={`absolute right-[15px] top-8 h-[calc(100%-1.5rem)] w-px sm:right-1/2 sm:top-4 sm:h-px sm:w-full ${
-                    done ? "bg-emerald-300" : "bg-slate-200"
-                  }`}
-                  aria-hidden="true"
-                />
+                <>
+                  <span className="absolute right-[15px] top-4 h-full w-px bg-slate-200 sm:hidden" aria-hidden="true">
+                    <span className="block w-full bg-[var(--color-primary)] transition-[height] duration-700" style={{ height: `${connectorProgress}%` }} />
+                  </span>
+                  <span className="absolute right-1/2 top-4 hidden h-px w-full bg-slate-200 sm:block" aria-hidden="true">
+                    <span className="absolute right-0 block h-full bg-[var(--color-primary)] transition-[width] duration-700" style={{ width: `${connectorProgress}%` }} />
+                  </span>
+                </>
               ) : null}
               <span
                 className={`relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 font-bold transition-colors sm:mx-auto sm:mb-3 ${done ? "text-xl leading-none" : "text-xs"} ${
@@ -219,7 +215,7 @@ export function ProcessingCard({
                     ? "border-emerald-500 bg-primary-solid text-white"
                     : active
                       ? failed
-                        ? "border-rose-500 bg-rose-50 text-rose-600"
+                        ? "border-rose-500 bg-rose-500 text-white"
                         : "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
                       : "border-slate-200 bg-canvas text-slate-400"
                 }`}

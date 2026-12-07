@@ -1,5 +1,7 @@
 ## 2026-12-07 — AMINAZADI
 
+- Integrated processing progress into the call and meeting steppers and colored reached stages.
+
 - Changed accent-colored call identifiers and follow-up labels to use white text.
 
 - Displayed storage gift, remaining audio capacity, and overage in organization and staff storage reports.
