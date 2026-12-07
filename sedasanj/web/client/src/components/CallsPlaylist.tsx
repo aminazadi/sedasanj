@@ -12,7 +12,7 @@ import { CallStateArt } from "./CallStateArt";
 import ProcessingIndicator from "./ProcessingIndicator";
 import { SentimentBadge, statusTone } from "./Widgets";
 
-const rowClass = "flex items-center gap-2 border-s-4 pe-3";
+const rowClass = "flex items-center gap-2 border-s-4 px-3";
 const rowContentClass = "min-w-0 flex-1 px-3 py-3";
 const directionLabels: Record<string, string> = { inbound: "ورودی", outbound: "خروجی", internal: "داخلی", external: "خارجی" };
 const audioErrorCode = "call_playlist_playback_failed";

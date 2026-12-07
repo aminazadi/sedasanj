@@ -1,5 +1,7 @@
 ## 2026-12-07 — AMINAZADI
 
+- Added matching spacing around playlist row controls and loading skeletons.
+
 - Added scheduled platform disaster-recovery backups with FTP, FTPS, and SFTP, offsite checksum verification, and restore drill tracking.
 
 - Hardened tenant database routing, migration retries, restore recovery, and retention of the latest verified tenant backup.
