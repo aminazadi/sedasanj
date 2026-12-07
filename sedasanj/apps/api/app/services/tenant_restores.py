@@ -28,15 +28,26 @@ from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from app.config import get_settings
-from app.db import control_session_scope, invalidate_tenant_engine
-from app.models import Tenant, TenantDatabaseRegistry, TenantRestore
-from app.services import audit, tenant_backup_format
+from app.db import (
+    control_session_scope,
+    invalidate_tenant_engine,
+    tenant_operation,
+    wait_for_tenant_transactions,
+)
+from app.models import Base, IdentityProjectionOutbox, Tenant, TenantDatabaseRegistry, TenantRestore
+from app.services import audit, identity_projection, tenant_backup_format
 from app.services.apache_age import assert_age_ready
-from app.services.tenant_backup_restore import _stage_file, download
+from app.services.tenant_backup_restore import _stage_file, _verify_database, download
 from app.services.tenant_db_metrics import restore_failures, restores_applied
 from app.services.tenant_provisioning import (
+    _GLOBAL_REFERENCE,
+    SCHEMA_HEAD,
     _admin_url,
     _checked_identifier,
+    _copy_table,
+    _reconcile_global_reference,
+    _run_alembic,
+    _verify_runtime_database,
     grant_database_access,
     grant_schema_access,
     sanitize_error_detail,
@@ -74,6 +85,10 @@ RESTORE_ERRORS: dict[str, tuple[str, str]] = {
     "TENANT_RESTORE_VERIFY_FAILED": (
         "دیتابیس بازیابی‌شده بعد از جایگزینی تأیید نشد و دیتابیس قبلی برگردانده شد.",
         "بک‌آپ دیگری را امتحان کنید؛ دلیل دقیق در جزئیات فنی است.",
+    ),
+    "TENANT_RESTORE_RECOVERY_REQUIRED": (
+        "دیتابیس مرجع پس از قطع عملیات تأیید نشد و سازمان در حالت نگهداری است.",
+        "نام و شناسهٔ دیتابیس‌ها را با ثبت عملیات تطبیق دهید و راهنمای بازیابی را دنبال کنید.",
     ),
     "TENANT_RESTORE_UNKNOWN": (
         "بازیابی با خطای ناشناخته متوقف شد.",
@@ -163,7 +178,7 @@ async def stage_next() -> str:
         row = (
             await session.execute(
                 select(TenantRestore)
-                .where(TenantRestore.status == "requested")
+                .where(TenantRestore.status.in_(("requested", "staging")))
                 .order_by(TenantRestore.created_at)
                 .with_for_update(skip_locked=True)
                 .limit(1)
@@ -171,10 +186,26 @@ async def stage_next() -> str:
         ).scalar_one_or_none()
         if row is None:
             return "idle"
+        restore_id, tenant_id = row.id, row.tenant_id
+    async with tenant_operation(tenant_id) as acquired:
+        if not acquired:
+            return "busy"
+        return await _stage_restore(restore_id, tenant_id)
+
+
+async def _stage_restore(restore_id: UUID, tenant_id: UUID) -> str:
+    async with control_session_scope() as session:
+        row = await session.get(TenantRestore, restore_id, with_for_update=True)
+        if row is None or row.status not in {"requested", "staging"}:
+            return "idle"
+        interrupted_staging = row.staging_database if row.status == "staging" else None
+        staging = f"cbi_restore_{uuid.uuid4().hex}"
+        row.staging_database = staging
         row.status = "staging"
         row.updated_at = datetime.now(UTC)
-        restore_id, tenant_id, backup_id = row.id, row.tenant_id, row.backup_id
-    staging = f"cbi_restore_{uuid.uuid4().hex}"
+        backup_id = row.backup_id
+    if interrupted_staging:
+        await _drop_database(interrupted_staging)
     try:
         if backup_id is None:
             raise tenant_backup_format.InvalidBackup("the selected backup no longer exists")
@@ -184,6 +215,9 @@ async def stage_next() -> str:
             if tenant != tenant_id:
                 raise tenant_backup_format.InvalidBackup("backup belongs to another organization")
             await _stage_file(archive, tenant, revision, staging)
+        if revision != SCHEMA_HEAD:
+            await _run_alembic(_admin_url(staging).render_as_string(hide_password=False))
+        await _verify_database(staging, tenant_id, SCHEMA_HEAD)
         summary = await _summarize(staging)
     except Exception as exc:
         code, detail = classify_restore_error(exc)
@@ -303,7 +337,43 @@ async def _prepare_live(live: str, role: str, tenant_id: UUID, encrypted_dsn: st
             await assert_age_ready(connection)
     finally:
         await runtime.dispose()
+    if not revision:
+        raise TenantRestoreError(
+            "TENANT_RESTORE_VERIFY_FAILED", "restored schema revision is missing"
+        )
+    await _verify_runtime_database(decrypt_dsn(encrypted_dsn), tenant_id, str(revision))
     return str(revision)
+
+
+async def _reconcile_staged_identity(database: str, tenant_id: UUID) -> None:
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    target = create_async_engine(_admin_url(database).render_as_string(hide_password=False))
+    try:
+        async with (
+            control_session_scope() as control,
+            async_sessionmaker(target)() as session,
+            session.begin(),
+        ):
+            await session.execute(text("SELECT set_config('app.staff', 'on', true)"))
+            await _reconcile_global_reference(control, session)
+            for table in Base.metadata.sorted_tables:
+                if table.name in _GLOBAL_REFERENCE:
+                    await _copy_table(control, session, table, tenant_id, 500)
+            events = (
+                await control.scalars(
+                    select(IdentityProjectionOutbox)
+                    .where(IdentityProjectionOutbox.tenant_id == tenant_id)
+                    .distinct(IdentityProjectionOutbox.user_id)
+                    .order_by(
+                        IdentityProjectionOutbox.user_id, IdentityProjectionOutbox.version.desc()
+                    )
+                )
+            ).all()
+            for event in events:
+                await identity_projection.apply_to_session(session, event)
+    finally:
+        await target.dispose()
 
 
 async def apply_next() -> str:
@@ -311,7 +381,7 @@ async def apply_next() -> str:
         row = (
             await session.execute(
                 select(TenantRestore)
-                .where(TenantRestore.status == "apply_requested")
+                .where(TenantRestore.status.in_(("apply_requested", "applying")))
                 .order_by(TenantRestore.updated_at)
                 .with_for_update(skip_locked=True)
                 .limit(1)
@@ -319,15 +389,120 @@ async def apply_next() -> str:
         ).scalar_one_or_none()
         if row is None:
             return "idle"
-        restore_id, tenant_id, staging = row.id, row.tenant_id, row.staging_database
-        applied_by = row.applied_by
-        row.status = "applying"
-        row.updated_at = datetime.now(UTC)
+        restore_id, tenant_id = row.id, row.tenant_id
+    async with tenant_operation(tenant_id) as acquired:
+        if not acquired:
+            return "busy"
+        return await _apply_restore(restore_id, tenant_id)
+
+
+async def _database_oids(*names: str) -> dict[str, int]:
+    engine = _engine()
+    try:
+        async with engine.connect() as connection:
+            rows = await connection.execute(
+                text("SELECT datname, oid::bigint FROM pg_database WHERE datname = ANY(:names)"),
+                {"names": list(names)},
+            )
+            return {str(name): int(oid) for name, oid in rows}
+    finally:
+        await engine.dispose()
+
+
+async def _restore_previous(
+    live: str,
+    staging: str,
+    previous: str,
+    original_oid: int,
+    staging_oid: int,
+) -> None:
+    catalog = await _database_oids(live, staging, previous)
+    if not (
+        original_oid in {catalog.get(live), catalog.get(previous)}
+        and staging_oid in {catalog.get(live), catalog.get(staging)}
+        and (previous not in catalog or catalog[previous] == original_oid)
+    ):
+        raise RuntimeError("restore database identities no longer match their checkpoint")
+    await _undo_swap(live, staging, previous)
+    catalog = await _database_oids(live, staging, previous)
+    if catalog.get(live) != original_oid or catalog.get(staging) != staging_oid:
+        raise RuntimeError("the previous database identity could not be verified")
+
+
+async def _recover_interrupted_restore(row: TenantRestore) -> str:
+    checkpoint = dict(row.checkpoint)
+    try:
+        if checkpoint.get("version") != 2:
+            raise RuntimeError("the interrupted operation has no reliable names and identities")
+        async with control_session_scope() as session:
+            registry = await session.get(TenantDatabaseRegistry, row.tenant_id)
+        if (
+            checkpoint.get("phase") == "before_maintenance"
+            and registry
+            and registry.status == "ready"
+        ):
+            await _mark(row.id, status="apply_requested")
+            return "requested"
+        if registry is None or registry.status != "maintenance":
+            raise RuntimeError("the tenant no longer owns this restore checkpoint")
+        live, staging = registry.database_name, row.staging_database
+        if live != checkpoint.get("live_database") or not staging:
+            raise RuntimeError("the restore checkpoint references another database")
+        if row.previous_database:
+            await _restore_previous(
+                live,
+                staging,
+                row.previous_database,
+                int(checkpoint["original_oid"]),
+                int(checkpoint["staging_oid"]),
+            )
+        await _prepare_live(live, registry.runtime_role, row.tenant_id, registry.encrypted_dsn)
+        async with control_session_scope() as session:
+            current = await session.get(TenantDatabaseRegistry, row.tenant_id, with_for_update=True)
+            tenant = await session.get(Tenant, row.tenant_id, with_for_update=True)
+            restore = await session.get(TenantRestore, row.id, with_for_update=True)
+            assert current is not None and tenant is not None and restore is not None
+            if current.status != "maintenance" or restore.status != "applying":
+                raise RuntimeError("the restore changed during recovery")
+            current.status = "ready"
+            current.updated_at = datetime.now(UTC)
+            if tenant.status == "maintenance_readonly":
+                tenant.status = str(checkpoint["tenant_status"])
+            restore.status = "staged"
+            restore.previous_database = None
+            restore.updated_at = datetime.now(UTC)
+        return "staged"
+    except Exception:
+        code = "TENANT_RESTORE_RECOVERY_REQUIRED"
+        restore_failures.labels(code=code).inc()
+        await _mark(
+            row.id,
+            status="failed",
+            error_code=code,
+            error_detail="the interrupted restore could not be recovered automatically",
+            checkpoint={**checkpoint, "manual_recovery": True},
+        )
+        return "failed"
+
+
+async def _apply_restore(restore_id: UUID, tenant_id: UUID) -> str:
+    async with control_session_scope() as session:
+        row = await session.get(TenantRestore, restore_id, with_for_update=True)
+        if row is None or row.status not in {"apply_requested", "applying"}:
+            return "idle"
+        interrupted = row.status == "applying"
+        staging, applied_by = row.staging_database, row.applied_by
+        if not interrupted:
+            row.status = "applying"
+            row.checkpoint = {"version": 2, "phase": "before_maintenance"}
+            row.updated_at = datetime.now(UTC)
+    if interrupted:
+        return await _recover_interrupted_restore(row)
     live = role = encrypted_dsn = ""
     previous_status = "active"
-    swapped = False
     locked = False
     previous = ""
+    original_oid = staging_oid = 0
     try:
         async with control_session_scope() as session:
             registry = await session.get(TenantDatabaseRegistry, tenant_id, with_for_update=True)
@@ -346,8 +521,14 @@ async def apply_next() -> str:
             if tenant.status == "active":
                 tenant.status = "maintenance_readonly"
             locked = True
-            checkpoint = {"tenant_status": previous_status, "live_database": live}
-        await _mark(restore_id, checkpoint=checkpoint)
+            restore = await session.get(TenantRestore, restore_id, with_for_update=True)
+            assert restore is not None
+            restore.checkpoint = {
+                "version": 2,
+                "tenant_status": previous_status,
+                "live_database": live,
+            }
+            restore.previous_database = None
         _checked_identifier(live)
         if not staging or not _STAGING_NAME.fullmatch(staging):
             raise TenantRestoreError("TENANT_RESTORE_STAGING_MISSING", "no staging database")
@@ -358,6 +539,9 @@ async def apply_next() -> str:
         finally:
             await probe.dispose()
         await invalidate_tenant_engine(tenant_id)
+        await wait_for_tenant_transactions(tenant_id)
+        await _reconcile_staged_identity(staging, tenant_id)
+        await _verify_database(staging, tenant_id, SCHEMA_HEAD)
         loop = asyncio.get_running_loop()
         deadline = loop.time() + get_settings().tenant_migration_drain_seconds
         while await _running_jobs(live, tenant_id):
@@ -366,9 +550,24 @@ async def apply_next() -> str:
             await asyncio.sleep(2)
         previous = f"{live}_pre{datetime.now(UTC).strftime('%y%m%d%H%M%S')}"
         _checked_identifier(previous)
+        catalog = await _database_oids(live, staging, previous)
+        if live not in catalog or staging not in catalog or previous in catalog:
+            previous = ""
+            raise TenantRestoreError("TENANT_RESTORE_STAGING_MISSING", "invalid swap candidates")
+        original_oid, staging_oid = catalog[live], catalog[staging]
+        await _mark(
+            restore_id,
+            previous_database=previous,
+            checkpoint={
+                "version": 2,
+                "tenant_status": previous_status,
+                "live_database": live,
+                "original_oid": original_oid,
+                "staging_oid": staging_oid,
+            },
+        )
         try:
             await _swap(live, staging, previous)
-            swapped = True
         except Exception as exc:
             raise TenantRestoreError("TENANT_RESTORE_SWAP_FAILED", str(exc)) from exc
         try:
@@ -378,10 +577,13 @@ async def apply_next() -> str:
         except Exception as exc:
             raise TenantRestoreError("TENANT_RESTORE_VERIFY_FAILED", str(exc)) from exc
     except Exception as exc:
-        if swapped or previous:
+        rollback_verified = True
+        if previous:
             try:
-                await _undo_swap(live, staging or "", previous)
+                await _restore_previous(live, staging or "", previous, original_oid, staging_oid)
+                await _prepare_live(live, role, tenant_id, encrypted_dsn)
             except Exception:
+                rollback_verified = False
                 logger.error(
                     "tenant restore could not swap back restore_id=%s live=%s previous=%s",
                     restore_id,
@@ -389,6 +591,8 @@ async def apply_next() -> str:
                     previous,
                 )
         code, detail = classify_restore_error(exc)
+        if not rollback_verified:
+            code = "TENANT_RESTORE_RECOVERY_REQUIRED"
         restore_failures.labels(code=code).inc()
         logger.error(
             "tenant restore apply failed restore_id=%s code=%s detail=%s", restore_id, code, detail
@@ -396,17 +600,24 @@ async def apply_next() -> str:
         async with control_session_scope() as session:
             registry = await session.get(TenantDatabaseRegistry, tenant_id, with_for_update=True)
             tenant = await session.get(Tenant, tenant_id, with_for_update=True)
-            if locked and registry is not None and registry.status == "maintenance":
-                registry.status = "ready"
-            if locked and tenant is not None and tenant.status == "maintenance_readonly":
-                tenant.status = previous_status
-        # The staged database is still intact after a swap-back, so the admin can retry apply.
-        await _mark(
-            restore_id,
-            status="staged" if code != "TENANT_RESTORE_STAGING_MISSING" else "failed",
-            error_code=code,
-            error_detail=detail,
-        )
+            if rollback_verified and locked:
+                if registry is not None and registry.status == "maintenance":
+                    registry.status = "ready"
+                    registry.updated_at = datetime.now(UTC)
+                if tenant is not None and tenant.status == "maintenance_readonly":
+                    tenant.status = previous_status
+            restore = await session.get(TenantRestore, restore_id, with_for_update=True)
+            if restore is not None:
+                restore.status = (
+                    "staged"
+                    if rollback_verified and code != "TENANT_RESTORE_STAGING_MISSING"
+                    else "failed"
+                )
+                restore.error_code = code
+                restore.error_detail = detail
+                restore.updated_at = datetime.now(UTC)
+                if not rollback_verified:
+                    restore.checkpoint = {**restore.checkpoint, "manual_recovery": True}
         await invalidate_tenant_engine(tenant_id)
         return "failed"
     async with control_session_scope() as session:
@@ -417,6 +628,7 @@ async def apply_next() -> str:
         registry.status = "ready"
         registry.schema_revision = revision
         registry.last_health_at = datetime.now(UTC)
+        registry.updated_at = registry.last_health_at
         if tenant.status == "maintenance_readonly":
             tenant.status = previous_status
         restore.status = "applied"
@@ -469,6 +681,7 @@ async def cleanup() -> int:
                 .where(
                     TenantRestore.status.in_(("cancelled", "failed")),
                     TenantRestore.staging_database.is_not(None),
+                    ~TenantRestore.checkpoint.has_key("manual_recovery"),
                 )
                 .limit(20)
             )

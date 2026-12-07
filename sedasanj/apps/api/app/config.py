@@ -40,6 +40,9 @@ class Settings(BaseSettings):
     module_release_signing_key_file: str | None = None
     tenant_databases_enabled: bool = False
     tenant_database_auto_migrate: bool = False
+    tenant_database_upgrade_pilot: tuple[UUID, ...] = ()
+    control_database_pool_size: int = Field(default=10, ge=2, le=50)
+    control_database_pool_overflow: int = Field(default=10, ge=0, le=50)
     tenant_database_pool_size: int = Field(default=3, ge=1, le=20)
     # A starved tenant pool used to hang the request forever (max_overflow=0 and no
     # timeout). Ten seconds turns it into a retryable 503 that the module can back off on.

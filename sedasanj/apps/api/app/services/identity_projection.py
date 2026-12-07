@@ -84,71 +84,73 @@ async def stage_user_projection(
 
 async def _apply(row: IdentityProjectionOutbox) -> None:
     async with session_scope(row.tenant_id) as target:
-        state = await target.get(
-            IdentityProjectionState,
-            {"tenant_id": row.tenant_id, "user_id": row.user_id},
-            with_for_update=True,
+        await apply_to_session(target, row)
+
+
+async def apply_to_session(target: AsyncSession, row: IdentityProjectionOutbox) -> None:
+    state = await target.get(
+        IdentityProjectionState,
+        {"tenant_id": row.tenant_id, "user_id": row.user_id},
+        with_for_update=True,
+    )
+    if state is not None and state.version >= row.version:
+        return
+    reconcile_extension = bool(row.payload.get("_reconcile_pbx_extension"))
+    if reconcile_extension or row.operation == "delete":
+        await extensions.lock_inventory(target, row.tenant_id)
+    if row.operation == "delete":
+        await target.execute(
+            update(User)
+            .where(User.id == row.user_id, User.tenant_id == row.tenant_id)
+            .values(
+                role="viewer",
+                mobile_number=None,
+                extension=None,
+                display_name=None,
+                profile_context=None,
+            )
         )
-        if state is not None and state.version >= row.version:
-            return
-        reconcile_extension = bool(row.payload.get("_reconcile_pbx_extension"))
-        if reconcile_extension or row.operation == "delete":
-            await extensions.lock_inventory(target, row.tenant_id)
-        if row.operation == "delete":
-            await target.execute(
-                update(User)
-                .where(User.id == row.user_id, User.tenant_id == row.tenant_id)
-                .values(
-                    role="viewer",
-                    mobile_number=None,
-                    extension=None,
-                    display_name=None,
-                    profile_context=None,
-                )
+    else:
+        payload = dict(row.payload)
+        payload.pop("_reconcile_pbx_extension", None)
+        payload["id"] = UUID(str(payload["id"]))
+        payload["tenant_id"] = UUID(str(payload["tenant_id"]))
+        created_at = payload.get("created_at")
+        if created_at:
+            payload["created_at"] = datetime.fromisoformat(str(created_at))
+        statement = pg_insert(User).values(**payload)
+        await target.execute(
+            statement.on_conflict_do_update(
+                index_elements=[User.id],
+                set_={
+                    "email": statement.excluded.email,
+                    "password_hash": statement.excluded.password_hash,
+                    "role": statement.excluded.role,
+                    "panel_permissions": statement.excluded.panel_permissions,
+                    "is_primary_admin": statement.excluded.is_primary_admin,
+                    "mobile_number": statement.excluded.mobile_number,
+                    "extension": statement.excluded.extension,
+                    "display_name": statement.excluded.display_name,
+                    "profile_context": statement.excluded.profile_context,
+                },
             )
-        else:
-            payload = dict(row.payload)
-            payload.pop("_reconcile_pbx_extension", None)
-            payload["id"] = UUID(str(payload["id"]))
-            payload["tenant_id"] = UUID(str(payload["tenant_id"]))
-            created_at = payload.get("created_at")
-            if created_at:
-                payload["created_at"] = datetime.fromisoformat(str(created_at))
-            statement = pg_insert(User).values(**payload)
-            await target.execute(
-                statement.on_conflict_do_update(
-                    index_elements=[User.id],
-                    set_={
-                        "email": statement.excluded.email,
-                        "password_hash": statement.excluded.password_hash,
-                        "role": statement.excluded.role,
-                        "panel_permissions": statement.excluded.panel_permissions,
-                        "is_primary_admin": statement.excluded.is_primary_admin,
-                        "mobile_number": statement.excluded.mobile_number,
-                        "extension": statement.excluded.extension,
-                        "display_name": statement.excluded.display_name,
-                        "profile_context": statement.excluded.profile_context,
-                    },
-                )
+        )
+    if reconcile_extension or row.operation == "delete":
+        extension = row.payload.get("extension") if row.payload.get("role") == "operator" else None
+        await extensions.reconcile_operator(
+            target, row.tenant_id, row.user_id, extension if row.operation != "delete" else None
+        )
+    if state is None:
+        target.add(
+            IdentityProjectionState(
+                tenant_id=row.tenant_id,
+                user_id=row.user_id,
+                version=row.version,
             )
-        if reconcile_extension or row.operation == "delete":
-            extension = (
-                row.payload.get("extension") if row.payload.get("role") == "operator" else None
-            )
-            await extensions.reconcile_operator(
-                target, row.tenant_id, row.user_id, extension if row.operation != "delete" else None
-            )
-        if state is None:
-            target.add(
-                IdentityProjectionState(
-                    tenant_id=row.tenant_id,
-                    user_id=row.user_id,
-                    version=row.version,
-                )
-            )
-        else:
-            state.version = row.version
-            state.applied_at = datetime.now(UTC)
+        )
+    else:
+        state.version = row.version
+        state.applied_at = datetime.now(UTC)
 
 
 async def dispatch_next() -> str:
@@ -192,9 +194,9 @@ async def dispatch_next() -> str:
     except Exception as exc:
         async with session_scope(None, staff=True) as control:
             failed = await control.get(IdentityProjectionOutbox, row_id, with_for_update=True)
-            if failed is not None:
+            if failed is not None and failed.applied_at is None:
                 failed.attempt += 1
-                failed.error_detail = str(exc)[:4000]
+                failed.error_detail = type(exc).__name__
                 failed.available_at = datetime.now(UTC) + timedelta(
                     seconds=min(2 ** min(failed.attempt, 10), 900)
                 )

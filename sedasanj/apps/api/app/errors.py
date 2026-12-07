@@ -7,6 +7,8 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.db import TenantDatabaseUnavailable
+
 # A 500 used to leave no trace at all: Starlette routes unhandled errors to the
 # handler below and nothing logged them, so production incidents were
 # undiagnosable and the client (the FreePBX module) retried the poison pill.
@@ -176,6 +178,7 @@ ERROR_STATUS: dict[str, int] = {
     "payment_method_unavailable": status.HTTP_409_CONFLICT,
     "worker_timeout": status.HTTP_504_GATEWAY_TIMEOUT,
     "internal": status.HTTP_500_INTERNAL_SERVER_ERROR,
+    "tenant_database_maintenance": 503,
     "database_unavailable": status.HTTP_503_SERVICE_UNAVAILABLE,
 }
 
@@ -306,6 +309,26 @@ def install_error_handlers(app: FastAPI) -> None:
                 exc.code, exc.message, exc.retryable, _request_id(request), exc.extra
             ),
             headers={"Retry-After": str(exc.retry_after)} if exc.retry_after else None,
+        )
+
+    @app.exception_handler(TenantDatabaseUnavailable)
+    async def _tenant_database_unavailable(
+        request: Request, exc: TenantDatabaseUnavailable
+    ) -> JSONResponse:
+        logger.warning(
+            "Tenant database unavailable code=%s tenant_id=%s", exc.reason, exc.tenant_id
+        )
+        return JSONResponse(
+            status_code=503,
+            content=error_body(
+                "tenant_database_maintenance"
+                if exc.reason == "maintenance"
+                else "database_unavailable",
+                "دیتابیس سازمان موقتاً در دسترس نیست. پس از چند لحظه دوباره تلاش کنید.",
+                True,
+                _request_id(request),
+            ),
+            headers={"Retry-After": "30"},
         )
 
     @app.exception_handler(PoolTimeoutError)

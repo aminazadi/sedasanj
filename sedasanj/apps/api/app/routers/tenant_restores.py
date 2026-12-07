@@ -54,7 +54,6 @@ async def restore_options(
     tenant_id: UUID, staff: SuperAdminDep, session: StaffSession
 ) -> dict[str, Any]:
     registry = await session.get(TenantDatabaseRegistry, tenant_id)
-    now = datetime.now(UTC)
     backups = (
         (
             await session.execute(
@@ -62,7 +61,7 @@ async def restore_options(
                 .where(
                     TenantBackup.tenant_id == tenant_id,
                     TenantBackup.status == "succeeded",
-                    TenantBackup.expires_at > now,
+                    TenantBackup.object_key.is_not(None),
                 )
                 .order_by(TenantBackup.completed_at.desc())
                 .limit(20)
@@ -114,15 +113,16 @@ async def request_restore(
     registry = await session.get(TenantDatabaseRegistry, tenant_id, with_for_update=True)
     if registry is None or registry.status != "ready":
         raise ApiError("invalid_request", "دیتابیس این سازمان آماده نیست.")
-    backup = await session.get(TenantBackup, payload.backup_id)
+    backup = await session.get(TenantBackup, payload.backup_id, with_for_update=True)
     if (
         backup is None
         or backup.tenant_id != tenant_id
         or backup.status != "succeeded"
-        or backup.expires_at is None
-        or backup.expires_at <= datetime.now(UTC)
+        or not backup.object_key
     ):
-        raise ApiError("invalid_request", "بک‌آپ انتخاب‌شده معتبر یا منقضی‌نشده نیست.")
+        raise ApiError(
+            "invalid_request", "بک‌آپ انتخاب‌شده در دسترس نیست. نسخهٔ سالم دیگری را انتخاب کنید."
+        )
     active = (
         await session.execute(
             select(TenantRestore.id)

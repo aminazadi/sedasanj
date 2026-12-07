@@ -8,12 +8,14 @@ import os
 import tempfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from uuid import UUID
 
 from sqlalchemy import func, select
+from sqlalchemy.orm import aliased
 
 from app.config import get_settings
-from app.db import control_session_scope
-from app.models import TenantBackup, TenantDatabaseRegistry
+from app.db import control_session_scope, tenant_operation
+from app.models import TenantBackup, TenantDatabaseRegistry, TenantRestore
 from app.services import tenant_backup_format
 from app.services.storage import get_storage
 from app.services.tenant_db_metrics import backup_failures
@@ -259,6 +261,25 @@ async def backup_next_due() -> str:
         object_key = f"tenant-backups/{tenant_id}/{timestamp}-{backup_id}.{suffix}"
         backup.object_key = object_key
 
+    async with tenant_operation(tenant_id) as acquired:
+        async with control_session_scope() as control:
+            current = await control.get(TenantDatabaseRegistry, tenant_id)
+            row = await control.get(TenantBackup, backup_id, with_for_update=True)
+            if row is None:
+                return "idle"
+            if not acquired or current is None or current.status != "ready":
+                row.status = "requested"
+                row.object_key = None
+                return "busy"
+            row.schema_revision = current.schema_revision
+        return await _write_backup(backup_id, tenant_id, database_name, object_key, modern)
+
+
+async def _write_backup(
+    backup_id: UUID, tenant_id: UUID, database_name: str, object_key: str, modern: bool
+) -> str:
+    settings = get_settings()
+    suffix = "gzip" if modern else "dump.enc"
     phase = "dump"
     try:
         with tempfile.TemporaryDirectory(prefix="cbi-tenant-backup-") as directory:
@@ -326,6 +347,26 @@ async def backup_next_due() -> str:
 
 async def purge_expired() -> int:
     now = datetime.now(UTC)
+    newer = aliased(TenantBackup)
+    newer_verified = (
+        select(newer.id)
+        .where(
+            newer.tenant_id == TenantBackup.tenant_id,
+            newer.status == "succeeded",
+            newer.started_at > TenantBackup.started_at,
+        )
+        .exists()
+    )
+    in_use = (
+        select(TenantRestore.id)
+        .where(
+            TenantRestore.backup_id == TenantBackup.id,
+            TenantRestore.status.in_(
+                ("requested", "staging", "staged", "apply_requested", "applying")
+            ),
+        )
+        .exists()
+    )
     async with control_session_scope() as control:
         rows = (
             (
@@ -333,7 +374,12 @@ async def purge_expired() -> int:
                     select(TenantBackup)
                     .where(
                         TenantBackup.object_key.is_not(None),
-                        ((TenantBackup.status == "succeeded") & (TenantBackup.expires_at < now))
+                        ~in_use,
+                        (
+                            (TenantBackup.status == "succeeded")
+                            & (TenantBackup.expires_at < now)
+                            & newer_verified
+                        )
                         | (TenantBackup.status == "failed")
                         | (
                             (TenantBackup.status == "running")
@@ -348,20 +394,30 @@ async def purge_expired() -> int:
             .scalars()
             .all()
         )
-        targets = [(row.id, row.object_key) for row in rows if row.object_key]
-    storage = get_storage()
-    removed = 0
-    for backup_id, object_key in targets:
-        await storage.delete(object_key)
-        async with control_session_scope() as control:
-            row = await control.get(TenantBackup, backup_id, with_for_update=True)
-            if row is not None:
-                if row.status == "succeeded":
-                    row.status = "expired"
-                else:
-                    row.status = "failed"
-                    row.error_detail = "tenant_backup_failed"
-                    row.completed_at = row.completed_at or now
-                row.object_key = None
-                removed += 1
-    return removed
+        storage = get_storage()
+        removed = 0
+        for row in rows:
+            if row.object_key is None:
+                continue
+            pinned = await control.scalar(
+                select(TenantRestore.id)
+                .where(
+                    TenantRestore.backup_id == row.id,
+                    TenantRestore.status.in_(
+                        ("requested", "staging", "staged", "apply_requested", "applying")
+                    ),
+                )
+                .limit(1)
+            )
+            if pinned is not None:
+                continue
+            await storage.delete(row.object_key)
+            if row.status == "succeeded":
+                row.status = "expired"
+            else:
+                row.status = "failed"
+                row.error_code = row.error_code or "TENANT_BACKUP_UNKNOWN"
+                row.completed_at = row.completed_at or now
+            row.object_key = None
+            removed += 1
+        return removed

@@ -500,6 +500,21 @@ async def list_tenant_databases(
             )
         ).scalars()
     }
+    last_healthy_backups = dict(
+        (
+            await session.execute(
+                select(TenantBackup.tenant_id, func.max(TenantBackup.completed_at))
+                .where(
+                    TenantBackup.tenant_id.in_(tenant_ids),
+                    TenantBackup.status == "succeeded",
+                    TenantBackup.object_key.is_not(None),
+                )
+                .group_by(TenantBackup.tenant_id)
+            )
+        )
+        .tuples()
+        .all()
+    )
     last_verified_restores = dict(
         (
             await session.execute(
@@ -522,7 +537,15 @@ async def list_tenant_databases(
             "database_name": registry.database_name if registry else None,
             "database_status": registry.status if registry else "legacy",
             "schema_revision": registry.schema_revision if registry else None,
-            "migration_status": migration.status if migration else None,
+            "last_health_at": registry.last_health_at if registry else None,
+            "last_healthy_backup_at": last_healthy_backups.get(tenant.id),
+            "migration_status": (
+                "failed"
+                if registry is not None and registry.status == "failed"
+                else migration.status
+                if migration
+                else None
+            ),
             "migration_phase": migration.phase if migration else None,
             "migration_error": migration.error_detail if migration else None,
             "migration_error_info": (
@@ -583,24 +606,17 @@ async def retry_tenant_database_migration(
             select(TenantDataMigration).where(TenantDataMigration.tenant_id == tenant_id)
         )
     ).scalar_one_or_none()
+    registry = await session.get(TenantDatabaseRegistry, tenant_id, with_for_update=True)
+    if tenant.status == "deleted":
+        raise ApiError("not_found", "این سازمان حذف شده است.")
     if migration is None:
         migration = TenantDataMigration(tenant_id=tenant_id)
         session.add(migration)
-    registry = await session.get(TenantDatabaseRegistry, tenant_id, with_for_update=True)
-    if migration.status == "completed" and registry is not None and registry.status == "failed":
-        registry.status = "maintenance"
-        tenant.status = "maintenance_readonly"
-        await audit.record(
-            session,
-            actor_type="staff",
-            actor_id=staff.id,
-            tenant_id=tenant_id,
-            action="tenant_database.fleet_migration_retry",
-            payload={},
-            ip=client_ip(request),
+    if not await _retry_database_operation(session, tenant, migration, registry):
+        raise ApiError(
+            "conflict_idempotency",
+            "برای این دیتابیس عملیات ناموفق قابل تکرار وجود ندارد. وضعیت فعلی را بررسی کنید.",
         )
-        return {"status": "pending"}
-    await _requeue_migration(session, tenant, migration)
     await audit.record(
         session,
         actor_type="staff",
@@ -613,6 +629,24 @@ async def retry_tenant_database_migration(
     return {"status": "pending"}
 
 
+async def _retry_database_operation(
+    session: AsyncSession,
+    tenant: Tenant,
+    migration: TenantDataMigration,
+    registry: TenantDatabaseRegistry | None,
+) -> bool:
+    if registry is not None and registry.activated_at is not None:
+        if registry.status != "failed" or "fleet_source_tenant_status" not in migration.checkpoint:
+            return False
+        registry.status = "maintenance"
+        tenant.status = "maintenance_readonly"
+        return True
+    if migration.status in {"running", "completed"}:
+        return False
+    await _requeue_migration(session, tenant, migration)
+    return True
+
+
 async def _requeue_migration(
     session: AsyncSession, tenant: Tenant, migration: TenantDataMigration
 ) -> None:
@@ -621,7 +655,7 @@ async def _requeue_migration(
     migration.phase = "prechecking"
     migration.error_code = None
     migration.error_detail = None
-    if tenant.status != "active":
+    if tenant.status not in {"active", "suspended"}:
         tenant.status = "provisioning"
     job = (
         await session.execute(
@@ -687,12 +721,21 @@ async def retry_failed_tenant_database_migrations(
         await session.execute(
             select(Tenant, TenantDataMigration)
             .join(TenantDataMigration, TenantDataMigration.tenant_id == Tenant.id)
-            .where(Tenant.status != "deleted", TenantDataMigration.status == "failed")
-            .with_for_update(of=TenantDataMigration)
+            .outerjoin(TenantDatabaseRegistry, TenantDatabaseRegistry.tenant_id == Tenant.id)
+            .where(
+                Tenant.status != "deleted",
+                (TenantDataMigration.status == "failed")
+                | (TenantDatabaseRegistry.status == "failed"),
+            )
+            .with_for_update(of=TenantDataMigration, skip_locked=True)
         )
     ).all()
+    requeued = 0
     for tenant, migration in rows:
-        await _requeue_migration(session, tenant, migration)
+        registry = await session.get(TenantDatabaseRegistry, tenant.id, with_for_update=True)
+        if not await _retry_database_operation(session, tenant, migration, registry):
+            continue
+        requeued += 1
         await audit.record(
             session,
             actor_type="staff",
@@ -702,7 +745,7 @@ async def retry_failed_tenant_database_migrations(
             payload={"bulk": True},
             ip=client_ip(request),
         )
-    return {"requeued": len(rows)}
+    return {"requeued": requeued}
 
 
 @router.post("/tenants/{tenant_id}/database-migration/rollback", status_code=202)

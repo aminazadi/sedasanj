@@ -227,9 +227,13 @@ export default function TenantDatabases() {
                 <td dir="ltr">{row.database_name || "Legacy"}</td>
                 <td>{row.database_status} / {row.migration_status || "—"}</td>
                 <td>{row.migration_phase || "—"}</td>
-                <td dir="ltr">{row.schema_revision || "—"}</td>
+                <td>
+                  <span dir="ltr">{row.schema_revision || "—"}</span>
+                  {row.last_health_at && <div className="text-xs">بررسی سلامت <bdi>{new Date(row.last_health_at).toLocaleString("fa-IR")}</bdi></div>}
+                </td>
                 <td className="text-xs">
-                  <div>{row.backup_status || "—"}</div>
+                  <div>آخرین تلاش {row.backup_status || "—"}</div>
+                  {row.last_healthy_backup_at && <div>آخرین نسخهٔ سالم <bdi>{new Date(row.last_healthy_backup_at).toLocaleString("fa-IR")}</bdi></div>}
                   <div dir="ltr">{row.backup_completed_at ? new Date(row.backup_completed_at).toLocaleString("fa-IR") : "—"}</div>
                   {row.backup_checksum ? <div dir="ltr" title={row.backup_checksum}>{row.backup_checksum.slice(0, 12)}…</div> : null}
                   {row.backup_id ? <div dir="ltr" className="break-all">{row.backup_id}</div> : null}
@@ -267,7 +271,10 @@ export default function TenantDatabases() {
                 </td>
                 <td className="space-y-1">
                   <button className="btn-ghost" type="button" onClick={() => showStorage(row.tenant_id)}>مصرف فضا</button>
-                  <button className="btn-ghost" disabled={retrying === row.tenant_id} onClick={() => void retry(row.tenant_id)}>تلاش مجدد</button>
+                  {["failed", "retryable"].includes(row.migration_status || "") && (
+                    <button className="btn-ghost" disabled={retrying === row.tenant_id}
+                      onClick={() => void retry(row.tenant_id)}>تلاش مجدد</button>
+                  )}
                   {row.database_status === "ready" ? (
                     <button className="btn-ghost" disabled={retrying === row.tenant_id || row.backup_status === "requested" || row.backup_status === "running"} onClick={() => void requestBackup(row.tenant_id)}>پشتیبان‌گیری فوری</button>
                   ) : null}

@@ -14,6 +14,12 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT/deploy"
 
+maintenance_root="${PLATFORM_BACKUP_SPOOL:-/srv/sedasanj-backup}"
+if [ -f "${maintenance_root}/capture.lock" ] && command -v flock >/dev/null; then
+  exec 9<"${maintenance_root}/capture.lock"
+  flock -n 9 || { printf '%s\n' "A platform backup is running; retry after capture." >&2; exit 1; }
+fi
+
 if command -v sha256sum >/dev/null 2>&1; then SUM=(sha256sum); else SUM=(shasum -a 256); fi
 
 # hash_of <path>...: stable content hash of files and directories (names + bytes).
@@ -87,6 +93,9 @@ if [ "${#to_build[@]}" -gt 0 ]; then
 fi
 
 [ "$BUILD_ONLY" = 1 ] && exit 0
+
+docker compose --profile platform-backup config --format json |
+  python3 "$ROOT/scripts/deployment_database_budget.py"
 
 if [ "$#" -gt 0 ]; then
   exec docker compose "$@" --no-build

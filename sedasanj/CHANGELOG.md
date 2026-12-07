@@ -1,5 +1,7 @@
 ## 2026-12-07 — AMINAZADI
 
+- Hardened tenant database routing, migration retries, restore recovery, and retention of the latest verified tenant backup.
+
 - Improved call processing error presentation with clear guidance and expandable technical details.
 
 - Positioned playlist playback and details controls on opposite sides of each row and matched the loading skeleton.

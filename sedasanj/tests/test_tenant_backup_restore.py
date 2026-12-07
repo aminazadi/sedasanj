@@ -284,11 +284,15 @@ async def test_swap_replaces_the_live_database_and_undo_restores_it(servers: Any
             finally:
                 await engine.dispose()
 
+        identities = await tr._database_oids(live, staging)
         await tr._swap(live, staging, previous)
         assert await value(live) == "backup-data"
         assert await value(previous) == "live-data"
 
-        await tr._undo_swap(live, staging, previous)
+        with pytest.raises(RuntimeError, match="identities"):
+            await tr._restore_previous(live, staging, previous, -1, identities[staging])
+        assert await value(live) == "backup-data"
+        await tr._restore_previous(live, staging, previous, identities[live], identities[staging])
         assert await value(live) == "live-data"
         # The staged copy is usable again, so the apply can be retried.
         assert await value(staging) == "backup-data"

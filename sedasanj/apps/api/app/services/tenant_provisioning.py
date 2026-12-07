@@ -25,6 +25,8 @@ from app.db import (
     get_engine,
     get_sessionmaker,
     invalidate_tenant_engine,
+    tenant_operation,
+    wait_for_tenant_transactions,
 )
 from app.models import (
     Base,
@@ -240,6 +242,8 @@ async def _run_alembic(database_url: str) -> None:
         "alembic",
         "-c",
         str(root / "alembic.ini"),
+        "-x",
+        "target=tenant",
         "upgrade",
         "head",
         cwd=str(root),
@@ -247,7 +251,13 @@ async def _run_alembic(database_url: str) -> None:
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
-    stdout, stderr = await process.communicate()
+    try:
+        stdout, stderr = await process.communicate()
+    except asyncio.CancelledError:
+        if process.returncode is None:
+            process.kill()
+            await process.communicate()
+        raise
     if process.returncode:
         detail = (stderr or stdout).decode("utf-8", errors="replace")[-4000:]
         raise RuntimeError(f"tenant migration failed: {detail}")
@@ -265,23 +275,37 @@ async def _database_exists(engine: AsyncEngine, database_name: str) -> bool:
         )
 
 
-async def _verify_runtime_database(runtime_dsn: str, tenant_id: UUID) -> None:
+async def _verify_runtime_database(
+    runtime_dsn: str,
+    tenant_id: UUID,
+    expected_revision: str | None = SCHEMA_HEAD,
+) -> None:
     engine = create_async_engine(runtime_dsn, pool_pre_ping=True)
     try:
         async with engine.connect() as connection:
             identity = (
-                await connection.execute(text("SELECT tenant_id FROM tenant_identity LIMIT 1"))
-            ).scalar_one_or_none()
-            if str(identity) != str(tenant_id):
+                await connection.scalars(text("SELECT tenant_id FROM tenant_identity"))
+            ).all()
+            if identity != [tenant_id]:
                 raise RuntimeError("tenant runtime identity check failed")
             revision = (
                 await connection.execute(text("SELECT version_num FROM alembic_version LIMIT 1"))
             ).scalar_one_or_none()
-            if revision != SCHEMA_HEAD:
+            if not revision or revision != expected_revision:
                 raise RuntimeError(
                     "tenant runtime schema revision check failed: "
-                    f"expected {SCHEMA_HEAD}, found {revision or 'none'}"
+                    f"expected {expected_revision}, found {revision or 'none'}"
                 )
+            safe_role = await connection.scalar(
+                text(
+                    "SELECT NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolbypassrls) "
+                    "AND NOT has_table_privilege(current_user, 'tenant_identity', "
+                    "'INSERT,UPDATE,DELETE,TRUNCATE') "
+                    "FROM pg_roles WHERE rolname = current_user"
+                )
+            )
+            if safe_role is not True:
+                raise RuntimeError("tenant runtime role failed isolation checks")
             await assert_age_ready(connection)
     finally:
         await engine.dispose()
@@ -325,6 +349,7 @@ async def grant_schema_access(connection: AsyncConnection, runtime_role: str) ->
             f"UPDATE, DELETE ON TABLES TO {runtime_role}"
         )
     )
+    await connection.execute(text(f"REVOKE ALL ON tenant_identity FROM {runtime_role}"))
     await connection.execute(text(f"GRANT SELECT ON tenant_identity TO {runtime_role}"))
 
 
@@ -335,9 +360,37 @@ async def provision_database(tenant_id: UUID) -> TenantDatabaseRegistry:
     database_name, runtime_role = database_identifiers(tenant_id)
     _checked_identifier(database_name)
     _checked_identifier(runtime_role)
-    password = secrets.token_urlsafe(36)
+    async with get_sessionmaker()() as session, session.begin():
+        registry = await session.get(TenantDatabaseRegistry, tenant_id, with_for_update=True)
+        if registry is not None:
+            if (
+                registry.activated_at is not None
+                or registry.status != "provisioning"
+                or registry.database_name != database_name
+                or registry.runtime_role != runtime_role
+            ):
+                raise TenantMigrationError(
+                    "TENANT_DB_PLAN_CONFLICT", "refusing to rebuild a previously activated database"
+                )
+            runtime_dsn = decrypt_dsn(registry.encrypted_dsn)
+            password = make_url(runtime_dsn).password
+            if not password or make_url(runtime_dsn).database != database_name:
+                raise TenantMigrationError("TENANT_DB_KEY_INVALID", "invalid stored runtime DSN")
+        else:
+            password = secrets.token_urlsafe(36)
+            runtime_dsn = _runtime_url(database_name, runtime_role, password)
+            registry = TenantDatabaseRegistry(
+                tenant_id=tenant_id,
+                database_name=database_name,
+                runtime_role=runtime_role,
+                encrypted_dsn=encrypt_dsn(runtime_dsn),
+                status="provisioning",
+            )
+            session.add(registry)
     escaped_password = password.replace("'", "''")
-    admin_engine = create_async_engine(_admin_url().render_as_string(hide_password=False))
+    admin_engine = create_async_engine(
+        _admin_url().render_as_string(hide_password=False), hide_parameters=True, echo=False
+    )
     try:
         async with admin_engine.connect() as connection:
             connection = await connection.execution_options(isolation_level="AUTOCOMMIT")
@@ -347,17 +400,18 @@ async def provision_database(tenant_id: UUID) -> TenantDatabaseRegistry:
                 )
             ).scalar_one_or_none()
             if role_exists is None:
-                await connection.execute(
-                    text(
-                        f"CREATE ROLE {runtime_role} LOGIN NOSUPERUSER NOCREATEDB "
-                        f"NOCREATEROLE NOBYPASSRLS CONNECTION LIMIT 12 "
-                        f"PASSWORD '{escaped_password}'"
+                try:
+                    await connection.execute(
+                        text(
+                            f"CREATE ROLE {runtime_role} LOGIN NOSUPERUSER NOCREATEDB "
+                            f"NOCREATEROLE NOBYPASSRLS CONNECTION LIMIT 12 "
+                            f"PASSWORD '{escaped_password}'"
+                        )
                     )
-                )
-            else:
-                await connection.execute(
-                    text(f"ALTER ROLE {runtime_role} PASSWORD '{escaped_password}'")
-                )
+                except Exception:
+                    raise TenantMigrationError(
+                        "TENANT_DB_PREFLIGHT", "could not create the tenant database role"
+                    ) from None
             if not await _database_exists(admin_engine, database_name):
                 await connection.execute(
                     text(f"CREATE DATABASE {database_name} ENCODING 'UTF8' TEMPLATE template0")
@@ -370,6 +424,15 @@ async def provision_database(tenant_id: UUID) -> TenantDatabaseRegistry:
     target = create_async_engine(target_admin_url)
     try:
         async with target.begin() as connection:
+            identity_table = await connection.scalar(text("SELECT to_regclass('tenant_identity')"))
+            if identity_table:
+                identities = (
+                    await connection.scalars(text("SELECT tenant_id FROM tenant_identity"))
+                ).all()
+                if identities and identities != [tenant_id]:
+                    raise TenantMigrationError(
+                        "TENANT_DB_PLAN_CONFLICT", "the target belongs to another organization"
+                    )
             await connection.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
             await connection.execute(text("CREATE EXTENSION IF NOT EXISTS age"))
         await _run_alembic(target_admin_url)
@@ -380,11 +443,18 @@ async def provision_database(tenant_id: UUID) -> TenantDatabaseRegistry:
                     "tenant_id uuid PRIMARY KEY, created_at timestamptz NOT NULL DEFAULT now())"
                 )
             )
-            await connection.execute(text("TRUNCATE tenant_identity"))
-            await connection.execute(
-                text("INSERT INTO tenant_identity(tenant_id) VALUES (:tenant_id)"),
-                {"tenant_id": tenant_id},
-            )
+            identities = (
+                await connection.scalars(text("SELECT tenant_id FROM tenant_identity"))
+            ).all()
+            if identities and identities != [tenant_id]:
+                raise TenantMigrationError(
+                    "TENANT_DB_PLAN_CONFLICT", "the target belongs to another organization"
+                )
+            if not identities:
+                await connection.execute(
+                    text("INSERT INTO tenant_identity(tenant_id) VALUES (:tenant_id)"),
+                    {"tenant_id": tenant_id},
+                )
             graph_exists = (
                 await connection.execute(
                     text("SELECT 1 FROM ag_catalog.ag_graph WHERE name = 'tenant_graph'")
@@ -397,25 +467,8 @@ async def provision_database(tenant_id: UUID) -> TenantDatabaseRegistry:
     finally:
         await target.dispose()
 
-    runtime_dsn = _runtime_url(database_name, runtime_role, password)
     await _verify_runtime_database(runtime_dsn, tenant_id)
-    async with get_sessionmaker()() as session, session.begin():
-        registry = await session.get(TenantDatabaseRegistry, tenant_id)
-        if registry is None:
-            registry = TenantDatabaseRegistry(
-                tenant_id=tenant_id,
-                database_name=database_name,
-                runtime_role=runtime_role,
-                encrypted_dsn=encrypt_dsn(runtime_dsn),
-                status="provisioning",
-            )
-            session.add(registry)
-        else:
-            registry.encrypted_dsn = encrypt_dsn(runtime_dsn)
-            registry.status = "provisioning"
-            registry.updated_at = datetime.now(UTC)
-        await session.flush()
-        return registry
+    return registry
 
 
 async def _copy_table(
@@ -675,7 +728,7 @@ async def migrate_tenant(tenant_id: UUID) -> None:
         checkpoint.setdefault("source_tenant_status", tenant.status)
         migration.checkpoint = checkpoint
         migration.updated_at = now
-        if tenant.status != "active":
+        if tenant.status not in {"active", "suspended", "maintenance_readonly"}:
             tenant.status = "provisioning"
         job = (
             await session.execute(
@@ -722,6 +775,7 @@ async def migrate_tenant(tenant_id: UUID) -> None:
         ).scalar_one()
         job.step = "draining_jobs"
 
+    await wait_for_tenant_transactions(tenant_id)
     drain_deadline = (
         asyncio.get_running_loop().time() + get_settings().tenant_migration_drain_seconds
     )
@@ -809,7 +863,9 @@ async def migrate_tenant(tenant_id: UUID) -> None:
         registry_row.schema_revision = SCHEMA_HEAD
         registry_row.last_health_at = datetime.now(UTC)
         registry_row.activated_at = datetime.now(UTC)
-        tenant.status = "active"
+        tenant.status = (
+            "suspended" if checkpoint.get("source_tenant_status") == "suspended" else "active"
+        )
         job = (
             await session.execute(
                 select(TenantProvisioningJob)
@@ -859,7 +915,9 @@ async def run_next_migration() -> str:
         row = (
             await session.execute(
                 select(TenantDataMigration)
-                .where(TenantDataMigration.status.in_(("pending", "retryable")))
+                .join(Tenant, Tenant.id == TenantDataMigration.tenant_id)
+                .where(TenantDataMigration.status.in_(("pending", "retryable", "running")))
+                .where(Tenant.status != "deleted")
                 .order_by(TenantDataMigration.created_at)
                 .with_for_update(skip_locked=True)
                 .limit(1)
@@ -867,8 +925,31 @@ async def run_next_migration() -> str:
         ).scalar_one_or_none()
         if row is None:
             return "idle"
-        row.status = "running"
         tenant_id = row.tenant_id
+    async with tenant_operation(tenant_id) as acquired:
+        if not acquired:
+            return "busy"
+        return await _run_migration(tenant_id)
+
+
+async def _run_migration(tenant_id: UUID) -> str:
+    async with get_sessionmaker()() as session, session.begin():
+        migration = (
+            await session.execute(
+                select(TenantDataMigration)
+                .where(TenantDataMigration.tenant_id == tenant_id)
+                .with_for_update()
+            )
+        ).scalar_one()
+        if migration.status not in {"pending", "retryable", "running"}:
+            return "idle"
+        registry = await session.get(TenantDatabaseRegistry, tenant_id)
+        if registry is not None and registry.activated_at is not None:
+            migration.status = "failed"
+            migration.error_code = "TENANT_DB_PLAN_CONFLICT"
+            migration.error_detail = "previously activated database requires fleet repair"
+            return "failed"
+        migration.status = "running"
     try:
         await migrate_tenant(tenant_id)
     except Exception as exc:
@@ -910,56 +991,105 @@ async def run_next_migration() -> str:
                 source_status = str(
                     dict(migration.checkpoint or {}).get("source_tenant_status", "active")
                 )
-                tenant.status = "active" if source_status == "active" else "migration_failed"
+                tenant.status = (
+                    source_status
+                    if source_status in {"active", "suspended"}
+                    else "migration_failed"
+                )
         raise
     return "migrated"
 
 
 async def run_next_fleet_migration() -> str:
+    pilot = get_settings().tenant_database_upgrade_pilot
     async with get_sessionmaker()() as session, session.begin():
         registry = (
             await session.execute(
                 select(TenantDatabaseRegistry)
+                .outerjoin(
+                    TenantDataMigration,
+                    TenantDataMigration.tenant_id == TenantDatabaseRegistry.tenant_id,
+                )
                 .where(
-                    TenantDatabaseRegistry.status.in_(("ready", "maintenance")),
+                    (TenantDatabaseRegistry.status == "ready")
+                    | (
+                        (TenantDatabaseRegistry.status == "maintenance")
+                        & TenantDataMigration.checkpoint.has_key("fleet_source_tenant_status")
+                    ),
                     TenantDatabaseRegistry.schema_revision.is_distinct_from(SCHEMA_HEAD),
+                    TenantDatabaseRegistry.tenant_id.in_(pilot) if pilot else text("true"),
                 )
                 .order_by(TenantDatabaseRegistry.activated_at)
-                .with_for_update(skip_locked=True)
+                .with_for_update(of=TenantDatabaseRegistry, skip_locked=True)
                 .limit(1)
             )
         ).scalar_one_or_none()
         if registry is None:
             return "idle"
-        fresh_rollout = registry.status == "ready"
-        registry.status = "maintenance"
         tenant_id = registry.tenant_id
+    async with tenant_operation(tenant_id) as acquired:
+        if not acquired:
+            return "busy"
+        return await _upgrade_fleet_tenant(tenant_id)
+
+
+async def _upgrade_fleet_tenant(tenant_id: UUID) -> str:
+    async with get_sessionmaker()() as session, session.begin():
+        registry = await session.get(TenantDatabaseRegistry, tenant_id, with_for_update=True)
+        if registry is None or registry.schema_revision == SCHEMA_HEAD:
+            return "idle"
+        fresh_rollout = registry.status == "ready"
+        migration = (
+            await session.execute(
+                select(TenantDataMigration)
+                .where(TenantDataMigration.tenant_id == tenant_id)
+                .with_for_update()
+            )
+        ).scalar_one_or_none()
+        if not fresh_rollout and (
+            registry.status != "maintenance"
+            or not migration
+            or "fleet_source_tenant_status" not in migration.checkpoint
+        ):
+            return "idle"
+        registry.status = "maintenance"
         database_name = registry.database_name
         tenant = await session.get(Tenant, tenant_id, with_for_update=True)
         if tenant is not None:
-            migration = (
-                await session.execute(
-                    select(TenantDataMigration)
-                    .where(TenantDataMigration.tenant_id == tenant_id)
-                    .with_for_update()
-                )
-            ).scalar_one_or_none()
-            if migration is not None:
-                checkpoint = dict(migration.checkpoint or {})
-                if fresh_rollout:
-                    checkpoint["fleet_source_tenant_status"] = tenant.status
-                else:
-                    checkpoint.setdefault("fleet_source_tenant_status", "active")
-                migration.checkpoint = checkpoint
+            if migration is None:
+                migration = TenantDataMigration(tenant_id=tenant_id, status="completed")
+                session.add(migration)
+            checkpoint = dict(migration.checkpoint or {})
+            if fresh_rollout:
+                checkpoint["fleet_source_tenant_status"] = tenant.status
+            migration.checkpoint = checkpoint
+            migration.error_code = None
+            migration.error_detail = None
             tenant.status = "maintenance_readonly"
     await invalidate_tenant_engine(tenant_id)
     try:
-        await _run_alembic(_admin_url(database_name).render_as_string(hide_password=False))
-    except Exception:
+        await wait_for_tenant_transactions(tenant_id)
+        target_url = _admin_url(database_name).render_as_string(hide_password=False)
+        await _run_alembic(target_url)
+        target = create_async_engine(target_url)
+        try:
+            async with target.begin() as connection:
+                await grant_schema_access(connection, registry.runtime_role)
+        finally:
+            await target.dispose()
+        await _verify_runtime_database(decrypt_dsn(registry.encrypted_dsn), tenant_id)
+    except Exception as exc:
         async with get_sessionmaker()() as session, session.begin():
             registry = await session.get(TenantDatabaseRegistry, tenant_id, with_for_update=True)
             if registry is not None:
                 registry.status = "failed"
+            migration = (
+                await session.execute(
+                    select(TenantDataMigration).where(TenantDataMigration.tenant_id == tenant_id)
+                )
+            ).scalar_one_or_none()
+            if migration is not None:
+                migration.error_code, migration.error_detail = classify_migration_error(exc)
         raise
     async with get_sessionmaker()() as session, session.begin():
         registry = await session.get(TenantDatabaseRegistry, tenant_id, with_for_update=True)
@@ -974,51 +1104,74 @@ async def run_next_fleet_migration() -> str:
                     select(TenantDataMigration).where(TenantDataMigration.tenant_id == tenant_id)
                 )
             ).scalar_one_or_none()
-            tenant.status = str(
-                dict(migration.checkpoint or {}).get("fleet_source_tenant_status", "active")
-                if migration is not None
-                else "active"
-            )
+            checkpoint = dict(migration.checkpoint or {}) if migration else {}
+            tenant.status = str(checkpoint.pop("fleet_source_tenant_status", "active"))
+            if migration is not None:
+                migration.checkpoint = checkpoint
     return "fleet_migrated"
 
 
 async def sync_global_references() -> str:
     async with get_sessionmaker()() as control:
-        database_names = list(
+        tenant_ids = list(
             (
-                await control.execute(
-                    select(TenantDatabaseRegistry.database_name).where(
+                await control.scalars(
+                    select(TenantDatabaseRegistry.tenant_id).where(
                         TenantDatabaseRegistry.status == "ready"
                     )
                 )
-            ).scalars()
+            ).all()
         )
-    if not database_names:
+    if not tenant_ids:
         return "idle"
     from sqlalchemy.ext.asyncio import async_sessionmaker
 
-    for database_name in database_names:
-        engine = create_async_engine(
-            _admin_url(database_name).render_as_string(hide_password=False)
-        )
-        target_maker = async_sessionmaker(engine, expire_on_commit=False)
-        try:
-            async with get_sessionmaker()() as source, target_maker() as target:
-                await source.begin()
+    for tenant_id in tenant_ids:
+        async with tenant_operation(tenant_id) as acquired:
+            if not acquired:
+                continue
+            async with get_sessionmaker()() as source, source.begin():
+                registry = await source.get(TenantDatabaseRegistry, tenant_id)
+                if registry is None or registry.status != "ready":
+                    continue
                 await source.execute(text("SELECT set_config('app.staff', 'on', true)"))
-                await target.begin()
-                await _reconcile_global_reference(source, target)
-                for table in Base.metadata.sorted_tables:
-                    if table.name in _GLOBAL_REFERENCE:
-                        await _copy_table(source, target, table, UUID(int=0), 500)
-                await target.commit()
-                await source.rollback()
-        finally:
-            await engine.dispose()
+                engine = create_async_engine(
+                    _admin_url(registry.database_name).render_as_string(hide_password=False)
+                )
+                try:
+                    async with async_sessionmaker(engine)() as target, target.begin():
+                        await target.execute(text("SELECT set_config('app.staff', 'on', true)"))
+                        await _reconcile_global_reference(source, target)
+                        for table in Base.metadata.sorted_tables:
+                            if table.name in _GLOBAL_REFERENCE:
+                                await _copy_table(source, target, table, UUID(int=0), 500)
+                    now = datetime.now(UTC)
+                    if registry.last_health_at is None or (
+                        now - registry.last_health_at >= timedelta(minutes=5)
+                    ):
+                        await _verify_runtime_database(
+                            decrypt_dsn(registry.encrypted_dsn), tenant_id, registry.schema_revision
+                        )
+                        registry.last_health_at = now
+                except Exception:
+                    logger.warning(
+                        "Tenant reference synchronization failed code=TENANT_DB_PREFLIGHT "
+                        "tenant_id=%s",
+                        tenant_id,
+                    )
+                finally:
+                    await engine.dispose()
     return "synchronized"
 
 
 async def rollback_tenant(tenant_id: UUID) -> None:
+    async with tenant_operation(tenant_id) as acquired:
+        if not acquired:
+            raise RuntimeError("another tenant database operation is running")
+        await _rollback_tenant(tenant_id)
+
+
+async def _rollback_tenant(tenant_id: UUID) -> None:
     async with get_sessionmaker()() as session:
         migration = (
             await session.execute(
@@ -1032,6 +1185,29 @@ async def rollback_tenant(tenant_id: UUID) -> None:
             raise RuntimeError("tenant rollback window has expired")
         expected = dict(migration.manifest or {}).get("digests") or {}
         database_name = registry.database_name
+    async with get_sessionmaker()() as session, session.begin():
+        current_registry = await session.get(
+            TenantDatabaseRegistry, tenant_id, with_for_update=True
+        )
+        if current_registry is None or current_registry.status != "ready":
+            raise RuntimeError("tenant database is not ready for rollback")
+        current_registry.status = "maintenance"
+    try:
+        await wait_for_tenant_transactions(tenant_id)
+        await _finish_rollback(tenant_id, database_name, expected)
+    except Exception:
+        async with get_sessionmaker()() as session, session.begin():
+            current_registry = await session.get(
+                TenantDatabaseRegistry, tenant_id, with_for_update=True
+            )
+            if current_registry is not None and current_registry.status == "maintenance":
+                current_registry.status = "ready"
+        raise
+
+
+async def _finish_rollback(tenant_id: UUID, database_name: str, expected: dict[str, str]) -> None:
+    if not expected:
+        raise RuntimeError("rollback requires a verified cutover digest")
     engine = create_async_engine(_admin_url(database_name).render_as_string(hide_password=False))
     try:
         current = await _database_digests(engine, tenant_id, set(expected))
@@ -1061,5 +1237,9 @@ async def rollback_tenant(tenant_id: UUID) -> None:
         registry.quarantine_until = migration.rollback_until
         migration.status = "rolled_back"
         migration.phase = "rolled_back"
-        tenant.status = "active"
+        tenant.status = (
+            "suspended"
+            if migration.checkpoint.get("source_tenant_status") == "suspended"
+            else tenant.status
+        )
     await invalidate_tenant_engine(tenant_id)

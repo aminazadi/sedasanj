@@ -8,7 +8,6 @@ import os
 import re
 import tempfile
 import time
-from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID
 
@@ -33,13 +32,11 @@ async def download(backup_id: UUID, target: Path) -> tuple[UUID, str | None]:
         if (
             not row
             or row.status != "succeeded"
-            or not row.expires_at
-            or row.expires_at <= datetime.now(UTC)
             or not row.object_key
             or not row.checksum_sha256
             or not row.size_bytes
         ):
-            raise tenant_backup_format.InvalidBackup("select a successful, unexpired tenant backup")
+            raise tenant_backup_format.InvalidBackup("select an available verified tenant backup")
         tenant, revision = row.tenant_id, row.schema_revision
         key, checksum, expected_size = row.object_key, row.checksum_sha256, row.size_bytes
 
@@ -150,6 +147,12 @@ async def _stage_file(archive: Path, tenant: UUID, revision: str | None, databas
         await verify_dump(dump)
         await _run_pg("createdb", "--template=template0", database, database=database)
         try:
+            admin = create_async_engine(_admin_url(), isolation_level="AUTOCOMMIT")
+            try:
+                async with admin.connect() as connection:
+                    await connection.execute(text(f"REVOKE ALL ON DATABASE {database} FROM PUBLIC"))
+            finally:
+                await admin.dispose()
             await _run_pg(
                 "pg_restore",
                 "--exit-on-error",

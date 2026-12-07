@@ -48,6 +48,8 @@ export interface TenantDatabaseStatus {
   database_name: string | null;
   database_status: string;
   schema_revision: string | null;
+  last_health_at: string | null;
+  last_healthy_backup_at: string | null;
   migration_status: string | null;
   migration_phase: string | null;
   migration_error: string | null;

@@ -308,6 +308,13 @@ async def _assert_tenant_active(tenant_id: UUID) -> None:
         tenant = await session.get(Tenant, tenant_id)
         if tenant is None:
             raise ApiError("unauthorized", "tenant not found")
+        if tenant.status == "maintenance_readonly":
+            raise ApiError(
+                "tenant_database_maintenance",
+                "دیتابیس سازمان در حال نگهداری است. چند لحظه بعد دوباره تلاش کنید.",
+                retryable=True,
+                retry_after=30,
+            )
         if tenant.status != "active":
             raise ApiError("tenant_suspended", f"tenant is {tenant.status}")
 
