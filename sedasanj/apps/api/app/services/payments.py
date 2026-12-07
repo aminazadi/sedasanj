@@ -42,6 +42,7 @@ from app.services import (
     jalase_ledger,
     plan_credit,
     sms_notify,
+    storage_plans,
     subscription_state,
 )
 from app.services.commerce import add_months
@@ -159,6 +160,8 @@ async def initiate(
         raise ApiError("conflict_idempotency", "order is already fulfilled")
     if order.status == "canceled":
         raise ApiError("conflict", "this order was canceled; create a new order")
+    if order.kind == storage_plans.ITEM_KIND and order.status == "draft":
+        await storage_plans.require_checkout(session, order.tenant_id)
     states = await gateway_settings.load_all()
     usable = [code for code in GATEWAY_ORDER if states[code].usable]
     if not usable:
@@ -685,6 +688,9 @@ async def fulfill_order(session: AsyncSession, order: Order) -> None:
         if request is not None:
             request.status = "paid"
             request.updated_at = now
+    storage_item = next((item for item in items if item.kind == storage_plans.ITEM_KIND), None)
+    if storage_item is not None:
+        await storage_plans.apply_purchase(session, storage_item, now)
     order.status = "paid"
     order.paid_at = now
     tax_items = [item for item in items if item.kind == "tax"]
@@ -1362,6 +1368,8 @@ async def refund_order(
     )
     if amount_toman > order.amount_toman - refunded:
         raise ApiError("invalid_request", "refund exceeds the remaining paid amount")
+    if order.kind == storage_plans.ITEM_KIND and amount_toman != order.amount_toman:
+        raise ApiError("invalid_request", "برای پلن فضا بازپرداخت کامل سفارش را ثبت کنید.")
 
     items = (
         (await session.execute(select(OrderItem).where(OrderItem.order_id == order.id)))
@@ -1506,4 +1514,7 @@ async def refund_order(
     order.status = "refunded" if full_refund else "partially_refunded"
     if full_refund:
         await _undo_subscription_effect(session, order, items)
+        storage_item = next((item for item in items if item.kind == storage_plans.ITEM_KIND), None)
+        if storage_item is not None:
+            await storage_plans.revoke_purchase(session, storage_item, datetime.now(UTC))
     return row

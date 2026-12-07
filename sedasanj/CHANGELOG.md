@@ -1,5 +1,7 @@
 ## 2026-12-07 — AMINAZADI
 
+- Added versioned storage plans, direct checkout, per-account pilot controls, upload capacity reservations, and a separate scheduled media cleanup queue.
+
 - Integrated processing progress into the call and meeting steppers and colored reached stages.
 
 - Changed accent-colored call identifiers and follow-up labels to use white text.

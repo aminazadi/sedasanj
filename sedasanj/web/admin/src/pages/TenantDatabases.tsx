@@ -8,6 +8,7 @@ import { request } from "../api";
 import { ErrorBox, Loading, Pagination } from "../components/Widgets";
 import { formatBytes } from "../sanitize";
 import TenantRestorePanel from "../components/TenantRestorePanel";
+import StoragePilotSettings from "../components/StoragePilotSettings";
 import type { Page, TenantDatabaseStatus } from "../types";
 
 type TenantDatabasePage = Page<TenantDatabaseStatus> & { backup_interval_hours: number | null };
@@ -178,6 +179,7 @@ export default function TenantDatabases() {
           <button type="button" className="btn-ghost" onClick={() => observation.reload()}>دریافت دوبارهٔ فضای هدیه</button>
         </div>}
         {observation.loading && !giftUsage && <p className="text-sm text-slate-500" role="status">در حال دریافت فضای هدیه</p>}
+        <StoragePilotSettings key={storageTenant} tenantId={storageTenant} />
         <ErrorBox message={storageError} />
         {usage ? <>
           <dl className="grid gap-2 sm:grid-cols-3">

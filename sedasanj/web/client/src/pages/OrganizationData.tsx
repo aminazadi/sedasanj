@@ -14,6 +14,7 @@ import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { downloadFile, fmt, request } from "../api";
 import ConfirmDialog from "../components/ConfirmDialog";
+import StoragePlanCheckout from "../components/StoragePlanCheckout";
 import { ErrorBox } from "../components/Widgets";
 import { API, Card, ERRORS, fileSize, ORGANIZATION_DATA_HISTORY_PATH, State, type Run } from "./organizationDataShared";
 
@@ -300,6 +301,7 @@ export default function OrganizationData() {
       <Card title="فضای سازمان" icon={databaseIcon}>
         <div className="org-data-body space-y-3">
           {observation.data && <StorageGiftBreakdown usage={observation.data} className="org-data-counts" timezone={settings.timezone} />}
+          {observation.data?.checkout_available && <StoragePlanCheckout />}
           {observation.status === "error" && <div className="space-y-1">
             <p className="org-data-muted" role="status">گزارش فضای هدیه در دسترس نیست.</p>
             <button type="button" className="btn-ghost" onClick={() => observation.reload()}>دریافت دوبارهٔ فضای هدیه</button>

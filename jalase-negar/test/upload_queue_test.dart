@@ -544,6 +544,23 @@ void main() {
     expect(store.meetings.single.status, MeetingStatus.uploading);
   });
 
+  test('full cloud storage preserves the audio and schedules another upload', () async {
+    setUpStore(meeting(), lines, 2);
+    api.chunkError = const ApiException(
+      message: 'فضای ابری پر است',
+      code: 'storage_quota_exceeded',
+      statusCode: 402,
+    );
+    final outcome = await queue().processOnce();
+    expect(outcome.creditExhausted, isFalse);
+    expect(outcome.nextWake, const Duration(minutes: 15));
+    expect(api.finishCalls, 0);
+    for (final chunk in await store.chunks('m1')) {
+      expect(chunk.status, 'pending');
+      expect(await File(chunk.path).exists(), isTrue);
+    }
+  });
+
   test('processing meetings follow the server until complete', () async {
     setUpStore(meeting(status: MeetingStatus.processing, remoteId: 'remote-1'));
     var outcome = await queue().processOnce();

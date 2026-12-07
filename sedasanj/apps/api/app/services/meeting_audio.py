@@ -21,9 +21,10 @@ from uuid import UUID, uuid4
 from botocore.exceptions import ClientError
 from sqlalchemy import select
 
+from app.config import get_settings
 from app.db import session_scope
 from app.errors import ApiError
-from app.models import AudioObject, Meeting, MeetingChunk, Tenant
+from app.models import AudioObject, Meeting, MeetingChunk, StorageManagedAudio, Tenant
 from app.services.audio import probe_wav_file
 from app.services.audio_lifecycle import (
     has_audio_reference,
@@ -31,6 +32,7 @@ from app.services.audio_lifecycle import (
     protect_tenant_media,
     queue_delete,
     retire_audio,
+    stream_audio,
 )
 from app.services.storage import get_storage
 
@@ -109,6 +111,18 @@ async def _assemble_meeting_audio(tenant_id: UUID, meeting_id: UUID) -> str:
             raise _incomplete()
         tenant = await session.get(Tenant, tenant_id)
         retention_days = tenant.audio_retention_days if tenant is not None else 30
+        managed = None
+        if get_settings().storage_pilot_enabled:
+            managed = await session.scalar(
+                select(StorageManagedAudio)
+                .join(MeetingChunk, MeetingChunk.audio_id == StorageManagedAudio.audio_id)
+                .where(
+                    MeetingChunk.tenant_id == tenant_id,
+                    MeetingChunk.meeting_id == meeting_id,
+                )
+                .order_by(MeetingChunk.created_at, MeetingChunk.id)
+                .limit(1)
+            )
 
     key = f"{tenant_id}/meetings/{meeting_id}/full-{uuid4().hex}.wav"
     with tempfile.TemporaryDirectory(prefix="meeting-audio-") as tmp:
@@ -168,6 +182,16 @@ async def _assemble_meeting_audio(tenant_id: UUID, meeting_id: UUID) -> str:
         )
         session.add(audio)
         await session.flush()
+        if managed is not None:
+            audio.expires_at = None
+            session.add(
+                StorageManagedAudio(
+                    audio_id=audio.id,
+                    tenant_id=tenant_id,
+                    plan_version_id=managed.plan_version_id,
+                    due_at=managed.due_at,
+                )
+            )
         meeting.audio_id = audio.id
         await keep_uploaded(session, tenant_id, storage.bucket, key)
         # The live reference disarms cleanup for the assembled file. Original chunks are retired
@@ -188,7 +212,7 @@ async def _assemble_meeting_audio(tenant_id: UUID, meeting_id: UUID) -> str:
             .scalars()
             .all()
         ):
-            await retire_audio(session, chunk_audio)
+            await retire_audio(session, chunk_audio, charge_pending=managed is None)
     logger.info(
         "meeting audio assembled",
         extra={"extra_fields": {"meeting_id": str(meeting_id), "chunks": len(chunks)}},
@@ -231,7 +255,7 @@ async def assembled_meeting_audio_file(
     path = Path(name)
     try:
         with os.fdopen(descriptor, "wb") as handle:
-            async for block in storage.iter_chunks(audio.object_key):
+            async for block in stream_audio(storage, audio):
                 handle.write(block)
         yield path, diarization_upload_name(meeting_id)
     finally:

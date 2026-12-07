@@ -10,19 +10,34 @@ from uuid import uuid4
 
 import pytest
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.schema import CreateSchema, DropSchema
 from starlette.requests import Request
 
+from app.config import get_settings
 from app.db import TenantDatabaseUnavailable
 from app.deps import Principal
 from app.errors import ApiError
 from app.main import app
-from app.models import AudioDeletion, AudioObject, AuditEvent, Base, PlatformSetting, Tenant
+from app.models import (
+    AudioDeletion,
+    AudioObject,
+    AuditEvent,
+    Base,
+    Order,
+    OrderItem,
+    PlatformSetting,
+    StorageManagedAudio,
+    StoragePlanVersion,
+    StorageReservation,
+    StorageRollout,
+    StorageTerm,
+    Tenant,
+)
 from app.routers import admin, jalase_negar_app
-from app.services import storage_gifts, storage_inventory
+from app.services import storage_admission, storage_gifts, storage_inventory, storage_plans
 
 
 def test_observation_endpoints_are_mounted() -> None:
@@ -31,6 +46,19 @@ def test_observation_endpoints_are_mounted() -> None:
     assert "/v1/jalase-negar/storage" in paths
     assert "/v1/admin/tenants/{tenant_id}/storage/observation" in paths
     assert set(paths["/v1/admin/settings/storage-gifts"]) == {"get", "put"}
+    assert set(paths["/v1/admin/storage/plans"]) == {"get", "post"}
+    assert "/v1/billing/storage/orders" in paths
+
+
+def test_storage_retention_rounds_up_to_the_next_local_run() -> None:
+    accepted = datetime(2026, 12, 1, 10, 30, tzinfo=UTC)
+    assert storage_admission.deletion_time(accepted, 2, 180, "Asia/Tehran") == datetime(
+        2026, 12, 3, 23, 30, tzinfo=UTC
+    )
+    before_dst = datetime(2026, 3, 7, 5, tzinfo=UTC)
+    assert storage_admission.deletion_time(before_dst, 1, 150, "America/New_York") == datetime(
+        2026, 3, 8, 7, tzinfo=UTC
+    )
 
 
 @pytest.mark.parametrize("value", [-1, True, 1.5, "1", storage_gifts.MAX_GIFT_GIB + 1])
@@ -95,6 +123,9 @@ async def storage_sessions(monkeypatch) -> AsyncIterator[async_sessionmaker]:
     sessions = async_sessionmaker(scoped, expire_on_commit=False)
     try:
         async with scoped.begin() as connection:
+            await connection.execute(
+                text("CREATE EXTENSION IF NOT EXISTS citext WITH SCHEMA public")
+            )
             await connection.execute(CreateSchema(schema))
             tables = [
                 Tenant.__table__,
@@ -102,6 +133,13 @@ async def storage_sessions(monkeypatch) -> AsyncIterator[async_sessionmaker]:
                 AudioDeletion.__table__,
                 PlatformSetting.__table__,
                 AuditEvent.__table__,
+                Order.__table__,
+                OrderItem.__table__,
+                StoragePlanVersion.__table__,
+                StorageTerm.__table__,
+                StorageRollout.__table__,
+                StorageManagedAudio.__table__,
+                StorageReservation.__table__,
             ]
             await connection.run_sync(lambda conn: Base.metadata.create_all(conn, tables=tables))
         monkeypatch.setattr(storage_inventory, "control_session_scope", sessions.begin)
@@ -112,6 +150,94 @@ async def storage_sessions(monkeypatch) -> AsyncIterator[async_sessionmaker]:
         async with engine.begin() as connection:
             await connection.execute(DropSchema(schema, cascade=True, if_exists=True))
         await engine.dispose()
+
+
+async def test_storage_order_term_and_concurrent_reservations(
+    storage_sessions, monkeypatch
+) -> None:
+    monkeypatch.setenv("STORAGE_PILOT_ENABLED", "true")
+    get_settings.cache_clear()
+    now = datetime.now(UTC)
+    tenant_id = uuid4()
+    gib = storage_gifts.GIB
+    try:
+        async with storage_sessions.begin() as session:
+            tenant = Tenant(id=tenant_id, name="Storage tenant", price_per_minute_toman=0)
+            session.add(tenant)
+            await session.flush()
+            first = await storage_plans.draft(
+                session,
+                storage_plans.PlanDraft(
+                    product="sedasanj",
+                    code="archive",
+                    name="Archive",
+                    capacity_gib=1,
+                    price_toman=2000,
+                    term_days=30,
+                    retention_days=15,
+                    delete_minute=180,
+                ),
+            )
+            await storage_plans.transition(session, first.id, "publish")
+            session.add(
+                StorageRollout(
+                    tenant_id=tenant_id, enforce=True, retention=True, gift_bytes=0, gift_revision=0
+                )
+            )
+            order = Order(
+                tenant_id=tenant_id,
+                id=uuid4(),
+                number="ST-test",
+                kind="storage_capacity",
+                amount_toman=2000,
+                callback_token="test-callback",
+                idempotency_key="test-order",
+                customer_name="Test",
+                customer_email="test@example.test",
+                customer_mobile="",
+            )
+            session.add(order)
+            await session.flush()
+            item = OrderItem(
+                tenant_id=tenant_id,
+                order_id=order.id,
+                kind="storage_capacity",
+                quantity=1,
+                description="storage",
+                unit_price_toman=2000,
+                total_toman=2000,
+                metadata_json={
+                    "version_id": str(first.id),
+                    "capacity_bytes": gib,
+                    "term_days": 30,
+                    "retention_days": 15,
+                    "delete_minute": 180,
+                },
+            )
+            session.add(item)
+            await session.flush()
+            await storage_plans.apply_purchase(session, item, now)
+            await storage_plans.apply_purchase(session, item, now)
+            await storage_plans.transition(session, first.id, "retire")
+
+        async def hold(key: str):
+            async with storage_sessions.begin() as session:
+                return await storage_admission.reserve(
+                    session, tenant_id, key=key, bucket="audio", size=gib, timezone="Asia/Tehran"
+                )
+
+        outcomes = await asyncio.gather(hold("first"), hold("second"), return_exceptions=True)
+        assert sum(isinstance(outcome, storage_admission.Admission) for outcome in outcomes) == 1
+        assert [outcome.code for outcome in outcomes if isinstance(outcome, ApiError)] == [
+            "storage_quota_exceeded"
+        ]
+        report = await storage_inventory.storage_observation(tenant_id)
+        assert (report.mode, report.paid_bytes, report.reserved_bytes) == ("enforce", gib, gib)
+        assert report.remaining_bytes == 0
+        async with storage_sessions.begin() as session:
+            assert len(list(await session.scalars(select(StorageTerm)))) == 1
+    finally:
+        get_settings.cache_clear()
 
 
 async def test_storage_observation_deduplicates_live_keys_and_isolates_accounts(

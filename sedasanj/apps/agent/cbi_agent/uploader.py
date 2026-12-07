@@ -124,7 +124,15 @@ class UploadResult(StrEnum):
     RETRYABLE = "retryable"
     BLOCKED_CREDIT = "blocked_credit"
     BLOCKED_CONFIG = "blocked_config"
+    BLOCKED_STORAGE = "blocked_storage"
     PERMANENT = "permanent"
+
+
+PAUSED_UPLOAD_MESSAGES = {
+    UploadResult.BLOCKED_CREDIT: "blocked by insufficient credit",
+    UploadResult.BLOCKED_CONFIG: "paused: API key or account rejected",
+    UploadResult.BLOCKED_STORAGE: "paused: cloud audio storage is full",
+}
 
 
 def prepare_archive(pending: PendingCall, config: AgentConfig) -> tuple[Path, str]:
@@ -309,11 +317,14 @@ class Uploader:
                     shutil.move(str(upload_path), archive / upload_path.name)
             return UploadResult.ACCEPTED
 
+        code = _server_error_code(response)
+        if response.status_code == 402 and code == "storage_quota_exceeded":
+            logger.warning("Upload paused by the storage limit: %s", code)
+            return UploadResult.BLOCKED_STORAGE
         if response.status_code == 402:
             logger.warning("upload blocked by credit for %s", pending.asterisk_uniqueid)
             return UploadResult.BLOCKED_CREDIT
 
-        code = _server_error_code(response)
         if code in CONFIG_BLOCKING_CODES or (not code and response.status_code in (401, 403, 404)):
             logger.error(
                 "upload paused for %s: HTTP %s %s (fix the API key/account; the call is kept)",
@@ -358,12 +369,8 @@ class Uploader:
                     target,
                 )
                 continue
-            if result in (UploadResult.BLOCKED_CREDIT, UploadResult.BLOCKED_CONFIG):
-                pending.last_error = (
-                    "blocked by insufficient credit"
-                    if result == UploadResult.BLOCKED_CREDIT
-                    else "paused: API key or account rejected"
-                )
+            if result in PAUSED_UPLOAD_MESSAGES:
+                pending.last_error = PAUSED_UPLOAD_MESSAGES[result]
                 pending.next_attempt_epoch = time.time() + self._config.retry.credit_retry_seconds
                 spool.update(pending)
                 continue

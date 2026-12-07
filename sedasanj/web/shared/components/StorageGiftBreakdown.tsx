@@ -5,6 +5,13 @@ export interface StorageObservation {
   pending_audio_cleanup_bytes: number;
   available_gift_bytes: number;
   over_gift_bytes: number;
+  mode?: "observe" | "enforce";
+  paid_bytes?: number;
+  reserved_bytes?: number;
+  remaining_bytes?: number;
+  over_capacity_bytes?: number;
+  paid_until?: string | null;
+  checkout_available?: boolean;
 }
 
 const size = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 2 });
@@ -24,16 +31,20 @@ export function StorageGiftBreakdown({ usage, className, timezone }: {
   className: string;
   timezone?: string;
 }) {
+  const paid = usage.paid_bytes ?? 0;
+  const over = usage.over_capacity_bytes ?? usage.over_gift_bytes;
   return <div className="space-y-2">
     <dl className={className} aria-label="فضای هدیهٔ صوت ابری">
       <div><dt>فضای هدیه</dt><dd>{amount(usage.gift_bytes)}</dd></div>
       <div><dt>صدای ثبت‌شده</dt><dd>{amount(usage.live_audio_bytes)}</dd></div>
       <div><dt>صدا در صف پاک‌سازی</dt><dd>{amount(usage.pending_audio_cleanup_bytes)}</dd></div>
-      <div><dt>ماندهٔ فضای هدیه</dt><dd>{amount(usage.available_gift_bytes)}</dd></div>
-      {usage.over_gift_bytes > 0 && <div><dt>مصرف بیشتر از هدیه</dt><dd>{amount(usage.over_gift_bytes)}</dd></div>}
+      {paid > 0 && <div><dt>فضای خریداری‌شده</dt><dd>{amount(paid)}</dd></div>}
+      {(usage.reserved_bytes ?? 0) > 0 && <div><dt>فضای رزروشده</dt><dd>{amount(usage.reserved_bytes ?? 0)}</dd></div>}
+      <div><dt>{paid > 0 ? "ماندهٔ ظرفیت" : "ماندهٔ فضای هدیه"}</dt><dd>{amount(usage.remaining_bytes ?? usage.available_gift_bytes)}</dd></div>
+      {over > 0 && <div><dt>{paid > 0 ? "مصرف بیشتر از ظرفیت" : "مصرف بیشتر از هدیه"}</dt><dd>{amount(over)}</dd></div>}
     </dl>
     <p className="text-sm text-slate-500">
-      گزارش مشاهده‌ای · <time dateTime={usage.measured_at}>{new Date(usage.measured_at).toLocaleString("fa-IR", { timeZone: timezone, dateStyle: "short", timeStyle: "short" })}</time>
+      {usage.mode === "enforce" ? "سهمیه فعال" : "گزارش مشاهده‌ای"} · <time dateTime={usage.measured_at}>{new Date(usage.measured_at).toLocaleString("fa-IR", { timeZone: timezone, dateStyle: "short", timeStyle: "short" })}</time>
     </p>
   </div>;
 }

@@ -167,6 +167,11 @@ class UploadQueue {
           lastError = e.message;
           break;
         }
+        if (e.code == 'storage_quota_exceeded') {
+          lastError = e.message;
+          wakeIn(const Duration(minutes: 15));
+          continue;
+        }
         if (e.statusCode == 402) {
           creditExhausted = true;
           lastError = e.message;

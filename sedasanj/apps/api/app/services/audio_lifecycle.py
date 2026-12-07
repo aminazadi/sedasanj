@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
@@ -13,10 +13,11 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
+from app.config import get_settings
 from app.db import control_session_scope, routable_tenant_ids, session_scope
 from app.metrics import audio_cleanup_total
 from app.models import AudioDeletion, AudioObject, Call, Meeting, MeetingChunk
-from app.services.storage import get_storage
+from app.services.storage import Storage, get_storage
 
 logger = logging.getLogger(__name__)
 BATCH_SIZE = 25
@@ -43,6 +44,19 @@ async def try_media_cleanup(tenant_id: UUID) -> AsyncIterator[bool]:
         yield bool(acquired)
 
 
+async def stream_audio(
+    storage: Storage, audio: AudioObject, *, byte_range: tuple[int, int] | None = None
+) -> AsyncIterator[bytes]:
+    guard = (
+        protect_tenant_media(audio.tenant_id)
+        if get_settings().storage_pilot_enabled and audio.expires_at is None
+        else nullcontext()
+    )
+    async with guard:
+        async for block in storage.iter_chunks(audio.object_key, byte_range=byte_range):
+            yield block
+
+
 async def queue_delete(
     session: AsyncSession, tenant_id: UUID, bucket: str, key: str, size: int
 ) -> None:
@@ -63,10 +77,18 @@ async def keep_uploaded(session: AsyncSession, tenant_id: UUID, bucket: str, key
     )
 
 
-async def retire_audio(session: AsyncSession, audio: AudioObject) -> None:
+async def retire_audio(
+    session: AsyncSession, audio: AudioObject, *, charge_pending: bool = True
+) -> None:
     if audio.deleted_at is None:
         audio.deleted_at = datetime.now(UTC)
-        await queue_delete(session, audio.tenant_id, audio.bucket, audio.object_key, audio.bytes)
+        await queue_delete(
+            session,
+            audio.tenant_id,
+            audio.bucket,
+            audio.object_key,
+            audio.bytes if charge_pending else 0,
+        )
 
 
 def has_audio_reference(

@@ -99,7 +99,7 @@ from app.services import (
     token_quota,
 )
 from app.services.api_scopes import MOBILE_KEY_SCOPES
-from app.services.audio_lifecycle import has_audio_reference, retire_audio
+from app.services.audio_lifecycle import has_audio_reference, retire_audio, stream_audio
 from app.services.call_export import to_jalali
 from app.services.meeting_audio import diarization_upload_name
 from app.services.meeting_scope import (
@@ -1263,19 +1263,15 @@ async def get_meeting_audio(
     storage = get_storage()
     length = int(audio.bytes)
 
-    async def stream() -> AsyncIterator[bytes]:
-        async for block in storage.iter_chunks(audio.object_key, byte_range=window):
-            yield block
-
     headers = {"Accept-Ranges": "bytes"}
     if window is None:
         headers["Content-Length"] = str(length)
-        return StreamingResponse(stream(), media_type="audio/wav", headers=headers)
+        return StreamingResponse(stream_audio(storage, audio), media_type="audio/wav", headers=headers)
     first, last = window
     headers["Content-Range"] = f"bytes {first}-{last}/{length}"
     headers["Content-Length"] = str(last - first + 1)
     return StreamingResponse(
-        stream(),
+        stream_audio(storage, audio, byte_range=window),
         status_code=status.HTTP_206_PARTIAL_CONTENT,
         media_type="audio/wav",
         headers=headers,
