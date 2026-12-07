@@ -29,6 +29,7 @@ import ConversationBubble from "../components/ConversationBubble";
 import ConfirmDialog from "../components/ConfirmDialog";
 import OverflowMenu from "../components/OverflowMenu";
 import ProcessingTimeline from "../components/ProcessingTimeline";
+import CallProcessingError from "../components/CallProcessingError";
 import {
   ErrorBox,
   OutcomeBadge,
@@ -819,14 +820,7 @@ export default function CallDetailPage() {
       ) : null}
 
       {call.status.startsWith("failed") && (call.error_code || call.error_detail) ? (
-        <section className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-4 text-rose-800">
-          <h2 className="text-sm font-bold">علت توقف پردازش</h2>
-          {call.error_code ? <p className="mt-1 text-xs font-semibold">کد خطا: {call.error_code}</p> : null}
-          {call.error_detail ? <p className="mt-2 whitespace-pre-wrap break-words text-xs leading-6" dir="auto">{call.error_detail}</p> : null}
-          {call.error_code === "asr_no_speech" ? (
-            <Link className="mt-2 inline-block text-xs underline" to="/help/errors/asr_no_speech">راهنمای تشخیص گفتار</Link>
-          ) : null}
-        </section>
+        <CallProcessingError status={call.status} code={call.error_code} detail={call.error_detail} />
       ) : null}
 
       {showProcessingDetails ? <ProcessingTimeline events={call.processing_events ?? []} /> : null}

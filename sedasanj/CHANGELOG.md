@@ -1,5 +1,7 @@
 ## 2026-12-07 — AMINAZADI
 
+- Improved call processing error presentation with clear guidance and expandable technical details.
+
 - Positioned playlist playback and details controls on opposite sides of each row and matched the loading skeleton.
 
 - Prevented call and voicemail playlists from playing audio on initial page load.
