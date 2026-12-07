@@ -62,6 +62,7 @@ from app.routers import (
     organization_data,
     organization_memories,
     phone_auth,
+    platform_backups,
     public_assistant,
     quick_demo,
     scheduled_reports,
@@ -447,6 +448,7 @@ def create_app() -> FastAPI:
         admin_jalase_output_types,
         admin_users,
         jalase_org_menu,
+        platform_backups,
         admin,
     ):
         app.include_router(module.router)

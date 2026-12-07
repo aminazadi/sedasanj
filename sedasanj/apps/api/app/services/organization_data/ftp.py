@@ -82,7 +82,12 @@ class PublicFTPS(ftplib.FTP_TLS):
 
 
 @contextlib.contextmanager
-def connect(destination: Destination, *, allow_plain: bool) -> Iterator[ftplib.FTP]:
+def connect(
+    destination: Destination,
+    *,
+    allow_plain: bool,
+    pinned_address: str | None = None,
+) -> Iterator[ftplib.FTP]:
     if destination.protocol not in {"ftps", "ftp"} or (
         destination.protocol == "ftp" and not allow_plain
     ):
@@ -100,7 +105,7 @@ def connect(destination: Destination, *, allow_plain: bool) -> Iterator[ftplib.F
         raise destination_error()
     if any(part == ".." for part in destination.directory.split("/")):
         raise destination_error()
-    address = public_address(destination.host, destination.port)
+    address = pinned_address or public_address(destination.host, destination.port)
     client: ftplib.FTP
     if destination.protocol == "ftps":
         client = PublicFTPS(context=ssl.create_default_context(), timeout=20)

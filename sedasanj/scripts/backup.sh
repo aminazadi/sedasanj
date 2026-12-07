@@ -35,6 +35,9 @@ case "${KEEP_LAST}" in ''|*[!0-9]*) die "BACKUP_KEEP_LAST must be a non-negative
 case "${RETENTION_DAYS}" in ''|*[!0-9]*) die "BACKUP_RETENTION_DAYS must be a non-negative integer" ;; esac
 case "${FORMAT}" in legacy|gzip) ;; *) die "set BACKUP_FORMAT to legacy or gzip" ;; esac
 if [ "${FORMAT}" = gzip ]; then
+  if [ "${PLATFORM_BACKUP_CAPTURE:-0}" = 1 ]; then
+    [ -n "${PLATFORM_BACKUP_JOURNAL:-}" ] || die "run managed capture through the host journal"
+  fi
   [ "${KEEP_LAST}" -ge 1 ] || die "set BACKUP_KEEP_LAST to at least 1"
   [ "${BACKUP_ALLOW_QUIESCE:-0}" = 1 ] || die "schedule a writer pause and set BACKUP_ALLOW_QUIESCE=1"
   [ "${BACKUP_SKIP_SECRETS:-0}" = 0 ] && [ "${BACKUP_SKIP_AUDIO:-0}" = 0 ] \
@@ -60,11 +63,18 @@ fi
 TMPFILES="$(mktemp -d)"
 RUNNING_WRITERS=""
 resume_capture() {
+  if [ "${PLATFORM_BACKUP_CAPTURE:-0}" = 1 ] && [ -n "${RUNNING_WRITERS}" ]; then
+    resume_managed_capture || return 1
+    RUNNING_WRITERS=""
+  fi
   if [ -n "${RUNNING_WRITERS}" ]; then
     # Service names come from the allowlist in backup_lib.sh.
     # shellcheck disable=SC2086
     docker compose up -d --no-deps ${RUNNING_WRITERS} || return 1
     RUNNING_WRITERS=""
+  fi
+  if [ -n "${PLATFORM_BACKUP_JOURNAL:-}" ]; then
+    rm -f "${PLATFORM_BACKUP_JOURNAL}"
   fi
 }
 cleanup() {
@@ -80,16 +90,33 @@ trap 'exit 143' TERM
 mkdir -p "${WORK}/tenants"
 
 if [ "${FORMAT}" = gzip ]; then
-  running="$(docker compose ps --services --status running)"
-  for service in $(defined_writers); do
+  running="$(docker compose --profile platform-backup ps --services --status running)"
+  writers="$(defined_writers)"
+  if [ "${PLATFORM_BACKUP_CAPTURE:-0}" = 1 ]; then
+    . "${SCRIPT_DIR}/platform_backup_components.sh"
+    validate_capture_services "${running}"
+    writers="${writers} grafana alertmanager platform-backup-worker"
+  fi
+  for service in ${writers}; do
     if printf '%s\n' "${running}" | grep -Fxq "${service}"; then
       RUNNING_WRITERS="${RUNNING_WRITERS} ${service}"
     fi
   done
   if [ -n "${RUNNING_WRITERS}" ]; then
+    if [ -n "${PLATFORM_BACKUP_JOURNAL:-}" ]; then
+      for service in ${RUNNING_WRITERS} minio; do
+        ids="$(docker compose --profile platform-backup ps --status running -q "${service}")"
+        while IFS= read -r container; do
+          if [ -n "${container}" ]; then
+            printf '%s %s\n' "${service}" "${container}"
+          fi
+        done <<< "${ids}"
+      done > "${PLATFORM_BACKUP_JOURNAL}.tmp"
+      mv "${PLATFORM_BACKUP_JOURNAL}.tmp" "${PLATFORM_BACKUP_JOURNAL}"
+    fi
     log "quiescing writers for consistent database and object capture"
     # shellcheck disable=SC2086
-    docker compose stop ${RUNNING_WRITERS}
+    docker compose --profile platform-backup stop ${RUNNING_WRITERS}
   fi
 fi
 
@@ -121,7 +148,9 @@ done
 echo "    ${#TENANT_DBS[@]} tenant database(s)"
 
 log "audio objects"
-if [ "${BACKUP_SKIP_AUDIO:-0}" = 1 ]; then
+if [ "${PLATFORM_BACKUP_CAPTURE:-0}" = 1 ]; then
+  capture_platform_components "${WORK}" "${TENANT_DBS[@]+"${TENANT_DBS[@]}"}"
+elif [ "${BACKUP_SKIP_AUDIO:-0}" = 1 ]; then
   echo "    skipped"
 else
   MIRROR="${BACKUP_ROOT}/audio-mirror"
@@ -159,7 +188,10 @@ if [ "${BACKUP_SKIP_SECRETS:-0}" != 1 ]; then
   cp "${ENV_FILE}" "${SECRETS}/env"
   docker compose exec -T postgres pg_dumpall -U cbi --roles-only </dev/null > "${SECRETS}/roles.sql"
   seed_found=0
-  if docker compose exec -T api test -f /module-release-signing/private.seed </dev/null 2>/dev/null; then
+  if [ "${PLATFORM_BACKUP_CAPTURE:-0}" = 1 ] && docker compose cp     api:/module-release-signing/private.seed "${SECRETS}/module-release-signing.seed"     </dev/null >/dev/null 2>&1; then
+    chmod 600 "${SECRETS}/module-release-signing.seed"
+    seed_found=1
+  elif docker compose exec -T api test -f /module-release-signing/private.seed </dev/null 2>/dev/null; then
     docker compose exec -T api cat /module-release-signing/private.seed </dev/null > "${SECRETS}/module-release-signing.seed"
     seed_found=1
   elif docker compose run --rm --no-deps -T --entrypoint sh api -c 'test -f /module-release-signing/private.seed' </dev/null 2>/dev/null; then
@@ -187,6 +219,10 @@ log "checksums and manifest"
 
 if [ "${FORMAT}" = gzip ]; then
   resume_capture || die "could not resume writers; inspect docker compose ps"
+  if [ "${PLATFORM_BACKUP_CAPTURE:-0}" = 1 ]; then
+    mv "${WORK}" "${FINAL}"
+    exit 0
+  fi
   log "compressing and sealing the captured generation"
   generation="$(python3 "${SCRIPT_DIR}/backup_bundle.py" capture "${WORK}" "${BACKUP_ROOT}" "${STAMP}")"
   rm -rf "${WORK}"

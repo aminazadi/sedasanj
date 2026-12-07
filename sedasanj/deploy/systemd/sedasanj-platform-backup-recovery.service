@@ -1,0 +1,11 @@
+[Unit]
+Description=Resume SedaSanj writers after an interrupted capture
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/sedasanj/backup.env
+ExecStart=/bin/bash -c 'cd "$SEDASANJ_DEPLOY_DIR" && exec /bin/bash ../scripts/platform_backup_host.sh recover'
+TimeoutStartSec=5min
+UMask=0077

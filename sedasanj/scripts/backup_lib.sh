@@ -64,7 +64,7 @@ verify_media_files() {
 
 # Every service that writes to PostgreSQL, Redis or MinIO. Only those defined in the
 # Compose project are touched, so older deployments without a worker still work.
-WRITER_SERVICES="api worker-asr worker-emotion worker-llm worker-assistant worker-notify worker-meeting worker-dispatch worker-provision worker-organization-data worker-tenant-backup"
+WRITER_SERVICES="api worker-asr worker-emotion worker-llm worker-llm-continuation worker-assistant worker-notify worker-meeting worker-dispatch worker-provision worker-organization-data worker-tenant-backup"
 
 defined_writers() {
   local defined svc
@@ -107,6 +107,7 @@ tenant_db_name() {
 tenant_grants_sql() {
   local db="$1" role="${1}_app"
   cat <<SQL
+REVOKE ALL ON DATABASE ${db} FROM PUBLIC;
 GRANT CONNECT, TEMPORARY ON DATABASE ${db} TO ${role};
 GRANT USAGE ON SCHEMA public TO ${role};
 GRANT USAGE ON SCHEMA ag_catalog TO ${role};
@@ -117,6 +118,7 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${role};
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA tenant_graph TO ${role};
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA tenant_graph TO ${role};
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ${role};
+REVOKE ALL ON tenant_identity FROM ${role};
 GRANT SELECT ON tenant_identity TO ${role};
 SQL
 }
@@ -125,7 +127,9 @@ SQL
 # graph schema oid, so every Cypher query fails until they match. Keep identical to
 # AGE_GRAPH_REPAIR_SQL in apps/api/app/services/apache_age.py (a test checks this).
 repair_age_graphs() {
-  local db="$1"
+  local db="$1" graph_catalog
+  graph_catalog="$(docker compose exec -T postgres psql -U cbi -d "${db}" -v ON_ERROR_STOP=1 -qAt     -c "SELECT to_regclass('ag_catalog.ag_graph')" </dev/null)"
+  [ -n "${graph_catalog}" ] || return 0
   docker compose exec -T postgres psql -U cbi -d "${db}" -v ON_ERROR_STOP=1 -q <<'AGE_SQL'
 DO $age_repair$
 BEGIN

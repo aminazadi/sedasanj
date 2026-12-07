@@ -98,6 +98,7 @@ const NAVIGATION: NavigationGroup[] = [
       { to: "/commerce-settings", label: "تنظیمات تجاری", icon: icons.settings },
       { to: "/messenger-default-bots", label: "پیام‌رسان‌ها", icon: icons.settings },
       { to: "/settings", label: "تنظیمات", icon: icons.settings },
+      { to: "/settings/platform-backups", label: "پشتیبان‌گیری و بازیابی", icon: icons.database },
     ],
   },
 ];
@@ -133,7 +134,7 @@ function Sidebar({ closeMenu }: { closeMenu?: () => void }) {
         <input type="search" className="input mb-3 rounded-none" aria-label="جست‌وجوی منو"
           placeholder="جست‌وجوی منو" value={search} onChange={(event) => setSearch(event.target.value)} />
         {NAVIGATION.map((group) => {
-          const items = group.items.filter((item) => (item.to !== "/jalase-negar-push" && item.to !== "/jalase-negar-intro" && item.to !== "/jalase-negar-downloads" && item.to !== "/jalase-negar-categories" && item.to !== "/jalase-negar-badges" && item.to !== "/jalase-negar-store" && item.to !== "/logs") || session?.role === "super_admin")
+          const items = group.items.filter((item) => (item.to !== "/jalase-negar-push" && item.to !== "/jalase-negar-intro" && item.to !== "/jalase-negar-downloads" && item.to !== "/jalase-negar-categories" && item.to !== "/jalase-negar-badges" && item.to !== "/jalase-negar-store" && item.to !== "/logs" && item.to !== "/settings/platform-backups") || session?.role === "super_admin")
             .filter((item) => !query || group.label.includes(query) || item.label.includes(query));
           if (!items.length) return null;
           const active = (pathname === "/messenger-settings" && items.some(({ to }) => to === "/messenger-default-bots")) || items.some(({ to }) => pathname === to || (to !== "/" && pathname.startsWith(to + "/")));

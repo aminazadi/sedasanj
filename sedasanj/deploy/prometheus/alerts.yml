@@ -350,3 +350,53 @@ groups:
         annotations:
           summary: "messenger assistant turns are failing; provider, quota or a disabled bot"
           runbook: "docs/runbook.md#messenger"
+
+  - name: platform-backup
+    rules:
+      - alert: PlatformBackupRemoteOverdue
+        expr: (time() - cbi_platform_backup_remote_timestamp > 25 * 3600) and (cbi_platform_backup_enabled == 1)
+        for: 15m
+        labels: { severity: critical }
+        annotations:
+          summary: "SedaSanj has no recently verified backup at the configured destination"
+          runbook: "docs/runbook.md#platform-backup"
+
+      - alert: PlatformBackupCaptureHostOverdue
+        expr: >-
+          (cbi_platform_backup_enabled == 1)
+          and ((time() - cbi_platform_backup_host_timestamp > 300 and cbi_platform_backup_capturing == 0)
+          or time() - cbi_platform_backup_host_timestamp > 12 * 3600)
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "The platform backup capture runner has not checked in"
+          runbook: "docs/runbook.md#platform-backup"
+
+      - alert: PlatformBackupTransferWorkerDown
+        expr: >-
+          up{job="platform-backup"} == 0
+          or (max_over_time(cbi_platform_backup_enabled[1d]) == 1
+          and absent_over_time(up{job="platform-backup"}[10m]))
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "The platform backup transfer worker is not responding"
+          runbook: "docs/runbook.md#platform-backup"
+
+      - alert: PlatformBackupFailures
+        expr: >-
+          sum by (code) (increase(cbi_platform_backup_failures_total[1h])) > 0
+          or time() - cbi_platform_backup_last_error_timestamp < 3600
+        for: 0m
+        labels: { severity: warning }
+        annotations:
+          summary: "A platform backup operation failed with {{ $labels.code }}"
+          runbook: "docs/runbook.md#platform-backup"
+
+      - alert: PlatformBackupDrillOverdue
+        expr: (time() - cbi_platform_backup_drill_timestamp > 35 * 86400) and (cbi_platform_backup_enabled == 1)
+        for: 1h
+        labels: { severity: warning }
+        annotations:
+          summary: "The platform backup needs an isolated restore drill"
+          runbook: "docs/runbook.md#platform-backup"

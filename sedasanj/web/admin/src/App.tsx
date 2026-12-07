@@ -36,6 +36,7 @@ import ModuleReleases from "./pages/ModuleReleases";
 import Packages from "./pages/Packages";
 import TokenPackages from "./pages/TokenPackages";
 import Settings from "./pages/Settings";
+import PlatformBackups from "./pages/PlatformBackups";
 import MessengerDefaultBots from "./pages/MessengerDefaultBots";
 import MessengerSettings from "./pages/MessengerSettings";
 import SitePages from "./pages/SitePages";
@@ -99,6 +100,7 @@ export default function App() {
         <Route path="/jalase-negar-intro" element={session.role === "super_admin" ? <JalaseSedasanjIntro /> : <Navigate to="/" replace />} />
         <Route path="/site-pages" element={<SitePages />} />
         <Route path="/settings" element={<Settings />} />
+        <Route path="/settings/platform-backups" element={session.role === "super_admin" ? <PlatformBackups /> : <Navigate to="/settings" replace />} />
         <Route path="/messenger-settings" element={<MessengerSettings />} />
         <Route path="/messenger-default-bots" element={<MessengerDefaultBots />} />
         <Route path="*" element={<Navigate to="/" replace />} />

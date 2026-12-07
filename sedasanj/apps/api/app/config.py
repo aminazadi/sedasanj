@@ -58,6 +58,9 @@ class Settings(BaseSettings):
     org_archive_write_v2: bool = False
     org_archive_v2_tenants: tuple[UUID, ...] = ()
     org_backup_allow_plain_ftp: bool = False
+    platform_backup_allow_plain_ftp: bool = False
+    platform_backup_private_networks: tuple[str, ...] = ()
+    platform_backup_spool: str = "/spool"
     tenant_backup_enabled: bool = True
     tenant_backup_write_v2: bool = False
     tenant_backup_max_bytes: int = Field(default=32 * 1024**3, ge=1024, le=32 * 1024**3)

@@ -23,6 +23,8 @@ x-python-env: &python-env
   ORG_ARCHIVE_EXPANDED_MAX_BYTES: ${ORG_ARCHIVE_EXPANDED_MAX_BYTES:-21474836480}
   ORG_ARCHIVE_WRITE_V2: ${ORG_ARCHIVE_WRITE_V2:-false}
   ORG_ARCHIVE_V2_TENANTS: ${ORG_ARCHIVE_V2_TENANTS:-[]}
+  PLATFORM_BACKUP_ALLOW_PLAIN_FTP: ${PLATFORM_BACKUP_ALLOW_PLAIN_FTP:-false}
+  PLATFORM_BACKUP_PRIVATE_NETWORKS: ${PLATFORM_BACKUP_PRIVATE_NETWORKS:-[]}
   ORG_BACKUP_ALLOW_PLAIN_FTP: ${ORG_BACKUP_ALLOW_PLAIN_FTP:-false}
   TENANT_BACKUP_ENABLED: ${TENANT_BACKUP_ENABLED:-true}
   TENANT_BACKUP_WRITE_V2: ${TENANT_BACKUP_WRITE_V2:-false}
@@ -570,6 +572,26 @@ services:
     deploy:
       resources:
         limits: { cpus: "1", memory: 1G }
+
+  platform-backup-worker:
+    <<: *hardening
+    profiles: [platform-backup]
+    build: *api-build
+    image: sedasanj/api-base:${API_TAG:-dev}
+    restart: unless-stopped
+    command: ["python", "-m", "app.services.platform_backup_worker", "worker"]
+    environment:
+      <<: *python-env
+      SERVICE_NAME: platform-backup-worker
+    volumes:
+      - ${PLATFORM_BACKUP_SPOOL:-/srv/sedasanj-backup}/artifacts:/spool:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    logging: *logging
+    deploy:
+      resources:
+        limits: { cpus: "1", memory: 512M }
 
   worker-tenant-backup:
     <<: *hardening

@@ -1,0 +1,12 @@
+[Unit]
+Description=SedaSanj platform backup capture and maintenance
+Requires=docker.service
+After=docker.service
+OnFailure=sedasanj-platform-backup-recovery.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/sedasanj/backup.env
+ExecStart=/bin/bash -c 'cd "$SEDASANJ_DEPLOY_DIR" && exec /bin/bash ../scripts/platform_backup_host.sh'
+TimeoutStartSec=12h
+UMask=0077

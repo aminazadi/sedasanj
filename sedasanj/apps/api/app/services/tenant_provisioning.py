@@ -54,6 +54,7 @@ _CONTROL_ONLY = {
     "identity_projection_outbox",
     "tenant_backups",
     "tenant_restores",
+    "platform_backup_runs",
     "organization_backup_settings",
     "organization_data_runs",
     "identity_projection_state",

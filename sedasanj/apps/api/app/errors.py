@@ -179,6 +179,11 @@ ERROR_STATUS: dict[str, int] = {
     "worker_timeout": status.HTTP_504_GATEWAY_TIMEOUT,
     "internal": status.HTTP_500_INTERNAL_SERVER_ERROR,
     "tenant_database_maintenance": 503,
+    "platform_backup_destination": 422,
+    "platform_backup_not_ready": 409,
+    "platform_backup_capture_failed": 503,
+    "platform_backup_transfer_failed": 503,
+    "platform_backup_drill_failed": 503,
     "database_unavailable": status.HTTP_503_SERVICE_UNAVAILABLE,
 }
 
