@@ -156,15 +156,6 @@ export function ProcessingCard({
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
         <div>
           <div className="mb-1 flex items-center gap-2">
-            <span
-              className={`h-2.5 w-2.5 rounded-full ${
-                failed
-                  ? "bg-rose-500"
-                  : complete
-                    ? "bg-emerald-500"
-                    : "animate-pulse bg-[var(--color-primary)]"
-              }`}
-            />
             <h2 className="font-bold text-slate-800">{title}</h2>
           </div>
           <p className="text-xs text-slate-500">

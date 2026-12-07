@@ -1,5 +1,7 @@
 ## 2026-12-07 — AMINAZADI
 
+- Removed the status marker beside processing stepper headings.
+
 - Restored subtle visibility to dotted backgrounds across the client panel.
 
 - Strengthened processing stepper connectors through the reached stage.
