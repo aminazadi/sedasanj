@@ -56,7 +56,7 @@ $helpIcon = function ($title, $content) {
 	@font-face { font-family: "SedaSanj YekanBakh"; src: url("modules/recuploader/assets/fonts/YekanBakh-Regular.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
 	@font-face { font-family: "SedaSanj YekanBakh"; src: url("modules/recuploader/assets/fonts/YekanBakh-SemiBold.woff2") format("woff2"); font-weight: 600; font-style: normal; font-display: swap; }
 	@font-face { font-family: "SedaSanj YekanBakh"; src: url("modules/recuploader/assets/fonts/YekanBakh-Bold.woff2") format("woff2"); font-weight: 700; font-style: normal; font-display: swap; }
-	.sedasanj-panel { --sj-primary: #563d5c; --sj-primary-emphasis: #47304d; --sj-border: rgba(161, 107, 120, 0.25); --sj-canvas: #f7f4f1; --sj-neutral: #716671; --sj-label: #625565; --sj-ink: #29242b; --sj-surface: #fff; --sj-solid: #563d5c; --sj-solid-hover: #47304d; --sj-on-solid: #f7f4f1; --sj-on-solid-muted: #e6c0ca; --sj-selected: #eee3ef; --sj-success: #176b34; --sj-success-bg: #e4f4e9; --sj-warning: #8a5a00; --sj-warning-bg: #fff3d1; --sj-danger: #b42318; --sj-danger-bg: #fdebea; color-scheme: light; --sj-dots-light: radial-gradient(circle, rgb(247 244 241 / 0.1) 0 1px, transparent 1.15px) 0 0 / 7px 7px; --sj-dots-grey: radial-gradient(circle, rgb(113 102 113 / 0.14) 0 1px, transparent 1.15px) 0 0 / 7px 7px; margin: 0 -15px; padding: 24px 24px 32px; min-height: 100vh; background: var(--sj-canvas); color: var(--sj-neutral); font-family: "SedaSanj YekanBakh", YekanBakh, system-ui, -apple-system, "Segoe UI", sans-serif; }
+	.sedasanj-panel { --sj-primary: #563d5c; --sj-primary-emphasis: #47304d; --sj-border: rgba(161, 107, 120, 0.25); --sj-canvas: #f7f4f1; --sj-neutral: #716671; --sj-label: #625565; --sj-ink: #29242b; --sj-surface: #fff; --sj-solid: #563d5c; --sj-solid-hover: #47304d; --sj-on-solid: #f7f4f1; --sj-on-solid-muted: #e6c0ca; --sj-selected: #eee3ef; --sj-success: #176b34; --sj-success-bg: #e4f4e9; --sj-warning: #8a5a00; --sj-warning-bg: #fff3d1; --sj-danger: #b42318; --sj-danger-bg: #fdebea; color-scheme: only light; --sj-dots-light: radial-gradient(circle, rgb(247 244 241 / 0.1) 0 1px, transparent 1.15px) 0 0 / 7px 7px; --sj-dots-grey: radial-gradient(circle, rgb(113 102 113 / 0.14) 0 1px, transparent 1.15px) 0 0 / 7px 7px; margin: 0 -15px; padding: 24px 24px 32px; min-height: 100vh; background: var(--sj-canvas); color: var(--sj-neutral); font-family: "SedaSanj YekanBakh", YekanBakh, system-ui, -apple-system, "Segoe UI", sans-serif; }
 	.sedasanj-panel *, .sedasanj-panel *::before, .sedasanj-panel *::after { border-radius: 0 !important; box-shadow: none !important; }
 	.sedasanj-panel h1, .sedasanj-panel h3, .sedasanj-panel h4 { font-family: inherit; color: var(--sj-ink); }
 	.sedasanj-panel a { color: var(--sj-primary); }
@@ -140,7 +140,7 @@ $helpIcon = function ($title, $content) {
 	.sedasanj-panel .table > tbody > tr > th, .sedasanj-panel .table > tbody > tr > td { border-top-color: var(--sj-border); }
 	.sedasanj-panel .table-striped > tbody > tr:nth-of-type(odd) { background: rgb(247 244 241 / 0.6); }
 	.sedasanj-panel code { border: 1px solid rgb(161 107 120 / 0.75); background: var(--sj-canvas); padding: 1px 5px; color: var(--sj-ink); font-size: .85em; }
-	.sedasanj-panel .sj-log { display: block; box-sizing: border-box; width: 100%; max-width: 100%; max-height: 500px; overflow: auto; margin: 0 0 10px; padding: 12px; border: 1px solid var(--sj-border); background: #1e293b; color: var(--sj-on-solid); font-size: 12px; line-height: 1.6; white-space: pre; overflow-wrap: normal; }
+	.sedasanj-panel .sj-log { display: block; box-sizing: border-box; width: 100%; max-width: 100%; max-height: 500px; overflow: auto; margin: 0 0 10px; padding: 12px; border: 1px solid var(--sj-border); background: var(--sj-surface); color: var(--sj-ink); font-size: 12px; line-height: 1.6; white-space: pre; overflow-wrap: normal; }
 	.sedasanj-panel #log-viewer-results { min-width: 0; max-width: 100%; }
 	.sedasanj-panel #log-viewer-text { max-height: 280px; max-height: min(280px, 32vh); overscroll-behavior: contain; border-radius: 0; text-align: left; }
 	.sedasanj-panel #log-viewer-text[hidden] { display: none; }
@@ -215,28 +215,6 @@ $helpIcon = function ($title, $content) {
 		.sedasanj-panel .sj-hero { padding: 18px; }
 		.sedasanj-panel .sj-brand { flex-direction: column; align-items: flex-start; gap: 12px; }
 		.sedasanj-panel .sj-brand-text { padding-left: 0; border-left: 0; }
-	}
-	@media (prefers-color-scheme: dark) {
-		.sedasanj-panel {
-			color-scheme: dark;
-			--sj-primary: #caa8d0;
-			--sj-primary-emphasis: #ebd0ef;
-			--sj-solid: #785780;
-			--sj-solid-hover: #65466c;
-			--sj-border: rgba(214, 162, 175, 0.25);
-			--sj-canvas: #1d1920;
-			--sj-surface: #27202a;
-			--sj-selected: #382b3d;
-			--sj-ink: #f3ebf2;
-			--sj-label: #ccbfcd;
-			--sj-neutral: #bfb0c0;
-			--sj-success: #8add9c;
-			--sj-success-bg: #163322;
-			--sj-warning: #ffcf5c;
-			--sj-warning-bg: #3a2c08;
-			--sj-danger: #ff8a80;
-			--sj-danger-bg: #3a1512;
-		}
 	}
 </style>
 

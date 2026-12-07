@@ -1,5 +1,7 @@
 ## 2026-12-07 — AMINAZADI
 
+- Removed the automatic dark theme from the FreePBX module and used light surfaces for its log panels.
+
 - Added Asterisk log sources to the FreePBX module and kept the viewer independently scrollable with one-click copying of all loaded rows.
 
 - Refined the storage plan rollout gates for online tenant migration, paused meeting uploads, account cleanup, and retired store purchases.
