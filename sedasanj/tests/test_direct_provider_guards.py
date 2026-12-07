@@ -61,6 +61,26 @@ async def test_direct_analysis_does_not_overwrite_the_decision_model(monkeypatch
     assert runtime.decision_model != "claude-free"
 
 
+async def test_correction_handoff_snapshots_a_route_with_missing_models(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(platform, "get_settings", lambda: Settings(tenant_databases_enabled=False))
+    session = _session(_rows(correction_provider="bifrost_direct", correction_enabled="true"))
+
+    snapshot = await platform.resolve_provider_settings(
+        session, capability="correction", defer_correction_validation=True
+    )
+
+    assert snapshot.correction_enabled is True
+    assert snapshot.active_ai_provider == "bifrost_direct"
+    assert snapshot.correction_text_models == []
+    with pytest.raises(ProviderError) as raised:
+        await platform.resolve_provider_settings(
+            session, capability="correction", provider_override=snapshot.active_ai_provider
+        )
+    assert raised.value.code == "bifrost_model_missing"
+
+
 @pytest.mark.parametrize("capability", ["asr", "analysis"])
 async def test_chain_step_can_select_a_model_without_a_gateway_default(
     monkeypatch: pytest.MonkeyPatch, capability: str

@@ -241,7 +241,9 @@ async def _stage_llm(
             transcript = await session.get(Transcript, call_id)
             if transcript is None:
                 raise RuntimeError("call has no transcript")
-            runtime = await resolve_provider_settings(session, capability="correction")
+            runtime = await resolve_provider_settings(
+                session, capability="correction", defer_correction_validation=True
+            )
             _revision, _job, outbox_id, created = await create_revision(
                 session,
                 call=call,

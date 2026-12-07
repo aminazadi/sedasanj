@@ -729,7 +729,7 @@ async def transcribe_call(ctx: dict[str, Any], payload: dict[str, Any]) -> str:
             if next_kind == "correction":
                 assert call is not None
                 correction_runtime = await resolve_provider_settings(
-                    session, capability="correction"
+                    session, capability="correction", defer_correction_validation=True
                 )
                 _revision, _job, outbox_id, _created = await create_revision(
                     session,

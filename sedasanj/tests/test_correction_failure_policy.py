@@ -58,6 +58,7 @@ def _runtime(policy: str) -> SimpleNamespace:
         correction_failure_policy=policy,
         correction_max_uncertain_ratio=0.35,
         correction_prompt="پرامپت تصحیح",
+        correction_text_models=["model-restored"],
     )
 
 
@@ -197,6 +198,24 @@ async def test_invalid_correction_route_is_recorded_without_resolving_it_twice(
     assert revision.error_code == "bifrost_configuration"
     assert failure.await_args.kwargs["retryable"] is False
     assert failure.await_args.kwargs["max_attempts_override"] == 2
+
+
+async def test_requeued_correction_can_use_models_added_after_the_handoff(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    revision = _revision()
+    revision.text_models = []
+    session = FakeSession(revision=revision, transcript=_transcript())
+    _patch_pipeline(monkeypatch, session, "stop")
+    complete = AsyncMock(
+        side_effect=ProviderError("llm_provider_credit", "No credit", retryable=False)
+    )
+    client = SimpleNamespace(complete_direct=complete, close=AsyncMock())
+    monkeypatch.setattr(correction, "CorrectionClient", lambda _runtime: client)
+
+    await correction.start_transcript_correction({}, _payload())
+
+    assert complete.await_args.kwargs["model"] == "model-restored"
 
 
 @pytest.mark.asyncio

@@ -311,6 +311,8 @@ async def start_transcript_correction(_: dict[str, Any], payload: dict[str, Any]
             elif revision.provider_task_id:
                 dispatch_analysis = False
             else:
+                if not revision.text_models and is_direct(runtime.active_ai_provider):
+                    revision.text_models = list(runtime.correction_text_models)
                 client = CorrectionClient(runtime)
                 try:
                     if is_direct(runtime.active_ai_provider):

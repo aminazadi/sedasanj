@@ -413,10 +413,10 @@ async def test_emotion_handoff_resolves_the_correction_capability(monkeypatch) -
     from worker_emotion import main as emotion
 
     call = SimpleNamespace(status="emotion_analyzing")
-    seen: list[str | None] = []
+    seen: list[tuple[str | None, bool]] = []
 
-    async def resolve(_session, *, capability=None, **_kwargs):
-        seen.append(capability)
+    async def resolve(_session, *, capability=None, defer_correction_validation=False):
+        seen.append((capability, defer_correction_validation))
         return Settings(correction_enabled=True)
 
     session = SimpleNamespace(
@@ -441,7 +441,7 @@ async def test_emotion_handoff_resolves_the_correction_capability(monkeypatch) -
     )
 
     assert result == correction_outbox
-    assert seen == [None, "correction"]
+    assert seen == [(None, False), ("correction", True)]
     create_revision.assert_awaited_once()
 
 

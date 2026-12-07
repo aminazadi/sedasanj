@@ -799,6 +799,7 @@ async def resolve_provider_settings(
     provider_override: str | None = None,
     model_override: str | None = None,
     call_tenant: Tenant | None = None,
+    defer_correction_validation: bool = False,
 ) -> Settings:
     """Env settings overlaid with admin platform overrides for provider calls."""
     base = get_settings()
@@ -911,6 +912,15 @@ async def resolve_provider_settings(
         return runtime.model_copy(update={"active_ai_provider": "aiservice"})
     gateway = BIFROST if provider == BIFROST.provider else NINE_ROUTER
     prefix = "bifrost" if gateway is BIFROST else "ninerouter"
+    if capability == "correction" and defer_correction_validation:
+        # Snapshot the route alongside the completed transcript before the correction worker
+        # validates credentials and models. A gateway error must not roll back earlier stages.
+        return runtime.model_copy(
+            update={
+                "active_ai_provider": provider,
+                "correction_text_models": _string_list(overrides[f"{prefix}_correction_models"]),
+            }
+        )
     if overrides.get(f"{prefix}_configuration_error"):
         raise ProviderError(
             gateway.configuration_code, overrides[f"{prefix}_configuration_error"], retryable=False
