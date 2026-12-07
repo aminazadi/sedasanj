@@ -389,6 +389,15 @@ export interface ProcessingEvent {
   created_at: string;
 }
 
+export interface MeetingProcessingEvent {
+  id: string;
+  step_key: string;
+  kind: string;
+  status: string;
+  detail: string | null;
+  created_at: string;
+}
+
 export interface AnalyticsBucket {
   key: string;
   count: number;
@@ -883,7 +892,7 @@ export interface MeetingDetail extends MeetingListItem {
   speakers: MeetingSpeaker[];
   attendees?: MeetingAttendee[];
   minutes: MeetingMinutes | null;
-  processing_events: ProcessingEvent[];
+  processing_events: MeetingProcessingEvent[];
 }
 
 export interface MeetingPairingCode {

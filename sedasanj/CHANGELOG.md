@@ -1,5 +1,7 @@
 ## 2026-12-07 — AMINAZADI
 
+- Redesigned call and meeting processing reports as chronological timelines with stage details.
+
 - Fixed direct 9Router call analysis by building the client from the admin settings resolved for each execution.
 
 - Removed the status marker beside processing stepper headings.
