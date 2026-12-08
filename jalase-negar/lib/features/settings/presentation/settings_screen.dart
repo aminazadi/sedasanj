@@ -32,7 +32,7 @@ class SettingsScreen extends ConsumerStatefulWidget {
 /// instead of a hidden tab.
 class _SettingsScreenState extends ConsumerState<SettingsScreen>
     with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(length: 4, vsync: this);
+  late final TabController _tabs = TabController(length: 5, vsync: this);
 
   @override
   void dispose() {
@@ -49,19 +49,36 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     } on Object {
       uri = null;
     }
-    final requested = uri?.queryParameters['tab'] == 'org'
-        ? 1
-        : uri == null
-        ? null
-        : switch (TourStep.fromUri(uri)) {
-            TourStep.upload => 0,
-            TourStep.connection => 1,
-            TourStep.models => 2,
-            _ => null,
-          };
+    final requested = switch (uri?.queryParameters['tab']) {
+      'recording' => 0,
+      'org' => 1,
+      'models' => 2,
+      'storage' => 3,
+      'app' => 4,
+      _ =>
+        uri == null
+            ? null
+            : switch (TourStep.fromUri(uri)) {
+                TourStep.upload => 0,
+                TourStep.connection => 1,
+                TourStep.models => 2,
+                _ => null,
+              },
+    };
     if (requested != null && _tabs.index != requested) {
       _tabs.index = requested;
     }
+  }
+
+  void _saveTab(int index) {
+    final router = GoRouter.maybeOf(context);
+    if (router == null) return;
+    final uri = GoRouterState.of(context).uri;
+    final query = Map<String, String>.of(uri.queryParameters);
+    final tab = ['recording', 'org', 'models', 'storage', 'app'][index];
+    if (query['tab'] == tab) return;
+    query['tab'] = tab;
+    router.go(uri.replace(queryParameters: query).toString());
   }
 
   @override
@@ -93,10 +110,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       const ServerDiarizationCard(),
       const SizedBox(height: 12),
       const _SoundEventsCard(),
-      if (LocalStorageCard.supported) ...[
-        const SizedBox(height: 12),
-        const LocalStorageCard(),
-      ],
     ];
     final models = <Widget>[const ModelsBody()];
     final app = <Widget>[
@@ -119,27 +132,43 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       children: [
         TabBar(
           controller: _tabs,
-          // Four tabs no longer fit equally divided on a narrow phone
-          // (the longest label got clipped); scrolling gives every label its
-          // natural width instead.
           isScrollable: true,
           tabAlignment: TabAlignment.start,
+          onTap: _saveTab,
           tabs: const [
             Tab(text: 'ضبط جلسات'),
             Tab(text: 'اتصال به سازمان'),
             Tab(text: 'مدل‌ها'),
+            Tab(text: 'ذخیره‌سازی'),
             Tab(text: 'نسخه اپ'),
           ],
         ),
         Expanded(
-          child: TabBarView(
-            controller: _tabs,
-            children: [
-              tab(recording),
-              const OrgTabBody(),
-              tab(models),
-              tab(app),
-            ],
+          child: NotificationListener<ScrollEndNotification>(
+            onNotification: (notification) {
+              if (notification.depth == 0 &&
+                  notification.metrics.axis == Axis.horizontal) {
+                _saveTab(_tabs.index);
+              }
+              return false;
+            },
+            child: TabBarView(
+              controller: _tabs,
+              children: [
+                tab(recording),
+                const OrgTabBody(),
+                tab(models),
+                tab([
+                  if (LocalStorageCard.supported)
+                    const LocalStorageCard()
+                  else
+                    const Text(
+                      'ذخیره‌سازی و پشتیبان‌گیری در این دستگاه در دسترس نیست.',
+                    ),
+                ]),
+                tab(app),
+              ],
+            ),
           ),
         ),
       ],
@@ -162,7 +191,7 @@ class _SendTranscriptCard extends ConsumerWidget {
             await ref.read(sendTranscriptEnabledProvider.notifier).set(value);
           },
         ),
-        SwitchListTile(
+        SsSwitchTile(
           title: const Text('بعد از هر ضبط سؤال شود'),
           value: ask,
           onChanged: (value) =>

@@ -49,9 +49,16 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    for (final label in ['ضبط جلسات', 'اتصال به سازمان', 'مدل‌ها', 'نسخه اپ']) {
+    for (final label in [
+      'ضبط جلسات',
+      'اتصال به سازمان',
+      'مدل‌ها',
+      'ذخیره‌سازی',
+      'نسخه اپ',
+    ]) {
       expect(find.widgetWithText(Tab, label), findsOneWidget);
     }
+    expect(find.byType(SwitchListTile), findsNothing);
     // The account tab moved to the account hub; settings no longer carries it.
     expect(find.text('وضعیت اتصال'), findsNothing);
 

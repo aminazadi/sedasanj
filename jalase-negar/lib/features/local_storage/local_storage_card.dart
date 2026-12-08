@@ -28,14 +28,15 @@ class LocalStorageCard extends ConsumerStatefulWidget {
 }
 
 class _LocalStorageCardState extends ConsumerState<LocalStorageCard> {
-  late Future<(StorageDestination?, String?)> _settings = _load();
+  late Future<(StorageDestination?, String?, String)> _settings = _load();
   bool _busy = false;
 
-  Future<(StorageDestination?, String?)> _load() async {
+  Future<(StorageDestination?, String?, String)> _load() async {
     final database = await ref.read(appDatabaseProvider.future);
     return (
       await StorageDestination.load(database),
       await database.getSetting(AppPaths.recordingDirectorySetting),
+      database.db.path,
     );
   }
 
@@ -265,6 +266,14 @@ class _LocalStorageCardState extends ConsumerState<LocalStorageCard> {
               const Text(
                 'تنظیمات ذخیره‌سازی باز نشد. دوباره این صفحه را باز کنید. (JN-STG-0003)',
               ),
+            if (snapshot.hasData)
+              Text(
+                'پایگاه دادهٔ برنامه: ${snapshot.data!.$3}',
+                textDirection: TextDirection.rtl,
+              ),
+            const Text(
+              'پایگاه داده در فضای برنامه نگهداری می‌شود و محل آن قابل تغییر نیست.',
+            ),
             ...[
               Text(
                 recording == null || recording.isEmpty
@@ -293,7 +302,7 @@ class _LocalStorageCardState extends ConsumerState<LocalStorageCard> {
                   : 'پوشهٔ پشتیبان: ${destination.label}',
             ),
             const Text(
-              'نسخهٔ پشتیبان شامل متن و صوت جلسه است. آن را در محل امن نگه دارید.',
+              'نسخهٔ پشتیبان شامل متن و صوت جلسه‌هاست و تنظیمات، مدل‌ها و همهٔ داده‌های پایگاه داده را شامل نمی‌شود. فایل رمزنگاری نشده است؛ آن را در محل امن نگه دارید.',
             ),
             Wrap(
               children: [
