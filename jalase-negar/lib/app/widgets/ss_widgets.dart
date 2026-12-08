@@ -180,14 +180,14 @@ class _SsLeadingGap extends StatelessWidget {
 class SsAppBar extends AppBar {
   SsAppBar({
     super.key,
-    super.title,
+    Widget? title,
     super.actions,
     Widget? leading = _unsetLeading,
     double? leadingWidth,
     super.bottom,
-    super.centerTitle,
+    bool centerTitle = false,
     super.automaticallyImplyLeading,
-    super.titleSpacing,
+    double titleSpacing = 0,
     // Standard gap from the screen edge to the last action, so a lone
     // action (e.g. the rename pencil on the person screen) doesn't sit
     // flush against the edge like AppBar's own (much smaller) default.
@@ -195,6 +195,16 @@ class SsAppBar extends AppBar {
       end: 16,
     ),
   }) : super(
+         toolbarHeight: kToolbarHeight,
+         centerTitle: centerTitle,
+         titleSpacing: titleSpacing,
+         title: title == null
+             ? null
+             : DefaultTextStyle.merge(
+                 maxLines: 1,
+                 overflow: TextOverflow.ellipsis,
+                 child: title,
+               ),
          // Same standard gap as the actions side, applied to whichever of
          // the three cases applies: nothing passed (auto-detect, via
          // _SsLeadingGap), explicitly suppressed (null, e.g. no back

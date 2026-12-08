@@ -1,5 +1,7 @@
 ## 2026-12-08 — AMINAZADI
 
+- Standardized Jalase-Negar header height, title alignment, and long-title truncation across screens.
+
 - Aligned the speaker transcript header and content spacing with the other meeting detail tabs.
 
 - Added a small inset around the speakers tab content.
