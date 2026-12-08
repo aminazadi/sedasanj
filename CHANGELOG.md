@@ -1,5 +1,7 @@
 ## 2026-12-08 — AMINAZADI
 
+- Rearranged meeting speaker tracks with distinct playback and edit controls and moved optional voice enrollment out of the main list.
+
 - Fixed Jalase-Negar theme buttons in release builds by avoiding a debug-only rendering property during theme transitions.
 
 - Fixed Jalase-Negar server diarization uploads by streaming the WAV with a valid multipart header and retrying temporary result retrieval failures.

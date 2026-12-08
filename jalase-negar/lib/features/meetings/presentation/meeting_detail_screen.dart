@@ -167,13 +167,7 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
                     children: [
                       _transcriptTab(context, ref, data, transcript),
                       if (showSpeakers)
-                        _speakersTab(
-                          context,
-                          ref,
-                          data,
-                          transcript,
-                          hasSpeakers,
-                        ),
+                        _speakersTab(context, ref, data, hasSpeakers),
                       if (showAttendees)
                         _AttendeesTab(
                           attendees: attendees,
@@ -197,7 +191,6 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
     BuildContext context,
     WidgetRef ref,
     MeetingDetail data,
-    String transcript,
     bool hasSpeakers,
   ) {
     final locked = data.meeting.status == MeetingStatus.uploading;
@@ -227,14 +220,37 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
               'تحلیل کامل نشد. برای تلاش مجدد «تحلیل دوباره» را بزنید.',
             ),
           ),
-        if (transcript.isNotEmpty && !locked) ...[
-          DetectedSpeakersCard(meetingId: meetingId, segments: data.segments),
-          const SizedBox(height: 12),
-        ],
         SpeakerLinesCard(
           meetingId: meetingId,
           segments: data.segments,
           editable: !locked,
+          onManageVoices:
+              !locked &&
+                  data.segments.any(
+                    (segment) =>
+                        (segment.speaker?.startsWith('ناشناس') ?? false) ||
+                        (segment.speaker2?.startsWith('ناشناس') ?? false),
+                  )
+              ? () => showModalBottomSheet<void>(
+                  context: context,
+                  showDragHandle: true,
+                  isScrollControlled: true,
+                  builder: (context) => SafeArea(
+                    child: FractionallySizedBox(
+                      heightFactor: 0.75,
+                      child: ListView(
+                        padding: const EdgeInsets.all(16),
+                        children: [
+                          DetectedSpeakersCard(
+                            meetingId: meetingId,
+                            segments: data.segments,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                )
+              : null,
           canPlay: data.meeting.audioPath.isNotEmpty,
         ),
       ],

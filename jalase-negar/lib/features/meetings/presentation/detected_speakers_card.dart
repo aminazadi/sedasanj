@@ -32,13 +32,13 @@ class DetectedSpeakersCard extends ConsumerWidget {
     final detected = detectUnnamedSpeakers(segments);
     if (detected.isEmpty) return const SizedBox.shrink();
     return SsCard(
-      title: 'نام‌گذاری صداهای ناشناس',
+      title: 'ثبت صدا برای جلسه‌های بعد',
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            'هر نمونه را جدا نام‌گذاری کنید تا در جلسه‌های بعد خودکار شناخته شود.',
+            'اگر فرد رضایت دارد، نمونه‌ای از صدایش را به پروفایل او اضافه کنید تا جلسه‌نگار بتواند او را در ضبط‌های بعدی تشخیص دهد.',
             style: theme.textTheme.bodySmall,
           ),
           const SizedBox(height: 4),
