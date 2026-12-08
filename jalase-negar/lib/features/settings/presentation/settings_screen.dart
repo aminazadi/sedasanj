@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../app/theme.dart';
 import '../../../app/widgets/ss_widgets.dart';
 import '../../../core/providers.dart';
+import '../../local_storage/local_storage_card.dart';
 import '../../meetings/application/meeting_providers.dart';
 import '../../models/presentation/models_screen.dart' show ModelsBody;
 import '../../onboarding/tour_step.dart';
@@ -85,6 +86,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       const ServerDiarizationCard(),
       const SizedBox(height: 12),
       const _SoundEventsCard(),
+      if (LocalStorageCard.supported) ...[
+        const SizedBox(height: 12),
+        const LocalStorageCard(),
+      ],
     ];
     final models = <Widget>[const ModelsBody()];
     final app = <Widget>[

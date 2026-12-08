@@ -4,7 +4,7 @@ import 'package:path_provider/path_provider.dart';
 
 /// Central place for on-disk locations so features never hardcode paths.
 class AppPaths {
-  AppPaths._(this.root);
+  AppPaths.at(this.root);
 
   final Directory root;
 
@@ -13,7 +13,7 @@ class AppPaths {
   static Future<AppPaths> instance() async {
     if (_instance != null) return _instance!;
     final docs = await getApplicationDocumentsDirectory();
-    final paths = AppPaths._(docs);
+    final paths = AppPaths.at(docs);
     await paths.recordingsDir.create(recursive: true);
     await paths.chunksDir.create(recursive: true);
     await paths.modelsDir.create(recursive: true);
@@ -35,8 +35,18 @@ class AppPaths {
   /// Per-channel WAVs and other regenerable artifacts.
   Directory get derivedDir => Directory('${root.path}/derived');
 
-  String recordingPath(String meetingId) =>
-      '${recordingsDir.path}/$meetingId.wav';
+  static const recordingDirectorySetting = 'meeting_recording_directory';
+
+  String recordingPath(String meetingId, {String? directory}) =>
+      '${directory ?? recordingsDir.path}/$meetingId.wav';
+
+  Directory privateRecordingDirectory(String name) {
+    final validName = RegExp(r'^[\p{L}\p{M}\p{N}_ -]{1,60}$', unicode: true);
+    if (!validName.hasMatch(name) || name.trim() != name) {
+      throw ArgumentError('Invalid recording folder name');
+    }
+    return Directory('${recordingsDir.path}/folder-$name');
+  }
 
   /// Every microphone channel of a multi-microphone recording, interleaved.
   /// The meeting's own WAV stays a mono mix so playback, upload and speaker

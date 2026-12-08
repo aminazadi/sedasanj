@@ -357,6 +357,12 @@ class ConnectionController extends AsyncNotifier<ConnectionState> {
     // The person asked for deletion: remove the local meetings, transcripts,
     // cached documents and people too, not only the credentials.
     final db = await ref.read(appDatabaseProvider.future);
+    if (!kIsWeb && Platform.isWindows) {
+      final repo = await ref.read(meetingRepositoryProvider.future);
+      for (final meeting in await repo.all()) {
+        await repo.delete(meeting);
+      }
+    }
     await db.wipeUserData();
     final paths = await ref.read(appPathsProvider.future);
     for (final dir in [

@@ -1,5 +1,8 @@
 ## 2026-12-08 — AMINAZADI
 
+- Added recording-folder preferences on Android, iOS, and Windows, with a separate system-selected backup destination.
+- Added portable binary meeting backups and verified, duplicate-safe restore with local audio, transcripts, attendees, and pending recording uploads.
+
 - Added social sign-in, verified organization signup, and account linking with Google, GitHub, Telegram, and Bale.
 
 ## 2026-12-06 — AMINAZADI

@@ -16,6 +16,7 @@ import '../../../core/audio/multichannel_capture.dart';
 import '../../../core/audio/pcm_channels.dart';
 import '../../../core/audio/wav.dart';
 import '../../../core/platform/recording_service.dart';
+import '../../../core/io/app_paths.dart';
 import '../../../core/providers.dart';
 import '../../../core/speaker/speaker_matcher.dart';
 import '../../meetings/application/meeting_providers.dart';
@@ -460,7 +461,28 @@ class RecorderController extends Notifier<RecorderState> {
       final paths = await ref.read(appPathsProvider.future);
       final repo = await ref.read(meetingRepositoryProvider.future);
       final meetingId = const Uuid().v4();
-      final path = paths.recordingPath(meetingId);
+      final customRecordingFolder = Platform.isWindows ||
+          Platform.isAndroid || Platform.isIOS;
+      final folderSetting = customRecordingFolder
+          ? await (await ref.read(appDatabaseProvider.future))
+              .getSetting(AppPaths.recordingDirectorySetting)
+          : null;
+      String? recordingFolder;
+      if (folderSetting != null && folderSetting.isNotEmpty) {
+        final directory = Platform.isWindows
+            ? Directory(folderSetting)
+            : await paths.privateRecordingDirectory(folderSetting)
+                .create(recursive: true);
+        if (!await directory.exists()) {
+          state = state.copyWith(
+            error: 'پوشهٔ ضبط در دسترس نیست؛ در تنظیمات پوشه را دوباره انتخاب کنید. (JN-STG-0003)',
+          );
+          await recorder.dispose();
+          return;
+        }
+        recordingFolder = directory.path;
+      }
+      final path = paths.recordingPath(meetingId, directory: recordingFolder);
       final now = DateTime.now();
 
       _writer = await WavFileWriter.open(

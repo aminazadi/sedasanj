@@ -30,6 +30,7 @@ dependencies:
   local_auth: ^2.3.0
   mobile_scanner: ^7.4.3
   file_picker: ^13.4.1
+  android_file_picker: ^2.2.1
   connectivity_plus: ^7.3.1
   flutter_foreground_task: ^10.0.0
   disk_space_plus: ^0.2.6

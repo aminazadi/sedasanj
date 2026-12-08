@@ -3,7 +3,10 @@ package app.jalasenegar.jalase_negar
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.provider.DocumentsContract
 import android.provider.Settings
+import java.io.File
+import java.io.IOException
 import app.jalasenegar.jalase_negar.update.AppEnvironment
 import app.jalasenegar.jalase_negar.update.AppState
 import app.jalasenegar.jalase_negar.update.UpdateInstaller
@@ -21,11 +24,56 @@ class MainActivity : FlutterFragmentActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MultichannelCapture.register(flutterEngine.dartExecutor.binaryMessenger, applicationContext)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "jalase_negar/local_storage")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "writeBackup") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                val folder = call.argument<String>("folder")
+                val source = call.argument<String>("source")
+                val name = call.argument<String>("name")
+                if (folder == null || source == null || name == null) {
+                    result.error("backup_destination", "Missing backup destination", null)
+                    return@setMethodCallHandler
+                }
+                Thread {
+                    try {
+                        writeBackup(Uri.parse(folder), File(source), name)
+                        runOnUiThread { result.success(null) }
+                    } catch (_: Exception) {
+                        runOnUiThread {
+                            result.error("backup_destination", "Could not write backup", null)
+                        }
+                    }
+                }.start()
+            }
+
         // The update channel: what the check sends the server (SDK level, ABIs, the SHA-256 of the
         // public signing certificate, an anonymous install id), plus the calm-moment inputs the
         // background installer needs from the Dart side.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, UPDATE_CHANNEL)
             .setMethodCallHandler { call, result -> handle(call, result) }
+    }
+
+    private fun writeBackup(tree: Uri, source: File, name: String) {
+        val resolver = contentResolver
+        val directory = DocumentsContract.buildDocumentUriUsingTree(
+            tree, DocumentsContract.getTreeDocumentId(tree)
+        )
+        val temporary = DocumentsContract.createDocument(
+            resolver, directory, "application/octet-stream", "$name.partial"
+        ) ?: throw IOException("Could not create backup")
+        try {
+            val stream = resolver.openOutputStream(temporary, "w")
+                ?: throw IOException("Could not open backup")
+            stream.use { output -> source.inputStream().use { it.copyTo(output) } }
+            DocumentsContract.renameDocument(resolver, temporary, name)
+                ?: throw IOException("Could not publish backup")
+        } catch (error: Exception) {
+            runCatching { DocumentsContract.deleteDocument(resolver, temporary) }
+            throw error
+        }
     }
 
     private fun handle(call: MethodCall, result: MethodChannel.Result) {
