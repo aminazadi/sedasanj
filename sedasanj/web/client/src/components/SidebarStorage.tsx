@@ -15,6 +15,8 @@ export default function SidebarStorage({ usage, unavailable, collapsed, manage }
   const capacity = usage.gift_bytes + (usage.paid_bytes ?? 0);
   const remaining = usage.remaining_bytes ?? usage.available_gift_bytes;
   const availablePct = capacity > 0 ? Math.min(100, Math.round(100 * remaining / capacity)) : 0;
+  const used = Math.max(0, capacity - remaining);
+  const usedPct = capacity > 0 ? Math.min(100, Math.round(100 * used / capacity)) : 0;
   const full = remaining === 0;
   const low = availablePct <= 20;
   const label = full ? "فضای ابری پر است" : low ? "فضای ابری رو به اتمام است" : "فضای ابری";
@@ -26,10 +28,10 @@ export default function SidebarStorage({ usage, unavailable, collapsed, manage }
   const content = <section className={`shrink-0 border-t border-white/15 py-3 ${collapsed ? "px-2" : "px-4"}`} aria-label="فضای ابری سازمان" title={`${label} · ${amount}`}>
     <div className={`flex gap-1 ${collapsed ? "justify-center" : "items-center justify-between"}`}>
       {!collapsed && <span className={`text-xs font-medium ${low ? "text-amber-200" : "text-white"}`}>{label}</span>}
-      <span className={`text-xs tabular-nums ${low ? "text-amber-200" : "text-white/85"}`}>{availablePct}٪</span>
+      <span className={`text-xs tabular-nums ${low ? "text-amber-200" : "text-white/85"}`}>{usedPct}٪</span>
     </div>
-    <div role="progressbar" aria-label="ظرفیت باقی‌مانده" aria-valuemin={0} aria-valuemax={100} aria-valuenow={availablePct} aria-valuetext={amount} className="relative mt-2 h-1.5 overflow-hidden bg-white/25">
-      <div className={`absolute inset-y-0 right-0 ${low ? "bg-amber-300" : "bg-white"}`} style={{ width: `${availablePct}%` }} />
+    <div role="progressbar" aria-label="ظرفیت مصرف‌شده" aria-valuemin={0} aria-valuemax={100} aria-valuenow={usedPct} aria-valuetext={`${formatStorageBytes(used)} از ${formatStorageBytes(capacity)} مصرف شده، ${amount}`} className="relative mt-2 h-1.5 overflow-hidden bg-white/25">
+      <div className={`absolute inset-y-0 right-0 ${low ? "bg-amber-300" : "bg-white"}`} style={{ width: `${usedPct}%` }} />
     </div>
     {!collapsed && <div className="mt-1.5 flex items-center justify-between gap-2">
       <p className="text-xs text-white/85">{amount}</p>

@@ -1,5 +1,6 @@
 ## 2026-12-08 — AMINAZADI
 
+- Fixed the sidebar storage progress bar to display used capacity.
 - Fixed quick assistant header text contrast in dark mode.
 - Positioned panel toast notifications at the bottom center of the screen.
 

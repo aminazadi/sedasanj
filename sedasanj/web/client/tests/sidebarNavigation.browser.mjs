@@ -59,9 +59,9 @@ try {
   page.on("pageerror", (error) => console.error(error));
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
   const nav = page.locator("#client-desktop-menu");
-  const capacity = nav.getByRole("progressbar", { name: "ظرفیت باقی‌مانده" });
+  const capacity = nav.getByRole("progressbar", { name: "ظرفیت مصرف‌شده" });
   await capacity.waitFor();
-  assert.equal(await capacity.getAttribute("aria-valuenow"), "30");
+  assert.equal(await capacity.getAttribute("aria-valuenow"), "70");
   const tooltip = page.getByRole("tooltip");
   const route = page.locator("#route");
   const calls = nav.locator('a[href="/calls"]');
@@ -92,7 +92,7 @@ try {
   liveBytes = 10 * gib;
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await nav.getByText("فضای ابری پر است", { exact: true }).waitFor();
-  assert.equal(await capacity.getAttribute("aria-valuenow"), "0");
+  assert.equal(await capacity.getAttribute("aria-valuenow"), "100");
   assert.equal(await nav.getByRole("link", { name: "مدیریت فضا" }).count(), 0);
   await nav.locator('a[href="/contacts"]').click();
   await page.waitForFunction(() => location.pathname === "/contacts");
