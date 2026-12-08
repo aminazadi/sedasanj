@@ -1,5 +1,6 @@
 ## 2026-12-08 — AMINAZADI
 
+- Moved meeting icons into a softly faded card background to give titles and details more room.
 - Aligned meeting cards in three columns for the icon, meeting content, and actions.
 - Updated meeting cards with a flat waveform icon, a distinct cloud icon, and aligned transcript previews.
 - Synchronized the personal and organization meeting lists on sign-in, pairing, foreground resume, and pull-to-refresh, with separate progress and retry feedback for each workspace.

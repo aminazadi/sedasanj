@@ -947,91 +947,92 @@ class _MeetingTile extends ConsumerWidget {
     final canSwipe =
         meeting.status != MeetingStatus.recording &&
         meeting.status != MeetingStatus.transcribing;
-    final meetingIcon = _MeetingIcon(
-      cloud: cloud,
-      recording: meeting.status == MeetingStatus.recording,
-    );
-
     final card = SsCard(
       ripple: true,
       padding: EdgeInsets.zero,
       onTap: () => context.push('/meeting/${meeting.id}'),
-      child: Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(16, 10, 4, 12),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: cloud
-                  ? Tooltip(
-                      message: meeting.workspace == kWorkspaceOrg
-                          ? 'جلسهٔ سازمان در صداسنج'
-                          : 'جلسهٔ حساب شخصی در صداسنج',
-                      child: meetingIcon,
-                    )
-                  : meetingIcon,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Hero(
-                      tag: 'meeting-title-${meeting.id}',
-                      child: Material(
-                        type: MaterialType.transparency,
-                        child: Text(
-                          displayMeetingTitle(meeting.title),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Row(
-                      children: [
-                        Flexible(
-                          child: _Meta(
-                            Icons.calendar_today_outlined,
-                            '${formatJalaliDay(meeting.createdAt)}  ·  '
-                            '${formatClock(meeting.createdAt)}',
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Flexible(
-                          child: _Meta(
-                            Icons.timer_outlined,
-                            formatDuration(meeting.duration),
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (preview.isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      _MeetingTranscriptPreview(preview),
-                    ],
-                    if (meeting.status != MeetingStatus.complete) ...[
-                      const SizedBox(height: 10),
-                      _StatusArea(meeting: meeting),
-                    ],
-                  ],
-                ),
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: Align(
+              alignment: AlignmentDirectional.bottomEnd,
+              child: _MeetingWatermark(
+                cloud: cloud,
+                recording: meeting.status == MeetingStatus.recording,
               ),
             ),
-            SizedBox.square(
-              dimension: 48,
-              child: cloud
-                  ? const Icon(Icons.arrow_forward_ios, size: 13)
-                  : _menu(context, ref, meeting, preview),
+          ),
+          Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(16, 10, 4, 12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Hero(
+                          tag: 'meeting-title-${meeting.id}',
+                          child: Material(
+                            type: MaterialType.transparency,
+                            child: Text(
+                              displayMeetingTitle(meeting.title),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Row(
+                          children: [
+                            Flexible(
+                              child: _Meta(
+                                Icons.calendar_today_outlined,
+                                '${formatJalaliDay(meeting.createdAt)}  ·  '
+                                '${formatClock(meeting.createdAt)}',
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Flexible(
+                              child: _Meta(
+                                Icons.timer_outlined,
+                                formatDuration(meeting.duration),
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (preview.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          _MeetingTranscriptPreview(preview),
+                        ],
+                        if (meeting.status != MeetingStatus.complete) ...[
+                          const SizedBox(height: 10),
+                          _StatusArea(meeting: meeting),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+                SizedBox.square(
+                  dimension: 48,
+                  child: cloud
+                      ? Tooltip(
+                          message: meeting.workspace == kWorkspaceOrg
+                              ? 'جلسهٔ سازمان در صداسنج'
+                              : 'جلسهٔ حساب شخصی در صداسنج',
+                          child: const Icon(Icons.arrow_forward_ios, size: 13),
+                        )
+                      : _menu(context, ref, meeting, preview),
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
 
@@ -1432,8 +1433,8 @@ class _MeetingTranscriptPreview extends StatelessWidget {
   }
 }
 
-class _MeetingIcon extends StatelessWidget {
-  const _MeetingIcon({required this.cloud, required this.recording});
+class _MeetingWatermark extends StatelessWidget {
+  const _MeetingWatermark({required this.cloud, required this.recording});
 
   final bool cloud;
   final bool recording;
@@ -1441,26 +1442,24 @@ class _MeetingIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = SsColors.of(context);
-    return ExcludeSemantics(
-      child: SizedBox.square(
-        dimension: 40,
-        child: ColoredBox(
-          color: recording
-              ? colors.danger.withValues(alpha: 0.1)
-              : colors.selected,
-          child: Center(
+    final color = recording ? colors.danger : colors.primary;
+    final direction = Directionality.of(context);
+    return IgnorePointer(
+      child: ExcludeSemantics(
+        child: ShaderMask(
+          blendMode: BlendMode.dstIn,
+          shaderCallback: (bounds) => const LinearGradient(
+            begin: AlignmentDirectional.bottomEnd,
+            end: AlignmentDirectional.topStart,
+            colors: [Color(0x40FFFFFF), Color(0x0AFFFFFF), Colors.transparent],
+            stops: [0, 0.72, 1],
+          ).createShader(bounds, textDirection: direction),
+          child: SizedBox(
+            width: 100,
+            height: 66,
             child: cloud
-                ? Icon(
-                    Icons.cloud_outlined,
-                    size: 20,
-                    color: colors.primaryDark,
-                  )
-                : CustomPaint(
-                    size: const Size(24, 20),
-                    painter: _WaveformGlyph(
-                      recording ? colors.danger : colors.primaryDark,
-                    ),
-                  ),
+                ? Icon(Icons.cloud_outlined, size: 62, color: color)
+                : CustomPaint(painter: _WaveformGlyph(color)),
           ),
         ),
       ),
@@ -1476,7 +1475,7 @@ class _WaveformGlyph extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    const strokeWidth = 1.5;
+    final strokeWidth = size.width * 0.027;
     final ink = Paint()..color = color;
     final gap = size.width / (_heights.length + 1);
     for (final (index, height) in _heights.indexed) {
@@ -1484,7 +1483,7 @@ class _WaveformGlyph extends CustomPainter {
         Rect.fromCenter(
           center: Offset(gap * (index + 1), size.height / 2),
           width: strokeWidth,
-          height: height,
+          height: height * size.height / 20,
         ),
         ink,
       );
