@@ -102,7 +102,8 @@ class _CategoryDocumentTabState extends ConsumerState<CategoryDocumentTab> {
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => mounted ? _schedulePoll() : null,
     );
-    if (docs.isLoading || minutes.isLoading) {
+    if ((docs.isLoading && !docs.hasValue) ||
+        (minutes.isLoading && !minutes.hasValue)) {
       return const Center(child: SsProcessingMark(size: 30));
     }
     final document = _document;

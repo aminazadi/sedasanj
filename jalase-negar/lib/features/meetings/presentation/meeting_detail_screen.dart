@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -6,7 +8,9 @@ import '../../../app/theme.dart';
 import '../../../app/widgets/ss_toast.dart';
 import '../../../app/widgets/ss_widgets.dart';
 import '../../../core/utils/format.dart';
-import '../../onboarding/intro/intro_art.dart';
+import '../../../core/platform/api_client.dart';
+import '../../settings/application/connection_controller.dart';
+import 'minutes_tab.dart';
 import '../application/meeting_providers.dart';
 import '../data/attendee.dart';
 import '../data/meeting.dart';
@@ -160,26 +164,33 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
                 ),
               ),
             ),
-            body: tabCount > 1
-                ? TabBarView(
-                    physics: const NeverScrollableScrollPhysics(),
-                    children: [
-                      _transcriptTab(context, ref, data, transcript),
-                      if (showSpeakers)
-                        _speakersTab(context, ref, data, hasSpeakers),
-                      if (showAttendees)
-                        _AttendeesTab(
-                          attendees: attendees,
-                          segments: data.segments,
-                        ),
-                      MeetingOutputTab(
-                        remoteMeetingId: data.meeting.remoteMeetingId,
-                        workspace: data.meeting.workspace,
-                        outputTypeCode: data.meeting.outputTypeCode,
-                      ),
-                    ],
-                  )
-                : _transcriptTab(context, ref, data, transcript),
+            body: Column(
+              children: [
+                _MeetingAnalysisStatus(meeting: data.meeting),
+                Expanded(
+                  child: tabCount > 1
+                      ? TabBarView(
+                          physics: const NeverScrollableScrollPhysics(),
+                          children: [
+                            _transcriptTab(context, ref, data, transcript),
+                            if (showSpeakers)
+                              _speakersTab(context, ref, data, hasSpeakers),
+                            if (showAttendees)
+                              _AttendeesTab(
+                                attendees: attendees,
+                                segments: data.segments,
+                              ),
+                            MeetingOutputTab(
+                              remoteMeetingId: data.meeting.remoteMeetingId,
+                              workspace: data.meeting.workspace,
+                              outputTypeCode: data.meeting.outputTypeCode,
+                            ),
+                          ],
+                        )
+                      : _transcriptTab(context, ref, data, transcript),
+                ),
+              ],
+            ),
           ),
         );
       },
@@ -194,7 +205,13 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
   ) {
     final locked = data.meeting.status == MeetingStatus.uploading;
     if (data.meeting.analyzingSpeakers) {
-      return Center(child: _AnalyzingBanner(meetingId: meetingId, large: true));
+      return Consumer(
+        builder: (context, ref, _) => MinutesProgress(
+          detail: 'تحلیل گویندگان',
+          progressPct: ref.watch(speakerProgressProvider)[meetingId] ?? 0,
+          note: 'گویندگان پس از پایان تحلیل مشخص می‌شوند.',
+        ),
+      );
     }
     if (!hasSpeakers) {
       return SsEmptyState(
@@ -209,23 +226,18 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
         ),
       );
     }
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        if (data.meeting.speakersState == 'failed')
-          const ListTile(
-            leading: Icon(Icons.info_outline),
-            title: Text(
-              'تحلیل کامل نشد. برای تلاش مجدد «تحلیل دوباره» را بزنید.',
-            ),
-          ),
-        SpeakerLinesCard(
-          meetingId: meetingId,
-          segments: data.segments,
-          editable: !locked,
-          canPlay: data.meeting.audioPath.isNotEmpty,
-        ),
-      ],
+    return SpeakerLinesCard(
+      meetingId: meetingId,
+      segments: data.segments,
+      editable: !locked,
+      notice: data.meeting.speakersState == 'failed'
+          ? const ListTile(
+              leading: Icon(Icons.info_outline),
+              title: Text(
+                'تحلیل کامل نشد. برای تلاش مجدد «تحلیل دوباره» را بزنید.',
+              ),
+            )
+          : null,
     );
   }
 
@@ -238,24 +250,13 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
     if (transcript.isEmpty) {
       return ListView(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        children: [
-          if (data.meeting.analyzingSpeakers) ...[
-            _AnalyzingBanner(meetingId: meetingId),
-            const SizedBox(height: 12),
-          ],
-          const _EmptyTranscriptCard(),
-        ],
+        children: [const _EmptyTranscriptCard()],
       );
     }
     // The editor fills the tab edge to edge: no card, margin or border.
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (data.meeting.analyzingSpeakers)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-            child: _AnalyzingBanner(meetingId: meetingId),
-          ),
         Expanded(
           child: TranscriptEditor(
             key: _editorKey,
@@ -454,85 +455,81 @@ class _RenameDialogState extends State<_RenameDialog> {
   }
 }
 
-/// Speakers are being identified: the compact form keeps the small mark, the
-/// large form shows the same live illustration as the intro slides.
-class _AnalyzingBanner extends ConsumerWidget {
-  const _AnalyzingBanner({required this.meetingId, this.large = false});
+class _MeetingAnalysisStatus extends ConsumerStatefulWidget {
+  const _MeetingAnalysisStatus({required this.meeting});
 
-  final String meetingId;
-
-  final bool large;
+  final Meeting meeting;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final progress = ref.watch(speakerProgressProvider)[meetingId] ?? 0;
-    final text = Text(
-      'در حال استخراج گوینده‌ها (${toPersianDigits("$progress")}٪)؛ پس از پایان، جلسه برای صداسنج ارسال می‌شود.',
-      textAlign: large ? TextAlign.center : TextAlign.start,
-      style: Theme.of(context).textTheme.bodySmall,
-    );
-    if (large) {
-      return Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 300),
-              child: const _LiveAnalyzingArt(),
-            ),
-            const SizedBox(height: 12),
-            text,
-          ],
-        ),
-      );
-    }
-    return Row(
-      children: [
-        const SsProcessingMark(size: 16),
-        const SizedBox(width: 10),
-        Expanded(child: text),
-      ],
-    );
-  }
+  ConsumerState<_MeetingAnalysisStatus> createState() =>
+      _MeetingAnalysisStatusState();
 }
 
-class _LiveAnalyzingArt extends StatefulWidget {
-  const _LiveAnalyzingArt();
-
-  @override
-  State<_LiveAnalyzingArt> createState() => _LiveAnalyzingArtState();
-}
-
-class _LiveAnalyzingArtState extends State<_LiveAnalyzingArt>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _loop = AnimationController(
-    vsync: this,
-    duration: kIntroArtLoop,
-  );
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (MediaQuery.disableAnimationsOf(context)) {
-      _loop.stop();
-    } else if (!_loop.isAnimating) {
-      _loop.repeat();
-    }
-  }
+class _MeetingAnalysisStatusState
+    extends ConsumerState<_MeetingAnalysisStatus> {
+  Timer? _poll;
 
   @override
   void dispose() {
-    _loop.dispose();
+    _poll?.cancel();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return IntroArt(
-      scene: IntroScene.liveText,
-      animation: _loop,
-      still: MediaQuery.disableAnimationsOf(context),
+    final meeting = widget.meeting;
+    final labels = <String>[
+      if (meeting.analyzingSpeakers) 'در حال تحلیل گویندگان',
+      if (meeting.status == MeetingStatus.uploading) 'در حال ارسال جلسه',
+    ];
+    final remote = meeting.remoteMeetingId;
+    if (remote != null) {
+      final org = meeting.workspace == kWorkspaceOrg;
+      final minutes = org
+          ? orgMeetingMinutesProvider(remote)
+          : meetingMinutesProvider(remote);
+      final docs = org
+          ? orgMeetingDocumentsProvider(remote)
+          : meetingDocumentsProvider(remote);
+      final result = ref.watch(minutes).value;
+      final documents = ref.watch(docs).value ?? const <DocumentInfo>[];
+      if (result?.processing ?? false) {
+        labels.add(result?.progressDetail ?? 'در حال پردازش جلسه');
+      } else if (result?.stopped ?? false) {
+        labels.add('پردازش جلسه متوقف شد');
+      }
+      if (documents.any((doc) => doc.inProgress)) {
+        labels.add('در حال ساخت سند');
+      }
+      _poll ??= Timer(const Duration(seconds: 15), () {
+        _poll = null;
+        if (!mounted ||
+            widget.meeting.remoteMeetingId != remote ||
+            widget.meeting.workspace != meeting.workspace) {
+          return;
+        }
+        ref.invalidate(minutes);
+        ref.invalidate(docs);
+      });
+    } else {
+      _poll?.cancel();
+      _poll = null;
+    }
+    if (labels.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      child: Row(
+        children: [
+          if (meeting.analyzingSpeakers ||
+              meeting.status == MeetingStatus.uploading ||
+              labels.any((label) => label != 'پردازش جلسه متوقف شد'))
+            const SsProcessingMark(size: 16)
+          else
+            const Icon(Icons.info_outline, size: 16),
+          const SizedBox(width: 8),
+          Expanded(child: Text(labels.join(' · '))),
+        ],
+      ),
     );
   }
 }

@@ -1,5 +1,7 @@
 ## 2026-12-08 — AMINAZADI
 
+- Showed speaker assignment in transcript order and surfaced meeting processing status on every detail tab, with progress bars in the relevant views.
+
 - Removed the separate voice naming panel from meeting details to keep speaker assignment in the track editor.
 
 - Rearranged meeting speaker tracks with distinct playback and edit controls and moved optional voice enrollment out of the main list.

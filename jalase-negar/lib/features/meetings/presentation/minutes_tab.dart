@@ -259,6 +259,8 @@ class MinutesProgress extends StatelessWidget {
               style: theme.textTheme.titleSmall,
             ),
             const SizedBox(height: 10),
+            LinearProgressIndicator(value: progressPct.clamp(0, 100) / 100),
+            const SizedBox(height: 8),
             Text(
               '${toPersianDigits('$progressPct')}٪ انجام شده؛ $note',
               textAlign: TextAlign.center,

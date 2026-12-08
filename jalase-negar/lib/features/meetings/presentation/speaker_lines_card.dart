@@ -12,7 +12,6 @@ import '../application/meeting_providers.dart';
 import '../data/attendee.dart';
 import '../data/meeting.dart';
 import '../data/speaker_edit.dart';
-import 'audio_waveform_player.dart';
 
 /// Speaker-labelled lines (`Name: text`) with a per-line speaker picker, a split
 /// into two speakers and the "precise processing" action. Shown only when at
@@ -23,56 +22,22 @@ class SpeakerLinesCard extends ConsumerWidget {
     required this.meetingId,
     required this.segments,
     required this.editable,
-    required this.canPlay,
+    this.notice,
   });
 
   final String meetingId;
   final List<Segment> segments;
   final bool editable;
-  final bool canPlay;
+  final Widget? notice;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final uri = GoRouterState.of(context).uri;
-    final requestedFilter = uri.queryParameters['speaker'];
-    final speakers = speakersIn(segments);
-    String key(SpeakerChoice choice) => choice.personId == null
-        ? 'label:${choice.name}'
-        : 'person:${choice.personId}';
-    final filter = speakers.any((speaker) => key(speaker) == requestedFilter)
-        ? requestedFilter
-        : null;
     final lines = <int>[
       for (var i = 0; i < segments.length; i++)
-        if (segments[i].text.trim().isNotEmpty &&
-            (filter == null ||
-                [firstSpeakerOf(segments[i]), secondSpeakerOf(segments[i])]
-                    .whereType<SpeakerChoice>()
-                    .any((speaker) => key(speaker) == filter)))
-          i,
-    ]..sort((a, b) => segments[a].startMs.compareTo(segments[b].startMs));
-    const pageSize = 25;
-    final lastPage = lines.isEmpty ? 0 : (lines.length - 1) ~/ pageSize;
-    final page = (int.tryParse(uri.queryParameters['trackPage'] ?? '') ?? 0)
-        .clamp(0, lastPage);
-    final share = overlapShare(segments);
-    void navigate(String? speaker, int page) {
-      final query = {...uri.queryParameters}
-        ..remove('speaker')
-        ..remove('trackPage');
-      if (speaker != null) query['speaker'] = speaker;
-      if (page > 0) query['trackPage'] = '$page';
-      context.replace(uri.replace(queryParameters: query).toString());
-    }
-
-    return SsCard(
-      title: 'ترک‌های گفت‌وگو',
-      trailing: share > 0
-          ? SsBadge(
-              'هم‌زمان ${toPersianDigits('${(share * 100).round()}')}٪',
-              color: SsColors.of(context).warning,
-            )
-          : null,
+        if (segments[i].text.trim().isNotEmpty) i,
+    ];
+    final header = SsCard(
+      title: 'متن گفت‌وگو',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -105,46 +70,22 @@ class SpeakerLinesCard extends ConsumerWidget {
               ],
             ],
           ),
-          DropdownButton<String>(
-            isExpanded: true,
-            value: filter ?? '',
-            items: [
-              const DropdownMenuItem(value: '', child: Text('همهٔ گویندگان')),
-              for (final speaker in speakers)
-                DropdownMenuItem(
-                  value: key(speaker),
-                  child: Text(speaker.name),
-                ),
-            ],
-            onChanged: (value) => navigate(value == '' ? null : value, 0),
-          ),
-          if (lines.isEmpty) const Text('ترکی برای این فیلتر پیدا نشد.'),
-          for (final i in lines.skip(page * pageSize).take(pageSize))
-            _Line(
-              segment: segments[i],
-
-              canPlay: canPlay,
-              onTap: editable ? () => _edit(context, ref, i) : null,
-            ),
-          if (lastPage > 0)
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                TextButton(
-                  onPressed: page > 0 ? () => navigate(filter, page - 1) : null,
-                  child: const Text('قبلی'),
-                ),
-                Text(toPersianDigits('${page + 1} از ${lastPage + 1}')),
-                TextButton(
-                  onPressed: page < lastPage
-                      ? () => navigate(filter, page + 1)
-                      : null,
-                  child: const Text('بعدی'),
-                ),
-              ],
-            ),
         ],
       ),
+    );
+    return ListView.builder(
+      padding: const EdgeInsets.all(16),
+      itemCount: lines.length + 1,
+      itemBuilder: (context, index) {
+        if (index == 0) {
+          return Column(children: [?notice, header]);
+        }
+        final i = lines[index - 1];
+        return _Line(
+          segment: segments[i],
+          onTap: editable ? () => _edit(context, ref, i) : null,
+        );
+      },
     );
   }
 
@@ -248,10 +189,9 @@ class _Split extends _EditAction {
 }
 
 class _Line extends StatelessWidget {
-  const _Line({required this.segment, required this.canPlay, this.onTap});
+  const _Line({required this.segment, this.onTap});
 
   final Segment segment;
-  final bool canPlay;
   final VoidCallback? onTap;
 
   @override
@@ -273,15 +213,6 @@ class _Line extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  if (canPlay && segment.endMs > segment.startMs)
-                    IconButton(
-                      tooltip: 'پخش ترک',
-                      icon: const Icon(Icons.play_arrow),
-                      onPressed: () => spanPlayRequests.value = SpanPlayRequest(
-                        segment.startMs,
-                        segment.endMs,
-                      ),
-                    ),
                   Expanded(
                     child: Text(
                       segment.speakerLabel ?? 'بدون گوینده',

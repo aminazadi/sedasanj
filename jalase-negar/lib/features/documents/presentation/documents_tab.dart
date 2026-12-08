@@ -12,6 +12,7 @@ import '../../../app/widgets/ss_toast.dart';
 import '../../../app/widgets/ss_widgets.dart';
 import '../../../core/platform/api_client.dart';
 import '../../meetings/data/meeting.dart';
+import '../../../core/utils/format.dart';
 import '../../settings/application/connection_controller.dart';
 import '../../catalog/application/catalog_providers.dart';
 
@@ -21,7 +22,7 @@ String _errorText(Object error) => error is ApiException
 
 String _statusLabel(DocumentInfo d) => switch (d.status) {
   'queued' => 'در صف',
-  'running' => 'در حال ساخت (${d.progressPct}٪)',
+  'running' => 'در حال ساخت (${toPersianDigits('${d.progressPct}')}٪)',
   'failed' => 'ناموفق',
   _ => 'آماده',
 };
@@ -137,15 +138,23 @@ class _DocumentsTabState extends ConsumerState<DocumentsTab> {
                       ),
                     ),
                   ),
-                  child: Row(
+                  child: Column(
                     children: [
-                      Expanded(
-                        child: Text(
-                          titles[d.outputType] ?? d.outputType,
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              titles[d.outputType] ?? d.outputType,
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                          ),
+                          SsBadge(_statusLabel(d)),
+                        ],
                       ),
-                      SsBadge(_statusLabel(d)),
+                      if (d.inProgress)
+                        LinearProgressIndicator(
+                          value: d.progressPct.clamp(0, 100) / 100,
+                        ),
                     ],
                   ),
                 ),
@@ -582,7 +591,21 @@ class _DocumentScreenState extends ConsumerState<DocumentScreen> {
         data: (d) {
           if (d.info.inProgress) {
             return Center(
-              child: Text('در حال ساخت سند… ${d.info.progressPct}٪'),
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'در حال ساخت سند · ${toPersianDigits('${d.info.progressPct}')}٪',
+                    ),
+                    const SizedBox(height: 8),
+                    LinearProgressIndicator(
+                      value: d.info.progressPct.clamp(0, 100) / 100,
+                    ),
+                  ],
+                ),
+              ),
             );
           }
           if (d.markdown == null || d.info.status == 'failed') {
