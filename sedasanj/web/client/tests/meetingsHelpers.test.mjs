@@ -124,6 +124,10 @@ test("selected meeting output is primary and other documents remain secondary", 
     primaryCode: "summary", primaryDocument: docs[1], secondaryDocuments: [docs[0]],
   });
   assert.deepEqual(meetingDocumentsByRole("minutes", docs).secondaryDocuments, docs);
-  assert.equal(meetingDocumentsByRole(null, docs).primaryDocument, undefined);
+  assert.deepEqual(meetingDocumentsByRole(null, docs), {
+    primaryCode: "tasks", primaryDocument: docs[0], secondaryDocuments: [docs[1]],
+  });
+  assert.equal(meetingDocumentsByRole(null, docs, true).primaryDocument, undefined);
+  assert.equal(meetingDocumentsByRole(null, []).primaryDocument, undefined);
   assert.deepEqual(meetingDocumentsByRole("pending", docs).secondaryDocuments, docs);
 });

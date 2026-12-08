@@ -1,7 +1,7 @@
 import type { MeetingActionItem, MeetingSegment, MeetingSpeaker, MeetingStatus } from "../types";
 
 export type MeetingTab = "minutes" | "transcript" | "speakers";
-export function meetingDocumentsByRole<T extends { code: string }>(outputType: string | null | undefined, documents: T[]): { primaryCode: string | null; primaryDocument: T | undefined; secondaryDocuments: T[] };
+export function meetingDocumentsByRole<T extends { code: string }>(outputType: string | null | undefined, documents: T[], hasMinutes?: boolean): { primaryCode: string | null; primaryDocument: T | undefined; secondaryDocuments: T[] };
 export interface MeetingFilters { q: string; status: string; owner_id: string; from: string; to: string; output_type: string }
 export interface SpeakerTurn {
   id: string;

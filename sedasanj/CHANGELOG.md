@@ -1,5 +1,7 @@
 ## 2026-12-08 — AMINAZADI
 
+- Fixed primary document display for older meetings without a saved output selection or minutes.
+
 - Rounded bordered content boxes and native dialogs across both web panels.
 
 - Added subtle corner rounding to common controls and cards in both web panels.

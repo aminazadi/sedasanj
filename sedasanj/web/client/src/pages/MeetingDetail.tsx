@@ -240,7 +240,7 @@ export default function MeetingDetailPage() {
     ...(canDelete ? [{ label: "حذف جلسه", onClick: () => setDeleteOpen(true), disabled: busy }] : []),
   ];
   const minutesMarkdown = detail.minutes ? meetingMinutesMarkdown(detail.minutes, title) : "";
-  const { primaryCode, primaryDocument, secondaryDocuments } = meetingDocumentsByRole(detail.output_type_code, jalaseDocs.data?.items ?? []);
+  const { primaryCode, primaryDocument, secondaryDocuments } = meetingDocumentsByRole(detail.output_type_code, jalaseDocs.data?.items ?? [], Boolean(detail.minutes));
   const minutesMetadata: Array<[string, string]> = [["زمان جلسه", fmt.dateTime(detail.started_at)]];
   if (detail.owner_name) minutesMetadata.push(["برگزارکننده", detail.owner_name]);
   if (detail.duration_ms !== null) minutesMetadata.push(["مدت", fmt.duration(detail.duration_ms)]);
