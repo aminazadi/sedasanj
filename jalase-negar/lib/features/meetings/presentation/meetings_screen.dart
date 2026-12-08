@@ -201,8 +201,6 @@ class _MeetingsScreenState extends ConsumerState<MeetingsScreen> {
         m.id: m,
     };
     final now = DateTime.now();
-    final theme = Theme.of(context);
-    final colors = SsColors.of(context);
     final groups = <(String, List<String>)>[];
     for (final id in ids) {
       final meeting = byId[id];
@@ -238,13 +236,9 @@ class _MeetingsScreenState extends ConsumerState<MeetingsScreen> {
                   // The first group's date is obvious from context, so its
                   // header is skipped; later groups still show one.
                   if (index != 0)
-                    SliverPersistentHeader(
-                      pinned: true,
-                      delegate: _GroupHeaderDelegate(
+                    PinnedHeaderSliver(
+                      child: _GroupDateHeader(
                         label,
-                        background: theme.scaffoldBackgroundColor,
-                        labelColor: colors.primaryDark,
-                        iconColor: colors.accent,
                         onTap: () => _pickDate(context),
                       ),
                     ),
@@ -411,39 +405,20 @@ class _ModelsPromptCard extends ConsumerWidget {
   }
 }
 
-class _GroupHeaderDelegate extends SliverPersistentHeaderDelegate {
-  const _GroupHeaderDelegate(
-    this.label, {
-    required this.background,
-    required this.labelColor,
-    required this.iconColor,
-    required this.onTap,
-  });
+class _GroupDateHeader extends StatelessWidget {
+  const _GroupDateHeader(this.label, {required this.onTap});
 
   final String label;
-  final Color background;
-  final Color labelColor;
-  final Color iconColor;
   final VoidCallback onTap;
 
   @override
-  double get minExtent => 44;
-
-  @override
-  double get maxExtent => minExtent;
-
-  @override
-  Widget build(
-    BuildContext context,
-    double shrinkOffset,
-    bool overlapsContent,
-  ) {
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = SsColors.of(context);
     return Material(
-      color: overlapsContent || shrinkOffset > 0
-          ? background
-          : Colors.transparent,
+      color: theme.scaffoldBackgroundColor,
       child: SizedBox(
-        height: maxExtent,
+        height: 44,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12),
           child: Semantics(
@@ -465,7 +440,7 @@ class _GroupHeaderDelegate extends SliverPersistentHeaderDelegate {
                   Icon(
                     Icons.calendar_today_outlined,
                     size: 15,
-                    color: iconColor,
+                    color: colors.accent,
                   ),
                   const SizedBox(width: 8),
                   Flexible(
@@ -473,8 +448,8 @@ class _GroupHeaderDelegate extends SliverPersistentHeaderDelegate {
                       label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                        color: labelColor,
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: colors.primaryDark,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -487,13 +462,6 @@ class _GroupHeaderDelegate extends SliverPersistentHeaderDelegate {
       ),
     );
   }
-
-  @override
-  bool shouldRebuild(_GroupHeaderDelegate old) =>
-      old.label != label ||
-      old.background != background ||
-      old.labelColor != labelColor ||
-      old.iconColor != iconColor;
 }
 
 class _NoResults extends StatelessWidget {

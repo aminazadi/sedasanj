@@ -159,6 +159,12 @@ void main() {
     final dateHeader = tester.widget<Text>(find.text('آبان ۱۴۰۵'));
     expect(dateHeader.style?.color, SsColors.dark.primaryDark);
 
+    final reload = tester.binding.reassembleApplication();
+    await tester.pump();
+    await reload;
+    expect(tester.takeException(), isNull);
+    expect(find.text('آبان ۱۴۰۵'), findsOneWidget);
+
     container.read(_signedIn.notifier).state = false;
     await tester.pump();
     expect(find.text('جلسهٔ ابری'), findsNothing);
