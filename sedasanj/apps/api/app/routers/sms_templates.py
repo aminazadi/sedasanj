@@ -111,6 +111,10 @@ async def save_template(
             raise ApiError("invalid_request", "شناسه قالب یا متن پیام روش انتخابی را وارد کنید.")
         if event_key == sms_notify.REPORT_READY and not set(event.values) <= sources:
             raise ApiError("invalid_request", "هر سه متغیر PART1، PART2 و PART3 را تنظیم کنید.")
+        if event_key == "jalase_broadcast" and "MESSAGE" not in sources:
+            raise ApiError(
+                "invalid_request", "متغیر MESSAGE را برای درج متن پیام گروهی تنظیم کنید."
+            )
     row = await session.get(SmsTemplate, event_key)
     if row is None:
         row = SmsTemplate(event_key=event_key)

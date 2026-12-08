@@ -442,6 +442,65 @@ async def test_sms_admin_configuration_is_encrypted_and_not_public(demo_env):
     assert rejected.status_code == 422
 
 
+async def test_negin_text_requires_line_and_rolls_back_invalid_settings(demo_env):
+    env = demo_env
+    url = "/v1/admin/quick-demo/settings"
+    response = await env.client.patch(
+        url,
+        headers=env.staff_headers,
+        json={
+            "otp_sms_mode": "negin_text",
+            "negin_username": "sample",
+            "negin_password": "sample-web-service-secret",
+        },
+    )
+    assert response.status_code == 422, response.text
+    value = (await env.client.get(url, headers=env.staff_headers)).json()
+    assert value["otp_sms_mode"] == "smsir"
+    assert not value["negin_password_configured"]
+
+
+async def test_admin_negin_event_sends_saved_template_zero_or_free_text(demo_env, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from app.services import negin_sms
+
+    env = demo_env
+    headers = env.staff_headers
+    saved = await env.client.patch(
+        "/v1/admin/quick-demo/settings",
+        headers=headers,
+        json={
+            "negin_username": "sample",
+            "negin_password": "sample-web-service-secret",
+            "negin_line": "9830003300",
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    send = AsyncMock()
+    monkeypatch.setattr(negin_sms, "send", send)
+    url = "/v1/admin/sms/templates/welcome"
+    for payload, expected in (
+        (
+            {"mode": "negin_template", "negin_template_index": 0, "parameters": {"0": "ORG"}},
+            {"template_index": 0, "values": ["سازمان نمونه"]},
+        ),
+        (
+            {"mode": "negin_text", "message_text": "سلام {ORG}"},
+            {"message": "سلام سازمان نمونه"},
+        ),
+    ):
+        result = await env.client.put(url, headers=headers, json={**payload, "enabled": True})
+        assert result.status_code == 200, result.text
+        mobile = mobile_number()
+        sent = await env.client.post(f"{url}/test", headers=headers, json={"mobile": mobile})
+        assert sent.status_code == 200, sent.text
+        args, kwargs = send.await_args
+        assert args[0] == mobile
+        assert args[1].negin_username == "sample"
+        assert kwargs == expected
+
+
 async def test_resend_revokes_the_previous_verified_grant(demo_env):
     env = demo_env
     mobile = mobile_number()

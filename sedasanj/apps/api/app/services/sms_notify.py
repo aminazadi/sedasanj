@@ -154,7 +154,7 @@ def build_parameters(template: SmsTemplate, params: dict[str, Any]) -> dict[str,
     return {str(name): str(params.get(str(source), "")) for name, source in mapping.items()}
 
 
-SMS_VARIABLE = re.compile(r"\{([A-Z][A-Z0-9_]*)\}")
+SMS_VARIABLE = re.compile(r"\{([A-Za-z][A-Za-z0-9_]*)\}")
 
 
 def configured(template: SmsTemplate) -> bool:
@@ -175,17 +175,39 @@ async def send_event(
         await negin_sms.send(mobile, settings, message=message)
     elif template.mode == "negin_template":
         parameters = build_parameters(template, params)
+        ordered_keys = [str(index) for index in range(len(parameters))]
+        if template.negin_template_index is None or parameters.keys() != set(ordered_keys):
+            raise negin_sms.NeginSmsError("invalid saved template configuration")
         await negin_sms.send(
             mobile,
             settings,
             template_index=template.negin_template_index,
-            values=[parameters[str(index)] for index in range(len(parameters))],
+            values=[parameters[key] for key in ordered_keys],
         )
     else:
         assert template.template_id is not None
         await send_template(
             mobile, template.template_id, build_parameters(template, params), settings
         )
+
+
+class InvalidReportReference(ValueError):
+    pass
+
+
+def delivery_parameters(
+    event_key: str, tenant_id: UUID | None, params: dict[str, Any]
+) -> dict[str, Any]:
+    if event_key != REPORT_READY:
+        return params
+    try:
+        run_id = UUID(str(params.get("RUN_ID")))
+    except ValueError as exc:
+        raise InvalidReportReference from exc
+    if tenant_id is None:
+        raise InvalidReportReference
+    parts = report_share.parts(tenant_id, run_id)
+    return dict(zip(EVENTS[REPORT_READY].values, parts, strict=True))
 
 
 async def deliver_pending(limit: int = 50) -> dict[str, int]:
@@ -224,23 +246,21 @@ async def deliver_pending(limit: int = 50) -> dict[str, int]:
             params = dict(row.params or {})
             template = await session.get(SmsTemplate, event_key)
         status, error, sent = "pending", None, None
-        if template is None or not template.enabled or not configured(template):
-            status, error = "skipped", "template missing or disabled"
-        elif event_key == REPORT_READY and (tenant_id is None or not params.get("RUN_ID")):
-            status, error = "skipped", "scheduled report reference missing"
-        else:
-            if event_key == REPORT_READY and tenant_id is not None:
-                parts = report_share.parts(tenant_id, UUID(params["RUN_ID"]))
-                params = dict(zip(EVENTS[REPORT_READY].values, parts, strict=True))
-            try:
+        try:
+            if template is None or not template.enabled or not configured(template):
+                status, error = "skipped", "SMS configuration missing or disabled"
+            else:
+                params = delivery_parameters(event_key, tenant_id, params)
                 await send_event(mobile, template, params, settings)
                 status, sent = "sent", datetime.now(UTC)
-            except (SmsDeliveryError, negin_sms.NeginSmsError) as exc:
-                error = str(exc)[:200]
-                if exc.unknown:
-                    status = "unknown"  # may already be accepted: never retried
-                elif not exc.retryable:
-                    status = "failed"
+        except InvalidReportReference:
+            status, error = "skipped", "invalid scheduled report reference"
+        except (SmsDeliveryError, negin_sms.NeginSmsError) as exc:
+            error = str(exc)[:200]
+            if exc.unknown:
+                status = "unknown"  # The provider may have accepted the send.
+            elif not exc.retryable:
+                status = "failed"
         async with control_session_scope() as session:
             current = await session.get(SmsDelivery, delivery_id)
             if current is None:

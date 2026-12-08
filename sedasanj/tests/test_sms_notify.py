@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from uuid import uuid4
 
@@ -286,3 +287,36 @@ async def test_report_sms_renders_short_template_parts_from_the_run_reference(mo
     assert fragment == urlsplit(report_share.url(tenant_id, run_id)).fragment
     assert report_share.verify(fragment.replace(".", "")) == (tenant_id, run_id)
     assert row.params == {"RUN_ID": str(run_id)}
+
+
+@requires_postgres
+async def test_two_sweeps_cannot_send_the_same_row(scratch, monkeypatch) -> None:
+    from app import db
+    from app.models import SmsDelivery, SmsTemplate
+
+    key = f"concurrent:{uuid4()}"
+    started = asyncio.Event()
+    release = asyncio.Event()
+    calls = 0
+
+    async def fake_send(*args):
+        nonlocal calls
+        calls += 1
+        started.set()
+        await release.wait()
+
+    monkeypatch.setattr(sms_notify, "send_template", fake_send)
+    async with db.control_session_scope() as session:
+        await session.merge(SmsTemplate(event_key="welcome", template_id=42, enabled=True))
+    assert await sms_notify.enqueue("welcome", "09120000000", {}, key)
+    first = asyncio.create_task(sms_notify.deliver_pending())
+    try:
+        await asyncio.wait_for(started.wait(), timeout=5)
+        assert (await asyncio.wait_for(sms_notify.deliver_pending(), timeout=5))["sent"] == 0
+    finally:
+        release.set()
+        result = await first
+        async with db.control_session_scope() as session:
+            await session.execute(delete(SmsDelivery).where(SmsDelivery.dedupe_key == key))
+            await session.execute(delete(SmsTemplate).where(SmsTemplate.event_key == "welcome"))
+    assert result["sent"] == calls == 1

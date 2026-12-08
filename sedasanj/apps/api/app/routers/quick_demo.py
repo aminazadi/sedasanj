@@ -143,6 +143,14 @@ async def update_demo_settings(
     if payload.negin_otp_text is not None and "{CODE}" not in payload.negin_otp_text:
         raise ApiError("invalid_request", "در متن کد تأیید از {CODE} استفاده کنید.")
     value = await demo_settings.save(session, changes)
+    if value.otp_sms_mode in {"negin_template", "negin_text"}:
+        if not value.negin_username or not value.negin_password:
+            raise ApiError(
+                "invalid_request",
+                "برای فعال‌کردن نگین رایانه، نام کاربری و رمز وب‌سرویس را وارد کنید.",
+            )
+        if value.otp_sms_mode == "negin_text" and not value.negin_line:
+            raise ApiError("invalid_request", "برای ارسال متن آزاد، شماره خط خدماتی را وارد کنید.")
     await audit.record(
         session,
         actor_type="staff",
