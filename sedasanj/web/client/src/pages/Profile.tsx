@@ -1,3 +1,4 @@
+import SocialAuth from "@cbi/web-shared/components/SocialAuth";
 import { PasswordInput } from "@cbi/web-shared/components/PasswordInput";
 import { useToast } from "@cbi/web-shared/components/Toast";
 import { useEffect, useState } from "react";
@@ -216,6 +217,7 @@ export default function Profile() {
           </div>
         </form>
         <PasswordChange key={account.user.mobile_number} mobile={account.user.mobile_number} />
+        <SocialAuth request={request} surface="customer" accountPath="/v1/auth/social-links" />
         {account.user.role === "org_admin" ? <TwoFactorSettings /> : null}
         {account.user.role !== "operator" ? <nav className="card flex flex-wrap items-center gap-3" aria-label="بخش‌های مرتبط حساب"><Link className="btn-ghost" to="/account">اعتبار و اشتراک</Link>{account.user.role === "org_admin" ? <Link className="btn-ghost" to="/account-settings">تنظیمات حساب</Link> : null}</nav> : null}
         </>

@@ -10,6 +10,7 @@ from sqlalchemy import (
     Computed,
     Date,
     DateTime,
+    FetchedValue,
     ForeignKey,
     Index,
     Integer,
@@ -123,6 +124,7 @@ class User(Base):
         PgUUID(as_uuid=True), ForeignKey("tenants.id"), nullable=False
     )
     email: Mapped[str] = mapped_column(CITEXT, nullable=False)
+    identity_product: Mapped[str] = mapped_column(String(32), server_default=FetchedValue())
     password_hash: Mapped[str] = mapped_column(Text, nullable=False)
     role: Mapped[str] = mapped_column(Text, nullable=False)
     totp_secret: Mapped[str | None] = mapped_column(Text)
@@ -4433,3 +4435,42 @@ class JalaseMenuHidden(Base):
         PgUUID(as_uuid=True), ForeignKey("tenants.id"), primary_key=True
     )
     output_type_code: Mapped[str] = mapped_column(String(40), primary_key=True)
+
+
+class SocialAuthFlow(Base):
+    __tablename__ = "social_auth_flows"
+
+    id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+    provider: Mapped[str] = mapped_column(String(16))
+    surface: Mapped[str] = mapped_column(String(16))
+    proof: Mapped[str] = mapped_column(String(64))
+    state: Mapped[str] = mapped_column(String(64), unique=True)
+    expires_at: Mapped[datetime] = mapped_column(TSTZ, index=True)
+    data: Mapped[dict[str, Any]] = mapped_column(JSONB)
+
+
+class SocialAuthLink(Base):
+    __tablename__ = "social_auth_links"
+
+    id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+    provider: Mapped[str] = mapped_column(String(16))
+    realm: Mapped[str] = mapped_column(String(16))
+    subject: Mapped[str] = mapped_column(Text)
+    user_id: Mapped[UUID | None] = mapped_column(
+        PgUUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE")
+    )
+    staff_id: Mapped[UUID | None] = mapped_column(
+        PgUUID(as_uuid=True), ForeignKey("staff_users.id", ondelete="CASCADE")
+    )
+    created_at: Mapped[datetime] = mapped_column(TSTZ, server_default=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("provider", "realm", "subject"),
+        UniqueConstraint("provider", "user_id"),
+        UniqueConstraint("provider", "staff_id"),
+        CheckConstraint(
+            "(realm = 'staff' AND staff_id IS NOT NULL AND user_id IS NULL) OR "
+            "(realm IN ('sedasanj','jalase_negar') AND user_id IS NOT NULL AND staff_id IS NULL)",
+            name="social_auth_link_owner",
+        ),
+    )

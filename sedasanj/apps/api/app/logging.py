@@ -18,10 +18,17 @@ call_id_var: contextvars.ContextVar[str | None] = contextvars.ContextVar("call_i
 _MESSENGER_WEBHOOK_QUERY = re.compile(r"(/v1/messenger/webhook/[^\s?\"']+)\?[^\s\"']*")
 _BAZAAR_PURCHASE_TOKEN = re.compile(r"(/devapi/v2/api/validate/[^\s]+?/purchases/)[^/\s?\"']+")
 
+_SOCIAL_CALLBACK_QUERY = re.compile(r"(/v1/social-auth/callback/[^\s?\"']+)\?[^\s\"']*")
+_SOCIAL_LAUNCH_STATE = re.compile(r"(/v1/social-auth/launch/)[^/\s?\"']+")
+_BALE_BOT_TOKEN = re.compile(r"(https://tapi\.bale\.ai/bot)[^/\s?\"']+")
+
 
 def _redact_log_secrets(value: str) -> str:
     value = _MESSENGER_WEBHOOK_QUERY.sub(r"\1?[redacted]", value)
-    return _BAZAAR_PURCHASE_TOKEN.sub(r"\1[redacted]", value)
+    value = _BAZAAR_PURCHASE_TOKEN.sub(r"\1[redacted]", value)
+    value = _SOCIAL_CALLBACK_QUERY.sub(r"\1?[redacted]", value)
+    value = _SOCIAL_LAUNCH_STATE.sub(r"\1[redacted]", value)
+    return _BALE_BOT_TOKEN.sub(r"\1[redacted]", value)
 
 
 class _SkipSelfAccessFilter(logging.Filter):

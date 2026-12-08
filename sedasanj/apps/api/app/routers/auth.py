@@ -80,7 +80,15 @@ async def _password_user(
         identifier = identifier.lower()
         await ratelimit.enforce(f"{rate_bucket}:{identifier}", 10)
         candidates = (
-            (await session.execute(select(User).where(User.email == identifier))).scalars().all()
+            (
+                await session.execute(
+                    select(User).where(
+                        User.email == identifier, User.identity_product == "sedasanj"
+                    )
+                )
+            )
+            .scalars()
+            .all()
         )
         user = None
         for candidate in candidates:
@@ -681,9 +689,10 @@ async def create_user(
 ) -> UserOut:
     assert principal.tenant_id is not None
     panel_access.assert_can_delegate(principal, payload.role, payload.panel_permissions)
-    existing = (
-        await session.execute(select(User).where(User.email == payload.email))
-    ).scalar_one_or_none()
+    product = await session.scalar(select(Tenant.product).where(Tenant.id == principal.tenant_id))
+    existing = await session.scalar(
+        select(User.id).where(User.email == payload.email, User.identity_product == product)
+    )
     if existing is not None:
         raise ApiError("conflict_idempotency", "a user with this email already exists")
     if payload.role == "operator":
@@ -751,7 +760,11 @@ async def request_member_email_change(
     user = await _member_for_account_action(session, principal.tenant_id, user_id, request)
     if user.role == "org_admin":
         raise ApiError("forbidden", "برای تغییر ایمیل حساب مدیر با پشتیبانی تماس بگیرید.")
-    if await session.scalar(select(User.id).where(User.email == payload.email).limit(1)):
+    if await session.scalar(
+        select(User.id)
+        .where(User.email == payload.email, User.identity_product == user.identity_product)
+        .limit(1)
+    ):
         raise ApiError(
             "conflict_idempotency", "این ایمیل در حال استفاده است؛ ایمیل دیگری وارد کنید."
         )
@@ -791,7 +804,11 @@ async def confirm_member_email_change(
 ) -> None:
     await ratelimit.enforce(f"member-account-confirm:{client_ip(request)}", 15)
     user, actor_id, email = await member_account_actions.consume(session, "email", payload.token)
-    if await session.scalar(select(User.id).where(User.email == email).limit(1)):
+    if await session.scalar(
+        select(User.id)
+        .where(User.email == email, User.identity_product == user.identity_product)
+        .limit(1)
+    ):
         raise ApiError("conflict_idempotency", "این ایمیل در حال استفاده است؛ پیوند تازه بگیرید.")
     user.email = email
     await _finish_member_account_change(session, user, actor_id, "user.email_change", request)

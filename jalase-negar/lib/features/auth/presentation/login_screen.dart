@@ -12,6 +12,7 @@ import '../../../core/platform/api_client.dart';
 import '../../../core/platform/distribution.dart';
 import '../../../core/utils/format.dart';
 import '../../settings/application/connection_controller.dart';
+import 'social_sign_in.dart';
 
 enum _Step { mobile, code, name }
 
@@ -24,9 +25,11 @@ class LoginScreen extends ConsumerStatefulWidget {
     this.serverUrl = kDefaultServerUrl,
     this.popOnSuccess = false,
     this.returnTo,
+    this.apiClient,
   });
 
   final String serverUrl;
+  final ApiClient? apiClient;
 
   /// Set when another screen pushed this one (for example the plans screen asking the user to
   /// sign in before buying): a successful sign-in returns there instead of opening settings.
@@ -44,7 +47,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _mobile = TextEditingController();
   final _code = TextEditingController();
   final _name = TextEditingController();
-  late final ApiClient _api = ApiClient(serverUrl: widget.serverUrl);
+  late final ApiClient _api =
+      widget.apiClient ?? ApiClient(serverUrl: widget.serverUrl);
   _Step _step = _Step.mobile;
   bool _busy = false;
   String? _error;
@@ -121,14 +125,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     }
   });
 
-  Future<void> _complete({String? displayName}) async {
+  Future<bool> _complete({
+    String? displayName,
+    Map<String, dynamic>? social,
+    bool navigate = true,
+  }) async {
     final controller = ref.read(connectionControllerProvider.notifier);
     // Signing in on an organization-only device re-keys the people list to the
     // new personal account, which clears the people and voiceprints enrolled
     // under the organization. Ask first, and stop the sign-in on a no.
     final people = await controller.organizationOnlyPeopleCount();
     if (people > 0) {
-      if (!mounted) return;
+      if (!mounted) return false;
       final proceed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
@@ -150,16 +158,23 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           ],
         ),
       );
-      if (proceed != true) return;
+      if (proceed != true) return false;
     }
     final version = await ref.read(appVersionProvider.future);
-    final login = await _api.completeLogin(
-      verifiedToken: _verified!,
-      displayName: displayName,
-      deviceName: controller.deviceLabel(),
-      platform: controller.loginPlatform(),
-      appVersion: version,
-    );
+    final login = social == null
+        ? await _api.completeLogin(
+            verifiedToken: _verified!,
+            displayName: displayName,
+            deviceName: controller.deviceLabel(),
+            platform: controller.loginPlatform(),
+            appVersion: version,
+          )
+        : await _api.completeSocialLogin(
+            social,
+            deviceName: controller.deviceLabel(),
+            platform: controller.loginPlatform(),
+            appVersion: version,
+          );
     final previousCount = await controller.otherAccountMeetingCount(
       login.accountId,
     );
@@ -201,7 +216,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         code: 'login_save_failed',
       );
     }
-    if (!mounted) return;
+    if (!mounted) return false;
+    if (navigate) _finishNavigation();
+    return true;
+  }
+
+  void _finishNavigation() {
     final returnTo = widget.returnTo;
     if (returnTo != null && returnTo.startsWith('/') && returnTo != '/login') {
       context.go(returnTo);
@@ -379,6 +399,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                     }),
                             ),
                           ),
+                          if (_step == _Step.mobile && !_busy)
+                            SocialSignIn(
+                              client: _api,
+                              onConfirm: (proof) =>
+                                  _complete(social: proof, navigate: false),
+                              onSignedIn: _finishNavigation,
+                            ),
                           const SizedBox(height: 24),
                           _LegalFooter(onOpen: _openLink),
                         ],

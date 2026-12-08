@@ -1,3 +1,7 @@
+## 2026-12-08 — AMINAZADI
+
+- Added social sign-in, verified organization signup, and account linking with Google, GitHub, Telegram, and Bale.
+
 ## 2026-12-06 — AMINAZADI
 
 - Applied theme-aware grayscale filtering to app illustrations and catalog thumbnails in light and dark mode.

@@ -1,0 +1,25 @@
+.social-entry { margin-block: 1.25rem 0; padding-block-start: 1rem; border-block-start: 1px solid var(--color-border, #cbd5e1); }
+.social-entry h2, .social-dialog h2 { margin: 0 0 .8rem; font-size: 1.05rem; font-weight: 650; }
+.social-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem; }
+.social-brand { display: flex; align-items: center; justify-content: center; gap: .6rem; min-height: 46px; padding: .5rem; border: 1px solid #747775; border-radius: 0; background: #fff; color: #1f1f1f; font: inherit; font-size: .82rem; cursor: pointer; }
+.social-brand svg, .social-brand img { flex: 0 0 20px; object-fit: contain; }
+.social-brand:hover { background: #f3f5f8; }
+.social-brand:focus-visible, .social-dialog :is(a, button, input, select):focus-visible { outline: 2px solid var(--color-primary, #62488a); outline-offset: 3px; }
+.social-dialog { box-sizing: border-box; position: fixed; inset: 0; margin: auto; border: 1px solid #747775; border-radius: 0; padding: clamp(1rem, 5vw, 1.6rem); width: min(94vw, 31rem); max-height: 90dvh; overflow-y: auto; background: var(--color-surface, white); color: var(--color-text, #1e293b); }
+.social-dialog::backdrop { background: #161026a8; }
+.social-dialog p { margin: .75rem 0; line-height: 1.75; }
+.social-field { display: grid; gap: .35rem; margin-block: .7rem; font-size: .875rem; }
+.social-field :is(input, select) { border: 1px solid #747775; border-radius: 0; background: transparent; padding: .55rem; min-height: 44px; font: inherit; color: inherit; }
+.social-dialog button, .social-open { min-height: 44px; padding: .45rem .8rem; border: 1px solid #747775; border-radius: 0; font: inherit; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.social-dialog button:disabled { opacity: .6; cursor: wait; }
+.social-dialog .social-primary { color: white; background: var(--color-primary, #62488a); border-color: transparent; }
+.social-open { text-decoration: underline; }
+.social-actions { display: flex; gap: .5rem; justify-content: end; margin-block-start: 1rem; }
+.social-command { display: flex; align-items: center; gap: .5rem; }
+.social-command code { overflow-wrap: anywhere; min-width: 0; }
+.social-error { color: #a12121; }
+html[data-theme="dark"] .social-brand { background: #131314; color: #e3e3e3; border-color: #8e918f; }
+html[data-theme="dark"] .social-brand:hover { background: #252528; }
+html[data-theme="dark"] .social-dialog { background: #181620; color: #f8f6fc; }
+html[data-theme="dark"] .social-error { color: #ffb5b5; }
+@media (max-width: 360px) { .social-grid { grid-template-columns: 1fr; } }

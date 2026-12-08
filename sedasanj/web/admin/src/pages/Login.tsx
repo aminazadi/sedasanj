@@ -1,3 +1,4 @@
+import SocialAuth from "@cbi/web-shared/components/SocialAuth";
 import { PasswordInput } from "@cbi/web-shared/components/PasswordInput";
 import { useToast } from "../components/Toast";
 import { useEffect, useRef, useState } from "react";
@@ -8,7 +9,7 @@ import { useAuth } from "../auth";
 import logo from "../assets/logo-small-fa.webp";
 
 export default function Login() {
-  const { login } = useAuth();
+  const { login, acceptSession } = useAuth();
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -115,6 +116,10 @@ export default function Login() {
           {busy ? "…" : step === "totp" ? "تأیید و ورود" : "ادامه"}
         </button>
         </form>
+        {step === "password" && <SocialAuth request={request} surface="staff" onSession={(pair) => {
+          acceptSession(pair);
+          navigate("/");
+        }} />}
       </div>
     </main>
   );

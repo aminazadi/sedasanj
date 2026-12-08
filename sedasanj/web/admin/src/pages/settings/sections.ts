@@ -18,7 +18,7 @@ export const SETTINGS_GROUPS = [
     ["capacity", "ظرفیت پردازش"], ["routes", "بررسی مسیرها"],
   ] },
   { label: "سامانه و سایت", sections: [
-    ["security", "امنیت"], ["quick-demo", "تست سریع و پیامک"], ["sms-templates", "قالب‌های پیامک"],
+    ["security", "امنیت"], ["social-auth", "ورود اجتماعی"], ["quick-demo", "تست سریع و پیامک"], ["sms-templates", "قالب‌های پیامک"],
     ["site-contact", "محتوای سایت"], ["site-scripts", "اسکریپت‌های سایت"], ["appearance", "ظاهر برنامه"],
     ["storage-gifts", "فضای هدیه"],
     ["storage-plans", "پلن‌های ذخیره‌سازی"],

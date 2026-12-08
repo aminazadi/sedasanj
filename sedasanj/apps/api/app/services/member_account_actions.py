@@ -27,12 +27,6 @@ def _prefix(action: Action) -> str:
 
 
 def _send(settings: Settings, recipient: str, action: Action, token: str) -> None:
-    if not settings.smtp_url:
-        raise ValueError("SMTP is not configured")
-    url = urlsplit(settings.smtp_url)
-    if url.scheme not in {"smtp", "smtps"} or not url.hostname:
-        raise ValueError("invalid SMTP configuration")
-    context = ssl.create_default_context()
     message = EmailMessage()
     message["From"] = settings.notify_from_email
     message["To"] = recipient
@@ -44,6 +38,16 @@ def _send(settings: Settings, recipient: str, action: Action, token: str) -> Non
         f"برای ادامه، پیوند زیر را باز کنید. پیوند تا ۳۰ دقیقه معتبر است.\n\n{link}"
     )
 
+    send_message(settings.smtp_url, message)
+
+
+def send_message(smtp_url: str | None, message: EmailMessage) -> None:
+    if not smtp_url:
+        raise ValueError("SMTP is not configured")
+    url = urlsplit(smtp_url)
+    if url.scheme not in {"smtp", "smtps"} or not url.hostname:
+        raise ValueError("invalid SMTP configuration")
+    context = ssl.create_default_context()
     client: smtplib.SMTP
     if url.scheme == "smtps":
         client = smtplib.SMTP_SSL(url.hostname, url.port or 465, timeout=10, context=context)

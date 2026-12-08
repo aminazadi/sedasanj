@@ -27,6 +27,7 @@ from app.models import (
     Plan,
     PlanVersion,
     PlatformSetting,
+    SocialAuthLink,
     SpeakerProfile,
     SpeakerVoiceprint,
     Subscription,
@@ -236,6 +237,7 @@ async def _close_account(tenant_id: UUID, user_id: UUID, now: datetime) -> None:
             await _purge_tenant_data(session, tenant_id, user_id, now)
     async with control_session_scope() as control:
         await _purge_tenant_data(control, tenant_id, user_id, now)
+        await control.execute(delete(SocialAuthLink).where(SocialAuthLink.user_id == user_id))
         link_key_ids = (
             (
                 await control.execute(

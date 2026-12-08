@@ -1,3 +1,4 @@
+import SocialAuth from "@cbi/web-shared/components/SocialAuth";
 import { PasswordInput } from "@cbi/web-shared/components/PasswordInput";
 import { Icon } from "../components/SiteIcon";
 import { useEffect, useRef, useState } from "react";
@@ -120,6 +121,10 @@ export default function Login() {
             </form>
             <p className="auth-alt mt-3 text-center text-sm text-slate-500">ترجیح می‌دهید کد یکبارمصرف دریافت کنید؟ <button type="button" className="font-bold text-brand-600" onClick={() => switchMethod("phone")}>ورود با کد پیامکی</button></p>
             </>}
+            {step !== "totp" && <SocialAuth request={request} surface="customer" onSession={(pair) => {
+              acceptSession(pair);
+              navigate(pair.requires_payment ? `/checkout?plan=${encodeURIComponent(pair.plan ?? "demo")}` : destination);
+            }} />}
           </div>
     </AuthShell>
   );

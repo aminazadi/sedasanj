@@ -1,3 +1,5 @@
+import { useAuth } from "../auth";
+import SocialAuth from "@cbi/web-shared/components/SocialAuth";
 import { PasswordInput } from "@cbi/web-shared/components/PasswordInput";
 import { Icon } from "../components/SiteIcon";
 import { useEffect, useState } from "react";
@@ -24,6 +26,7 @@ const stepNumber: Record<Step, number> = { identity: 1, code: 2, account: 3 };
 
 export default function Signup() {
   const navigate = useNavigate();
+  const { acceptSession } = useAuth();
   const [params] = useSearchParams();
   const requestedPlan = params.get("plan");
   const [catalog, setCatalog] = useState<PublicPlan[] | null>(null);
@@ -133,6 +136,10 @@ export default function Signup() {
             <button className="btn w-full py-3 font-bold shadow-lg shadow-brand-500/25" disabled={busy}>{busy ? "در حال انجام…" : step === "identity" ? <><Icon name="send" size={18}/>ارسال کد تأیید</> : step === "code" ? <><Icon name="check" size={18}/>تأیید کد</> : <><Icon name="userPlus" size={18}/>ساخت حساب</>}</button>
             <p className="auth-switch text-center text-sm text-slate-500">حساب دارید؟ <Link className="font-bold text-brand-600" to="/login">وارد شوید</Link></p>
           </form>
+          {plan && <SocialAuth request={request} surface="signup" plan={plan} onSession={(pair) => {
+            acceptSession(pair);
+            navigate(pair.requires_payment ? `/checkout?plan=${encodeURIComponent(pair.plan ?? plan)}` : "/");
+          }} />}
         </div>
   </AuthShell>;
 }

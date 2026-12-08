@@ -99,6 +99,38 @@ void main() {
     expect(login.userName, 'علی');
   });
 
+  test(
+    'social sign-in exchanges the app proof for a device-scoped key',
+    () async {
+      final dio = Dio(BaseOptions(baseUrl: 'https://example.test'));
+      dio.httpClientAdapter = _Adapter((options) {
+        expect(options.path, '/v1/social-auth/complete');
+        expect(options.data, {
+          'flow_id': 'flow-id',
+          'proof': 'app-only-proof',
+          'device_name': 'test device',
+          'device_platform': 'android',
+          'app_version': '1.2.3',
+        });
+        return _json(
+          '{"token":"device-token","token_prefix":"jn_demo",'
+          '"tenant_id":"personal-tenant","user_id":"personal-user",'
+          '"created":false,"user":{"display_name":"کاربر"}}',
+        );
+      });
+      final api = ApiClient(serverUrl: 'https://example.test', dio: dio);
+      final login = await api.completeSocialLogin(
+        {'flow_id': 'flow-id', 'proof': 'app-only-proof'},
+        deviceName: 'test device',
+        platform: 'android',
+        appVersion: '1.2.3',
+      );
+      expect(login.token, 'device-token');
+      expect(login.accountId, 'personal-tenant');
+      expect(login.created, isFalse);
+    },
+  );
+
   test('minutes, profile and logout use the personal routes', () async {
     final paths = <String>[];
     final dio = Dio(BaseOptions(baseUrl: 'https://example.test'));

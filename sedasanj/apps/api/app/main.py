@@ -69,6 +69,8 @@ from app.routers import (
     site_pages,
     site_scripts,
     sms_templates,
+    social_accounts,
+    social_auth,
     speaker_profiles,
     storage_plans,
     tasks,
@@ -393,6 +395,8 @@ def create_app() -> FastAPI:
         ).inc()
         http_request_seconds.labels(method=request.method, path=path).observe(elapsed)
         response.headers["X-Request-ID"] = request_id
+        if request.url.path.startswith("/v1/social-auth/"):
+            response.headers["Cache-Control"] = "no-store"
         if request.url.path.startswith("/v1/jalase-negar/android/"):
             # A revoked release must stop being offered or served at once, errors included.
             response.headers["Cache-Control"] = "no-store"
@@ -403,6 +407,8 @@ def create_app() -> FastAPI:
         health,
         auth,
         phone_auth,
+        social_accounts,
+        social_auth,
         quick_demo,
         sms_templates,
         token_packages,

@@ -1,5 +1,6 @@
 ## 2026-12-08 — AMINAZADI
 
+- Added configurable Google, GitHub, Telegram, and Bale sign-in, verified organization signup, and profile account linking across the customer panel, quick demo, staff panel, and Jalase-Negar.
 - Fixed SMS setup validation and isolated invalid scheduled-report references during delivery.
 - Added TorobPay installments with encrypted merchant settings, checkout verification, settlement, and full refunds.
 - Added Negin Rayaneh template and free-text SMS for verification and event notifications.

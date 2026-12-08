@@ -13,6 +13,7 @@ import '../../settings/application/org_access.dart';
 import '../application/account_providers.dart';
 import '../../app_lock/presentation/app_lock_settings_card.dart';
 import '../../auth/presentation/delete_account_screen.dart';
+import '../../auth/presentation/social_sign_in.dart';
 import '../../settings/presentation/theme_mode_card.dart';
 import 'badges_screen.dart';
 
@@ -231,6 +232,9 @@ class _SignedInAccount extends ConsumerWidget {
           const _BadgesCard(),
           const SizedBox(height: 12),
           const _AccountLinks(),
+          if (ref.watch(personalClientProvider).asData?.value
+              case final client?)
+            SocialSignIn(key: ObjectKey(client), client: client, manage: true),
           const SizedBox(height: 12),
           const _AppearanceCard(),
           const SizedBox(height: 12),

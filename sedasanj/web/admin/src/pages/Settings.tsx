@@ -1,3 +1,5 @@
+import SocialAuth from "@cbi/web-shared/components/SocialAuth";
+import SocialAuthSettings from "../components/SocialAuthSettings";
 import { PasswordInput } from "@cbi/web-shared/components/PasswordInput";
 import SiteScriptsSettings from "../components/SiteScriptsSettings";
 import StorageGiftSettings from "../components/StorageGiftSettings";
@@ -714,7 +716,11 @@ export default function Settings() {
         <ThemeSwitch />
       </div>
       )}
-    {activeTab === "security" ? <TwoFactorSettings /> : null}
+    {activeTab === "security" ? <>
+      <TwoFactorSettings />
+      <SocialAuth request={request} surface="staff" accountPath="/v1/admin/auth/social-links" />
+    </> : null}
+    {activeTab === "social-auth" ? <SocialAuthSettings /> : null}
     {activeTab === "quick-demo" ? <QuickDemoSettings /> : null}
     {activeTab === "sms-templates" ? <SmsTemplateSettings /> : null}
     {activeTab === "site-contact" ? <SiteContactSettings /> : null}

@@ -739,16 +739,63 @@ class ApiClient implements MeetingUploadApi, SpeakerSyncApi {
         },
       );
       final body = res.data!;
-      return PersonalLoginResult(
-        token: body['token'] as String,
-        tokenPrefix: (body['token_prefix'] ?? '') as String,
-        userName: ((body['user'] as Map?)?['display_name'] ?? '') as String,
-        created: body['created'] == true,
-        accountId: (body['tenant_id'] ?? '') as String,
-      );
+      return _personalLogin(body);
     } on DioException catch (e) {
       throw mapLoginError(e);
     }
+  }
+
+  PersonalLoginResult _personalLogin(Map<String, dynamic> body) {
+    return PersonalLoginResult(
+      token: body['token'] as String,
+      tokenPrefix: (body['token_prefix'] ?? '') as String,
+      userName: ((body['user'] as Map?)?['display_name'] ?? '') as String,
+      created: body['created'] == true,
+      accountId: (body['tenant_id'] ?? '') as String,
+    );
+  }
+
+  Future<Map<String, dynamic>> social(
+    String action, [
+    Map<String, dynamic>? data,
+  ]) async {
+    return _socialRequest('/v1/social-auth/$action', data);
+  }
+
+  Future<Map<String, dynamic>> socialLinks([
+    String suffix = '',
+    Map<String, dynamic>? data,
+  ]) async {
+    return _socialRequest('/v1/jalase-negar/auth/social-links$suffix', data);
+  }
+
+  Future<Map<String, dynamic>> _socialRequest(
+    String path,
+    Map<String, dynamic>? data,
+  ) async {
+    try {
+      final result = data == null
+          ? await _dio.get<Map<String, dynamic>>(path)
+          : await _dio.post<Map<String, dynamic>>(path, data: data);
+      return result.data ?? {};
+    } on DioException catch (error) {
+      throw mapLoginError(error);
+    }
+  }
+
+  Future<PersonalLoginResult> completeSocialLogin(
+    Map<String, dynamic> confirmation, {
+    required String deviceName,
+    required String platform,
+    required String appVersion,
+  }) async {
+    final result = await social('complete', {
+      ...confirmation,
+      'device_name': deviceName,
+      'device_platform': platform,
+      'app_version': appVersion,
+    });
+    return _personalLogin(result);
   }
 
   /// Minutes of one of the signed-in user's meetings (personal accounts only).

@@ -1,0 +1,459 @@
+from datetime import UTC, datetime, timedelta
+from urllib.parse import parse_qs, urlsplit
+from uuid import UUID, uuid4
+
+import httpx
+import pytest
+from sqlalchemy import select, update
+from test_quick_demo import demo_env, login, mobile_number  # noqa: F401
+
+from app.db import control_session_scope
+from app.logging import _redact_log_secrets
+from app.models import (
+    PhoneOtp,
+    PlatformSetting,
+    SocialAuthLink,
+    StaffUser,
+    Tenant,
+    User,
+)
+from app.security import decode_access_token, generate_totp_secret, totp_code
+from app.services import member_account_actions, social_auth, social_providers
+
+
+def test_authorization_requests_minimum_scopes_and_s256():
+    for provider, scope in (
+        ("google", "openid email"),
+        ("github", "user:email"),
+        ("telegram", "openid"),
+    ):
+        query = parse_qs(
+            urlsplit(
+                social_providers.authorization_url(
+                    provider,
+                    "client",
+                    state="example-state",
+                    verifier="a" * 48,
+                    nonce="nonce",
+                )
+            ).query
+        )
+        assert query["scope"] == [scope]
+        assert query["code_challenge_method"] == ["S256"]
+        assert len(query["code_challenge"][0]) == 43
+        assert query["state"] == ["example-state"]
+        assert query["redirect_uri"][0].endswith(f"/v1/social-auth/callback/{provider}")
+
+
+def test_oauth_credentials_are_removed_from_logs():
+    value = _redact_log_secrets(
+        "GET /v1/social-auth/callback/google?code=secret-code&state=secret-state "
+        "POST https://tapi.bale.ai/bot987:secret-bot/getUpdates "
+        "GET /v1/social-auth/launch/secret-launch"
+    )
+    assert all(f"secret-{item}" not in value for item in ("code", "state", "bot", "launch"))
+
+
+@pytest.fixture
+async def social(demo_env, monkeypatch):  # noqa: F811
+    async with control_session_scope() as session:
+        await social_providers.save_setting(
+            session,
+            "google",
+            {
+                "client_id": "test-client",
+                "secret": social_providers.protected("test-secret"),
+                "revision": uuid4().hex,
+                "surfaces": ["customer", "quick_demo", "jalase", "staff"],
+            },
+        )
+        enabled = await session.get(PlatformSetting, "jalase_standalone_enabled")
+        if enabled:
+            enabled.value = "true"
+        else:
+            session.add(PlatformSetting(key="jalase_standalone_enabled", value="true"))
+
+    emails = {}
+
+    def send_message(server, message):
+        emails[str(message["To"])] = message.get_content().split()[3]
+
+    async with control_session_scope() as session:
+        await social_providers.save_setting(
+            session,
+            "email",
+            {
+                "secret": social_providers.protected("smtps://mail.example.test"),
+                "sender": "auth@example.com",
+            },
+        )
+
+    monkeypatch.setattr(member_account_actions, "send_message", send_message)
+    demo_env.emails = emails
+    identified = {}
+
+    async def identify(provider, config, *, code, verifier, nonce):
+        return identified[code]
+
+    monkeypatch.setattr(social_providers, "identify", identify)
+    demo_env.identified = identified
+    return demo_env
+
+
+async def authorize(env, surface, identity, *, plan="demo", reject_wrong_browser=False):
+    code = uuid4().hex
+    env.identified[code] = identity
+    response = await env.client.post(
+        "/v1/social-auth/start",
+        json={
+            "provider": "google",
+            "surface": surface,
+            "plan": plan,
+        },
+    )
+    assert response.status_code == 200, response.text
+    flow = response.json()
+    launch = urlsplit(flow["url"]).path
+    assert flow["browser_code"] not in flow["url"]
+    assert flow["proof"] not in flow["url"]
+    if reject_wrong_browser:
+        untrusted = await env.client.get(launch)
+        assert untrusted.status_code == 200 and "browser_code" in untrusted.text
+        bad = await env.client.post(launch, data={"browser_code": "xxxxxxxx"})
+        assert bad.status_code == 200 and "انجام نشد" in bad.text
+    response = await env.client.post(launch, data={"browser_code": flow["browser_code"]})
+    assert response.status_code == 303, response.text
+    state = parse_qs(urlsplit(response.headers["location"]).query)["state"][0]
+    params = {"state": state, "code": code}
+    if reject_wrong_browser:
+        cookies = env.client.cookies
+        env.client.cookies = {}
+        bad = await env.client.get("/v1/social-auth/callback/google", params=params)
+        assert "انجام نشد" in bad.text
+        env.client.cookies = cookies
+    response = await env.client.get("/v1/social-auth/callback/google", params=params)
+    assert "تأیید انجام شد" in response.text
+    return {"flow_id": flow["flow_id"], "proof": flow["proof"]}
+
+
+async def mobile_proof(env, flow, phone):
+    response = await env.client.post("/v1/auth/phone/request", json={"mobile": phone})
+    assert response.status_code == 201, response.text
+    response = await env.client.post(
+        "/v1/social-auth/mobile/verify",
+        json={
+            **flow,
+            "otp_id": response.json()["otp_id"],
+            "code": env.sent[phone],
+        },
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+async def registration(env, flow, phone, email):
+    grant = await mobile_proof(env, flow, phone)
+    assert grant["accounts"] == []
+    response = await env.client.post("/v1/social-auth/email", json={**flow, "email": email})
+    assert response.status_code == 204, response.text
+    return {
+        **flow,
+        "mobile_grant": grant["verified_token"],
+        "email": email,
+        "email_code": env.emails[email],
+        "organization": "سازمان آزمایشی",
+        "manager": "مسئول آزمایش",
+    }
+
+
+async def test_quick_demo_and_jalase_social_signup_share_email_without_sharing_accounts(
+    social, wav_factory
+):
+    email = f"signup-{uuid4().hex}@example.com"
+    identity = social_providers.Identity(uuid4().hex, email)
+    phone = mobile_number()
+    demo = await authorize(social, "quick_demo", identity, reject_wrong_browser=True)
+    data = await registration(social, demo, phone, email)
+    wrong = "654321" if data["email_code"] != "654321" else "123456"
+    bad = await social.client.post("/v1/social-auth/complete", json={**data, "email_code": wrong})
+    assert bad.status_code == 422, bad.text
+    demo_session = await social.client.post("/v1/social-auth/complete", json=data)
+    assert demo_session.status_code == 200, demo_session.text
+    access = demo_session.json()["access_token"]
+    claims = decode_access_token(access)
+    result = await social.client.post(
+        "/v1/quick-demo/sessions", headers={"Authorization": f"Bearer {access}"}
+    )
+    assert result.status_code == 201, result.text
+    recording = await social.client.post(
+        "/v1/quick-demo/recording/upload",
+        data={"token": result.json()["token"]},
+        files={"file": ("sample.wav", wav_factory(), "audio/wav")},
+    )
+    assert recording.status_code == 200, recording.text
+    assert len(social.queue.jobs) == 1
+    replay = await social.client.post("/v1/social-auth/complete", json=data)
+    assert replay.status_code == 400
+    assert replay.json()["error"]["code"] == "social_auth_expired"
+
+    jalase_flow = await authorize(social, "jalase", identity)
+    jalase_data = await registration(social, jalase_flow, mobile_number(), email)
+    device = {"device_name": "test-device", "device_platform": "android", "app_version": "test"}
+    result = await social.client.post("/v1/social-auth/complete", json={**jalase_data, **device})
+    assert result.status_code == 200, result.text
+    assert result.json()["created"]
+    assert result.json()["tenant_id"] != claims["tenant_id"]
+    me = await social.client.get(
+        "/v1/jalase-negar/me", headers={"Authorization": "Bearer " + result.json()["token"]}
+    )
+    assert me.status_code == 200, me.text
+    async with control_session_scope() as session:
+        products = (
+            await session.scalars(select(Tenant.product).join(User).where(User.email == email))
+        ).all()
+        assert set(products) == {"sedasanj", "jalase_negar"}
+
+
+async def test_existing_phone_account_links_explicitly_and_resists_cross_product_use(social):
+    account = await login(social)
+    async with control_session_scope() as session:
+        await session.execute(
+            update(PhoneOtp)
+            .where(PhoneOtp.mobile == account.mobile)
+            .values(created_at=datetime.now(UTC) - timedelta(minutes=5))
+        )
+    identity = social_providers.Identity(uuid4().hex, "suggested@example.com")
+    flow = await authorize(social, "customer", identity)
+    result = await social.client.post("/v1/social-auth/status", json=flow)
+    assert result.json()["linked"] is False
+    grant = await mobile_proof(social, flow, account.mobile)
+    assert len(grant["accounts"]) == 1
+    user_id = grant["accounts"][0]["user_id"]
+    missing_confirmation = await social.client.post(
+        "/v1/social-auth/complete",
+        json={
+            **flow,
+            "mobile_grant": grant["verified_token"],
+        },
+    )
+    assert missing_confirmation.status_code == 422
+    linked = await social.client.post(
+        "/v1/social-auth/complete",
+        json={
+            **flow,
+            "mobile_grant": grant["verified_token"],
+            "user_id": user_id,
+        },
+    )
+    assert linked.status_code == 200, linked.text
+    profile = await social.client.get("/v1/auth/social-links", headers=account.headers)
+    assert profile.json()["providers"] == ["google"]
+    foreign = await authorize(social, "jalase", identity)
+    result = await social.client.post("/v1/social-auth/status", json=foreign)
+    assert result.json()["linked"] is False
+
+
+async def test_staff_requires_prelinked_account_and_totp(social):
+    claims = decode_access_token(social.staff_headers["Authorization"].split()[1])
+    staff_id = UUID(claims["sub"])
+    totp = generate_totp_secret()
+    current_code = totp_code(totp, int(datetime.now(UTC).timestamp()) // 30)
+    identity = social_providers.Identity(uuid4().hex, "staff@example.com")
+    async with control_session_scope() as session:
+        staff = await session.get(StaffUser, staff_id)
+        staff.totp_secret = totp
+    flow = await authorize(social, "staff", identity)
+    missing = await social.client.post("/v1/social-auth/complete", json=flow)
+    assert missing.status_code == 401
+    attached = await social.client.post(
+        "/v1/admin/auth/social-links",
+        headers=social.staff_headers,
+        json={**flow, "password": "test-only-password", "totp": current_code},
+    )
+    assert attached.status_code == 204, attached.text
+    flow = await authorize(social, "staff", identity)
+    assert (await social.client.post("/v1/social-auth/complete", json=flow)).status_code == 401
+    signed_in = await social.client.post(
+        "/v1/social-auth/complete",
+        json={**flow, "totp": current_code},
+    )
+    assert signed_in.status_code == 200, signed_in.text
+    assert decode_access_token(signed_in.json()["access_token"])["actor"] == "staff"
+    async with control_session_scope() as session:
+        link = await session.scalar(
+            select(SocialAuthLink).where(SocialAuthLink.staff_id == staff_id)
+        )
+        assert link.user_id is None
+
+
+async def test_bale_sends_a_private_code_before_verifying_the_subject(social, monkeypatch):
+    async with control_session_scope() as session:
+        await social_providers.save_setting(
+            session,
+            "bale",
+            {
+                "client_id": "test_bot",
+                "secret": social_providers.protected("123456:test_bot"),
+                "revision": uuid4().hex,
+                "surfaces": ["customer"],
+            },
+        )
+    started = await social.client.post(
+        "/v1/social-auth/start",
+        json={
+            "provider": "bale",
+            "surface": "customer",
+        },
+    )
+    assert started.status_code == 200, started.text
+    data = started.json()
+    proof = {"flow_id": data["flow_id"], "proof": data["proof"]}
+    deliveries = []
+
+    class BaleClient:
+        def __init__(self, **options):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            pass
+
+        async def post(self, url, json):
+            request = httpx.Request("POST", url)
+            if url.endswith("/getUpdates"):
+                assert json["offset"] == 0
+                return httpx.Response(
+                    200,
+                    request=request,
+                    json={
+                        "ok": True,
+                        "result": [
+                            {
+                                "update_id": 1,
+                                "message": {
+                                    "chat": {"type": "private", "id": 456},
+                                    "from": {"id": 123},
+                                    "text": data["bale_command"],
+                                },
+                            }
+                        ],
+                    },
+                )
+            assert url.endswith("/sendMessage")
+            assert json["chat_id"] == 456
+            deliveries.append(json["text"].splitlines()[0].split()[-1])
+            return httpx.Response(200, request=request, json={"ok": True})
+
+    monkeypatch.setattr(social_auth.httpx, "AsyncClient", BaleClient)
+    checked = await social.client.post("/v1/social-auth/bale/check", json=proof)
+    assert checked.status_code == 200, checked.text
+    assert checked.json()["sent"] is True
+    assert len(deliveries) == 1
+    status = await social.client.post("/v1/social-auth/status", json=proof)
+    assert status.json()["verified"] is False
+    verified = await social.client.post(
+        "/v1/social-auth/bale",
+        json={
+            **proof,
+            "code": deliveries[0],
+        },
+    )
+    assert verified.status_code == 200, verified.text
+    assert verified.json()["verified"] is True
+
+
+@pytest.mark.parametrize("provider", ["google", "telegram"])
+async def test_oidc_adapter_validates_signed_tokens_and_scopes_basic_credentials(
+    provider, monkeypatch
+):
+    import json
+
+    import jwt
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    from app.errors import ApiError
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    public = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(key.public_key()))
+    provider_config = social_providers.OAUTH[provider]
+    now = datetime.now(UTC)
+    claims = {
+        "sub": "provider-id",
+        "iss": provider_config.issuer,
+        "aud": "client",
+        "iat": now,
+        "exp": now + timedelta(minutes=5),
+        "email": "suggested@example.com",
+        "email_verified": True,
+    }
+    if provider == "google":
+        claims["nonce"] = "bound-nonce"
+
+    def handler(request):
+        if request.url.path == urlsplit(provider_config.token).path:
+            assert (request.headers.get("Authorization", "").startswith("Basic ")) == (
+                provider == "telegram"
+            )
+            data = parse_qs(request.content.decode())
+            assert data["code_verifier"] == ["verifier"]
+            return httpx.Response(
+                200,
+                json={
+                    "id_token": jwt.encode(
+                        claims, key, algorithm="RS256", headers={"kid": "test-key"}
+                    )
+                },
+            )
+        assert request.url.path == urlsplit(provider_config.jwks).path
+        assert request.headers.get("Authorization") is None
+        return httpx.Response(200, json={"keys": [{**public, "kid": "test-key"}]})
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(social_providers, "secret", lambda value: value)
+    monkeypatch.setattr(
+        social_providers.httpx,
+        "AsyncClient",
+        lambda **options: real_client(transport=httpx.MockTransport(handler), **options),
+    )
+    settings = {"client_id": "client", "secret": "client-secret"}
+    values = {"code": "authorization-code", "verifier": "verifier", "nonce": "bound-nonce"}
+    identity = await social_providers.identify(provider, settings, **values)
+    assert identity.subject == "provider-id"
+    claims["aud"] = "another-client"
+    with pytest.raises(ApiError, match="ورود با این سرویس انجام نشد"):
+        await social_providers.identify(provider, settings, **values)
+
+
+async def test_github_adapter_uses_private_verified_primary_email(monkeypatch):
+    def handler(request):
+        if request.url.host == "github.com":
+            return httpx.Response(200, json={"access_token": "fixture-token"})
+        assert request.headers["Authorization"] == "Bearer fixture-token"
+        if request.url.path == "/user":
+            return httpx.Response(200, json={"id": 123, "login": "mutable-name"})
+        assert request.url.path == "/user/emails"
+        return httpx.Response(
+            200,
+            json=[
+                {"email": "other@example.com", "primary": False, "verified": True},
+                {"email": "private@example.com", "primary": True, "verified": True},
+            ],
+        )
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(social_providers, "secret", lambda value: value)
+    monkeypatch.setattr(
+        social_providers.httpx,
+        "AsyncClient",
+        lambda **options: real_client(transport=httpx.MockTransport(handler), **options),
+    )
+    identity = await social_providers.identify(
+        "github",
+        {"client_id": "client", "secret": "fixture-secret"},
+        code="code",
+        verifier="verifier",
+        nonce="unused",
+    )
+    assert identity == social_providers.Identity("123", "private@example.com")

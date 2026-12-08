@@ -1,3 +1,5 @@
+import 'package:dio/dio.dart';
+import 'package:jalase_negar/core/platform/api_client.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -7,26 +9,49 @@ import 'package:go_router/go_router.dart';
 import 'package:jalase_negar/app/theme.dart';
 import 'package:jalase_negar/features/auth/presentation/login_screen.dart';
 
-void main() {
-  Future<void> pump(WidgetTester tester) => tester.pumpWidget(
-    ProviderScope(
-      child: MaterialApp(
-        theme: buildAppTheme(),
-        locale: const Locale('fa'),
-        supportedLocales: const [Locale('fa')],
-        localizationsDelegates: GlobalMaterialLocalizations.delegates,
-        home: const LoginScreen(),
-      ),
+ApiClient _api({bool social = false}) {
+  final dio = Dio(BaseOptions(baseUrl: 'https://example.test'));
+  dio.interceptors.add(
+    InterceptorsWrapper(
+      onRequest: (options, handler) {
+        handler.resolve(
+          Response<Map<String, dynamic>>(
+            requestOptions: options,
+            data: {
+              'providers': social
+                  ? ['google', 'github', 'telegram', 'bale']
+                  : [],
+            },
+          ),
+        );
+      },
     ),
   );
+  return ApiClient(serverUrl: 'https://example.test', dio: dio);
+}
+
+void main() {
+  Future<void> pump(WidgetTester tester, {bool social = false}) =>
+      tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            theme: buildAppTheme(),
+            locale: const Locale('fa'),
+            supportedLocales: const [Locale('fa')],
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            home: LoginScreen(apiClient: _api(social: social)),
+          ),
+        ),
+      );
 
   testWidgets('shows the welcome art, heading and a usable phone field', (
     tester,
   ) async {
     await pump(tester);
-    await tester.pump();
+    await tester.pumpAndSettle();
 
     expect(find.byType(Image), findsOneWidget);
+    expect(find.text('ادامه با گوگل'), findsNothing);
     expect(find.text('ورود یا ثبت‌نام'), findsOneWidget);
     expect(find.text('شمارهٔ موبایل خود را وارد کنید.'), findsOneWidget);
     expect(find.widgetWithText(TextField, '09123456789'), findsOneWidget);
@@ -42,10 +67,24 @@ void main() {
       find.widgetWithText(TextField, '09123456789'),
       '09123456789',
     );
-    await tester.pump();
+    await tester.pumpAndSettle();
     // The static hint text is still in the tree (just faded out), so the
     // typed value is matched among at least one widget, not exactly one.
     expect(find.text('09123456789'), findsWidgets);
+  });
+
+  testWidgets('enabled social providers appear alongside the SMS form', (
+    tester,
+  ) async {
+    await pump(tester, social: true);
+    await tester.pumpAndSettle();
+    for (final name in ['گوگل', 'گیت‌هاب', 'تلگرام', 'بله']) {
+      expect(
+        find.widgetWithText(OutlinedButton, 'ادامه با $name'),
+        findsOneWidget,
+      );
+    }
+    expect(find.widgetWithText(FilledButton, 'ارسال کد'), findsOneWidget);
   });
 
   testWidgets('uses the same back-arrow icon on every platform', (
@@ -56,7 +95,7 @@ void main() {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     try {
       await pump(tester);
-      await tester.pump();
+      await tester.pumpAndSettle();
 
       expect(find.byIcon(Icons.arrow_back), findsOneWidget);
       expect(find.byIcon(Icons.arrow_back_ios_new), findsNothing);
@@ -73,7 +112,7 @@ void main() {
       routes: [
         GoRoute(
           path: '/login',
-          builder: (context, state) => const LoginScreen(),
+          builder: (context, state) => LoginScreen(apiClient: _api()),
         ),
         GoRoute(
           path: '/',

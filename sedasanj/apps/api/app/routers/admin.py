@@ -253,6 +253,12 @@ async def staff_login(
     if staff.totp_secret and not verify_totp(staff.totp_secret, payload.totp_code):
         raise ApiError("unauthorized", "two-factor code is invalid")
 
+    return await issue_staff_session(session, staff, request, response)
+
+
+async def issue_staff_session(
+    session: AsyncSession, staff: StaffUser, request: Request, response: Response
+) -> TokenPair:
     settings = get_settings()
     token, token_hash = generate_refresh_token()
     session.add(

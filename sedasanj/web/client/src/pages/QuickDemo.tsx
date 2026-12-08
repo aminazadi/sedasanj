@@ -1,3 +1,4 @@
+import SocialAuth from "@cbi/web-shared/components/SocialAuth";
 import { Icon } from "../components/SiteIcon";
 import { useEffect, useRef, useState } from "react";
 import { BrandQrCode } from "../components/BrandQrCode";
@@ -114,7 +115,11 @@ export default function QuickDemo() {
   if (!session) return <main className={pageClass} dir="rtl" style={pageStyle}>
     <div className="relative w-full max-w-md">
       <div className="mb-5 flex w-full justify-center"><Link to="/" aria-label="صفحه اصلی"><BrandLogo animated className="block w-48 sm:w-56" title="صدا سنج" /></Link></div>
-      <section className="relative w-full overflow-hidden border border-brand-200 bg-white/90 p-4 shadow-2xl shadow-brand-950/10 backdrop-blur-sm sm:p-6"><div className="mx-auto max-w-sm"><PhoneAuth onSuccess={(pair) => { acceptSession(pair); setParams({ step: "connect" }, { replace: true }); }}/></div></section>
+      <section className="relative w-full overflow-hidden border border-brand-200 bg-white/90 p-4 shadow-2xl shadow-brand-950/10 backdrop-blur-sm sm:p-6"><div className="mx-auto max-w-sm"><PhoneAuth onSuccess={(pair) => { acceptSession(pair); setParams({ step: "connect" }, { replace: true }); }}/>
+        <SocialAuth request={request} surface="quick_demo" onSession={(pair) => {
+          acceptSession(pair);
+          setParams((current) => { const next = new URLSearchParams(current); next.delete("social"); next.set("step", "connect"); return next; }, { replace: true });
+        }} /></div></section>
     </div>
   </main>;
 

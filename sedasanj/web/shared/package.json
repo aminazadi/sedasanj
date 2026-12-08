@@ -9,6 +9,7 @@
     "./components/ReleaseTimeline": "./components/ReleaseTimeline.tsx",
     "./components/FilterBar": "./components/FilterBar.tsx",
     "./components/PasswordInput": "./components/PasswordInput.tsx",
+    "./components/SocialAuth": "./components/SocialAuth.tsx",
     "./components/Toast": "./components/Toast.tsx",
     "./styles/toast.css": "./styles/toast.css",
     "./components/Skeleton": "./components/Skeleton.tsx",

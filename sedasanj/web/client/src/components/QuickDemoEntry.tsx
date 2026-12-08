@@ -1,3 +1,5 @@
+import SocialAuth from "@cbi/web-shared/components/SocialAuth";
+import { request } from "../api";
 import { cssImageSetFor } from "../lib/imageSources";
 import { useEffect, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -18,7 +20,7 @@ export default function QuickDemoEntry() {
     if (!open && dialog.current?.open) dialog.current?.close();
   }, [open]);
   function close() {
-    setParams((current) => { const next = new URLSearchParams(current); next.delete("quickDemo"); next.delete("authStep"); return next; }, { replace: true });
+    setParams((current) => { const next = new URLSearchParams(current); next.delete("quickDemo"); next.delete("authStep"); next.delete("social"); return next; }, { replace: true });
   }
   function start() {
     if (session) { navigate("/quick-demo?step=connect"); return; }
@@ -31,6 +33,12 @@ export default function QuickDemoEntry() {
     <dialog className="demo-dialog" ref={dialog} aria-label="تست سریع صداسنج" onCancel={(e) => { e.preventDefault(); close(); }} onClick={(e) => { if (e.target === dialog.current) close(); }}>
       <button className="demo-dialog-close" aria-label="بستن" type="button" onClick={close}><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18" /></svg></button>
       {open && <PhoneAuth onSuccess={(pair) => { acceptSession(pair); navigate("/quick-demo?step=connect", { replace: true }); }} renderArtwork={(step) => <div className={`demo-dialog-artwork${step === "code" ? " is-otp" : ""}`} style={{ backgroundImage: cssImageSetFor(step === "code" ? phoneAuthOtpImage : step === "organization" ? phoneAuthOrganizationImage : phoneAuthDialogImage) }} aria-hidden="true" />}/>}
+      {open && <div className="mx-auto max-w-sm px-4 pb-4">
+        <SocialAuth request={request} surface="quick_demo" onSession={(pair) => {
+          acceptSession(pair);
+          navigate("/quick-demo?step=connect", { replace: true });
+        }} />
+      </div>}
     </dialog>
   </>;
 }

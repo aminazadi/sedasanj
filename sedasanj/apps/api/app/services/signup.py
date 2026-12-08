@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.errors import ApiError
@@ -35,8 +35,14 @@ async def create_account(
     its monthly allowance is granted by the usual plan-credit window.
     """
     await mobile_lock(session, mobile)
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+        {"key": f"signup-email:{product}:{email.lower()}"},
+    )
     existing = (
-        await session.execute(select(User.id).where(func.lower(User.email) == email).limit(1))
+        await session.execute(
+            select(User.id).where(User.identity_product == product, User.email == email).limit(1)
+        )
     ).scalar_one_or_none()
     if existing is not None:
         raise ApiError("conflict_idempotency", "این ایمیل قبلاً ثبت شده است.")

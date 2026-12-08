@@ -108,7 +108,7 @@ def request_sections(path: str, method: str) -> tuple[str, ...] | None:
     path = path.rstrip("/")
     if path in {"/v1/auth/me", "/v1/auth/panel-access-options", "/v1/account"} or any(
         path == prefix or path.startswith(prefix + "/")
-        for prefix in ("/v1/auth/totp", "/v1/auth/phone")
+        for prefix in ("/v1/auth/totp", "/v1/auth/phone", "/v1/auth/social-links")
     ):
         return ()
     if path == "/v1/extensions" and method == "GET":

@@ -12,6 +12,7 @@ interface AuthState {
   session: StaffSession | null;
   loading: boolean;
   login: (username: string, password: string, totp?: string) => Promise<void>;
+  acceptSession: (pair: TokenPair) => void;
   logout: () => Promise<void>;
 }
 
@@ -68,6 +69,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           body: { email: username, password, totp_code: totp || null },
           retry: false,
         });
+        tokens.save(pair);
+        setSession(decode(pair.access_token));
+      },
+      acceptSession(pair) {
         tokens.save(pair);
         setSession(decode(pair.access_token));
       },

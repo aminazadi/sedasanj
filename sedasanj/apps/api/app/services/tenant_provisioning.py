@@ -44,6 +44,8 @@ _IDENTIFIER = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
 _CONTROL_ONLY = {
     "analysis_capacity_leases",
     "phone_otps",
+    "social_auth_flows",
+    "social_auth_links",
     "quick_demo_sessions",
     "staff_users",
     "staff_refresh_tokens",
