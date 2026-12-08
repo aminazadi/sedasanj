@@ -31,6 +31,7 @@ function GatewayCard({ gateway, onSaved }: { gateway: Gateway; onSaved: (value: 
   const [values, setValues] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const notify = useToast();
+  const hasChanges = Object.values(values).some((value) => value.trim());
 
   async function save(patch: { enabled?: boolean; sandbox?: boolean }) {
     setBusy(true);
@@ -99,9 +100,12 @@ function GatewayCard({ gateway, onSaved }: { gateway: Gateway; onSaved: (value: 
         <p className="text-sm text-amber-800">این آدرس محلی است. برای ثبت نزد بانک، آدرس عمومی سامانه را در تنظیمات استقرار بررسی کنید.</p>
       )}
       </>}
+      {gateway.code === "bazaarpay" && hasChanges && (
+        <p className="text-sm text-slate-500">برای آزمون اطلاعات جدید، ابتدا آن‌ها را ذخیره کنید.</p>
+      )}
       <div className="flex flex-wrap items-center gap-2">
-        <button className="btn" disabled={busy || Object.values(values).every((value) => !value.trim())} onClick={() => void save({})}>ذخیره اطلاعات</button>
-        <button className="btn-ghost" disabled={busy || !gateway.configured} onClick={() => void runTest()}>تست اتصال</button>
+        <button className="btn" disabled={busy || !hasChanges} onClick={() => void save({})}>ذخیره اطلاعات</button>
+        <button className="btn-ghost" disabled={busy || !gateway.configured || hasChanges} onClick={() => void runTest()}>تست اتصال</button>
       </div>
     </div></details></section>
   );

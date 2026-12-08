@@ -8,6 +8,7 @@ opens its own control session) instead of the tenant session.
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass, field
 
 from sqlalchemy import select
@@ -173,6 +174,12 @@ async def save(
             )
         await session.flush()
     fresh = {k: v.strip() for k, v in credentials.items() if v and v.strip()}
+    merchant_token = fresh.get("merchant_token")
+    if code == BAZAARPAY and merchant_token and not re.fullmatch(r"[!-~]+", merchant_token):
+        raise ApiError(
+            "invalid_request",
+            "توکن بازارپی را بدون فاصله و با نویسه‌های لاتین از پنل پذیرنده کپی کنید.",
+        )
     if fresh:
         problem = secret_storage_error()
         if problem:

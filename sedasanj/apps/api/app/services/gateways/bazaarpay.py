@@ -69,6 +69,19 @@ class BazaarPayClient:
         self, *, provider_amount: int, service_name: str, redirect_url: str
     ) -> BazaarPayCheckout:
         """Create a session using the amount unit confirmed for the merchant account."""
+        try:
+            callback = httpx.URL(redirect_url)
+        except httpx.InvalidURL:
+            raise GatewayError(
+                "bazaarpay_invalid_redirect", "configure a valid HTTPS return URL"
+            ) from None
+        if (
+            callback.scheme != "https"
+            or not callback.host
+            or callback.userinfo
+            or callback.fragment
+        ):
+            raise GatewayError("bazaarpay_invalid_redirect", "configure a valid HTTPS return URL")
         data = await self._post(
             "checkout/init/",
             {
@@ -92,10 +105,12 @@ class BazaarPayClient:
             or url.host != _CHECKOUT_HOST
             or url.port is not None
             or url.userinfo
-            or url.params.get_list("token") != [token]
+            or url.fragment
+            or url.params.get_list("token") not in ([], [token])
         ):
             raise GatewayError("bazaarpay_invalid_response", "invalid BazaarPay checkout URL")
-        return BazaarPayCheckout(token, str(url.copy_set_param("redirect_url", redirect_url)))
+        url = url.copy_set_param("token", token).copy_set_param("redirect_url", str(callback))
+        return BazaarPayCheckout(token, str(url))
 
     async def trace(self, token: str) -> CheckoutStatus:
         data = await self._post("trace/", {"checkout_token": token}, expected_status=200)
@@ -117,6 +132,10 @@ class BazaarPayClient:
     async def _post(
         self, path: str, payload: dict[str, str | int], *, expected_status: int
     ) -> dict[str, object]:
+        if not self._merchant_token or not all("!" <= char <= "~" for char in self._merchant_token):
+            raise GatewayError(
+                "bazaarpay_invalid_credentials", "check the BazaarPay merchant token"
+            )
         try:
             async with httpx.AsyncClient(
                 base_url=_API_BASE,

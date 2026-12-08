@@ -101,3 +101,30 @@ async def test_admin_configuration_cannot_enable_customer_checkout() -> None:
     with pytest.raises(ApiError, match="ابتدا اتصال پرداخت مشتری"):
         await gateway_settings.save(session, code, enabled=True, sandbox=None, credentials={})
     session.flush.assert_not_awaited()
+
+
+async def test_checkout_accepts_token_separately_from_payment_url() -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "checkout_token": "123",
+                "payment_url": "https://app.bazaar-pay.ir/payment",
+            },
+        )
+
+    result = await client(httpx.MockTransport(handle)).create_checkout(
+        provider_amount=50000, service_name="Credit", redirect_url="https://example.test/return"
+    )
+    assert httpx.URL(result.payment_url).params["token"] == "123"
+
+
+@pytest.mark.parametrize("callback", ["/return", "http://example.test", "https://x.test/#result"])
+async def test_checkout_rejects_invalid_callback_before_provider_request(callback: str) -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        pytest.fail("invalid callback should not create a checkout")
+
+    with pytest.raises(GatewayError, match="configure a valid HTTPS return URL"):
+        await client(httpx.MockTransport(handle)).create_checkout(
+            provider_amount=50000, service_name="Credit", redirect_url=callback
+        )
