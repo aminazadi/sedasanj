@@ -25,15 +25,15 @@ $logoSvg = @file_get_contents(__DIR__ . '/assets/images/sedasanj-logo.svg');
 
 $logLevels = array_merge(array('ALL'), array_keys(\FreePBX\modules\LogViewer::LEVELS));
 $logSources = array(
-	'module' => 'ارسال صداسنج',
-	'asterisk' => 'استریسک (full)',
-	'messages' => 'پیام‌های استریسک (messages)',
-	'security' => 'امنیت استریسک (security)',
-	'queue' => 'رویدادهای صف استریسک (queue_log)',
+	'module' => 'SedaSanj uploader',
+	'asterisk' => 'Asterisk (full)',
+	'messages' => 'Asterisk messages (messages)',
+	'security' => 'Asterisk security (security)',
+	'queue' => 'Asterisk queue events (queue_log)',
 );
 $logView = $recuploader->getLogView($_GET, $s);
-$logUnavailable = 'فایل لاگ در دسترس نیست. فعال بودن این خروجی و دسترسی خواندن آن را در FreePBX بررسی کنید.';
-$logEmpty = 'در بخش خوانده‌شده، سطری با این فیلتر پیدا نشد.';
+$logUnavailable = 'Log file unavailable. Check that logging is enabled and FreePBX can read the file.';
+$logEmpty = 'No lines matched this filter in the loaded log.';
 
 /**
  * Renders a FreePBX-style inline help popover icon.
@@ -713,7 +713,7 @@ $helpIcon = function ($title, $content) {
 					<input form="log-viewer-form" type="hidden" name="tab" value="logging">
 
 					<div class="sj-log-field">
-						<label for="log_source">منبع لاگ</label>
+						<label for="log_source">Log source</label>
 						<select form="log-viewer-form" class="form-control" id="log_source" name="log_source">
 							<?php foreach ($logSources as $source => $label): ?>
 								<option value="<?php echo $source; ?>" <?php echo ($logView['source'] === $source ? 'selected' : ''); ?>><?php echo $label; ?></option>
@@ -722,31 +722,31 @@ $helpIcon = function ($title, $content) {
 					</div>
 
 					<div class="sj-log-field">
-						<label for="log_min_level">حداقل سطح</label>
+						<label for="log_min_level">Minimum level</label>
 						<select form="log-viewer-form" class="form-control" id="log_min_level" name="log_min_level" dir="ltr"
 							<?php echo ($logView['source'] === 'queue' ? 'disabled' : ''); ?>>
 							<?php foreach ($logLevels as $lvl): ?>
-								<option value="<?php echo $lvl; ?>" <?php echo ($logView['min_level'] === $lvl ? 'selected' : ''); ?>><?php echo $lvl === 'ALL' ? 'همه' : $lvl; ?></option>
+								<option value="<?php echo $lvl; ?>" <?php echo ($logView['min_level'] === $lvl ? 'selected' : ''); ?>><?php echo $lvl === 'ALL' ? 'All' : $lvl; ?></option>
 							<?php endforeach; ?>
 						</select>
 					</div>
 
 					<div class="sj-log-field">
-						<label for="log_max_lines">تعداد سطر</label>
+						<label for="log_max_lines">Line count</label>
 						<input form="log-viewer-form" type="number" class="form-control" id="log_max_lines" name="log_max_lines"
 							value="<?php echo $logView['max_lines']; ?>" min="10" max="<?php echo \FreePBX\modules\LogViewer::MAX_LINES; ?>" required>
 					</div>
 
 					<button id="log-refresh-btn" form="log-viewer-form" type="submit" class="btn btn-default">
-						<i class="fa fa-refresh" aria-hidden="true"></i> تازه‌سازی
+						<i class="fa fa-refresh" aria-hidden="true"></i> Refresh
 					</button>
 					<button id="log-copy-btn" type="button" class="btn btn-default" <?php echo ($logView['count'] === 0 ? 'disabled' : ''); ?>>
-						<i class="fa fa-clipboard" aria-hidden="true"></i> کپی کل نمای لاگ
+						<i class="fa fa-clipboard" aria-hidden="true"></i> Copy all log lines
 					</button>
 				</div>
 
 				<div id="log-viewer-results">
-					<pre class="sj-log" id="log-viewer-text" dir="ltr" tabindex="0" aria-label="متن لاگ" <?php echo ($logView['count'] === 0 ? 'hidden' : ''); ?>><?php
+					<pre class="sj-log" id="log-viewer-text" dir="ltr" tabindex="0" aria-label="Log text" <?php echo ($logView['count'] === 0 ? 'hidden' : ''); ?>><?php
 						echo htmlspecialchars(implode("\n", $logView['lines']), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 					?></pre>
 					<p class="text-muted">
@@ -757,7 +757,7 @@ $helpIcon = function ($title, $content) {
 							} elseif ($logView['count'] === 0) {
 								echo $logEmpty;
 							} else {
-								echo $logView['count'] . ' سطر';
+								echo $logView['count'] . ' lines';
 							}
 						?></span>
 					</p>
@@ -942,7 +942,7 @@ $helpIcon = function ($title, $content) {
 			$logCopy.prop('disabled', data.count === 0);
 			$('#log-viewer-path').text(data.path);
 			$('#log-viewer-summary').text(data.code ? logUnavailable + ' (' + data.code + ')'
-				: (data.count ? data.count + ' سطر' : logEmpty));
+				: (data.count ? data.count + ' lines' : logEmpty));
 
 			$logSource.val(data.source);
 			$logLevel.val(data.min_level).prop('disabled', data.source === 'queue');
@@ -978,11 +978,11 @@ $helpIcon = function ($title, $content) {
 				if (data && data.status === true) {
 					renderLog(data);
 				} else {
-					$logStatus.text('بارگیری لاگ انجام نشد. دوباره تازه‌سازی کنید.');
+					$logStatus.text('Could not load the log. Try refreshing again.');
 				}
 			}).fail(function (xhr, status) {
 				if (status !== 'abort') {
-					$logStatus.text('بارگیری لاگ انجام نشد. دوباره تازه‌سازی کنید.');
+					$logStatus.text('Could not load the log. Try refreshing again.');
 				}
 			}).always(function () {
 				logRequest = null;
@@ -1002,7 +1002,7 @@ $helpIcon = function ($title, $content) {
 				return;
 			}
 			function copied() {
-				$logStatus.text('همهٔ سطرهای این نما کپی شد.');
+				$logStatus.text('All displayed log lines copied.');
 			}
 			function copySelection() {
 				$logText.focus();
@@ -1021,7 +1021,7 @@ $helpIcon = function ($title, $content) {
 				} catch (error) {
 					// Keep the selection available for the browser's copy shortcut.
 				}
-				$logStatus.text('متن انتخاب شد. برای کپی از Ctrl+C یا Command+C استفاده کنید.');
+				$logStatus.text('Log text selected. Press Ctrl+C or Command+C to copy.');
 			}
 			if (navigator.clipboard && navigator.clipboard.writeText) {
 				navigator.clipboard.writeText(value).then(copied, copySelection);

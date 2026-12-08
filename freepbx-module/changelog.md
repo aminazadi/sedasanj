@@ -2,6 +2,8 @@
 
 ## Unreleased — AMINAZADI
 
+- Changed the FreePBX log viewer interface and status messages to English.
+
 - Added visibility controls to the API key and ZIP archive password fields.
 
 - Kept recordings queued during a cloud storage quota pause and showed the cause in diagnostics.

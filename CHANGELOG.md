@@ -1,5 +1,7 @@
 ## 2026-12-08 — AMINAZADI
 
+- Changed the FreePBX log viewer interface and status messages to English.
+
 - Added password visibility controls to the FreePBX and Issabel administration panels.
 
 - Preserved queued PBX recordings when the cloud storage quota is exhausted and exposed the storage-specific pause and help code.
