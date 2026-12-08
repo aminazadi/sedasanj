@@ -89,6 +89,19 @@ $event = Engine\MissedCallPoller::toEvent([$attempt], '123.1');
 assertCdr(($event['call_type'] ?? null) === 'busy', 'a genuinely busy call is reported');
 assertCdr(Engine\MissedCallPoller::toEvent([$attempt, $answer], '123.1') === null, 'answer wins over busy');
 assertCdr(Engine\MissedCallPoller::toEvent([$answer], '123.1') === null, 'answer alone is suppressed');
+$connected = array_replace($attempt, ['billsec' => 3]);
+assertCdr(Engine\MissedCallPoller::toEvent([$connected], '123.1') === null, 'positive billsec prevents a false busy event');
+
+$extract = new ReflectionMethod(Engine\Sweeper::class, 'extractMetadata');
+$extract->setAccessible(true);
+$filename = 'stereo_exten-102-101-20261208-121314-123.1.wav';
+$metadata = $extract->invoke(null, sys_get_temp_dir() . '/' . $filename, '^no-match$');
+$form = Engine\IngestMapper::toIngestForm($metadata);
+assertCdr(($form['asterisk_uniqueid'] ?? null) === '123.1', 'orphan keeps the original channel ID');
+assertCdr(($form['started_at'] ?? null) !== null, 'orphan recovers call time');
+assertCdr(($form['caller_number'] ?? null) === '101' && ($form['dialed_number'] ?? null) === '102',
+    'orphan recovers both internal parties');
+assertCdr(($form['direction'] ?? null) === 'internal', 'orphan stays internal');
 
 $spool = sys_get_temp_dir() . '/sj-cdr-queue-' . bin2hex(random_bytes(4));
 mkdir($spool);
@@ -109,7 +122,7 @@ $logger = new Engine\Logger([
 ], 'test');
 assertCdr($flush->invoke(null, [], $source, $spool, $spool, $spool, 124, $logger) === 0, 'unsettled call is held');
 assertCdr(is_file($path), 'pending event is kept until the leg settles');
-$source->rows[] = $answer;
+$source->rows[] = array_replace($answer, ['disposition' => 'CONGESTION', 'billsec' => 3]);
 assertCdr($flush->invoke(null, [], $source, $spool, $spool, $spool, 126, $logger) === 0, 'later answer is not sent as busy');
 assertCdr(!is_file($path), 'stale event is removed from the queue');
 rmdir($spool);

@@ -154,7 +154,8 @@ class MissedCallPoller
     private static function hasAnswered(array $rows): bool
     {
         foreach ($rows as $row) {
-            if (strtoupper(trim((string) $row['disposition'])) === 'ANSWERED') {
+            if (strtoupper(trim((string) $row['disposition'])) === 'ANSWERED'
+                || (int) ($row['billsec'] ?? 0) > 0) {
                 return true;
             }
         }

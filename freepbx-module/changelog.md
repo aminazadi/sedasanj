@@ -2,6 +2,8 @@
 
 ## Unreleased — AMINAZADI
 
+- Fixed internal recording recovery, false missed calls with connected time, and explicit voicemail backfill.
+
 - Removed the automatic dark theme from the FreePBX module and used light surfaces for its log panels.
 
 - Added Asterisk and queue logs with URL-based filters, a compact scrolling viewer, and one-click copying of all loaded rows.

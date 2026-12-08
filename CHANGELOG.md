@@ -1,3 +1,7 @@
+## 2026-12-08 — AMINAZADI
+
+- Fixed recovery of internal FreePBX recordings without complete sidecars, suppressed false missed events for CDRs with connected time, and made explicit voicemail backfill honor messages previously skipped by the cutoff.
+
 ## 2026-12-07 — AMINAZADI
 
 - Removed the automatic dark theme from the FreePBX module and used light surfaces for its log panels.

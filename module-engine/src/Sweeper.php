@@ -61,21 +61,33 @@ class Sweeper
 
     private static function extractMetadata(string $filepath, string $pattern): array
     {
+        $metadata = [];
         $sidecar = $filepath . '.metadata.json';
         if (is_file($sidecar)) {
             $decoded = json_decode((string) @file_get_contents($sidecar), true);
             if (is_array($decoded)) {
-                return $decoded;
+                $metadata = $decoded;
             }
         }
         $filename = basename($filepath);
+        if (preg_match('/^stereo_exten-.+-(\d{8})-(\d{6})-(\d+\.\d+)\.wav$/D', $filename, $match) === 1) {
+            $started = \DateTimeImmutable::createFromFormat('!Ymd His', $match[1] . ' ' . $match[2]);
+            if ($started !== false && $started->format('Ymd His') === $match[1] . ' ' . $match[2]) {
+                return $metadata + [
+                    'source_filename' => $filename,
+                    'direction' => 'internal',
+                    'uniqueid' => $match[3],
+                    'started_at' => $started->format(DATE_ATOM),
+                ];
+            }
+        }
         $pcre = self::toPcre($pattern);
         if (preg_match($pcre, $filename, $m)) {
             $meta = array_filter($m, fn($k) => is_string($k), ARRAY_FILTER_USE_KEY);
             $meta['source_filename'] = $filename;
-            return $meta;
+            return $metadata + $meta;
         }
-        return ['source_filename' => $filename];
+        return $metadata + ['source_filename' => $filename];
     }
 
     private static function jobFileExists(array $cfg, ?string $jobId, QueueInterface $queue): bool
@@ -145,13 +157,13 @@ class Sweeper
     private static function attemptRecovery(array $cfg, string $filepath, ?array $entry, Logger $log): string
     {
         $metaPattern = $cfg['watcher']['filename_pattern'];
-        $metadata = $entry['metadata'] ?? self::extractMetadata($filepath, $metaPattern);
+        $metadata = ($entry['metadata'] ?? []) + self::extractMetadata($filepath, $metaPattern);
         $metadata['_sidecar_path'] = $filepath . '.metadata.json';
 
         $mappedMetadata = IngestMapper::toIngestForm($metadata);
         foreach (Config::REQUIRED_INGEST_FIELDS as $requiredField) {
             if (empty($mappedMetadata[$requiredField])) {
-                $log->warning("Sweeper: retained orphan {$filepath}; metadata is incomplete");
+                $log->coded('SS-UPL-1004', 'Recording retained; check its metadata sidecar and CDR, then retry recovery.');
                 self::retainFailure($cfg, $filepath, $entry, 'orphaned', 'metadata sidecar is missing or incomplete', ['metadata' => $metadata]);
                 return 'failed';
             }

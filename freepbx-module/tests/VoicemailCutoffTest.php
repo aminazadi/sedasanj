@@ -63,4 +63,20 @@ touch($stem . '.wav', time());
 $third = (int) $epoch->invoke(null, $cfg, $log, false);
 if ($third !== $second) { $fail('a persisted cutoff changed just because a message got newer'); }
 
+
+$cfg['watcher']['min_file_age_seconds'] = 300;
+$recent = VoicemailSweeper::sweepOnce($cfg, $log, true);
+if ($recent['too_fresh'] !== 1) { $fail('both message files must be settled'); }
+
+touch($stem . '.wav', $old);
+touch($stem . '.txt', $old);
+clearstatcache();
+$msg = Engine\Voicemail\VoicemailMessage::fromTextFile($cfg['voicemail']['spool_dir'], $stem . '.txt', ['wav']);
+Engine\StateStore::record($cfg, $msg['state_key'], 'ignored', ['source' => 'voicemail_sweeper']);
+$cfg['voicemail']['backfill'] = true;
+$backfill = VoicemailSweeper::sweepOnce($cfg, $log, true);
+if (!in_array($msg['state_key'], array_column($backfill['problems'], 'state_key'), true)) {
+    $fail('explicit backfill must reconsider a message ignored by the cutoff');
+}
+
 echo "OK VoicemailCutoffTest\n";

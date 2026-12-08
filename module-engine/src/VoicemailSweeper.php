@@ -145,13 +145,14 @@ class VoicemailSweeper
                                 continue;
                             }
                             $state = $store->get($message['state_key']);
-                            if (in_array($state['status'] ?? '', ['ignored', 'uploaded'], true)) {
+                            $status = $state['status'] ?? '';
+                            if ($status === 'uploaded' || ($status === 'ignored' && $enabledAt > 0)) {
                                 $summary['ignored']++;
                                 continue;
                             }
                             $audioMtime = @filemtime($message['audio_path']) ?: 0;
                             $textMtime = @filemtime($message['text_path']) ?: 0;
-                            if ($now - min($audioMtime, $textMtime) < $minAge) {
+                            if ($now - max($audioMtime, $textMtime) < $minAge) {
                                 $summary['too_fresh']++;
                                 continue;
                             }
