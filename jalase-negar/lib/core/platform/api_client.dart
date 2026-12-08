@@ -418,6 +418,8 @@ abstract class MeetingUploadApi {
 
   Future<RemoteStatus> status(String meetingId);
 
+  Future<RemoteSession> resumeUpload(String meetingId);
+
   Future<void> finish({
     required String meetingId,
     required DateTime endedAt,
@@ -980,6 +982,49 @@ class ApiClient implements MeetingUploadApi, SpeakerSyncApi {
     }
   }
 
+  Future<({String orderId, int amountToman})> createStorageOrder({
+    required String versionId,
+    required String idempotencyKey,
+  }) async {
+    try {
+      final result = await _dio.post<Map<String, dynamic>>(
+        '/v1/jalase-negar/storage/orders',
+        data: {'version_id': versionId},
+        options: Options(headers: {'Idempotency-Key': idempotencyKey}),
+      );
+      return (
+        orderId: result.data!['id'] as String,
+        amountToman: (result.data!['amount_toman'] as num).toInt(),
+      );
+    } on DioException catch (e) {
+      throw mapMessageError(e);
+    }
+  }
+
+  Future<List<StorageOffer>> storageOffers() async {
+    try {
+      final result = await _dio.get<List<dynamic>>(
+        '/v1/jalase-negar/storage/plans',
+      );
+      return result.data!
+          .map((row) => StorageOffer.fromJson(row as Map<String, dynamic>))
+          .toList();
+    } on DioException catch (e) {
+      throw mapMessageError(e);
+    }
+  }
+
+  Future<StorageUsageInfo> storageUsage() async {
+    try {
+      final result = await _dio.get<Map<String, dynamic>>(
+        '/v1/jalase-negar/storage',
+      );
+      return StorageUsageInfo.fromJson(result.data!);
+    } on DioException catch (e) {
+      throw mapMessageError(e);
+    }
+  }
+
   /// Starts a payment for an order created by [createPurchaseOrder] and
   /// returns the bank page to open.
   Future<String> payPurchaseOrder(String orderId, {String? gateway}) async {
@@ -1015,14 +1060,7 @@ class ApiClient implements MeetingUploadApi, SpeakerSyncApi {
   }
 
   /// (the account id; the stores echo it so the server can match the purchase to the account).
-  Future<
-    ({
-      Map<String, String> skuToPlan,
-      Map<String, String> skuToPack,
-      String payload,
-    })
-  >
-  storeSkus(String store) async {
+  Future<StoreCatalogue> storeSkus(String store) async {
     try {
       final res = await _dio.get<Map<String, dynamic>>(
         '/v1/jalase-negar/store/skus',
@@ -1041,6 +1079,17 @@ class ApiClient implements MeetingUploadApi, SpeakerSyncApi {
       return (
         skuToPlan: plans,
         skuToPack: packs,
+        storage: [
+          for (final row
+              in res.data!['storage_skus'] as List<dynamic>? ?? const [])
+            StorageOffer.fromJson(
+              row['plan'] as Map<String, dynamic>,
+              sku: row['sku'] as String,
+            ),
+        ],
+        recoverableStorageSkus: Set<String>.from(
+          res.data!['recoverable_storage_skus'] as List<dynamic>? ?? const [],
+        ),
         payload: res.data!['developer_payload'] as String,
       );
     } on DioException catch (e) {
@@ -1458,6 +1507,25 @@ class ApiClient implements MeetingUploadApi, SpeakerSyncApi {
     for (final v in (raw as List? ?? const [])) (v as num).toInt(),
   ];
 
+  RemoteSession _remoteSession(Map<String, dynamic> body) => RemoteSession(
+    meetingId: body['meeting_id'] as String,
+    status: body['status'] as String,
+    receivedSeqs: _ints(body['received_seqs']),
+    inputKind: (body['input_kind'] as String?) ?? 'audio',
+  );
+
+  @override
+  Future<RemoteSession> resumeUpload(String meetingId) async {
+    try {
+      final res = await _dio.post<Map<String, dynamic>>(
+        '/v1/meetings/$meetingId/resume-upload',
+      );
+      return _remoteSession(res.data!);
+    } on DioException catch (e) {
+      throw mapDioError(e);
+    }
+  }
+
   @override
   Future<RemoteSession> createSession({
     required String clientMeetingId,
@@ -1488,13 +1556,7 @@ class ApiClient implements MeetingUploadApi, SpeakerSyncApi {
             ],
         },
       );
-      final body = res.data!;
-      return RemoteSession(
-        meetingId: body['meeting_id'] as String,
-        status: body['status'] as String,
-        receivedSeqs: _ints(body['received_seqs']),
-        inputKind: (body['input_kind'] as String?) ?? 'audio',
-      );
+      return _remoteSession(res.data!);
     } on DioException catch (e) {
       throw mapSessionError(e);
     }

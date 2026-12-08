@@ -92,7 +92,7 @@ class Workspace:
 
 async def make_workspace(*, minutes: int = 120, retention_days: int = 30) -> Workspace:
     from app import db
-    from app.models import Tenant, User
+    from app.models import Tenant, TokenGrant, User
     from app.services import billing
 
     tenant_id = uuid4()
@@ -117,6 +117,14 @@ async def make_workspace(*, minutes: int = 120, retention_days: int = 30) -> Wor
             session.add(user)
             users.append(user)
         await session.flush()
+        session.add(
+            TokenGrant(
+                tenant_id=tenant_id,
+                source="admin_adjustment",
+                total_tokens=100_000,
+                remaining_tokens=100_000,
+            )
+        )
         if minutes:
             await billing.topup(
                 session, tenant=tenant, minutes=minutes, idempotency_key=f"seed:{tenant_id}"
@@ -141,8 +149,11 @@ async def drop_workspace(workspace: Workspace) -> None:
             "meetings",
             "audio_deletions",
             "audio_objects",
+            "storage_reservations",
+            "storage_rollouts",
             *OWNED_TABLES,
             "credit_grants",
+            "token_grants",
             "tenant_balance_cache",
             "users",
         ):

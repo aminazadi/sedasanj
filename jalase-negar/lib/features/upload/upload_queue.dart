@@ -167,6 +167,11 @@ class UploadQueue {
           lastError = e.message;
           break;
         }
+        if (e.code == 'storage_quota_exceeded') {
+          lastError = e.message;
+          wakeIn(const Duration(minutes: 15));
+          continue;
+        }
         if (e.statusCode == 402) {
           creditExhausted = true;
           lastError = e.message;
@@ -305,6 +310,44 @@ class UploadQueue {
     Meeting meeting,
     void Function(Duration) wakeIn,
   ) async {
+    try {
+      return await _sendMeeting(meeting, wakeIn);
+    } on ApiException catch (e) {
+      if (e.code != 'meeting_closed') rethrow;
+      final remoteId = (await store.meeting(meeting.id))?.remoteMeetingId;
+      if (remoteId == null) rethrow;
+      final remote = await api.status(remoteId);
+      if (remote.status == 'canceled' &&
+          remote.errorCode == 'ingest_abandoned') {
+        final resumed = await api.resumeUpload(remoteId);
+        final received = resumed.receivedSeqs.toSet();
+        for (final chunk in await store.chunks(meeting.id)) {
+          if (received.contains(chunk.seq) && chunk.status != 'sent') {
+            await store.updateChunk(meeting.id, chunk.seq, status: 'sent');
+          } else if (!received.contains(chunk.seq) && chunk.status == 'sent') {
+            await store.updateChunk(
+              meeting.id,
+              chunk.seq,
+              status: 'pending',
+              attempts: 0,
+              nextAttemptAt: 0,
+            );
+          }
+        }
+      } else if (remote.isComplete || remote.status == 'processing') {
+        await store.setStatus(meeting.id, MeetingStatus.processing);
+      } else if (remote.status != 'receiving') {
+        rethrow;
+      }
+      wakeIn(const Duration(seconds: 1));
+      return null;
+    }
+  }
+
+  Future<String?> _sendMeeting(
+    Meeting meeting,
+    void Function(Duration) wakeIn,
+  ) async {
     final live = meeting.recordingState == 'recording';
     var current = meeting;
     if (current.status == MeetingStatus.processing &&
@@ -353,21 +396,11 @@ class UploadQueue {
     // Idempotent on the server (same content hash replays), so a retry after
     // a dropped connection is safe.
     if (!live) {
-      try {
-        await api.putTranscript(
-          meetingId: remoteId,
-          segments: segments,
-          asrIdentity: current.asrIdentity,
-        );
-      } on ApiException catch (e) {
-        // An earlier pass finished the session and died before saving the
-        // status; the server already has everything, so follow it instead of
-        // marking the meeting failed.
-        if (e.code != 'meeting_closed') rethrow;
-        await store.setStatus(current.id, MeetingStatus.processing);
-        wakeIn(const Duration(seconds: 1));
-        return null;
-      }
+      await api.putTranscript(
+        meetingId: remoteId,
+        segments: segments,
+        asrIdentity: current.asrIdentity,
+      );
     }
 
     final nowMs = _now().millisecondsSinceEpoch;
@@ -391,7 +424,11 @@ class UploadQueue {
       for (final r in results) {
         if (r == null) continue;
         problem = r.message;
-        if (r.requiresReconnect || r.statusCode == 402) fatal = r;
+        if (r.requiresReconnect ||
+            r.statusCode == 402 ||
+            r.code == 'meeting_closed') {
+          fatal ??= r;
+        }
       }
       if (fatal != null) throw fatal;
     }
@@ -442,7 +479,10 @@ class UploadQueue {
       await store.updateChunk(meeting.id, chunk.seq, status: 'sent');
       return null;
     } on ApiException catch (e) {
-      if (e.requiresReconnect || e.statusCode == 402) return e;
+      if (e.requiresReconnect ||
+          e.statusCode == 402 ||
+          e.code == 'meeting_closed')
+        return e;
       if (e.code == 'meeting_chunk_conflict') {
         // The server already holds different audio for this seq; resync
         // instead of looping.
@@ -509,14 +549,14 @@ class UploadQueue {
         }
         return;
       }
-      // Already finished by an earlier pass that died before saving status.
-      if (e.code != 'meeting_closed') rethrow;
+      rethrow;
     }
     await store.setStatus(meeting.id, MeetingStatus.processing);
-    // The server has everything; the chunk copies only cost disk space.
-    for (final c in chunks) {
-      final file = File(c.path);
-      if (await file.exists()) await file.delete();
+    if (audioComplete) {
+      for (final c in chunks) {
+        final file = File(c.path);
+        if (await file.exists()) await file.delete();
+      }
     }
   }
 

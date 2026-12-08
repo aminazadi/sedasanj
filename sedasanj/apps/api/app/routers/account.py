@@ -44,10 +44,13 @@ async def get_storage_usage(principal: OrgAdminDep) -> StorageUsage:
 
 
 @router.get("/storage/observation")
-async def get_storage_observation(principal: OrgAdminDep) -> StorageObservation:
+async def get_storage_observation(principal: UserDep) -> StorageObservation:
     assert principal.tenant_id is not None
-    await ratelimit.enforce(f"storage-observation:{principal.tenant_id}", 10)
-    return await storage_observation(principal.tenant_id)
+    await ratelimit.enforce(f"storage-observation:{principal.id}", 10)
+    result = await storage_observation(principal.tenant_id)
+    if principal.role != "org_admin":
+        result.checkout_available = False
+    return result
 
 
 @router.get("")

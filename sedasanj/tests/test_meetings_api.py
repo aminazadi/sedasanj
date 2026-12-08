@@ -46,6 +46,7 @@ def test_app_routes_need_the_meetings_scope_and_a_mobile_token() -> None:
     app_paths = {
         ("GET", "/v1/meetings/config/validate"),
         ("POST", "/v1/meetings/sessions"),
+        ("POST", "/v1/meetings/{meeting_id}/resume-upload"),
         ("PUT", "/v1/meetings/{meeting_id}/chunks/{seq}"),
         ("PUT", "/v1/meetings/{meeting_id}/transcript"),
         ("POST", "/v1/meetings/{meeting_id}/finish"),
@@ -888,12 +889,21 @@ async def test_audio_assembly_is_verified_and_retry_safe(world, monkeypatch) -> 
 
 
 @requires_postgres
-async def test_text_meeting_takes_a_transcript_and_queues_the_minutes(world) -> None:
+async def test_text_meeting_takes_a_transcript_and_queues_the_minutes(world, monkeypatch) -> None:
     from app import db
-    from app.models import MeetingSegment
+    from app.config import get_settings
+    from app.models import MeetingSegment, StorageRollout
     from app.services.queue import JOB_MEETING_DOCUMENT, JOB_MEETING_MINUTES
 
     client, workspace, queue, _storage = world
+    monkeypatch.setenv("STORAGE_PILOT_ENABLED", "true")
+    get_settings.cache_clear()
+    async with db.session_scope(workspace.tenant_id) as session:
+        session.add(
+            StorageRollout(
+                tenant_id=workspace.tenant_id, rotation=True, gift_bytes=0, gift_revision=0
+            )
+        )
     headers = await pair_token(client, workspace.admin)
     created = await client.post(
         "/v1/meetings/sessions", json=_session_body(input_kind="text"), headers=headers
@@ -953,6 +963,59 @@ async def test_text_meeting_takes_a_transcript_and_queues_the_minutes(world) -> 
     async with db.session_scope(workspace.tenant_id) as session:
         meeting = await session.get(Meeting, UUID(meeting_id))
     assert meeting is not None and meeting.duration_ms == 90_000 and meeting.received_ms == 90_000
+
+
+@requires_postgres
+@requires_ffprobe
+async def test_resume_only_reopens_abandoned_upload_and_replaces_retired_chunk(world) -> None:
+    from app.services.audio_lifecycle import retire_audio
+    from app.services.billing import billable_seconds
+    from app.services.maintenance import expire_abandoned_receivings
+
+    client, workspace, _queue, _storage = world
+    headers = await pair_token(client, workspace.admin)
+    other_owner = await pair_token(client, workspace.operator)
+    balance = await _balance(workspace)
+    created = await client.post(
+        "/v1/meetings/sessions", json=_session_body(input_kind="text"), headers=headers
+    )
+    assert created.status_code == 201
+    meeting_id = created.json()["meeting_id"]
+    wav = wav_bytes(1)
+    for seq in (0, 1):
+        assert (await _put(client, headers, meeting_id, seq, wav, start=seq * 1000)).is_success
+    async with db.session_scope(workspace.tenant_id) as session:
+        meeting = await session.get(Meeting, UUID(meeting_id))
+        assert meeting is not None
+        meeting.updated_at = datetime.now(UTC) - timedelta(days=2)
+    assert await expire_abandoned_receivings() == 1
+    assert await _balance(workspace) == balance
+    async with db.session_scope(workspace.tenant_id) as session:
+        audio = await session.scalar(
+            select(AudioObject)
+            .join(MeetingChunk, MeetingChunk.audio_id == AudioObject.id)
+            .where(MeetingChunk.meeting_id == UUID(meeting_id), MeetingChunk.seq == 1)
+        )
+        assert audio is not None
+        old_key = audio.object_key
+        await retire_audio(session, audio)
+    url = f"/v1/meetings/{meeting_id}/resume-upload"
+    assert (await client.post(url, headers=other_owner)).status_code == 404
+    resumed = await client.post(url, headers=headers)
+    assert resumed.status_code == 200 and resumed.json()["received_seqs"] == [0]
+    assert (await client.post(url, headers=headers)).json() == resumed.json()
+    assert await _balance(workspace) == balance - billable_seconds(1000)
+    assert (await _put(client, headers, meeting_id, 1, wav, start=1000)).is_success
+    async with db.session_scope(workspace.tenant_id) as session:
+        current = await session.scalar(
+            select(AudioObject.object_key)
+            .join(MeetingChunk, MeetingChunk.audio_id == AudioObject.id)
+            .where(MeetingChunk.meeting_id == UUID(meeting_id), MeetingChunk.seq == 1)
+        )
+        assert current is not None and current != old_key
+    assert (await client.post(f"/v1/meetings/{meeting_id}/cancel", headers=headers)).is_success
+    assert await _balance(workspace) == balance
+    assert (await client.post(url, headers=headers)).status_code == 409
 
 
 @pytest.fixture()
@@ -1069,11 +1132,17 @@ async def test_finish_of_a_custom_category_generates_a_document_not_minutes(
 
 
 @requires_postgres
-async def test_edited_transcript_of_a_complete_meeting_rebuilds_the_minutes(world) -> None:
+async def test_edited_transcript_of_a_complete_meeting_rebuilds_the_minutes(
+    world, monkeypatch
+) -> None:
+    from unittest.mock import AsyncMock
+
     from app import db
     from app.models import MeetingSegment
+    from app.services import entitlements
     from app.services.queue import JOB_MEETING_MINUTES
 
+    monkeypatch.setattr(entitlements, "require_consumption", AsyncMock())
     client, workspace, queue, _storage = world
     headers = await pair_token(client, workspace.admin)
     created = await client.post(

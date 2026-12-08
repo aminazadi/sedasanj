@@ -23,7 +23,7 @@ from app.models import (
     Tenant,
     User,
 )
-from app.services import audit
+from app.services import audit, storage_admission
 from app.services.audio_lifecycle import protect_tenant_media
 from app.services.organization_data import archive, dataset, ftp
 from app.services.platform_secrets import decrypt_secret, encrypt_secret
@@ -282,6 +282,30 @@ async def _restore(run: OrganizationDataRun, workspace: Path) -> None:
             )
         source.unlink()
         mappings = {uid: UUID(target) for uid, target in run.options.get("mappings", {}).items()}
+        admitted = None
+        lease_key = f"{run.tenant_id}/import-reservations/{run.id}-{uuid4().hex}"
+        if applying and settings.storage_pilot_enabled:
+            async with session_scope(run.tenant_id) as quota_session:
+                rollout = await storage_admission.rollout(quota_session, run.tenant_id)
+                if rollout is not None:
+                    audio_bytes = run.summary.get("new_audio_bytes")
+                    if not isinstance(audio_bytes, int):
+                        raise ApiError(
+                            "org_archive_review_changed", "برای محاسبهٔ فضا یک پیش‌نمایش تازه بگیرید."
+                        )
+                    if audio_bytes > 0:
+                        tenant = await quota_session.get(Tenant, run.tenant_id)
+                        if tenant is None:
+                            raise unavailable()
+                        admitted = await storage_admission.reserve(
+                            quota_session,
+                            run.tenant_id,
+                            key=lease_key,
+                            bucket=get_storage().bucket,
+                            size=audio_bytes,
+                            timezone=tenant.timezone,
+                            product=tenant.product,
+                        )
         with archive.open_zip(target) as data:
             async with session_scope(run.tenant_id) as session:
                 transaction = await session.begin_nested()
@@ -297,8 +321,11 @@ async def _restore(run: OrganizationDataRun, workspace: Path) -> None:
                     preview=not applying,
                     expected=run.summary if applying else None,
                     expected_version=2 if gzip_payload else 1,
+                    admitted=admitted,
                 )
                 if applying:
+                    if admitted is not None:
+                        await storage_admission.release_import(session, run.tenant_id, lease_key)
                     session.add(
                         OrganizationImportReceipt(
                             run_id=run.id,

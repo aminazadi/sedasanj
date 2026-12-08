@@ -19,12 +19,27 @@ GIB = 1024**3
 MAX_GIFT_GIB = (2**53 - 1) // GIB
 
 
+class GiftRetention(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    days: int = Field(ge=1, le=3650)
+    minute: int = Field(ge=0, le=1439)
+
+
 class StorageGifts(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
     revision: int = Field(ge=0)
     sedasanj_gib: int = Field(ge=0, le=MAX_GIFT_GIB)
     jalase_negar_gib: int = Field(ge=0, le=MAX_GIFT_GIB)
+    sedasanj_retention: GiftRetention | None = None
+    jalase_negar_retention: GiftRetention | None = None
+
+    def bytes_for(self, product: str) -> int:
+        return (self.jalase_negar_gib if product == "jalase_negar" else self.sedasanj_gib) * GIB
+
+    def retention_for(self, product: str) -> GiftRetention | None:
+        return self.jalase_negar_retention if product == "jalase_negar" else self.sedasanj_retention
 
 
 DEFAULT_GIFTS = StorageGifts(revision=0, sedasanj_gib=10, jalase_negar_gib=1)

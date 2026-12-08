@@ -131,6 +131,9 @@ class FakeApi implements MeetingUploadApi {
   ApiException? chunkError;
   String sessionKind = 'text';
   String remoteStatus = 'processing';
+  String? remoteErrorCode;
+  final List<String> resumed = [];
+  List<int> resumableSeqs = const [];
   ApiException? transcriptError;
   ApiException? finishError;
   List<Segment>? sentSegments;
@@ -205,7 +208,19 @@ class FakeApi implements MeetingUploadApi {
     status: remoteStatus,
     receivedSeqs: const [],
     progressPct: 50,
+    errorCode: remoteErrorCode,
   );
+
+  @override
+  Future<RemoteSession> resumeUpload(String meetingId) async {
+    resumed.add(meetingId);
+    return RemoteSession(
+      meetingId: meetingId,
+      status: 'receiving',
+      receivedSeqs: resumableSeqs,
+      inputKind: 'text',
+    );
+  }
 
   @override
   Future<void> finish({
@@ -509,6 +524,52 @@ void main() {
   });
 
   test(
+    'an expired upload resumes in place and reconciles missing chunks',
+    () async {
+      setUpStore(meeting(remoteId: 'original'), lines, 3);
+      await store.updateChunk('m1', 0, status: 'sent');
+      await store.updateChunk('m1', 1, status: 'sent');
+      api.remoteStatus = 'canceled';
+      api.remoteErrorCode = 'ingest_abandoned';
+      api.resumableSeqs = [0];
+      api.transcriptError = const ApiException(
+        message: 'بسته',
+        code: 'meeting_closed',
+        statusCode: 409,
+      );
+      final outcome = await queue().processOnce();
+      expect(api.resumed, ['original']);
+      expect(api.createCalls, 0);
+      expect(outcome.nextWake, const Duration(seconds: 1));
+      expect((await store.chunks('m1')).map((chunk) => chunk.status), [
+        'sent',
+        'pending',
+        'pending',
+      ]);
+      expect(File('${dir.path}/1.wav').existsSync(), isTrue);
+      api.transcriptError = null;
+      await queue().processOnce();
+      expect(api.chunkSeqs, [1, 2]);
+      expect(api.finishedChunks, 3);
+    },
+  );
+
+  test('an explicitly canceled upload preserves its local audio', () async {
+    setUpStore(meeting(remoteId: 'original'), lines, 1);
+    api.remoteStatus = 'canceled';
+    api.chunkError = const ApiException(
+      message: 'بسته',
+      code: 'meeting_closed',
+      statusCode: 409,
+    );
+    await queue().processOnce();
+    expect(api.resumed, isEmpty);
+    expect(api.finishCalls, 0);
+    expect(store.meetings.single.status, MeetingStatus.failed);
+    expect(File('${dir.path}/0.wav').existsSync(), isTrue);
+  });
+
+  test(
     'a transcript the server already closed is followed, not failed',
     () async {
       setUpStore(meeting());
@@ -543,6 +604,26 @@ void main() {
     expect(outcome.creditExhausted, isTrue);
     expect(store.meetings.single.status, MeetingStatus.uploading);
   });
+
+  test(
+    'full cloud storage preserves the audio and schedules another upload',
+    () async {
+      setUpStore(meeting(), lines, 2);
+      api.chunkError = const ApiException(
+        message: 'فضای ابری پر است',
+        code: 'storage_quota_exceeded',
+        statusCode: 402,
+      );
+      final outcome = await queue().processOnce();
+      expect(outcome.creditExhausted, isFalse);
+      expect(outcome.nextWake, const Duration(minutes: 15));
+      expect(api.finishCalls, 0);
+      for (final chunk in await store.chunks('m1')) {
+        expect(chunk.status, 'pending');
+        expect(await File(chunk.path).exists(), isTrue);
+      }
+    },
+  );
 
   test('processing meetings follow the server until complete', () async {
     setUpStore(meeting(status: MeetingStatus.processing, remoteId: 'remote-1'));

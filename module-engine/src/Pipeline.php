@@ -144,13 +144,13 @@ class Pipeline
             try {
                 $queue = Queue::create($cfg);
                 $jobId = $queue->spool($stagedPath, $archivePath, $metadata, $exc->getMessage());
-                if ($exc->creditBlocked || $exc->configBlocked) {
+                $paused = $exc->pauseStatus();
+                if ($paused !== null) {
                     $job = $queue->get($jobId);
                     if ($job !== null) {
-                        $job['status'] = $exc->creditBlocked ? 'blocked_credit' : 'blocked_config';
-                        $delay = $exc->creditBlocked
-                            ? (int) ($cfg['queue']['credit_retry_seconds'] ?? 3600)
-                            : (int) ($cfg['queue']['config_retry_seconds'] ?? 3600);
+                        $job['status'] = $paused;
+                        $job['last_error_code'] = $exc->errorCode;
+                        $delay = $exc->pauseSeconds($cfg['queue']);
                         $job['next_attempt_epoch'] = microtime(true) + $delay;
                         $queue->save($job);
                     }

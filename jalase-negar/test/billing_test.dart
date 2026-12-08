@@ -352,9 +352,7 @@ void main() {
             plansProvider.overrideWith(
               (ref) => Stream.value(PlansResult.fromJson(_plans)),
             ),
-            tokenPackagesProvider.overrideWith(
-              (ref) => Stream.value(const []),
-            ),
+            tokenPackagesProvider.overrideWith((ref) => Stream.value(const [])),
             connectionControllerProvider.overrideWith(_PersonalConnected.new),
             personalClientProvider.overrideWith((ref) async => fake),
           ],
@@ -729,16 +727,11 @@ class _StoreClient extends ApiClient {
   final verified = <String>[];
 
   @override
-  Future<
-    ({
-      Map<String, String> skuToPlan,
-      Map<String, String> skuToPack,
-      String payload,
-    })
-  >
-  storeSkus(String store) async => (
+  Future<StoreCatalogue> storeSkus(String store) async => (
     skuToPlan: {'jn_bronze_month': 'jn_bronze'},
     skuToPack: <String, String>{},
+    storage: const <StorageOffer>[],
+    recoverableStorageSkus: const <String>{},
     payload: 'tenant-9',
   );
 

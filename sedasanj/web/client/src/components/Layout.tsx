@@ -42,6 +42,10 @@ import BillingBanner from "./BillingBanner";
 import GuideTour from "./GuideTour";
 import ModuleUpdateBanner from "./ModuleUpdateBanner";
 import QuickAssistantWidget from "./QuickAssistantWidget";
+import SidebarStorage from "./SidebarStorage";
+import { type StorageObservation } from "@cbi/web-shared/components/StorageGiftBreakdown";
+import { useResource } from "@cbi/web-shared/lib/useResource";
+import { request } from "../api";
 
 type NavigationItem = {
   to: string;
@@ -165,7 +169,7 @@ function MenuIcon({ close = false }: { close?: boolean }) {
 type SidebarTooltip = { label: string; target: HTMLElement };
 type SidebarPill = { top: number; left: number; width: number; height: number; visible: boolean; snap: boolean };
 
-function Sidebar({ closeMenu, collapsed = false, onToggleCollapse, onReplayGuide }: { closeMenu?: () => void; collapsed?: boolean; onToggleCollapse?: () => void; onReplayGuide?: () => void }) {
+function Sidebar({ closeMenu, collapsed = false, onToggleCollapse, onReplayGuide, storage, storageUnavailable = false }: { closeMenu?: () => void; collapsed?: boolean; onToggleCollapse?: () => void; onReplayGuide?: () => void; storage?: StorageObservation; storageUnavailable?: boolean }) {
   const { session, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -431,6 +435,7 @@ function Sidebar({ closeMenu, collapsed = false, onToggleCollapse, onReplayGuide
         })}
       </nav>
 
+      <SidebarStorage usage={storage} unavailable={storageUnavailable} collapsed={collapsed} manage={orgAdmin && canVisitPanel(session, "/account-settings")} />
       <div className="shrink-0 border-t border-white/10 p-3">
         <div data-tour-target="role-badge" className={`sb-round flex items-center bg-black/10 text-brand-on-dark ${collapsed ? "flex-col gap-2 p-1.5" : "gap-3 p-2.5"}`} onPointerEnter={showPointerTooltip(roleLabel)} onPointerLeave={hideTooltip}>
           <div className="sb-round flex h-10 w-10 shrink-0 items-center justify-center bg-gradient-to-br from-[var(--brand-on-dark)] to-[var(--brand-rose-pale)] text-sm font-bold text-[var(--brand-plum)]">{roleLabel?.slice(0, 2) || "کا"}</div>
@@ -527,6 +532,24 @@ export default function Layout({ children }: { children: ReactNode }) {
   useEffect(() => setAssistantExpanded(false), [isAssistantPage]);
   const { session } = useAuth();
   const orgAdmin = isOrgAdmin(session?.role);
+  const tenantId = session?.tenantId;
+  const authorizationId = session?.userId;
+  const storageReport = useResource(async (signal) => {
+    if (!tenantId || !authorizationId) return null;
+    const usage = await request<StorageObservation>("/v1/account/storage/observation", { signal, retry: false });
+    return { tenantId, authorizationId, usage };
+  }, [tenantId, authorizationId]);
+  const { reload: reloadStorage } = storageReport;
+  useEffect(() => {
+    if (!tenantId || !authorizationId) return;
+    const refresh = () => { if (!document.hidden) reloadStorage({ silent: true }); };
+    const timer = window.setInterval(refresh, 60_000);
+    window.addEventListener("focus", refresh);
+    return () => { window.clearInterval(timer); window.removeEventListener("focus", refresh); };
+  }, [tenantId, authorizationId, reloadStorage]);
+  const report = storageReport.data;
+  const storage = report?.tenantId === tenantId && report?.authorizationId === authorizationId ? report?.usage : undefined;
+  const storageUnavailable = !!tenantId && storageReport.status === "error";
 
   // The sidebar walkthrough: starts once per session for a role that has not completed it, and can always be replayed.
   const tourRole = session && (isOrgAdmin(session.role) || isOperator(session.role)) ? session.role : null;
@@ -593,12 +616,12 @@ export default function Layout({ children }: { children: ReactNode }) {
   return (
     <>
       <div ref={panelRef} className={`panel-shell min-h-screen transition-[padding] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${desktopCollapsed ? "lg:pr-20" : "lg:pr-72"}`} lang="fa">
-        <aside id="client-desktop-menu" className={`fixed inset-y-0 right-0 z-40 hidden ${desktopCollapsed ? "w-20" : "w-72"} transition-[width] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] lg:block`}><Sidebar collapsed={desktopCollapsed} onToggleCollapse={isAssistantPage ? () => setAssistantExpanded((expanded) => !expanded) : toggleSidebarCollapsed} onReplayGuide={replayGuide} /></aside>
+        <aside id="client-desktop-menu" className={`fixed inset-y-0 right-0 z-40 hidden ${desktopCollapsed ? "w-20" : "w-72"} transition-[width] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] lg:block`}><Sidebar collapsed={desktopCollapsed} onToggleCollapse={isAssistantPage ? () => setAssistantExpanded((expanded) => !expanded) : toggleSidebarCollapsed} onReplayGuide={replayGuide} storage={storage} storageUnavailable={storageUnavailable} /></aside>
 
       <div className={`fixed inset-0 z-50 lg:hidden ${menuOpen ? "pointer-events-auto" : "pointer-events-none"}`} aria-hidden={!menuOpen}>
         <button type="button" className={`absolute inset-0 bg-slate-950/60 backdrop-blur-sm transition-opacity duration-300 ${menuOpen ? "opacity-100" : "opacity-0"}`} onClick={() => setMenuOpen(false)} aria-label="بستن منو" tabIndex={menuOpen ? 0 : -1} />
         <aside id="client-mobile-menu" className={`absolute inset-y-0 right-0 w-[min(88vw,19rem)] shadow-2xl transition-transform duration-300 ease-out ${menuOpen ? "visible translate-x-0" : "invisible translate-x-full"}`} role="dialog" aria-modal="true" aria-label="منوی کاربری">
-          <Sidebar closeMenu={() => setMenuOpen(false)} onReplayGuide={replayGuide} />
+          <Sidebar closeMenu={() => setMenuOpen(false)} onReplayGuide={replayGuide} storage={storage} storageUnavailable={storageUnavailable} />
         </aside>
       </div>
 

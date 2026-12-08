@@ -100,7 +100,7 @@ function doctor_run(array $cfg, bool $network): array
     }
 
     // Queue summary
-    $summary = ['pending' => 0, 'blocked_credit' => 0, 'blocked_config' => 0, 'failed' => 0, 'oldest_pending_age_s' => 0];
+    $summary = ['pending' => 0, 'blocked_credit' => 0, 'blocked_config' => 0, 'blocked_storage' => 0, 'failed' => 0, 'oldest_pending_age_s' => 0];
     try {
         foreach (Engine\Queue::create($cfg)->dueJobs() as $job) {
             // dueJobs() only lists jobs whose retry time has come; enough for an "is it stuck" signal.

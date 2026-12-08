@@ -11,8 +11,18 @@ from sqlalchemy import select
 from tests.plan_helpers import requires_postgres, scratch  # noqa: F401
 
 from app import db
+from app.config import get_settings
 from app.errors import ApiError
-from app.models import AudioObject, Call, CallOperatorAssignment, Job, PbxExtension, Tenant, User
+from app.models import (
+    AudioObject,
+    Call,
+    CallOperatorAssignment,
+    Job,
+    PbxExtension,
+    StorageRollout,
+    Tenant,
+    User,
+)
 from app.routers.ingest import ingest_missed_call
 from app.schemas import MissedCallIngest
 from app.services import ingest
@@ -23,6 +33,8 @@ from app.services import ingest
 async def test_recording_promotes_missed_call_and_waits_for_durable_audio(
     monkeypatch, wav_factory
 ) -> None:
+    monkeypatch.setenv("STORAGE_PILOT_ENABLED", "true")
+    get_settings.cache_clear()
     tenant_id = uuid4()
     principal = SimpleNamespace(tenant_id=tenant_id)
     started = datetime.now(UTC)
@@ -30,6 +42,9 @@ async def test_recording_promotes_missed_call_and_waits_for_durable_audio(
     async with db.session_scope(staff=True) as session:
         session.add(Tenant(id=tenant_id, name=f"pbx-{tenant_id}", price_per_minute_toman=2000))
         await session.flush()
+        session.add(
+            StorageRollout(tenant_id=tenant_id, rotation=True, gift_bytes=0, gift_revision=0)
+        )
         operator_id = uuid4()
         session.add(
             User(

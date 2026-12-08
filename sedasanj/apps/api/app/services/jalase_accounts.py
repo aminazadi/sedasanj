@@ -2,20 +2,21 @@
 
 from __future__ import annotations
 
+import logging
 import secrets
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 from sqlalchemy import delete, func, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
-from app.db import control_session_scope, session_scope
+from app.db import control_session_scope, session_scope, tenant_operation
 from app.errors import ApiError
 from app.models import (
     AiUsageEvent,
     ApiKey,
-    AudioObject,
     JalaseAccountLink,
     JalaseCreditLedger,
     JalaseEarnedAchievement,
@@ -25,6 +26,7 @@ from app.models import (
     Meeting,
     Plan,
     PlanVersion,
+    PlatformSetting,
     SpeakerProfile,
     SpeakerVoiceprint,
     Subscription,
@@ -33,7 +35,7 @@ from app.models import (
     User,
 )
 from app.security import generate_api_key
-from app.services import audit
+from app.services import audio_lifecycle, audit
 from app.services.api_scopes import MOBILE_KEY_SCOPES
 from app.services.signup import create_account
 
@@ -41,6 +43,8 @@ PRODUCT = "jalase_negar"
 CHANNEL = "jalase_app"
 FREE_PLAN_CODE = "jn_free"
 DEFAULT_NAME = "کاربر جلسه‌نگار"
+_CLEANUP_PREFIX = "jalase-account-cleanup:"
+logger = logging.getLogger(__name__)
 
 
 def mask_mobile(mobile: str) -> str:
@@ -196,6 +200,7 @@ async def delete_account(*, tenant_id: UUID, user_id: UUID) -> None:
     control database.
     """
     now = datetime.now(UTC)
+    key = f"{_CLEANUP_PREFIX}{tenant_id}"
     async with control_session_scope() as control:
         tenant = await control.get(Tenant, tenant_id, with_for_update=True)
         user = await control.get(User, user_id, with_for_update=True)
@@ -206,8 +211,29 @@ async def delete_account(*, tenant_id: UUID, user_id: UUID) -> None:
             or user.tenant_id != tenant_id
         ):
             raise ApiError("unauthorized", "حساب پیدا نشد.")
-    async with session_scope(tenant_id) as session:
-        await _purge_tenant_data(session, tenant_id, user_id, now)
+        if tenant.status == "deleted" and await control.get(PlatformSetting, key) is None:
+            return
+        await control.execute(
+            insert(PlatformSetting)
+            .values(key=key, value=str(user_id), updated_at=now)
+            .on_conflict_do_nothing()
+        )
+    async with tenant_operation(tenant_id) as acquired:
+        if not acquired:
+            raise ApiError(
+                "database_unavailable",
+                "درخواست حذف ثبت شد. پس از پایان عملیات جاری، وضعیت حساب را دوباره بررسی کنید.",
+                retryable=True,
+            )
+        await _close_account(tenant_id, user_id, now)
+
+
+async def _close_account(tenant_id: UUID, user_id: UUID, now: datetime) -> None:
+    async with control_session_scope() as control:
+        state = await control.scalar(select(Tenant.status).where(Tenant.id == tenant_id))
+    if state != "deleted":
+        async with session_scope(tenant_id) as session:
+            await _purge_tenant_data(session, tenant_id, user_id, now)
     async with control_session_scope() as control:
         await _purge_tenant_data(control, tenant_id, user_id, now)
         link_key_ids = (
@@ -271,11 +297,7 @@ async def _purge_tenant_data(
         )
         .values(status="canceled")
     )
-    await session.execute(
-        update(AudioObject)
-        .where(AudioObject.tenant_id == tenant_id, AudioObject.deleted_at.is_(None))
-        .values(deleted_at=now)
-    )
+    await audio_lifecycle.stage_account_audio(session, tenant_id, now)
     await session.execute(delete(Meeting).where(Meeting.tenant_id == tenant_id))
     await session.execute(delete(SpeakerVoiceprint).where(SpeakerVoiceprint.tenant_id == tenant_id))
     await session.execute(delete(SpeakerProfile).where(SpeakerProfile.tenant_id == tenant_id))
@@ -284,9 +306,7 @@ async def _purge_tenant_data(
     )
     await session.execute(delete(JalaseXpEvent).where(JalaseXpEvent.tenant_id == tenant_id))
     await session.execute(delete(TokenGrant).where(TokenGrant.tenant_id == tenant_id))
-    await session.execute(
-        delete(AiUsageEvent).where(AiUsageEvent.tenant_id == tenant_id)
-    )
+    await session.execute(delete(AiUsageEvent).where(AiUsageEvent.tenant_id == tenant_id))
     await session.execute(
         delete(JalaseCreditLedger).where(JalaseCreditLedger.tenant_id == tenant_id)
     )
@@ -301,6 +321,55 @@ async def _purge_tenant_data(
         tenant_id=tenant_id,
         action="jalase.account.deleted",
     )
+
+
+async def retry_account_cleanups() -> int:
+    now = datetime.now(UTC)
+    async with control_session_scope() as control:
+        pending = (
+            await control.scalars(
+                select(PlatformSetting)
+                .where(
+                    PlatformSetting.key.startswith(_CLEANUP_PREFIX),
+                    PlatformSetting.updated_at <= now,
+                )
+                .order_by(PlatformSetting.updated_at, PlatformSetting.key)
+                .limit(25)
+                .with_for_update(skip_locked=True)
+            )
+        ).all()
+        for marker in pending:
+            marker.updated_at = now + timedelta(minutes=15)
+    removed = 0
+    for marker in pending:
+        try:
+            tenant_id = UUID(marker.key.removeprefix(_CLEANUP_PREFIX))
+            user_id = UUID(marker.value)
+            async with tenant_operation(tenant_id) as acquired:
+                if not acquired:
+                    continue
+                await _close_account(tenant_id, user_id, now)
+                if not get_settings().storage_automatic_delete_enabled:
+                    continue
+                count, done = await audio_lifecycle.purge_closed_account_audio(tenant_id)
+                removed += count
+                if done:
+                    async with control_session_scope() as control:
+                        await control.execute(
+                            delete(PlatformSetting).where(PlatformSetting.key == marker.key)
+                        )
+        except Exception as exc:  # noqa: BLE001 - unrelated accounts can still be cleaned
+            logger.warning(
+                "Personal account media cleanup failed",
+                extra={
+                    "extra_fields": {
+                        "event": "storage.account_cleanup_failed",
+                        "cleanup_key": marker.key,
+                        "error_type": type(exc).__name__,
+                    }
+                },
+            )
+    return removed
 
 
 async def admin_set_plan(

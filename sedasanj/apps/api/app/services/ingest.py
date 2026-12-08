@@ -33,6 +33,7 @@ from app.services import (
     plan_credit,
     processing_events,
     progress,
+    storage_admission,
     token_quota,
 )
 from app.services.audio import probe_wav_bytes, probe_wav_file
@@ -201,6 +202,7 @@ async def accept_upload(
     now = datetime.now(UTC)
     plan_term = await plan_credit.current_plan_term(tenant_id, now) if billable else None
     plan_price = plan_term.price_per_minute_toman if plan_term is not None else 0
+    storage = get_storage()
     try:
         async with session_scope(tenant_id) as session:
             tenant = await session.get(Tenant, tenant_id)
@@ -349,6 +351,16 @@ async def accept_upload(
                     message=str(reserved["progress_detail"]),
                 )
             call_id = call.id
+            object_key = f"{tenant_id}/{call_id}.wav"
+            admission = await storage_admission.reserve(
+                session,
+                tenant_id,
+                key=object_key,
+                bucket=storage.bucket,
+                size=probe.bytes,
+                timezone=tenant.timezone,
+                product=tenant.product,
+            )
             reservation_id = reservation.id if reservation is not None else None
             retention_days = tenant.audio_retention_days
     except IntegrityError:
@@ -366,8 +378,6 @@ async def accept_upload(
         upload_latency_seconds.labels(result="replay").observe(time.monotonic() - upload_started)
         return IngestResult(accepted=replay, replayed=True)
 
-    object_key = f"{tenant_id}/{call_id}.wav"
-    storage = get_storage()
     try:
         if isinstance(payload, Path):
             await storage.put_path(object_key, payload)
@@ -375,6 +385,8 @@ async def accept_upload(
             await storage.put(object_key, payload)
     except Exception as exc:
         async with session_scope(tenant_id) as session:
+            if admission is not None:
+                await storage_admission.discard(session, tenant_id, object_key)
             if billable:
                 await billing.release(session, tenant_id=tenant_id, call_id=call_id)
             await session.execute(
@@ -425,6 +437,7 @@ async def accept_upload(
             )
             session.add(audio)
             await session.flush()
+            await storage_admission.commit(session, audio, admission)
             await session.execute(
                 update(Call)
                 .where(Call.id == call_id, Call.status == ("reserved" if billable else "received"))
@@ -475,8 +488,13 @@ async def accept_upload(
                 kind="asr",
             )
     except Exception as exc:
-        await storage.delete(object_key)
         async with session_scope(tenant_id) as session:
+            if admission is not None:
+                await storage_admission.discard(session, tenant_id, object_key)
+            else:
+                from app.services.audio_lifecycle import queue_delete
+
+                await queue_delete(session, tenant_id, storage.bucket, object_key, probe.bytes)
             if billable:
                 await billing.release(session, tenant_id=tenant_id, call_id=call_id)
             await session.execute(

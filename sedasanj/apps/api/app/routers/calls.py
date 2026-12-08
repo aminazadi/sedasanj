@@ -90,7 +90,7 @@ from app.services import (
     token_quota,
 )
 from app.services.asr_revisions import activate_existing
-from app.services.audio_lifecycle import has_audio_reference, retire_audio
+from app.services.audio_lifecycle import has_audio_reference, retire_audio, stream_audio
 from app.services.ingest import accept_upload
 from app.services.platform import (
     capability_model,
@@ -944,11 +944,13 @@ async def retry_transcription(
             raise ApiError("conflict_idempotency", "این تماس در وضعیت قابل پردازش مجدد نیست.")
         audio = (
             await session.execute(
-                select(AudioObject).where(
+                select(AudioObject)
+                .where(
                     AudioObject.id == call.audio_id,
                     AudioObject.tenant_id == tenant_id,
                     AudioObject.deleted_at.is_(None),
                 )
+                .with_for_update()
             )
         ).scalar_one_or_none()
         if audio is None:
@@ -1414,7 +1416,7 @@ async def get_call_audio_content(
     if window is not None:
         headers["Content-Range"] = f"bytes {window[0]}-{window[1]}/{length}"
     return StreamingResponse(
-        storage.iter_chunks(audio.object_key, byte_range=window),
+        stream_audio(storage, audio, byte_range=window),
         status_code=206 if window is not None else 200,
         media_type="audio/wav",
         headers=headers,

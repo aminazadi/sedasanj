@@ -44,11 +44,13 @@ async def stage(
         raise ApiError("invalid_request", "برای این تماس هنوز نسخه متنی وجود ندارد.")
     audio = (
         await session.execute(
-            select(AudioObject).where(
+            select(AudioObject)
+            .where(
                 AudioObject.id == call.audio_id,
                 AudioObject.tenant_id == tenant_id,
                 AudioObject.deleted_at.is_(None),
             )
+            .with_for_update()
         )
     ).scalar_one_or_none()
     if audio is None:

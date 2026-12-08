@@ -42,7 +42,7 @@ from app.db import control_session_scope, session_scope
 from app.errors import ApiError
 from app.models import Order, StorePurchase, StoreSku, Tenant, User
 from app.routers import token_packages
-from app.services import commerce, payments
+from app.services import commerce, payments, storage_plans, storage_store
 
 # A crashed verification may be retried after this long; a live one blocks duplicates.
 _CLAIM_TTL = timedelta(minutes=5)
@@ -242,7 +242,7 @@ async def verify_and_grant(
     *,
     tenant_id: UUID,
     user_id: UUID,
-    store: str,
+    store: storage_store.Store,
     sku: str,
     purchase_token: str,
     client: httpx.AsyncClient | None = None,
@@ -250,6 +250,7 @@ async def verify_and_grant(
     """Verify one store purchase and activate what it bought.  Safe to retry."""
     digest = token_hash(purchase_token)
     async with control_session_scope() as control:
+        storage = await storage_store.get(control, store, sku)
         mapping = (
             await control.execute(
                 select(StoreSku).where(
@@ -257,9 +258,13 @@ async def verify_and_grant(
                 )
             )
         ).scalar_one_or_none()
-        if mapping is None:
+        if mapping is None and storage is None:
             raise _invalid()
-        kind, plan_code, package_id = mapping.kind, mapping.plan_code, mapping.package_id
+        if storage is not None:
+            kind, plan_code, package_id = "storage", None, None
+        else:
+            assert mapping is not None
+            kind, plan_code, package_id = mapping.kind, mapping.plan_code, mapping.package_id
     async with control_session_scope() as control:
         existing = (
             await control.execute(
@@ -274,6 +279,8 @@ async def verify_and_grant(
                 "store_purchase_already_used",
                 "این خرید قبلاً برای حساب دیگری فعال شده است؛ با همان حساب وارد شوید.",
             )
+        if existing is not None and existing.sku != sku:
+            raise _invalid()
         if existing is not None and existing.state == "granted":
             return {"status": "granted", "kind": kind, "replayed": True}
         if (
@@ -316,37 +323,32 @@ async def verify_and_grant(
             async with control_session_scope() as control:
                 row = (
                     await control.execute(
-                        select(StorePurchase).where(
-                            StorePurchase.store == store, StorePurchase.token_hash == digest
-                        )
+                        select(StorePurchase)
+                        .where(StorePurchase.store == store, StorePurchase.token_hash == digest)
+                        .with_for_update()
                     )
                 ).scalar_one_or_none()
-                if row is not None and row.state == "granting":
+                if row is not None and row.state == "granting" and row.updated_at == now:
                     await control.delete(row)
+        else:
+            await _release_claim(store, digest, now)
         raise
     try:
-        order_id = await _grant(
-            tenant_id=tenant_id,
-            user_id=user_id,
-            digest=digest,
-            kind=kind,
-            plan_code=plan_code,
-            package_id=package_id,
-        )
+        if storage is not None:
+            order_id = await _grant_storage(tenant_id, user_id, storage, digest)
+        else:
+            order_id = await _grant(
+                tenant_id=tenant_id,
+                user_id=user_id,
+                digest=digest,
+                kind=kind,
+                plan_code=plan_code,
+                package_id=package_id,
+            )
     except Exception:
         # Release the claim so a real failure (network, plan retired) can be retried.  A grant
         # that did commit is replayed by its idempotency key on the next attempt.
-        async with control_session_scope() as control:
-            row = (
-                await control.execute(
-                    select(StorePurchase).where(
-                        StorePurchase.store == store, StorePurchase.token_hash == digest
-                    )
-                )
-            ).scalar_one_or_none()
-            if row is not None and row.state == "granting":
-                row.state = "failed"
-                row.updated_at = datetime.now(UTC)
+        await _release_claim(store, digest, now)
         raise
     async with control_session_scope() as control:
         row = (
@@ -363,6 +365,48 @@ async def verify_and_grant(
     return {"status": "granted", "kind": kind, "replayed": False}
 
 
+async def _release_claim(store: str, digest: str, claimed_at: datetime) -> None:
+    async with control_session_scope() as control:
+        row = await control.scalar(
+            select(StorePurchase)
+            .where(StorePurchase.store == store, StorePurchase.token_hash == digest)
+            .with_for_update()
+        )
+        if row is not None and row.state == "granting" and row.updated_at == claimed_at:
+            row.state = "failed"
+            row.updated_at = datetime.now(UTC)
+
+
+async def _grant_storage(
+    tenant_id: UUID,
+    user_id: UUID,
+    binding: storage_store.Binding,
+    digest: str,
+) -> UUID:
+    async with session_scope(tenant_id) as session:
+        tenant = await session.get(Tenant, tenant_id, with_for_update=True)
+        user = await session.get(User, user_id)
+        if (
+            tenant is None
+            or tenant.product != PRODUCT
+            or tenant.status == "deleted"
+            or user is None
+            or user.tenant_id != tenant_id
+        ):
+            raise ApiError("forbidden", "برای بررسی پرداخت، با پشتیبانی تماس بگیرید.")
+        order = await storage_plans.create_order(
+            session,
+            tenant=tenant,
+            user=user,
+            version_id=binding.version_id,
+            idempotency_key=f"storage-{binding.store}-{digest[:48]}",
+            channel=binding.store,
+        )
+        await session.refresh(order, with_for_update=True)
+        await payments.fulfill_order(session, order)
+        return order.id
+
+
 async def _grant(
     *,
     tenant_id: UUID,
@@ -374,9 +418,15 @@ async def _grant(
 ) -> UUID:
     key = f"store-{digest[:48]}"
     async with session_scope(tenant_id) as session:
-        tenant = await session.get(Tenant, tenant_id)
+        tenant = await session.get(Tenant, tenant_id, with_for_update=True)
         user = await session.get(User, user_id)
-        if tenant is None or user is None or tenant.product != PRODUCT:
+        if (
+            tenant is None
+            or tenant.product != PRODUCT
+            or tenant.status == "deleted"
+            or user is None
+            or user.tenant_id != tenant_id
+        ):
             raise ApiError("forbidden", "این بخش فقط برای حساب شخصی جلسه‌نگار است.")
         if kind == "plan":
             assert plan_code is not None

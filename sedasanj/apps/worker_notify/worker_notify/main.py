@@ -504,6 +504,25 @@ async def audio_cleanup_cron(ctx: dict[str, Any]) -> str:
     return f"audio-cleanup:{await purge_audio_deletions()}"
 
 
+async def storage_retention_cron(ctx: dict[str, Any]) -> str:
+    from app.services.storage_retention import sweep
+
+    queued, removed = await sweep()
+    return f"storage-retention:{queued}:{removed}"
+
+
+async def storage_notice_cron(ctx: dict[str, Any]) -> str:
+    from app.services.storage_notices import queue_due
+
+    return f"storage-notices:{await queue_due()}"
+
+
+async def jalase_account_cleanup_cron(ctx: dict[str, Any]) -> str:
+    from app.services.jalase_accounts import retry_account_cleanups
+
+    return f"jalase-account-cleanup:{await retry_account_cleanups()}"
+
+
 async def retention_cron(ctx: dict[str, Any]) -> str:
     deleted = await run_retention()
     purged = await outbox.purge_dispatched()
@@ -667,6 +686,9 @@ class WorkerSettings:
         cron(jalase_push_cron, second={10, 40}),
         cron(retention_cron, hour=2, minute=15),
         cron(audio_cleanup_cron, second=5),
+        cron(storage_retention_cron, second=45),
+        cron(storage_notice_cron, minute={7, 22, 37, 52}, timeout=600),
+        cron(jalase_account_cleanup_cron, minute={3, 18, 33, 48}, timeout=300),
         cron(assistant_exports_cron, minute={0, 10, 20, 30, 40, 50}),
         # Every minute: a delivery row already carries its own `next_attempt_at`, so this only
         # needs to be more frequent than the shortest backoff (five minutes).

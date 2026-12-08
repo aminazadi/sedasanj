@@ -84,6 +84,7 @@ $cases = [
 	['422/archive_password_invalid', true, false, true, 'SS-UPL-0422'],
 	['415/unsupported_archive', true, false, true, 'SS-UPL-0415'],
 	['402/insufficient_credit', true, true, false, 'SS-UPL-0402'],
+	['402/storage_quota_exceeded', true, false, false, 'SS-UPL-1006'],
 	['413/archive_too_large', false, false, false, 'SS-UPL-0413'],
 	['415/unsupported_audio', false, false, false, 'SS-UPL-0415'],
 	['422/invalid_request', false, false, false, 'SS-UPL-0422'],
@@ -104,6 +105,9 @@ foreach ($cases as [$path, $retryable, $credit, $config, $code]) {
 				. ' config=' . var_export($e->configBlocked, true) . " code={$e->errorCode}");
 		}
 		if (strpos($e->getMessage(), 'LEAKME') !== false) { $fail("$path: API key leaked into the error message"); }
+		if ($code === 'SS-UPL-1006' && ($e->pauseStatus() !== 'blocked_storage' || $e->pauseSeconds([]) !== 900)) {
+			$fail("$path: a full cloud account must preserve the upload and defer it");
+		}
 		if (!ErrorCatalog::exists($e->errorCode)) { $fail("$path: uncatalogued code {$e->errorCode}"); }
 	}
 }

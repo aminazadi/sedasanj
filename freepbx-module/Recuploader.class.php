@@ -634,7 +634,7 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 	}
 
 	public function getQueueSummary() {
-		$summary = array('pending' => 0, 'blocked_credit' => 0, 'blocked_config' => 0, 'failed' => 0, 'last_error' => '');
+		$summary = array('pending' => 0, 'blocked_credit' => 0, 'blocked_config' => 0, 'blocked_storage' => 0, 'failed' => 0, 'last_error' => '');
 		$sqlite = self::STATE_DIR . '/state.sqlite';
 		$loadedSqlite = false;
 		if (extension_loaded('pdo_sqlite') && is_file($sqlite)) {
@@ -659,7 +659,7 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 					continue;
 				}
 				$jobStatus = isset($job['status']) ? $job['status'] : 'pending';
-				$status = in_array($jobStatus, array('blocked_credit', 'blocked_config'), true) ? $jobStatus : 'pending';
+				$status = in_array($jobStatus, array('blocked_credit', 'blocked_config', 'blocked_storage'), true) ? $jobStatus : 'pending';
 				$summary[$status]++;
 				if (($job['last_error'] ?? '') !== '') {
 					$summary['last_error'] = $this->safeError($job['last_error']);

@@ -11,13 +11,14 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
+from app.db import session_scope
 from app.errors import ApiError
 from app.metrics import meeting_chunks_total
 from app.models import (
@@ -26,10 +27,11 @@ from app.models import (
     MeetingChunk,
     MeetingSegment,
     MeetingSpeaker,
+    StorageManagedAudio,
     Tenant,
 )
 from app.schemas import MeetingTranscriptIn, MeetingTranscriptSegmentIn
-from app.services import billing, speaker_profiles
+from app.services import billing, speaker_profiles, storage_admission
 from app.services.audio import probe_wav_file
 from app.services.queue import JOB_MEETING_CHUNK, QUEUE_MEETING, get_queue
 from app.services.storage import get_storage
@@ -200,10 +202,57 @@ async def accept_chunk(
     await _ensure_block(session, meeting=meeting, tenant=tenant, needed_seconds=needed_seconds)
 
     key = chunk_object_key(meeting.tenant_id, meeting.id, seq)
-    await get_storage().put_path(key, upload.path)
+    storage = get_storage()
+    admission = None
+    candidate = key.removesuffix(".wav") + f"-{uuid4().hex}.wav"
+    if get_settings().storage_pilot_enabled:
+        async with session_scope(meeting.tenant_id) as reservation_session:
+            admission = await storage_admission.reserve(
+                reservation_session,
+                meeting.tenant_id,
+                key=candidate,
+                bucket=storage.bucket,
+                size=probe.bytes,
+                timezone=tenant.timezone,
+                product=tenant.product,
+            )
+        if admission is not None:
+            key = candidate
+            if meeting.received_chunks > 0:
+                first = await session.scalar(
+                    select(MeetingChunk.audio_id)
+                    .where(
+                        MeetingChunk.tenant_id == meeting.tenant_id,
+                        MeetingChunk.meeting_id == meeting.id,
+                    )
+                    .order_by(MeetingChunk.created_at, MeetingChunk.id)
+                    .limit(1)
+                )
+                policy = await session.get(StorageManagedAudio, first) if first else None
+                admission = storage_admission.Admission.from_audio(policy)
+    if admission is None and meeting.input_kind == "text":
+        retired = await session.scalar(
+            select(AudioObject.id)
+            .where(
+                AudioObject.tenant_id == meeting.tenant_id,
+                AudioObject.bucket == storage.bucket,
+                AudioObject.object_key == key,
+                AudioObject.deleted_at.is_not(None),
+            )
+            .limit(1)
+        )
+        if retired is not None:
+            key = candidate
+    try:
+        await storage.put_path(key, upload.path)
+    except Exception:
+        if admission is not None:
+            async with session_scope(meeting.tenant_id) as reservation_session:
+                await storage_admission.discard(reservation_session, meeting.tenant_id, key)
+        raise
     audio = AudioObject(
         tenant_id=meeting.tenant_id,
-        bucket=get_storage().bucket,
+        bucket=storage.bucket,
         object_key=key,
         sha256=actual_sha256,
         bytes=probe.bytes,
@@ -214,6 +263,7 @@ async def accept_chunk(
     )
     session.add(audio)
     await session.flush()
+    await storage_admission.commit(session, audio, admission)
 
     inserted = (
         await session.execute(
@@ -332,6 +382,41 @@ async def settle_meeting(session: AsyncSession, meeting: Meeting) -> int:
 
 async def release_meeting(session: AsyncSession, meeting: Meeting) -> None:
     await billing.release(session, tenant_id=meeting.tenant_id, meeting_id=meeting.id)
+
+
+async def reopen_abandoned(session: AsyncSession, meeting: Meeting, tenant: Tenant) -> None:
+    """Reopen an unfinished text upload while holding the meeting and media locks."""
+    stale = select(MeetingChunk.id).outerjoin(AudioObject, AudioObject.id == MeetingChunk.audio_id)
+    stale = stale.where(
+        MeetingChunk.tenant_id == tenant.id,
+        MeetingChunk.meeting_id == meeting.id,
+        or_(AudioObject.id.is_(None), AudioObject.deleted_at.is_not(None)),
+    )
+    await session.execute(delete(MeetingChunk).where(MeetingChunk.id.in_(stale)))
+    count, duration = (
+        await session.execute(
+            select(func.count(), func.coalesce(func.sum(MeetingChunk.duration_ms), 0)).where(
+                MeetingChunk.tenant_id == tenant.id, MeetingChunk.meeting_id == meeting.id
+            )
+        )
+    ).one()
+    meeting.received_chunks = int(count)
+    meeting.received_ms = int(duration)
+    # The expiry worker released the old blocks; keep their keys permanently spent.
+    meeting.reserved_seconds = 0
+    if tenant.product != "jalase_negar" and meeting.received_ms:
+        reservation = await billing.reserve(
+            session,
+            tenant=tenant,
+            meeting_id=meeting.id,
+            block=meeting.reserved_blocks,
+            duration_ms=meeting.received_ms,
+        )
+        meeting.reserved_seconds = reservation.seconds
+        meeting.reserved_blocks += 1
+    meeting.status = "receiving"
+    meeting.error_code = None
+    meeting.updated_at = datetime.now(UTC)
 
 
 @dataclass(frozen=True)

@@ -2270,6 +2270,93 @@ class PlanVersion(Base):
     )
 
 
+class StoragePlanVersion(Base):
+    __tablename__ = "storage_plan_versions"
+
+    id: Mapped[UUID] = mapped_column(
+        PgUUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    product: Mapped[str] = mapped_column(String(32))
+    code: Mapped[str] = mapped_column(String(32))
+    revision: Mapped[int] = mapped_column(Integer)
+    name: Mapped[str] = mapped_column(String(120))
+    capacity_bytes: Mapped[int] = mapped_column(BigInteger)
+    price_toman: Mapped[int] = mapped_column(BigInteger)
+    term_days: Mapped[int] = mapped_column(Integer)
+    web_enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    retention_days: Mapped[int | None] = mapped_column(Integer)
+    delete_minute: Mapped[int | None] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(16), server_default=text("'draft'"))
+    created_at: Mapped[datetime] = mapped_column(TSTZ, server_default=func.now())
+    published_at: Mapped[datetime | None] = mapped_column(TSTZ)
+    retired_at: Mapped[datetime | None] = mapped_column(TSTZ)
+
+
+class StorageTerm(Base):
+    __tablename__ = "storage_terms"
+
+    order_item_id: Mapped[UUID] = mapped_column(
+        PgUUID(as_uuid=True), ForeignKey("order_items.id"), primary_key=True
+    )
+    tenant_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), ForeignKey("tenants.id"))
+    plan_version_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True))
+    capacity_bytes: Mapped[int] = mapped_column(BigInteger)
+    retention_days: Mapped[int | None] = mapped_column(Integer)
+    delete_minute: Mapped[int | None] = mapped_column(Integer)
+    starts_at: Mapped[datetime] = mapped_column(TSTZ)
+    ends_at: Mapped[datetime] = mapped_column(TSTZ)
+    revoked_at: Mapped[datetime | None] = mapped_column(TSTZ)
+
+
+class StorageRollout(Base):
+    __tablename__ = "storage_rollouts"
+
+    tenant_id: Mapped[UUID] = mapped_column(
+        PgUUID(as_uuid=True), ForeignKey("tenants.id"), primary_key=True
+    )
+    checkout: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    enforce: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    rotation: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    retention: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    delete_enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    gift_bytes: Mapped[int] = mapped_column(BigInteger)
+    gift_revision: Mapped[int] = mapped_column(Integer)
+    pending_gift_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    pending_gift_revision: Mapped[int | None] = mapped_column(Integer)
+    gift_effective_at: Mapped[datetime | None] = mapped_column(TSTZ)
+    revision: Mapped[int] = mapped_column(Integer, server_default=text("1"))
+
+
+class StorageReservation(Base):
+    __tablename__ = "storage_reservations"
+
+    tenant_id: Mapped[UUID] = mapped_column(
+        PgUUID(as_uuid=True), ForeignKey("tenants.id"), primary_key=True
+    )
+    object_key: Mapped[str] = mapped_column(Text, primary_key=True)
+    bucket: Mapped[str] = mapped_column(Text)
+    bytes: Mapped[int] = mapped_column(BigInteger)
+    expires_at: Mapped[datetime] = mapped_column(TSTZ)
+
+
+class StorageManagedAudio(Base):
+    __tablename__ = "storage_managed_audio"
+
+    audio_id: Mapped[UUID] = mapped_column(
+        PgUUID(as_uuid=True), ForeignKey("audio_objects.id", ondelete="CASCADE"), primary_key=True
+    )
+    tenant_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), ForeignKey("tenants.id"))
+    plan_version_id: Mapped[UUID | None] = mapped_column(PgUUID(as_uuid=True))
+    gift_revision: Mapped[int | None] = mapped_column(Integer)
+    due_at: Mapped[datetime | None] = mapped_column(TSTZ)
+    queued_at: Mapped[datetime | None] = mapped_column(TSTZ)
+    next_attempt_at: Mapped[datetime | None] = mapped_column(TSTZ)
+    purged_at: Mapped[datetime | None] = mapped_column(TSTZ)
+    attempts: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    rotation_exempt: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    queued_by_rotation: Mapped[bool | None] = mapped_column(Boolean)
+
+
 class Subscription(Base):
     __tablename__ = "subscriptions"
 

@@ -9,6 +9,7 @@ from pathlib import Path
 from cbi_agent.ami import AmiClient
 from cbi_agent.config import DEFAULT_PATH, AgentConfig, load_config
 from cbi_agent.uploader import (
+    PAUSED_UPLOAD_MESSAGES,
     PendingCall,
     Spool,
     Uploader,
@@ -86,12 +87,8 @@ async def _handle_hangup(
     elif result == UploadResult.PERMANENT:
         pending.last_error = "permanent rejection from ingest API"
         spool.dead_letter(pending)
-    elif result in (UploadResult.BLOCKED_CREDIT, UploadResult.BLOCKED_CONFIG):
-        pending.last_error = (
-            "blocked by insufficient credit"
-            if result == UploadResult.BLOCKED_CREDIT
-            else "paused: API key or account rejected"
-        )
+    elif result in PAUSED_UPLOAD_MESSAGES:
+        pending.last_error = PAUSED_UPLOAD_MESSAGES[result]
         pending.next_attempt_epoch = (
             datetime.now(UTC).timestamp() + config.retry.credit_retry_seconds
         )

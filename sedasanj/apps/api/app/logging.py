@@ -16,10 +16,12 @@ call_id_var: contextvars.ContextVar[str | None] = contextvars.ContextVar("call_i
 # Header-free messenger platforms carry the webhook secret in `?s=`. Uvicorn's access line includes
 # the query string, so the formatter redacts it before the line reaches stdout, Loki or a log file.
 _MESSENGER_WEBHOOK_QUERY = re.compile(r"(/v1/messenger/webhook/[^\s?\"']+)\?[^\s\"']*")
+_BAZAAR_PURCHASE_TOKEN = re.compile(r"(/devapi/v2/api/validate/[^\s]+?/purchases/)[^/\s?\"']+")
 
 
-def _redact_webhook_secret(value: str) -> str:
-    return _MESSENGER_WEBHOOK_QUERY.sub(r"\1?[redacted]", value)
+def _redact_log_secrets(value: str) -> str:
+    value = _MESSENGER_WEBHOOK_QUERY.sub(r"\1?[redacted]", value)
+    return _BAZAAR_PURCHASE_TOKEN.sub(r"\1[redacted]", value)
 
 
 class _SkipSelfAccessFilter(logging.Filter):
@@ -54,13 +56,13 @@ class JsonFormatter(logging.Formatter):
             "request_id": request_id_var.get(),
             "tenant_id": tenant_id_var.get(),
             "call_id": call_id_var.get(),
-            "message": _redact_webhook_secret(record.getMessage()),
+            "message": _redact_log_secrets(record.getMessage()),
         }
         extra = getattr(record, "extra_fields", None)
         if isinstance(extra, dict):
             payload.update(extra)
         if record.exc_info:
-            payload["exception"] = _redact_webhook_secret(self.formatException(record.exc_info))
+            payload["exception"] = _redact_log_secrets(self.formatException(record.exc_info))
         return json.dumps(payload, ensure_ascii=False)
 
 

@@ -60,6 +60,7 @@ from app.services import (
     platform,
     ratelimit,
     sms_notify,
+    storage_store,
     store_billing,
     token_quota,
 )
@@ -1398,7 +1399,14 @@ async def store_skus(
 ) -> dict[str, object]:
     """Products to sell in the store build; the app sends the account id as developer payload."""
     tenant_id, _ = await _personal(principal)
-    return {"skus": await store_billing.skus(store), "developer_payload": str(tenant_id)}
+    async with control_session_scope() as control:
+        storage, recoverable = await storage_store.catalogue(control, store, tenant_id)
+    return {
+        "skus": await store_billing.skus(store),
+        "developer_payload": str(tenant_id),
+        "storage_skus": storage,
+        "recoverable_storage_skus": recoverable,
+    }
 
 
 @router.post("/store/verify")

@@ -78,6 +78,10 @@ RESTORE_ERRORS: dict[str, tuple[str, str]] = {
         "کارهای در حال اجرای سازمان در مهلت تعیین‌شده تمام نشد؛ چیزی جایگزین نشد.",
         "پس از پایان یا توقف کارهای در حال اجرا دوباره «جایگزینی» را بزنید.",
     ),
+    "TENANT_RESTORE_STORAGE_CONFLICT": (
+        "سوابق خرید یا بازپرداخت فضای ذخیره‌سازی در نسخهٔ بازیابی با حساب جاری فرق دارد.",
+        "بک‌آپی با تمام سوابق مالی فضا انتخاب کنید و بازیابی آزمایشی را تکرار کنید.",
+    ),
     "TENANT_RESTORE_SWAP_FAILED": (
         "جایگزینی دیتابیس ناموفق بود و دیتابیس قبلی برگردانده شد.",
         "گزارش worker-tenant-backup را بررسی کنید و پس از رفع علت دوباره تلاش کنید.",
@@ -260,6 +264,33 @@ async def _running_jobs(database: str, tenant_id: UUID) -> int:
             )
     finally:
         await engine.dispose()
+
+
+async def _verify_storage_ledger(live: str, staging: str, tenant_id: UUID) -> None:
+    """Reject a restore that would change paid capacity or its supporting order history."""
+    query = text("""
+        SELECT o.id, o.status, o.amount_toman, o.paid_at, i.id, i.metadata_json,
+               t.plan_version_id, t.capacity_bytes, t.retention_days, t.delete_minute,
+               t.starts_at, t.ends_at, t.revoked_at
+        FROM orders o JOIN order_items i ON i.order_id = o.id AND i.tenant_id = o.tenant_id
+        LEFT JOIN storage_terms t ON t.order_item_id = i.id AND t.tenant_id = o.tenant_id
+        WHERE o.tenant_id = :tenant AND i.kind = 'storage_capacity'
+          AND o.status IN ('paid', 'partially_refunded', 'refunded')
+        ORDER BY o.id, i.id
+    """)
+    engines = [_engine(live), _engine(staging)]
+    try:
+        async with engines[0].connect() as original, engines[1].connect() as restored:
+            params = {"tenant": tenant_id}
+            old = (await original.execute(query, params)).all()
+            new = (await restored.execute(query, params)).all()
+            if old != new:
+                raise TenantRestoreError(
+                    "TENANT_RESTORE_STORAGE_CONFLICT", "paid storage ledger differs in backup"
+                )
+    finally:
+        for engine in engines:
+            await engine.dispose()
 
 
 async def _swap(live: str, staging: str, previous: str) -> None:
@@ -548,6 +579,7 @@ async def _apply_restore(restore_id: UUID, tenant_id: UUID) -> str:
             if loop.time() >= deadline:
                 raise TenantRestoreError("TENANT_RESTORE_DRAIN_TIMEOUT", "job drain timed out")
             await asyncio.sleep(2)
+        await _verify_storage_ledger(live, staging, tenant_id)
         previous = f"{live}_pre{datetime.now(UTC).strftime('%y%m%d%H%M%S')}"
         _checked_identifier(previous)
         catalog = await _database_oids(live, staging, previous)
