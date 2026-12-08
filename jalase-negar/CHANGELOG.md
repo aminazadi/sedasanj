@@ -1,5 +1,7 @@
 ## 2026-12-08 — AMINAZADI
 
+- Rounded shared cards, meeting controls, menus, and dialogs throughout Jalase-Negar.
+
 - Switched meeting date sections to the standard pinned header and covered hot reload in the meeting list tests.
 - Added subtle corner rounding to shared controls, cards, and dialogs.
 

@@ -32,6 +32,7 @@ class MeetingsFilterButton extends ConsumerWidget {
       tooltip: active ? 'فیلتر: ${filter.label}' : 'فیلتر جلسه‌ها',
       position: PopupMenuPosition.under,
       shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.all(Radius.circular(8)),
         side: BorderSide(color: SsColors.of(context).line),
       ),
       initialValue: filter,

@@ -636,7 +636,7 @@ class _RenewalNotice extends StatelessWidget {
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        borderRadius: BorderRadius.zero,
+        borderRadius: const BorderRadius.all(Radius.circular(8)),
         onTap: () => context.push('/plans'),
         child: Ink(
           // Same padding and gaps as [_CreditStrip]: the two strips sit one
@@ -649,7 +649,7 @@ class _RenewalNotice extends StatelessWidget {
           ),
           decoration: BoxDecoration(
             color: colors.warning.withValues(alpha: 0.08),
-            borderRadius: BorderRadius.zero,
+            borderRadius: const BorderRadius.all(Radius.circular(8)),
             border: Border.all(color: colors.warning.withValues(alpha: 0.45)),
           ),
           child: Row(
@@ -708,7 +708,7 @@ class _CreditStrip extends StatelessWidget {
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        borderRadius: BorderRadius.zero,
+        borderRadius: const BorderRadius.all(Radius.circular(8)),
         onTap: () => context.push('/plans'),
         child: Ink(
           // The chevron glyph keeps its own side bearings, so the end padding
@@ -721,7 +721,7 @@ class _CreditStrip extends StatelessWidget {
           ),
           decoration: BoxDecoration(
             color: tone.withValues(alpha: 0.06),
-            borderRadius: BorderRadius.zero,
+            borderRadius: const BorderRadius.all(Radius.circular(8)),
             border: Border.all(color: tone.withValues(alpha: 0.35)),
           ),
           child: Row(
@@ -1118,6 +1118,7 @@ class _MeetingTile extends ConsumerWidget {
       icon: Icon(Icons.more_vert, color: SsColors.of(context).neutral),
       tooltip: 'گزینه‌ها',
       shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.all(Radius.circular(8)),
         side: BorderSide(color: SsColors.of(context).line),
       ),
       position: PopupMenuPosition.under,

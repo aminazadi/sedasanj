@@ -372,8 +372,9 @@ class SsCard extends StatelessWidget {
           (selected
               ? SsColors.of(context).selected
               : SsColors.of(context).canvas),
-      shape: Border.fromBorderSide(
-        BorderSide(
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.all(Radius.circular(8)),
+        side: BorderSide(
           color: selected
               ? SsColors.of(context).primary
               : SsColors.of(context).line,
@@ -397,6 +398,7 @@ class SsCard extends StatelessWidget {
     if (!elevated) return card;
     return DecoratedBox(
       decoration: BoxDecoration(
+        borderRadius: const BorderRadius.all(Radius.circular(8)),
         boxShadow: [
           BoxShadow(
             color: SsColors.of(context).ink.withValues(alpha: 0.06),
@@ -553,6 +555,7 @@ class SsBadge extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
         color: resolved.withValues(alpha: 0.1),
+        borderRadius: const BorderRadius.all(Radius.circular(4)),
         border: Border.all(color: resolved.withValues(alpha: 0.25)),
       ),
       child: Row(

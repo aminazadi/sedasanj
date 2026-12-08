@@ -116,7 +116,9 @@ class _SocialSignInState extends State<SocialSignIn> {
                       child: OutlinedButton(
                         style: OutlinedButton.styleFrom(
                           minimumSize: const Size.fromHeight(48),
-                          shape: const RoundedRectangleBorder(),
+                          shape: const RoundedRectangleBorder(
+                            borderRadius: BorderRadius.all(Radius.circular(4)),
+                          ),
                           padding: const EdgeInsets.symmetric(horizontal: 6),
                         ),
                         onPressed: () => _open(provider),
@@ -540,7 +542,9 @@ class _SocialDialogState extends State<_SocialDialog> {
         ),
     ];
     return AlertDialog(
-      shape: const RoundedRectangleBorder(),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(8)),
+      ),
       scrollable: true,
       title: Text(
         '${widget.disconnect ? 'قطع اتصال' : 'ادامه با'} ${_labels[widget.provider]}',

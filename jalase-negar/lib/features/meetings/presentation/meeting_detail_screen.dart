@@ -467,6 +467,7 @@ class _MeetingMenu extends ConsumerWidget {
       icon: const Icon(Icons.more_vert),
       tooltip: 'گزینه‌ها',
       shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.all(Radius.circular(8)),
         side: BorderSide(color: SsColors.of(context).line),
       ),
       position: PopupMenuPosition.under,

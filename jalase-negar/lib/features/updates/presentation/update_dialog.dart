@@ -55,7 +55,7 @@ class UpdateDialog extends ConsumerWidget {
         textDirection: TextDirection.rtl,
         child: AlertDialog(
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.zero,
+            borderRadius: const BorderRadius.all(Radius.circular(8)),
             side: BorderSide(color: SsColors.of(context).lineStrong),
           ),
           title: const Text('نسخه‌ی جدید جلسه‌نگار'),

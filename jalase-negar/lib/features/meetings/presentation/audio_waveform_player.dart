@@ -296,7 +296,9 @@ class _AudioWaveformPlayerState extends State<AudioWaveformPlayer> {
                 style: IconButton.styleFrom(
                   backgroundColor: Colors.transparent,
                   foregroundColor: colors.primary,
-                  shape: const RoundedRectangleBorder(),
+                  shape: const RoundedRectangleBorder(
+                    borderRadius: BorderRadius.all(Radius.circular(8)),
+                  ),
                   padding: EdgeInsets.zero,
                 ),
                 onPressed: _toggle,

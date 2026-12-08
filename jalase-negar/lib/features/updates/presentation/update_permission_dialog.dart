@@ -34,7 +34,7 @@ class _PermissionDialog extends StatelessWidget {
       textDirection: TextDirection.rtl,
       child: AlertDialog(
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.zero,
+          borderRadius: const BorderRadius.all(Radius.circular(8)),
           side: BorderSide(color: SsColors.of(context).lineStrong),
         ),
         title: const Text('به‌روزرسانی بی‌صدا'),

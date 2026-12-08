@@ -17,7 +17,9 @@ Future<bool> showSedasanjIntroSheet(
     isScrollControlled: true,
     useSafeArea: true,
     backgroundColor: SsColors.of(context).canvas,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.zero),
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.all(Radius.circular(8)),
+    ),
     builder: (_) => SedasanjIntroSheet(content: content),
   );
   return result ?? false;

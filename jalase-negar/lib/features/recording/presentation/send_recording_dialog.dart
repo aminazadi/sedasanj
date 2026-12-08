@@ -30,7 +30,9 @@ class _SendRecordingDialogState extends State<SendRecordingDialog> {
     final colors = SsColors.of(context);
     final text = Theme.of(context).textTheme;
     return Dialog(
-      shape: const RoundedRectangleBorder(),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(8)),
+      ),
       insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 420),

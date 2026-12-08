@@ -46,7 +46,9 @@ class _JalaliDatePickerDialogState extends State<_JalaliDatePickerDialog> {
 
     return Dialog(
       backgroundColor: SsColors.of(context).canvas,
-      shape: const RoundedRectangleBorder(),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(8)),
+      ),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 16, 12, 8),
         child: SizedBox(
