@@ -46,7 +46,7 @@ class SpeakerLinesCard extends ConsumerWidget {
           : null,
     );
     return ListView.builder(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
       itemCount: lines.length + 1,
       itemBuilder: (context, index) {
         if (index == 0) {
