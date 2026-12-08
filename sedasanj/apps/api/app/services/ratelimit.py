@@ -22,6 +22,10 @@ def _get_redis() -> Redis | None:
     return _redis
 
 
+def redis_connection() -> Redis | None:
+    return _get_redis()
+
+
 async def close_redis() -> None:
     global _redis
     if _redis is not None:

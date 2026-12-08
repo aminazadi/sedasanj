@@ -179,15 +179,13 @@ async def queue_due() -> int:
         return 0
     async with control_session_scope() as session:
         gifts = await storage_gifts.load(session)
-        enabled = set(
-            await session.scalars(
-                select(SmsTemplate.event_key).where(
-                    SmsTemplate.event_key.in_((CAPACITY, EXPIRY, GIFT)),
-                    SmsTemplate.enabled.is_(True),
-                    SmsTemplate.template_id.is_not(None),
-                )
+        templates = await session.scalars(
+            select(SmsTemplate).where(
+                SmsTemplate.event_key.in_((CAPACITY, EXPIRY, GIFT)),
+                SmsTemplate.enabled.is_(True),
             )
         )
+        enabled = {template.event_key for template in templates if sms_notify.configured(template)}
     now = datetime.now(UTC)
     created = 0
     for tenant_id in await routable_tenant_ids():

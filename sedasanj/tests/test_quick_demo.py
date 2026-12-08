@@ -417,16 +417,23 @@ async def test_sms_admin_configuration_is_encrypted_and_not_public(demo_env):
             "smsir_api_key": "test-private-key",
             "smsir_template_id": 234,
             "smsir_code_parameter": "Code",
+            "negin_username": "sample",
+            "negin_password": "sample-web-service-secret",
         },
     )
     assert response.status_code == 200, response.text
     assert "smsir_api_key" not in response.json()
+    assert "negin_password" not in response.json()
+    assert response.json()["negin_password_configured"] is True
     async with control_session_scope() as session:
         row = await session.get(PlatformSetting, "quick_demo.smsir_api_key")
         assert row.value.startswith("fernet:v1:")
         assert (await demo_settings.load(session)).smsir_api_key == "test-private-key"
+        negin_row = await session.get(PlatformSetting, "quick_demo.negin_password")
+        assert negin_row.value.startswith("fernet:v1:")
     public = await env.client.get("/v1/quick-demo/config")
     assert "smsir_api_key" not in public.text
+    assert "negin_password" not in public.text
     rejected = await env.client.patch(
         "/v1/admin/quick-demo/settings",
         headers=env.staff_headers,

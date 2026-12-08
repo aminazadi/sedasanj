@@ -2706,12 +2706,15 @@ class AssistantUsage(Base):
 
 
 class SmsTemplate(Base):
-    """Admin-managed SMS.ir service template for one notification event (control database)."""
+    """Admin-managed SMS configuration for one notification event (control database)."""
 
     __tablename__ = "sms_templates"
 
     event_key: Mapped[str] = mapped_column(Text, primary_key=True)
     template_id: Mapped[int | None] = mapped_column(BigInteger)
+    mode: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'smsir'"))
+    negin_template_index: Mapped[int | None] = mapped_column(BigInteger)
+    message_text: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
     # SMS.ir parameter name -> canonical value key of the event (for example CODE -> ORG).
     parameters: Mapped[dict[str, Any]] = mapped_column(
         JSONB, nullable=False, server_default=text("'{}'")

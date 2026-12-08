@@ -12,6 +12,7 @@ from app.models import PlatformSetting
 from app.services.platform_secrets import decrypt_secret, encrypt_secret
 
 PREFIX = "quick_demo."
+SECRET_FIELDS = {"smsir_api_key", "negin_password"}
 
 
 @dataclass
@@ -21,6 +22,12 @@ class DemoSettings:
     smsir_base_url: str = "https://api.sms.ir/v1"
     smsir_template_id: int = 0
     smsir_code_parameter: str = "CODE"
+    otp_sms_mode: str = "smsir"
+    negin_username: str = ""
+    negin_password: str = ""
+    negin_line: str = ""
+    negin_otp_template: int = 0
+    negin_otp_text: str = "کد تأیید صداسنج: {CODE}"
     otp_ttl_seconds: int = 120
     otp_resend_seconds: int = 60
     otp_max_attempts: int = 5
@@ -49,8 +56,8 @@ async def load(session: AsyncSession) -> DemoSettings:
     )
     for row in rows:
         key = row.key.removeprefix(PREFIX)
-        if key == "smsir_api_key":
-            value.smsir_api_key = decrypt_secret(row.value)
+        if key in SECRET_FIELDS:
+            setattr(value, key, decrypt_secret(row.value))
         elif key == "enabled":
             value.enabled = row.value == "true"
         elif key in asdict(value):
@@ -76,7 +83,7 @@ async def save(session: AsyncSession, changes: dict[str, object]) -> DemoSetting
     for key, raw in changes.items():
         if key not in DemoSettings.__dataclass_fields__:
             continue
-        if key == "smsir_api_key":
+        if key in SECRET_FIELDS:
             if not str(raw).strip():
                 continue
             try:
@@ -97,6 +104,7 @@ async def save(session: AsyncSession, changes: dict[str, object]) -> DemoSetting
 def public_view(value: DemoSettings) -> dict[str, object]:
     data = asdict(value)
     secret = str(data.pop("smsir_api_key"))
+    data["negin_password_configured"] = bool(data.pop("negin_password"))
     data.pop("prompt_object_key")
     data["smsir_api_key_configured"] = bool(secret)
     data["smsir_api_key_hint"] = f"••••{secret[-4:]}" if secret else ""

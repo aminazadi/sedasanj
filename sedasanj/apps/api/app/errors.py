@@ -136,6 +136,7 @@ ERROR_STATUS: dict[str, int] = {
     "call_retranscription_busy": 409,
     "not_found": status.HTTP_404_NOT_FOUND,
     "rate_limited": status.HTTP_429_TOO_MANY_REQUESTS,
+    "negin_sms_provider_error": status.HTTP_502_BAD_GATEWAY,
     "sms_provider_error": status.HTTP_502_BAD_GATEWAY,
     "invalid_request": 422,
     "assistant_tool_disabled": 422,

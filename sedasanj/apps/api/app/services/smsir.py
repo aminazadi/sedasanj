@@ -7,17 +7,36 @@ import httpx
 from app.config import get_settings
 from app.db import control_session_scope
 from app.errors import ApiError
+from app.services import negin_sms
 from app.services.demo_settings import DemoSettings, load
 
 logger = logging.getLogger(__name__)
 
 
-async def send_verification(mobile: str, code: str, settings: DemoSettings | None = None) -> None:
+async def send_verification(
+    mobile: str, code: str, settings: DemoSettings | None = None, *, allow_development: bool = True
+) -> None:
     if settings is None:
         async with control_session_scope() as session:
             settings = await load(session)
+    if settings.otp_sms_mode != "smsir":
+        try:
+            if settings.otp_sms_mode == "negin_template":
+                await negin_sms.send(
+                    mobile, settings, template_index=settings.negin_otp_template, values=(code,)
+                )
+            else:
+                await negin_sms.send(
+                    mobile, settings, message=settings.negin_otp_text.replace("{CODE}", code)
+                )
+        except negin_sms.NeginSmsError as exc:
+            raise ApiError(
+                "negin_sms_provider_error",
+                "ارسال پیامک تأیید انجام نشد. کمی بعد دوباره تلاش کنید یا با پشتیبانی تماس بگیرید.",
+            ) from exc
+        return
     if not settings.smsir_api_key or not settings.smsir_template_id:
-        if get_settings().dev_otp_visible:
+        if allow_development and get_settings().dev_otp_visible:
             logger.warning("Development phone OTP for %s: %s", mobile, code)
             return
         raise ApiError("invalid_request", "تنظیمات ارسال کد تأیید پیامکی تکمیل نشده است.")

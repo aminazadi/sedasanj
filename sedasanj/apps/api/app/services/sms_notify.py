@@ -1,26 +1,27 @@
-"""Event notification SMS through admin-managed SMS.ir service templates.
+"""Event notification SMS through admin-managed SMS providers.
 
 Callers ``enqueue`` a delivery (idempotent by ``dedupe_key``, never raises); the notify worker
-calls ``deliver_pending`` every minute.  Message text lives in the template on the provider's
-side; only the named parameters are sent from here.
+calls ``deliver_pending`` every minute.
 """
 
 from __future__ import annotations
 
 import logging
+import re
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import control_session_scope, session_scope
 from app.errors import ApiError
 from app.models import SmsDelivery, SmsTemplate, User
-from app.services import demo_settings, report_share
+from app.services import demo_settings, negin_sms, report_share
 from app.services.phone_identity import normalize_mobile
 from app.services.smsir import SmsDeliveryError, send_template
 
@@ -153,33 +154,77 @@ def build_parameters(template: SmsTemplate, params: dict[str, Any]) -> dict[str,
     return {str(name): str(params.get(str(source), "")) for name, source in mapping.items()}
 
 
+SMS_VARIABLE = re.compile(r"\{([A-Z][A-Z0-9_]*)\}")
+
+
+def configured(template: SmsTemplate) -> bool:
+    if template.mode == "negin_text":
+        return bool(template.message_text.strip())
+    if template.mode == "negin_template":
+        return template.negin_template_index is not None
+    return bool(template.template_id)
+
+
+async def send_event(
+    mobile: str, template: SmsTemplate, params: dict[str, Any], settings: demo_settings.DemoSettings
+) -> None:
+    if template.mode == "negin_text":
+        message = SMS_VARIABLE.sub(
+            lambda match: str(params.get(match[1], "")), template.message_text
+        )
+        await negin_sms.send(mobile, settings, message=message)
+    elif template.mode == "negin_template":
+        parameters = build_parameters(template, params)
+        await negin_sms.send(
+            mobile,
+            settings,
+            template_index=template.negin_template_index,
+            values=[parameters[str(index)] for index in range(len(parameters))],
+        )
+    else:
+        assert template.template_id is not None
+        await send_template(
+            mobile, template.template_id, build_parameters(template, params), settings
+        )
+
+
 async def deliver_pending(limit: int = 50) -> dict[str, int]:
     """Send queued SMS.  Idempotent: a row is claimed (attempts + 1) before the provider call."""
     counts = {"sent": 0, "failed": 0, "skipped": 0, "unknown": 0, "retry": 0}
     async with control_session_scope() as session:
         settings = await demo_settings.load(session)
-        rows = (
-            (
-                await session.execute(
-                    select(SmsDelivery)
-                    .where(SmsDelivery.status == "pending", SmsDelivery.attempts < MAX_ATTEMPTS)
-                    .order_by(SmsDelivery.created_at)
-                    .limit(limit)
-                    .with_for_update(skip_locked=True)
-                )
+        ids = (
+            await session.scalars(
+                select(SmsDelivery.id)
+                .where(SmsDelivery.status == "pending", SmsDelivery.attempts < MAX_ATTEMPTS)
+                .order_by(SmsDelivery.created_at)
+                .limit(limit)
             )
-            .scalars()
-            .all()
-        )
-        work: list[tuple[UUID, UUID | None, str, str, dict[str, Any]]] = []
-        for row in rows:
-            row.attempts += 1
-            work.append((row.id, row.tenant_id, row.event_key, row.mobile, dict(row.params or {})))
-    for delivery_id, tenant_id, event_key, mobile, params in work:
-        status, error, sent = "pending", None, None
+        ).all()
+    deadline = time.monotonic() + 45
+    for delivery_id in ids:
+        if time.monotonic() >= deadline:
+            break
         async with control_session_scope() as session:
+            row = (
+                await session.scalars(
+                    update(SmsDelivery)
+                    .where(
+                        SmsDelivery.id == delivery_id,
+                        SmsDelivery.status == "pending",
+                        SmsDelivery.attempts < MAX_ATTEMPTS,
+                    )
+                    .values(status="unknown", attempts=SmsDelivery.attempts + 1)
+                    .returning(SmsDelivery)
+                )
+            ).one_or_none()
+            if row is None:
+                continue
+            tenant_id, event_key, mobile = row.tenant_id, row.event_key, row.mobile
+            params = dict(row.params or {})
             template = await session.get(SmsTemplate, event_key)
-        if template is None or not template.enabled or not template.template_id:
+        status, error, sent = "pending", None, None
+        if template is None or not template.enabled or not configured(template):
             status, error = "skipped", "template missing or disabled"
         elif event_key == REPORT_READY and (tenant_id is None or not params.get("RUN_ID")):
             status, error = "skipped", "scheduled report reference missing"
@@ -188,11 +233,9 @@ async def deliver_pending(limit: int = 50) -> dict[str, int]:
                 parts = report_share.parts(tenant_id, UUID(params["RUN_ID"]))
                 params = dict(zip(EVENTS[REPORT_READY].values, parts, strict=True))
             try:
-                await send_template(
-                    mobile, template.template_id, build_parameters(template, params), settings
-                )
+                await send_event(mobile, template, params, settings)
                 status, sent = "sent", datetime.now(UTC)
-            except SmsDeliveryError as exc:
+            except (SmsDeliveryError, negin_sms.NeginSmsError) as exc:
                 error = str(exc)[:200]
                 if exc.unknown:
                     status = "unknown"  # may already be accepted: never retried

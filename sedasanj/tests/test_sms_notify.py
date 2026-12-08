@@ -256,17 +256,23 @@ async def test_report_sms_renders_short_template_parts_from_the_run_reference(mo
     )
     template = SimpleNamespace(
         enabled=True,
+        mode="smsir",
         template_id=80,
         parameters={"A": "PART1", "B": "PART2", "C": "PART3"},
     )
-    result = SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: [row]))
+    scalars = AsyncMock(
+        side_effect=[
+            SimpleNamespace(all=lambda: [row.id]),
+            SimpleNamespace(one_or_none=lambda: row),
+        ]
+    )
 
     @asynccontextmanager
     async def session_scope():
         async def get(_model, key):
             return template if key == sms_notify.REPORT_READY else row
 
-        yield SimpleNamespace(execute=AsyncMock(return_value=result), get=get)
+        yield SimpleNamespace(scalars=scalars, get=get)
 
     send = AsyncMock()
     monkeypatch.setattr(sms_notify, "control_session_scope", session_scope)

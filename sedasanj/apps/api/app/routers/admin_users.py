@@ -329,10 +329,10 @@ async def bulk_action(
         if not payload.message:
             raise ApiError("invalid_request", "متن پیام را وارد کنید.")
         template = await session.get(SmsTemplate, "jalase_broadcast")
-        if template is None or not template.enabled or not template.template_id:
+        if template is None or not template.enabled or not sms_notify.configured(template):
             raise ApiError(
                 "sms_template_missing",
-                "قالب «پیام گروهی به کاربران جلسه‌نگار» در تنظیمات پیامک فعال نیست.",
+                "پیام «پیام گروهی به کاربران جلسه‌نگار» را در تنظیمات پیامک فعال کنید.",
             )
     rows = await _bulk_targets(session, payload)
     if payload.dry_run:

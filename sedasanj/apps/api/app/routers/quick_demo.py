@@ -5,7 +5,7 @@ import secrets
 import tempfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, File, Form, Request, UploadFile
@@ -41,6 +41,12 @@ class DemoSettingsUpdate(BaseModel):
     smsir_base_url: str | None = Field(default=None, max_length=500)
     smsir_template_id: int | None = Field(default=None, ge=1)
     smsir_code_parameter: str | None = Field(default=None, pattern=r"^[A-Za-z][A-Za-z0-9_]{0,49}$")
+    otp_sms_mode: Literal["smsir", "negin_template", "negin_text"] | None = None
+    negin_username: str | None = Field(default=None, max_length=128)
+    negin_password: str | None = Field(default=None, max_length=4096)
+    negin_line: str | None = Field(default=None, pattern=r"^[0-9]{0,20}$")
+    negin_otp_template: int | None = Field(default=None, ge=0, le=2_000_000_000)
+    negin_otp_text: str | None = Field(default=None, min_length=1, max_length=500)
     otp_ttl_seconds: int | None = Field(default=None, ge=60, le=600)
     otp_resend_seconds: int | None = Field(default=None, ge=30, le=300)
     otp_max_attempts: int | None = Field(default=None, ge=1, le=10)
@@ -134,6 +140,8 @@ async def update_demo_settings(
     session: StaffSession,
 ) -> dict[str, object]:
     changes = payload.model_dump(exclude_none=True)
+    if payload.negin_otp_text is not None and "{CODE}" not in payload.negin_otp_text:
+        raise ApiError("invalid_request", "در متن کد تأیید از {CODE} استفاده کنید.")
     value = await demo_settings.save(session, changes)
     await audit.record(
         session,
@@ -170,12 +178,16 @@ async def test_sms(
     session: StaffSession,
 ) -> dict[str, str]:
     await ratelimit.enforce(f"demo-sms-test:{staff.id}", 3, 600)
+    settings = await demo_settings.load(session)
     await send_verification(
         normalize_mobile(payload.mobile),
         f"{secrets.randbelow(1_000_000):06d}",
-        await demo_settings.load(session),
+        settings,
+        allow_development=False,
     )
-    await audit.record(session, actor_type="staff", actor_id=staff.id, action="smsir.test_sent")
+    await audit.record(
+        session, actor_type="staff", actor_id=staff.id, action="sms.verification_test_sent"
+    )
     return {"status": "sent"}
 
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import Literal
 
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field, field_validator
@@ -9,9 +10,9 @@ from sqlalchemy import select
 from app.deps import StaffSession, SuperAdminDep
 from app.errors import ApiError
 from app.models import SmsDelivery, SmsTemplate
-from app.services import audit, demo_settings, ratelimit, sms_notify
+from app.services import audit, demo_settings, negin_sms, ratelimit, sms_notify
 from app.services.phone_identity import normalize_mobile
-from app.services.smsir import SmsDeliveryError, send_template
+from app.services.smsir import SmsDeliveryError
 
 router = APIRouter(prefix="/v1/admin/sms", tags=["sms"])
 
@@ -23,6 +24,7 @@ SAMPLE_VALUES = {
     "DATE": "2026-01-01",
     "PERCENT": "80",
     "REMAINING": "120",
+    "GIFT": "10",
     "NAME": "کاربر نمونه",
     "MESSAGE": "پیام نمونه",
     "PART1": "#" + "A" * 24,
@@ -33,6 +35,9 @@ SAMPLE_VALUES = {
 
 class TemplateUpdate(BaseModel):
     template_id: int | None = Field(default=None, ge=1, le=2_000_000_000)
+    mode: Literal["smsir", "negin_template", "negin_text"] = "smsir"
+    negin_template_index: int | None = Field(default=None, ge=0, le=2_000_000_000)
+    message_text: str = Field(default="", max_length=1000)
     # provider parameter name -> canonical value key (ORG, AMOUNT, ...)
     parameters: dict[str, str] = Field(default_factory=dict, max_length=10)
     enabled: bool = False
@@ -58,7 +63,10 @@ def _view(event_key: str, row: SmsTemplate | None) -> dict[str, object]:
         "values": list(event.values),
         "template_id": row.template_id if row else None,
         "parameters": dict(row.parameters or {}) if row else {},
-        "enabled": bool(row and row.enabled and row.template_id),
+        "mode": row.mode if row else "smsir",
+        "negin_template_index": row.negin_template_index if row else None,
+        "message_text": row.message_text if row else "",
+        "enabled": bool(row and row.enabled and sms_notify.configured(row)),
     }
 
 
@@ -80,27 +88,37 @@ async def save_template(
     event_key: str, payload: TemplateUpdate, staff: SuperAdminDep, session: StaffSession
 ) -> dict[str, object]:
     event = _event(event_key)
-    unknown = sorted(set(payload.parameters.values()) - set(event.values))
-    if unknown:
+    sources = (
+        set(sms_notify.SMS_VARIABLE.findall(payload.message_text))
+        if payload.mode == "negin_text"
+        else set(payload.parameters.values())
+    )
+    if sources - set(event.values):
         raise ApiError(
-            "invalid_request",
-            f"مقدارهای مجاز: {', '.join(event.values)}؛ مقدار نامعتبر: {', '.join(unknown)}",
+            "invalid_request", f"از متغیرهای مجاز استفاده کنید: {', '.join(event.values)}"
         )
-    if payload.enabled and not payload.template_id:
-        raise ApiError("invalid_request", "برای فعال‌سازی، شناسه قالب sms.ir را وارد کنید.")
-    if (
-        payload.enabled
-        and event_key == sms_notify.REPORT_READY
-        and not set(event.values) <= set(payload.parameters.values())
-    ):
-        raise ApiError(
-            "invalid_request", "هر سه بخش لینک گزارش را به مقادیر PART1، PART2 و PART3 وصل کنید."
-        )
+    if payload.mode == "negin_template" and set(payload.parameters) != {
+        str(index) for index in range(len(payload.parameters))
+    }:
+        raise ApiError("invalid_request", "شماره پارامترهای قالب را پیوسته از 0 وارد کنید.")
+    if payload.enabled:
+        ready = {
+            "smsir": payload.template_id is not None,
+            "negin_template": payload.negin_template_index is not None,
+            "negin_text": bool(payload.message_text.strip()),
+        }
+        if not ready[payload.mode]:
+            raise ApiError("invalid_request", "شناسه قالب یا متن پیام روش انتخابی را وارد کنید.")
+        if event_key == sms_notify.REPORT_READY and not set(event.values) <= sources:
+            raise ApiError("invalid_request", "هر سه متغیر PART1، PART2 و PART3 را تنظیم کنید.")
     row = await session.get(SmsTemplate, event_key)
     if row is None:
         row = SmsTemplate(event_key=event_key)
         session.add(row)
     row.template_id = payload.template_id
+    row.mode = payload.mode
+    row.negin_template_index = payload.negin_template_index
+    row.message_text = payload.message_text.strip()
     row.parameters = payload.parameters
     row.enabled = payload.enabled
     row.updated_at = datetime.now(UTC)
@@ -123,19 +141,24 @@ async def test_template(
     _event(event_key)
     await ratelimit.enforce(f"sms-template-test:{staff.id}", 5, 600)
     row = await session.get(SmsTemplate, event_key)
-    if row is None or not row.template_id:
-        raise ApiError("invalid_request", "ابتدا شناسه قالب این رویداد را ذخیره کنید.")
+    if row is None or not sms_notify.configured(row):
+        raise ApiError("invalid_request", "ابتدا شناسه قالب یا متن پیام این رویداد را ذخیره کنید.")
     try:
-        await send_template(
+        await sms_notify.send_event(
             normalize_mobile(payload.mobile),
-            row.template_id,
-            sms_notify.build_parameters(row, dict(SAMPLE_VALUES)),
+            row,
+            dict(SAMPLE_VALUES),
             await demo_settings.load(session),
         )
+    except negin_sms.NeginSmsError as exc:
+        raise ApiError(
+            "negin_sms_provider_error",
+            f"ارسال پیامک انجام نشد ({exc}). رمز، اعتبار و تنظیمات پیام را در پنل ۳۳۰۰ بررسی کنید.",
+        ) from exc
     except SmsDeliveryError as exc:
         raise ApiError(
             "sms_provider_error",
-            f"ارسال پیامک انجام نشد ({exc}); کلید API و شناسه قالب را در sms.ir بررسی کنید.",
+            "ارسال پیامک انجام نشد. کلید API، شناسه قالب و اعتبار SMS.ir را بررسی کنید.",
         ) from exc
     await audit.record(
         session,
