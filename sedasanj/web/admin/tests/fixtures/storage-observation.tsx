@@ -69,7 +69,7 @@ async function run() {
   button("دریافت دوبارهٔ فضای هدیه").click();
   await tick();
   const summary = () => document.querySelector('[aria-label="فضای هدیهٔ صوت ابری"]')?.textContent;
-  check(summary()?.includes("۱۰ گیبی‌بایت") && summary()?.includes("۴ گیبی‌بایت"), "Report displays exact gift and available bytes");
+  check(summary()?.includes("۱۰ گیگابایت") && summary()?.includes("۴ گیگابایت"), "Report displays exact gift and available bytes");
   check(!summary()?.includes("مصرف بیشتر از هدیه"), "Available capacity does not display an overage");
 
   const url = new URL(location.href);
@@ -77,14 +77,14 @@ async function run() {
   history.replaceState(null, "", url);
   root.render(<BrowserRouter key="staff"><AuthProvider><ToastProvider><TenantDatabases /></ToastProvider></AuthProvider></BrowserRouter>);
   await tick();
-  check(summary()?.includes("۱۰ گیبی‌بایت"), "The admin report opens from the URL");
+  check(summary()?.includes("۱۰ گیگابایت"), "The admin report opens from the URL");
   const secondRow = Array.from(document.querySelectorAll("tbody tr")).find(row => row.textContent?.includes("سازمان 2"))!;
   button("مصرف فضا", secondRow).click();
   await tick();
-  check(!summary()?.includes("۱۰ گیبی‌بایت"), "Switching tenant hides the previous tenant's snapshot during loading");
+  check(!summary()?.includes("۱۰ گیگابایت"), "Switching tenant hides the previous tenant's snapshot during loading");
   check(new URL(location.href).searchParams.get("storage") === second, "Selected tenant remains in the URL");
   await tick(230);
-  check(summary()?.includes("مصرف بیشتر از هدیه") && summary()?.includes("۵ گیبی‌بایت"), "Overage is visible for the selected tenant");
+  check(summary()?.includes("مصرف بیشتر از هدیه") && summary()?.includes("۵ گیگابایت"), "Overage is visible for the selected tenant");
   const observationCount = observationPaths.length;
   button("اندازه‌گیری فایل‌های استوریج").click();
   await tick();

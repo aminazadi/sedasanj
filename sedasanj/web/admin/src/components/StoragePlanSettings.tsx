@@ -19,7 +19,7 @@ type Plan = {
 const empty: Fields = { code: "", name: "", capacity_gib: "", price_toman: "", term_days: "30", retention_days: "", time: "03:00", web_enabled: true };
 const labels: Record<Status, string> = { draft: "پیش‌نویس", published: "منتشرشده", retired: "بازنشسته" };
 const fields = [
-  ["code", "کد پلن"], ["name", "نام پلن"], ["capacity_gib", "ظرفیت اضافه (گیبی‌بایت)"],
+  ["code", "کد پلن"], ["name", "نام پلن"], ["capacity_gib", "ظرفیت اضافه (گیگابایت)"],
   ["price_toman", "قیمت (تومان)"], ["term_days", "اعتبار خرید (روز)"],
 ] as const;
 const endpoint = "/v1/admin/storage/plans";
@@ -130,7 +130,7 @@ function Catalog() {
     {list.loading ? <Loading /> : <div className="overflow-x-auto"><table className="table">
       <thead><tr><th>پلن و نسخه</th><th>ظرفیت</th><th>قیمت</th><th>اعتبار</th><th>نگهداشت و حذف</th><th>وضعیت</th><th>اقدام</th></tr></thead>
       <tbody>{list.data?.map((row) => <tr key={row.id}>
-        <td>{row.name} · {fmt.int(row.revision)} <bdi>{row.code}</bdi></td><td>{fmt.int(row.capacity_gib)} گیبی‌بایت</td>
+        <td>{row.name} · {fmt.int(row.revision)} <bdi>{row.code}</bdi></td><td>{fmt.int(row.capacity_gib)} گیگابایت</td>
         <td>{fmt.int(row.price_toman)} تومان</td><td>{fmt.int(row.term_days)} روز</td>
         <td>{row.retention_days ? `${fmt.int(row.retention_days)} روز · ${fmt.digits(clock(row.delete_minute))}` : "حذف خاموش"}</td>
         <td>{labels[row.status]}{!row.web_enabled && " · فروشگاهی"}</td><td>

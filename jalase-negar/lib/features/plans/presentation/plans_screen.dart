@@ -506,7 +506,7 @@ class _PlansScreenState extends ConsumerState<PlansScreen>
                       contentPadding: EdgeInsets.zero,
                       title: Text(offer.name),
                       subtitle: Text(
-                        '${formatCount(offer.capacityGib)} گیبی‌بایت · ${formatCount(offer.termDays)} روز',
+                        '${formatCount(offer.capacityGib)} گیگابایت · ${formatCount(offer.termDays)} روز',
                       ),
                       trailing: canBuy
                           ? TextButton(

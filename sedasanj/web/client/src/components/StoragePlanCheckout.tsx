@@ -43,7 +43,7 @@ export default function StoragePlanCheckout() {
     {offers.status === "error" && <button className="btn-ghost" type="button" onClick={() => offers.reload()}>دریافت دوبارهٔ پلن‌ها</button>}
     {offers.status === "ready" && offers.data?.length === 0 && <p>در حال حاضر پلنی برای این حساب عرضه نشده است.</p>}
     {offers.data?.map((plan) => <div key={plan.id} className="flex flex-wrap items-center justify-between gap-2">
-      <div><b>{plan.name}</b> · {fmt.int(plan.capacity_gib)} گیبی‌بایت · {fmt.int(plan.term_days)} روز · {fmt.int(plan.price_toman)} تومان</div>
+      <div><b>{plan.name}</b> · {fmt.int(plan.capacity_gib)} گیگابایت · {fmt.int(plan.term_days)} روز · {fmt.int(plan.price_toman)} تومان</div>
       <button className="btn-ghost" type="button" disabled={busy} onClick={() => void create(plan.id)}>ساخت سفارش</button>
     </div>)}
     {order && <div className="space-y-2 border-t pt-3">

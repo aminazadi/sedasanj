@@ -18,7 +18,7 @@ export interface StorageObservation {
 }
 
 const size = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 2 });
-const units = ["بایت", "کیبی‌بایت", "مبی‌بایت", "گیبی‌بایت", "تبی‌بایت"];
+const units = ["بایت", "کیلوبایت", "مگابایت", "گیگابایت", "ترابایت"];
 
 export function formatStorageBytes(bytes: number) {
   let unit = 0;

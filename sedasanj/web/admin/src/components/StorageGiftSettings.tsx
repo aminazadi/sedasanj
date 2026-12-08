@@ -159,12 +159,12 @@ export default function StorageGiftSettings() {
           <fieldset disabled={busy || conflict} className="space-y-4">
             <div className="grid gap-3 md:grid-cols-2">
               <label className="block">
-                <span className="label">هر سازمان صداسنج (گیبی‌بایت)</span>
+                <span className="label">هر سازمان صداسنج (گیگابایت)</span>
                 <input required className="input rounded-none" dir="ltr" inputMode="numeric" value={sedasanj}
                   onChange={(event) => setSedasanj(fmt.latinDigits(event.target.value))} />
               </label>
               <label className="block">
-                <span className="label">هر حساب شخصی جلسه‌نگار (گیبی‌بایت)</span>
+                <span className="label">هر حساب شخصی جلسه‌نگار (گیگابایت)</span>
                 <input required className="input rounded-none" dir="ltr" inputMode="numeric" value={jalase}
                   onChange={(event) => setJalase(fmt.latinDigits(event.target.value))} />
               </label>
