@@ -2,6 +2,7 @@ import 'package:flutter/material.dart' hide ConnectionState;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jalase_negar/app/theme.dart';
+import 'package:jalase_negar/app/widgets/ss_widgets.dart';
 import 'package:jalase_negar/core/models/model_catalog.dart';
 import 'package:jalase_negar/features/models/application/models_controller.dart';
 import 'package:jalase_negar/features/settings/application/connection_controller.dart';
@@ -59,6 +60,13 @@ void main() {
       expect(find.widgetWithText(Tab, label), findsOneWidget);
     }
     expect(find.byType(SwitchListTile), findsNothing);
+    expect(
+      find.ancestor(
+        of: find.text('بعد از هر ضبط سؤال شود'),
+        matching: find.byType(SsCard),
+      ),
+      findsOneWidget,
+    );
     // The account tab moved to the account hub; settings no longer carries it.
     expect(find.text('وضعیت اتصال'), findsNothing);
 

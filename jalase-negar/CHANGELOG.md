@@ -1,5 +1,7 @@
 ## 2026-12-08 — AMINAZADI
 
+- Fixed the post-recording prompt setting to match the other recording cards.
+
 - Added a configurable server address for sign-in, organization pairing, public help and catalogs, with server-specific catalog caches.
 
 - Added a dedicated storage tab with the database location and backup controls, and aligned recording switches with the app design.

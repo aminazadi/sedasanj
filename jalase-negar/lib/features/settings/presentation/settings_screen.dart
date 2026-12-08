@@ -191,11 +191,24 @@ class _SendTranscriptCard extends ConsumerWidget {
             await ref.read(sendTranscriptEnabledProvider.notifier).set(value);
           },
         ),
-        SsSwitchTile(
-          title: const Text('بعد از هر ضبط سؤال شود'),
-          value: ask,
-          onChanged: (value) =>
-              ref.read(askSendAfterRecordingProvider.notifier).set(value),
+        const SizedBox(height: 12),
+        SsCard(
+          title: 'بعد از هر ضبط سؤال شود',
+          trailing: Semantics(
+            label: 'بعد از هر ضبط سؤال شود',
+            toggled: ask,
+            child: SsSwitch(
+              value: ask,
+              onChanged: (value) =>
+                  ref.read(askSendAfterRecordingProvider.notifier).set(value),
+            ),
+          ),
+          child: Text(
+            'پس از پایان هر ضبط، برای ارسال جلسه از شما سؤال می‌شود.',
+            style: Theme.of(
+              context,
+            ).textTheme.bodySmall?.copyWith(color: SsColors.of(context).ink),
+          ),
         ),
       ],
     );
