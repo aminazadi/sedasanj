@@ -2611,3 +2611,13 @@ img.article-thumbnail-fallback { object-fit: cover; background: var(--color-canv
 
 img { filter: var(--theme-image-filter); }
 .help-article img, .help-card img:not(.article-thumbnail-fallback), .prose-help img, .content-original { filter: none; }
+
+.quick-assistant-subtitle { color: #D8D3B9; }
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .quick-assistant-header,
+  :root:not([data-theme="light"]) .quick-assistant-subtitle { color: #302337; }
+}
+
+:root[data-theme="dark"] .quick-assistant-header,
+:root[data-theme="dark"] .quick-assistant-subtitle { color: #302337; }
