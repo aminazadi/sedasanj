@@ -1,5 +1,7 @@
 ## 2026-12-08 — AMINAZADI
 
+- Added a small inset around the speakers tab content.
+
 - Removed the outer inset and heading padding from the speakers tab.
 
 - Removed the extra space above the speaker transcript header.
