@@ -291,11 +291,11 @@ class _AudioWaveformPlayerState extends State<AudioWaveformPlayer> {
             SizedBox(
               width: 38,
               height: 38,
-              child: IconButton.filled(
+              child: IconButton(
                 tooltip: playing ? 'توقف پخش' : 'پخش فایل صوتی',
                 style: IconButton.styleFrom(
-                  backgroundColor: colors.primary,
-                  foregroundColor: colors.canvas,
+                  backgroundColor: Colors.transparent,
+                  foregroundColor: colors.primary,
                   shape: const RoundedRectangleBorder(),
                   padding: EdgeInsets.zero,
                 ),

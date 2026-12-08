@@ -1,5 +1,6 @@
 ## 2026-12-08 — AMINAZADI
 
+- Removed the background from the meeting audio player play and pause button.
 - Simplified meeting card errors to one inline message with retry guidance.
 - Refined meeting cards with grouped date and duration, a flat square surface, and a compact processing-error footer.
 - Added recording-folder preferences on Android, iOS, and Windows, with a separate system-selected backup destination.
