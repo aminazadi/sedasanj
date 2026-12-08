@@ -59,27 +59,41 @@ class Sweeper
         }
     }
 
-    private static function extractMetadata(string $filepath, string $pattern): array
+    private static function extractMetadata(string $filepath, string $pattern, array $cached = []): array
     {
-        $metadata = [];
+        $present = static function ($value) {
+            return $value !== null && $value !== '';
+        };
+        $metadata = array_filter($cached, $present);
         $sidecar = $filepath . '.metadata.json';
         if (is_file($sidecar)) {
             $decoded = json_decode((string) @file_get_contents($sidecar), true);
             if (is_array($decoded)) {
-                $metadata = $decoded;
+                $metadata += array_filter($decoded, $present);
             }
         }
         $filename = basename($filepath);
-        if (preg_match('/^stereo_exten-.+-(\d{8})-(\d{6})-(\d+\.\d+)\.wav$/D', $filename, $match) === 1) {
-            $started = \DateTimeImmutable::createFromFormat('!Ymd His', $match[1] . ' ' . $match[2]);
-            if ($started !== false && $started->format('Ymd His') === $match[1] . ' ' . $match[2]) {
-                return $metadata + [
-                    'source_filename' => $filename,
-                    'direction' => 'internal',
-                    'uniqueid' => $match[3],
-                    'started_at' => $started->format(DATE_ATOM),
-                ];
+        if (preg_match('/^stereo_exten-.+-\d{8}-\d{6}-(([1-9]\d*)\.\d+)\.wav$/iD', $filename, $match) === 1) {
+            $metadata += [
+                'source_filename' => $filename,
+                'direction' => 'internal',
+                'uniqueid' => $match[1],
+            ];
+            if (empty($metadata['started_at']) && empty($metadata['start_time']) && empty($metadata['start'])) {
+                $metadata['started_at'] = gmdate(DATE_ATOM, (int) $match[2]);
             }
+            if (!isset($metadata['ended_at']) && !isset($metadata['end_time']) && !isset($metadata['end'])
+                && !isset($metadata['duration_seconds']) && !isset($metadata['duration'])) {
+                try {
+                    $duration = Audio\Wav::read($filepath)->durationSeconds();
+                    if ($duration > 0) {
+                        $metadata['duration_seconds'] = $duration;
+                    }
+                } catch (Audio\WavError $exc) {
+                    // An unreadable recording follows the existing recovery backoff.
+                }
+            }
+            return $metadata;
         }
         $pcre = self::toPcre($pattern);
         if (preg_match($pcre, $filename, $m)) {
@@ -157,7 +171,7 @@ class Sweeper
     private static function attemptRecovery(array $cfg, string $filepath, ?array $entry, Logger $log): string
     {
         $metaPattern = $cfg['watcher']['filename_pattern'];
-        $metadata = ($entry['metadata'] ?? []) + self::extractMetadata($filepath, $metaPattern);
+        $metadata = self::extractMetadata($filepath, $metaPattern, $entry['metadata'] ?? []);
         $metadata['_sidecar_path'] = $filepath . '.metadata.json';
 
         $mappedMetadata = IngestMapper::toIngestForm($metadata);

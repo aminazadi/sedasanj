@@ -1,5 +1,7 @@
 ## 2026-12-08 — AMINAZADI
 
+- Fixed internal recording recovery deriving the required end time from WAV duration when the sidecar is incomplete.
+
 - Fixed recovery of internal FreePBX recordings without complete sidecars, suppressed false missed events for CDRs with connected time, and made explicit voicemail backfill honor messages previously skipped by the cutoff.
 
 ## 2026-12-07 — AMINAZADI

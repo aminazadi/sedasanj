@@ -2,6 +2,8 @@
 
 ## Unreleased — AMINAZADI
 
+- Fixed internal recording recovery deriving the required end time from WAV duration when the sidecar is incomplete.
+
 - Fixed internal recording recovery, false missed calls with connected time, and explicit voicemail backfill.
 
 - Removed the automatic dark theme from the FreePBX module and used light surfaces for its log panels.

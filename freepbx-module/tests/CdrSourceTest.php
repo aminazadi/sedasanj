@@ -94,14 +94,25 @@ assertCdr(Engine\MissedCallPoller::toEvent([$connected], '123.1') === null, 'pos
 
 $extract = new ReflectionMethod(Engine\Sweeper::class, 'extractMetadata');
 $extract->setAccessible(true);
-$filename = 'stereo_exten-102-101-20261208-121314-123.1.wav';
-$metadata = $extract->invoke(null, sys_get_temp_dir() . '/' . $filename, '^no-match$');
+$recordingDir = sys_get_temp_dir() . '/sj-internal-' . bin2hex(random_bytes(4));
+mkdir($recordingDir);
+$recording = $recordingDir . '/stereo_exten-102-101-20261208-121314-1796719394.1.wav';
+Engine\Audio\Wav::write($recording, new Engine\Audio\WavFile(1, 8000, 16, str_repeat("\0\0", 16000)));
+file_put_contents($recording . '.metadata.json', json_encode(['uniqueid' => '', 'ended_at' => null]));
+$metadata = $extract->invoke(null, $recording, '^no-match$', ['source_filename' => '']);
 $form = Engine\IngestMapper::toIngestForm($metadata);
-assertCdr(($form['asterisk_uniqueid'] ?? null) === '123.1', 'orphan keeps the original channel ID');
-assertCdr(($form['started_at'] ?? null) !== null, 'orphan recovers call time');
-assertCdr(($form['caller_number'] ?? null) === '101' && ($form['dialed_number'] ?? null) === '102',
+foreach (Engine\Config::REQUIRED_INGEST_FIELDS as $field) {
+    assertCdr(!empty($form[$field]), 'orphan must pass the actual sweeper gate for ' . $field);
+}
+assertCdr($form['asterisk_uniqueid'] === '1796719394.1', 'orphan keeps the original channel ID');
+assertCdr(strtotime($form['started_at']) === 1796719394, 'orphan uses the same start as the hook');
+assertCdr(strtotime($form['ended_at']) === 1796719396, 'orphan end time includes WAV duration');
+assertCdr($form['caller_number'] === '101' && $form['dialed_number'] === '102',
     'orphan recovers both internal parties');
 assertCdr(($form['direction'] ?? null) === 'internal', 'orphan stays internal');
+unlink($recording . '.metadata.json');
+unlink($recording);
+rmdir($recordingDir);
 
 $spool = sys_get_temp_dir() . '/sj-cdr-queue-' . bin2hex(random_bytes(4));
 mkdir($spool);
