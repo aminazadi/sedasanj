@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -36,42 +35,15 @@ class SpeakerLinesCard extends ConsumerWidget {
       for (var i = 0; i < segments.length; i++)
         if (segments[i].text.trim().isNotEmpty) i,
     ];
-    final header = SsCard(
+    final header = SsSectionTitle(
       title: 'متن گفت‌وگو',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () async {
-                    await Clipboard.setData(
-                      ClipboardData(text: labeledTranscriptText(segments)),
-                    );
-                    if (context.mounted) {
-                      SsToastHost.show(context, 'متن با نام گویندگان کپی شد');
-                    }
-                  },
-                  icon: const Icon(Icons.copy, size: 18),
-                  label: const Text('کپی متن'),
-                ),
-              ),
-              if (editable) ...[
-                const SizedBox(width: 8),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => _precise(context, ref),
-                    icon: const Icon(Icons.refresh, size: 18),
-                    label: const Text('تحلیل دوباره'),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ],
-      ),
+      trailing: editable
+          ? TextButton.icon(
+              onPressed: () => runPreciseWithToast(context, ref, meetingId),
+              icon: const Icon(Icons.refresh, size: 18),
+              label: const Text('تحلیل دوباره'),
+            )
+          : null,
     );
     return ListView.builder(
       padding: const EdgeInsets.all(16),
@@ -88,9 +60,6 @@ class SpeakerLinesCard extends ConsumerWidget {
       },
     );
   }
-
-  Future<void> _precise(BuildContext context, WidgetRef ref) =>
-      runPreciseWithToast(context, ref, meetingId);
 
   Future<void> _edit(BuildContext context, WidgetRef ref, int index) async {
     final people = ref.read(peopleProvider).value ?? const [];
