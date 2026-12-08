@@ -431,10 +431,11 @@ class _GroupHeaderDelegate extends SliverPersistentHeaderDelegate {
         height: maxExtent,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: Tooltip(
-            message: 'رفتن به تاریخ',
+          child: Semantics(
+            hint: 'باز کردن تقویم',
             child: InkWell(
               onTap: onTap,
+              hoverColor: Colors.transparent,
               child: Row(
                 children: [
                   Icon(
