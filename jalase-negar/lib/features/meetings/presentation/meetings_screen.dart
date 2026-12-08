@@ -1453,29 +1453,45 @@ class _MeetingWatermark extends StatelessWidget {
     return IgnorePointer(
       child: ExcludeSemantics(
         child: SizedBox(
-          width: 112,
+          width: 138,
           height: 62,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: RadialGradient(
-                center: const AlignmentDirectional(0.65, 0.6),
-                radius: 0.95,
-                colors: [
-                  accent.withValues(alpha: 0.18),
-                  accent.withValues(alpha: 0.07),
-                  accent.withValues(alpha: 0),
-                ],
-                stops: const [0, 0.42, 1],
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              FittedBox(
+                fit: BoxFit.fill,
+                child: SizedBox.square(
+                  dimension: 100,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: RadialGradient(
+                        center: const AlignmentDirectional(0.55, 0.48),
+                        radius: 0.72,
+                        colors: [
+                          accent.withValues(alpha: 0.23),
+                          Color.lerp(
+                            accent,
+                            ink,
+                            0.25,
+                          )!.withValues(alpha: 0.11),
+                          ink.withValues(alpha: 0.035),
+                          ink.withValues(alpha: 0),
+                        ],
+                        stops: const [0, 0.34, 0.68, 1],
+                      ),
+                    ),
+                  ),
+                ),
               ),
-            ),
-            child: Align(
-              alignment: const AlignmentDirectional(0.73, 0.48),
-              child: Icon(
-                cloud ? Icons.cloud_outlined : Icons.graphic_eq_rounded,
-                size: 29,
-                color: ink.withValues(alpha: 0.22),
+              Align(
+                alignment: const AlignmentDirectional(0.73, 0.48),
+                child: Icon(
+                  cloud ? Icons.cloud_outlined : Icons.graphic_eq_rounded,
+                  size: 26,
+                  color: ink.withValues(alpha: 0.20),
+                ),
               ),
-            ),
+            ],
           ),
         ),
       ),
