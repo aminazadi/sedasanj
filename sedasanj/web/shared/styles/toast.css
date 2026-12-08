@@ -1,6 +1,6 @@
 .panel-toast-stack {
   position: fixed;
-  z-index: 100;
+  z-index: 10000;
   inset-block-start: max(1rem, env(safe-area-inset-top));
   inset-inline-end: max(1rem, env(safe-area-inset-left));
   display: grid;
@@ -15,13 +15,15 @@
   grid-template-columns: 1.25rem minmax(0, 1fr) 2rem;
   align-items: start;
   gap: 0.625rem;
-  padding: 0.625rem 0.75rem;
-  border: 1px solid var(--line);
-  border-inline-start: 3px solid var(--toast-accent);
+  padding: 0.875rem 1rem;
+  border: 1px solid var(--toast-accent);
+  border-inline-start: 5px solid var(--toast-accent);
   border-radius: 0;
-  background: var(--color-canvas);
-  color: var(--ink);
-  font-size: 0.875rem;
+  background: #ffffff;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
+  color: #172033;
+  font-size: 0.9375rem;
+  font-weight: 600;
   line-height: 1.55;
   pointer-events: auto;
 }
@@ -29,6 +31,7 @@
 .panel-toast[data-tone="info"] { --toast-accent: #2563eb; }
 .panel-toast[data-tone="warning"] { --toast-accent: #b45309; }
 .panel-toast[data-tone="error"] { --toast-accent: #dc2626; }
+[data-theme="dark"] .panel-toast { background: #18212f; color: #f8fafc; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55); }
 [data-theme="dark"] .panel-toast[data-tone="success"] { --toast-accent: #86efac; }
 [data-theme="dark"] .panel-toast[data-tone="info"] { --toast-accent: #93c5fd; }
 [data-theme="dark"] .panel-toast[data-tone="warning"] { --toast-accent: #fcd34d; }
@@ -54,8 +57,8 @@
   place-items: center;
   width: 2rem;
   height: 2rem;
-  color: var(--ink-soft);
+  color: var(--toast-accent);
 }
 
-.panel-toast button:hover { color: var(--ink); }
+.panel-toast button:hover { color: inherit; }
 .panel-toast button:focus-visible { outline: 2px solid var(--toast-accent); }

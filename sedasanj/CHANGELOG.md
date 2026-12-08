@@ -1,5 +1,9 @@
 ## 2026-12-08 — AMINAZADI
 
+- Improved toast contrast, prominence, and stacking across both web panels.
+
+## 2026-12-08 — AMINAZADI
+
 - Fixed loading connected messenger chats when chat titles are present.
 - Added storage plan purchases and labeled storage orders on the organization billing page.
 - Linked the entire sidebar storage indicator to storage management for authorized users.
