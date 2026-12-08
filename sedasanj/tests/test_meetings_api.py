@@ -31,7 +31,7 @@ from app.models import ApiKey, AudioObject, JalaseNegarRelease, Meeting, Meeting
 from app.services import jalase_negar_releases as apks
 from app.services.audio_lifecycle import protect_tenant_media, purge_tenant
 from app.services.meeting_audio import assemble_meeting_audio, wav_data, wav_header
-from app.services.queue import QUEUE_MEETING, set_queue
+from app.services.queue import set_queue
 from app.services.storage import MemoryStorage, set_storage
 from app.services.storage_inventory import storage_usage
 
@@ -50,6 +50,7 @@ def test_app_routes_need_the_meetings_scope_and_a_mobile_token() -> None:
         ("PUT", "/v1/meetings/{meeting_id}/chunks/{seq}"),
         ("PUT", "/v1/meetings/{meeting_id}/transcript"),
         ("POST", "/v1/meetings/{meeting_id}/finish"),
+        ("POST", "/v1/meetings/{meeting_id}/audio/finish"),
         ("POST", "/v1/meetings/{meeting_id}/cancel"),
         # Server-side speaker diarization for an org meeting
         # (tests/test_jalase_diarization_upload.py).
@@ -213,6 +214,7 @@ def _session_body(client_id: UUID | None = None, **extra: object) -> dict[str, o
         "sample_rate": 16000,
         "channels": 1,
         "app_version": "2.0.0",
+        "input_kind": "text",
         **extra,
     }
 
@@ -450,7 +452,7 @@ async def test_session_needs_minimum_credit(world, monkeypatch: pytest.MonkeyPat
 
 @requires_postgres
 @requires_ffprobe
-async def test_chunks_are_idempotent_validated_and_queued_once(world) -> None:
+async def test_text_audio_chunks_are_idempotent_and_validated(world) -> None:
     from app import db
 
     client, workspace, queue, storage = world
@@ -469,17 +471,13 @@ async def test_chunks_are_idempotent_validated_and_queued_once(world) -> None:
         device_text=[{"t_start_ms": 0, "t_end_ms": 900, "text": "سلام"}],
     )
     assert stored.status_code == 200 and stored.json() == {"seq": 0, "status": "received"}
-    assert len(queue.jobs) == 1
-    queue_name, function, payload = queue.jobs[0]
-    assert (queue_name, function) == (QUEUE_MEETING, "transcribe_meeting_chunk")
-    assert payload["meeting_id"] == meeting_id
-    assert queue.job_ids == [f"meeting-chunk:{payload['chunk_id']}"]
+    assert not queue.jobs
 
     async with db.session_scope(workspace.tenant_id) as session:
         chunk = (await session.execute(select(MeetingChunk))).scalar_one()
         audio_row = await session.get(AudioObject, chunk.audio_id)
         meeting = await session.get(Meeting, UUID(meeting_id))
-    assert chunk.status == "queued" and chunk.device_text[0]["text"] == "سلام"
+    assert chunk.status == "received" and chunk.device_text[0]["text"] == "سلام"
     assert audio_row is not None and audio_row.object_key in storage.objects
     assert audio_row.object_key == f"{workspace.tenant_id}/meetings/{meeting_id}/0.wav"
     # Retention follows the tenant's audio_retention_days (30 here).
@@ -492,8 +490,8 @@ async def test_chunks_are_idempotent_validated_and_queued_once(world) -> None:
     assert meeting is not None and meeting.received_chunks == 1 and meeting.received_ms == 2000
 
     replay = await _put(client, headers, meeting_id, 0, audio)
-    assert replay.status_code == 200 and replay.json()["status"] == "queued"
-    assert len(queue.jobs) == 1
+    assert replay.status_code == 200 and replay.json()["status"] == "received"
+    assert not queue.jobs
 
     other = wav_bytes(3)
     conflict = await _put(client, headers, meeting_id, 0, other)
@@ -512,30 +510,19 @@ async def test_chunks_are_idempotent_validated_and_queued_once(world) -> None:
     assert too_big.json()["error"]["code"] == "meeting_chunk_too_large"
     bad_text = await _put(client, headers, meeting_id, 1, audio, device_text={"a": 1})
     assert bad_text.status_code == 422
-    assert len(queue.jobs) == 1
+    assert not queue.jobs
 
 
 @requires_postgres
-@requires_ffprobe
-async def test_enqueue_failure_leaves_the_chunk_for_the_reconciler(world) -> None:
-    from app import db
-
+async def test_legacy_audio_session_requests_an_app_upgrade(world) -> None:
     client, workspace, queue, _storage = world
     headers = await pair_token(client, workspace.admin)
-    meeting_id = (
-        await client.post("/v1/meetings/sessions", json=_session_body(), headers=headers)
-    ).json()["meeting_id"]
-    queue.fail = True
-    stored = await _put(client, headers, meeting_id, 0, wav_bytes(1))
-    assert stored.status_code == 200 and stored.json()["status"] == "received"
-    async with db.session_scope(workspace.tenant_id) as session:
-        assert (await session.execute(select(MeetingChunk.status))).scalar_one() == "received"
-
-    # An identical retry re-queues it because it is still `received`.
-    queue.fail = False
-    retried = await _put(client, headers, meeting_id, 0, wav_bytes(1))
-    assert retried.status_code == 200
-    assert len(queue.jobs) == 1
+    result = await client.post(
+        "/v1/meetings/sessions", json=_session_body(input_kind="audio"), headers=headers
+    )
+    assert result.status_code == 409
+    assert result.json()["error"]["code"] == "meeting_audio_upgrade_required"
+    assert not queue.jobs
 
 
 @requires_postgres
@@ -560,6 +547,12 @@ async def test_finish_lists_missing_chunks_then_closes_the_meeting(world) -> Non
     assert status_open.json()["received_seqs"] == [0, 2]
 
     await _put(client, headers, meeting_id, 1, wav_bytes(1), start=1000)
+    transcript = await client.put(
+        f"/v1/meetings/{meeting_id}/transcript",
+        json={"segments": [{"t_start_ms": 0, "t_end_ms": 3000, "text": "سلام"}]},
+        headers=headers,
+    )
+    assert transcript.status_code == 200
     done = await client.post(f"/v1/meetings/{meeting_id}/finish", json=finish, headers=headers)
     assert done.status_code == 202 and done.json()["status"] == "processing"
     again = await client.post(f"/v1/meetings/{meeting_id}/finish", json=finish, headers=headers)
@@ -1081,11 +1074,15 @@ async def test_session_with_a_required_field_missing_is_refused(
 
 @requires_postgres
 async def test_finish_of_a_custom_category_generates_a_document_not_minutes(
-    world, custom_output_type: str
+    world, custom_output_type: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from unittest.mock import AsyncMock
+
     from app import db
     from app.models import MeetingDocument
+    from app.services import entitlements
     from app.services.queue import JOB_MEETING_DOCUMENT, JOB_MEETING_MINUTES
+    from worker_meeting import main as worker
 
     client, workspace, queue, _storage = world
     headers = await pair_token(client, workspace.admin)
@@ -1110,9 +1107,14 @@ async def test_finish_of_a_custom_category_generates_a_document_not_minutes(
     body = _transcript("سلام به همه")
     await client.put(f"/v1/meetings/{meeting_id}/transcript", json=body, headers=headers)
     finish = {"ended_at": datetime.now(UTC).isoformat(), "total_chunks": 0, "duration_ms": 5000}
+    queue.fail = True
     done = await client.post(f"/v1/meetings/{meeting_id}/finish", json=finish, headers=headers)
     assert done.status_code == 202
 
+    queue.fail = False
+    cutoff = datetime.now(UTC) + timedelta(seconds=1)
+    assert await worker._requeue_minutes_for_tenant(workspace.tenant_id, cutoff) == 0
+    assert await worker._requeue_documents_for_tenant(workspace.tenant_id, cutoff) == 1
     assert not [job for job in queue.jobs if job[1] == JOB_MEETING_MINUTES]
     document_jobs = [job for job in queue.jobs if job[1] == JOB_MEETING_DOCUMENT]
     assert len(document_jobs) == 1
@@ -1129,6 +1131,99 @@ async def test_finish_of_a_custom_category_generates_a_document_not_minutes(
     assert len(docs) == 1
     assert docs[0].output_type_code == custom_output_type
     assert docs[0].input_values == {"topic": "بودجه"}
+
+    async with db.session_scope(workspace.tenant_id) as session:
+        meeting = await session.get(Meeting, UUID(meeting_id))
+        document = await session.get(MeetingDocument, docs[0].id)
+        assert meeting is not None and document is not None
+        meeting.status = "complete"
+        document.status = "done"
+    monkeypatch.setattr(entitlements, "require_consumption", AsyncMock())
+    edited = await client.put(
+        f"/v1/meetings/{meeting_id}/transcript",
+        json=_transcript("متن ویرایش شده"),
+        headers=headers,
+    )
+    assert edited.status_code == 200
+    assert not [job for job in queue.jobs if job[1] == JOB_MEETING_MINUTES]
+    assert len([job for job in queue.jobs if job[1] == JOB_MEETING_DOCUMENT]) == 2
+
+
+@requires_postgres
+async def test_text_only_organization_meeting_reserves_beyond_normal_chunk_blocks(world) -> None:
+    client, _, _, _ = world
+    workspace = await make_workspace(minutes=240)
+    try:
+        headers = await pair_token(client, workspace.admin)
+        created = await client.post("/v1/meetings/sessions", json=_session_body(), headers=headers)
+        meeting_id = created.json()["meeting_id"]
+        transcript = await client.put(
+            f"/v1/meetings/{meeting_id}/transcript",
+            json=_transcript("متن جلسهٔ طولانی"),
+            headers=headers,
+        )
+        assert transcript.status_code == 200
+        finish = await client.post(
+            f"/v1/meetings/{meeting_id}/finish",
+            json={
+                "ended_at": datetime.now(UTC).isoformat(),
+                "total_chunks": 0,
+                "duration_ms": 9_001_000,
+            },
+            headers=headers,
+        )
+        assert finish.status_code == 202
+        async with db.session_scope(workspace.tenant_id) as session:
+            meeting = await session.get(Meeting, UUID(meeting_id))
+            assert meeting is not None and meeting.reserved_seconds == 9001
+    finally:
+        await drop_workspace(workspace)
+
+
+@requires_postgres
+@requires_ffprobe
+async def test_audio_repair_does_not_change_requested_minutes_or_billing(world) -> None:
+    client, workspace, queue, _storage = world
+    headers = await pair_token(client, workspace.admin)
+    created = await client.post("/v1/meetings/sessions", json=_session_body(), headers=headers)
+    meeting_id = created.json()["meeting_id"]
+    assert (
+        await client.put(
+            f"/v1/meetings/{meeting_id}/transcript",
+            json=_transcript("سلام"),
+            headers=headers,
+        )
+    ).status_code == 200
+    finish = {"ended_at": datetime.now(UTC).isoformat(), "total_chunks": 0, "duration_ms": 4000}
+    assert (
+        await client.post(
+            f"/v1/meetings/{meeting_id}/finish",
+            json=finish,
+            headers=headers,
+        )
+    ).status_code == 202
+    audio = wav_bytes(1)
+    uploaded = await client.put(
+        f"/v1/meetings/{meeting_id}/chunks/0?repair=true",
+        files={"audio": ("chunk.wav", audio, "audio/wav")},
+        data={"sha256": sha256(audio), "t_start_ms": "0", "t_end_ms": "1000"},
+        headers=headers,
+    )
+    assert uploaded.status_code == 200
+    assert (
+        await client.post(
+            f"/v1/meetings/{meeting_id}/audio/finish",
+            json={**finish, "total_chunks": 1},
+            headers=headers,
+        )
+    ).status_code == 202
+    await assemble_meeting_audio(workspace.tenant_id, UUID(meeting_id))
+    status_body = (await client.get(f"/v1/meetings/{meeting_id}/status", headers=headers)).json()
+    assert status_body["audio_available"] and status_body["status"] == "processing"
+    assert len([job for job in queue.jobs if job[1] == "reanalyze_meeting_minutes"]) == 1
+    async with db.session_scope(workspace.tenant_id) as session:
+        meeting = await session.get(Meeting, UUID(meeting_id))
+        assert meeting is not None and meeting.received_ms == 4000
 
 
 @requires_postgres

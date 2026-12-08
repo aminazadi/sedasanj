@@ -1588,6 +1588,9 @@ class Meeting(Base):
     input_kind: Mapped[str] = mapped_column(Text, server_default=text("'audio'"))
     # The output type chosen before recording; null means the builtin minutes pipeline.
     output_type_code: Mapped[str | None] = mapped_column(Text)
+    output_type_version: Mapped[int | None] = mapped_column(Integer)
+    minutes_requested_version: Mapped[int | None] = mapped_column(Integer)
+    audio_error_code: Mapped[str | None] = mapped_column(Text)
     output_type_input_values: Mapped[dict[str, Any]] = mapped_column(
         JSONB, server_default=text("'{}'::jsonb")
     )
@@ -1605,6 +1608,18 @@ class Meeting(Base):
         Index("idx_meetings_owner", "tenant_id", "owner_user_id", text("started_at DESC")),
         Index("idx_meetings_tenant_started", "tenant_id", text("started_at DESC")),
         Index("idx_meetings_status", "status", "updated_at"),
+    )
+
+
+class MeetingSendCancellation(Base):
+    __tablename__ = "meeting_send_cancellations"
+
+    tenant_id: Mapped[UUID] = mapped_column(
+        PgUUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), primary_key=True
+    )
+    client_meeting_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+    owner_user_id: Mapped[UUID] = mapped_column(
+        PgUUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE")
     )
 
 

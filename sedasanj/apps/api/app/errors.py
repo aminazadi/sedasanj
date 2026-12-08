@@ -77,6 +77,7 @@ ERROR_STATUS: dict[str, int] = {
     "output_type_icon_invalid": status.HTTP_422_UNPROCESSABLE_ENTITY,
     "output_type_not_publishable": status.HTTP_422_UNPROCESSABLE_ENTITY,
     "meeting_closed": status.HTTP_409_CONFLICT,
+    "meeting_audio_upgrade_required": status.HTTP_409_CONFLICT,
     "meeting_chunk_conflict": status.HTTP_409_CONFLICT,
     "meeting_incomplete_chunks": status.HTTP_409_CONFLICT,
     "meeting_audio_storage_unavailable": status.HTTP_503_SERVICE_UNAVAILABLE,

@@ -179,6 +179,7 @@ async def _assemble_meeting_audio(tenant_id: UUID, meeting_id: UUID) -> str:
         await session.flush()
         attach_policy(session, audio, Admission.from_audio(managed))
         meeting.audio_id = audio.id
+        meeting.audio_error_code = None
         await keep_uploaded(session, tenant_id, storage.bucket, key)
         # The live reference disarms cleanup for the assembled file. Original chunks are retired
         # in the same transaction and are physically removed by the storage sweeper.

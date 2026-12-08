@@ -24,6 +24,7 @@ from app.models import (
     JalasePushInstallation,
     JalaseXpEvent,
     Meeting,
+    MeetingSendCancellation,
     Plan,
     PlanVersion,
     PlatformSetting,
@@ -301,6 +302,9 @@ async def _purge_tenant_data(
     )
     await audio_lifecycle.stage_account_audio(session, tenant_id, now)
     await session.execute(delete(Meeting).where(Meeting.tenant_id == tenant_id))
+    await session.execute(
+        delete(MeetingSendCancellation).where(MeetingSendCancellation.tenant_id == tenant_id)
+    )
     await session.execute(delete(SpeakerVoiceprint).where(SpeakerVoiceprint.tenant_id == tenant_id))
     await session.execute(delete(SpeakerProfile).where(SpeakerProfile.tenant_id == tenant_id))
     await session.execute(

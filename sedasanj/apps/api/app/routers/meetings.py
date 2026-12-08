@@ -46,6 +46,7 @@ from app.models import (
     MeetingMinutes,
     MeetingPairingCode,
     MeetingSegment,
+    MeetingSendCancellation,
     MeetingSpeaker,
     SpeakerProfile,
     Tenant,
@@ -89,8 +90,8 @@ from app.services import (
     entitlements,
     jalase_accounts,
     jalase_output_types,
-    meeting_documents,
     meeting_ingest,
+    meeting_output,
     meeting_progress,
     plan_credit,
     ratelimit,
@@ -112,8 +113,6 @@ from app.services.meeting_scope import (
 )
 from app.services.queue import (
     JOB_MEETING_AUDIO,
-    JOB_MEETING_CHUNK,
-    JOB_MEETING_MINUTES,
     QUEUE_MEETING,
     get_queue,
 )
@@ -394,6 +393,7 @@ async def validate_config(principal: MeetingsKeyDep) -> MeetingConfigValidation:
         raise ApiError("unauthorized", "user no longer exists")
     return MeetingConfigValidation(
         ok=True,
+        user_id=user.id,
         user=MeetingPairedUser(display_name=user.display_name),
         tenant=MeetingPairedTenant(name=tenant.name, id=str(tenant.id)),
         limits=_limits(),
@@ -463,6 +463,13 @@ async def create_session(
     tenant_id, user_id = principal.tenant_id, principal.user_id
     settings = get_settings()
 
+    await meeting_ingest.lock_client_meeting(session, tenant_id, payload.client_meeting_id)
+    canceled = await session.get(MeetingSendCancellation, (tenant_id, payload.client_meeting_id))
+    if canceled is not None:
+        if canceled.owner_user_id != user_id:
+            raise _not_found()
+        raise ApiError("meeting_closed", "این جلسه حذف شده است؛ فهرست جلسه‌ها را تازه کنید")
+
     existing = (
         await session.execute(
             select(Meeting).where(
@@ -483,6 +490,11 @@ async def create_session(
             transcript_received=existing.transcript_sha256 is not None,
         )
 
+    if payload.input_kind == "audio":
+        raise ApiError(
+            "meeting_audio_upgrade_required",
+            "جلسه‌نگار را به‌روز کنید و متن جلسه را از دستگاه اصلی دوباره بفرستید",
+        )
     tenant = await _tenant_active_check(session, tenant_id)
     entitlement = await _require_session_upload(session, tenant)
     # A personal Jalase-Negar account is metered by LLM tokens only; the minute ledger is for
@@ -497,6 +509,7 @@ async def create_session(
         )
 
     output_type_code: str | None = None
+    output_type_version: int | None = None
     output_type_input_values: dict[str, str] = {}
     if payload.output_type is not None:
         async with control_session_scope() as control:
@@ -507,6 +520,7 @@ async def create_session(
                 version.input_fields, payload.output_type_input_values
             )
         output_type_code = output_type.code
+        output_type_version = version.version
 
     meeting = Meeting(
         tenant_id=tenant_id,
@@ -520,6 +534,7 @@ async def create_session(
         app_version=payload.app_version,
         input_kind=payload.input_kind,
         output_type_code=output_type_code,
+        output_type_version=output_type_version,
         output_type_input_values=output_type_input_values,
     )
     try:
@@ -641,6 +656,7 @@ async def put_chunk(
     t_end_ms: Annotated[int, Form(ge=0)],
     sha256: Annotated[str, Form(min_length=64, max_length=64, pattern="^[0-9a-fA-F]{64}$")],
     device_text: Annotated[str | None, Form(max_length=200_000)] = None,
+    repair: bool = False,
 ) -> MeetingChunkOut:
     """Idempotent on (meeting, seq): the same hash replays, a different hash is a conflict."""
     assert principal.tenant_id is not None and principal.user_id is not None
@@ -662,12 +678,15 @@ async def put_chunk(
             raise ApiError(
                 "meeting_chunk_invalid_audio", "فایل صدا خالی است؛ تکه را دوباره بفرستید"
             )
-        accepted: meeting_ingest.ChunkAccepted | None = None
         async with session_scope(principal.tenant_id) as session:
             meeting = await _owned_meeting(
                 session, meeting_id, principal.user_id, principal.tenant_id, lock=True
             )
-            text_mode = meeting.input_kind == "text"
+            if meeting.input_kind != "text":
+                raise ApiError(
+                    "meeting_audio_upgrade_required",
+                    "جلسه‌نگار را به‌روز کنید و متن جلسه را از دستگاه اصلی دوباره بفرستید",
+                )
             accepted = await meeting_ingest.accept_chunk(
                 session,
                 meeting,
@@ -679,19 +698,9 @@ async def put_chunk(
                     t_end_ms=t_end_ms,
                     device_text=parsed_text,
                 ),
+                repair=repair,
             )
 
-    assert accepted is not None
-    # Queue after the commit so a worker never sees a chunk that is not yet visible. A failed
-    # enqueue is harmless: the chunk stays `received` and the reconciler picks it up.
-    # Text meetings keep the audio for playback only; nothing is transcribed on the server.
-    if (
-        not text_mode
-        and accepted.status == "received"
-        and await meeting_ingest.enqueue_chunk(principal.tenant_id, meeting_id, accepted.chunk_id)
-    ):
-        async with session_scope(principal.tenant_id) as session:
-            await meeting_ingest.mark_queued(session, accepted.chunk_id)
     return MeetingChunkOut(seq=accepted.seq, status=accepted.status)
 
 
@@ -705,7 +714,7 @@ async def put_transcript(
     text and queues a new minutes version, without billing the meeting again.
     """
     assert principal.tenant_id is not None and principal.user_id is not None
-    rebuild_version: int | None = None
+    output: meeting_output.RequestedOutput | None = None
     async with session_scope(principal.tenant_id) as session:
         meeting = await _owned_meeting(
             session, meeting_id, principal.user_id, principal.tenant_id, lock=True
@@ -731,7 +740,7 @@ async def put_transcript(
                         "پلن این حساب فعال نیست؛ برای ساخت دوبارهٔ صورت‌جلسه آن را تمدید کنید.",
                     ) from exc
                 raise
-            rebuild_version = await _begin_minutes_rebuild(session, meeting, step="transcript-edit")
+            output = await meeting_output.stage(session, meeting, step="transcript-edit")
             await audit.record(
                 session,
                 actor_type="api_key",
@@ -741,8 +750,8 @@ async def put_transcript(
                 payload={"meeting_id": str(meeting.id), "segments": accepted.segments},
                 ip=client_ip(request),
             )
-    if rebuild_version is not None:
-        await _enqueue_minutes(principal.tenant_id, meeting_id, rebuild_version)
+    if output is not None:
+        await meeting_output.dispatch(principal.tenant_id, meeting_id, output)
     return MeetingTranscriptOut(
         segments=accepted.segments, sha256=accepted.sha256, replay=accepted.replay
     )
@@ -766,6 +775,9 @@ async def meeting_status(meeting_id: UUID, principal: MeetingActorDep) -> Meetin
             progress_pct=meeting.progress_pct,
             progress_detail=meeting.progress_detail,
             error_code=meeting.error_code,
+            audio_available=await _audio_available(session, meeting),
+            audio_expected=bool(meeting.total_chunks),
+            audio_error_code=meeting.audio_error_code,
         )
 
 
@@ -833,11 +845,12 @@ async def finish_meeting(
             return MeetingFinishOut(meeting_id=meeting.id, status=meeting.status)
         if meeting.status != "receiving":
             raise ApiError("meeting_closed", "این جلسه بسته شده است؛ جلسه‌ی جدید شروع کنید")
-        text_mode = meeting.input_kind == "text"
-        output_type_code = meeting.output_type_code
-        output_type_input_values = meeting.output_type_input_values
-        have = set(await meeting_ingest.received_seqs(session, meeting.id))
-        # A text meeting may carry audio for playback; when it does, every chunk must be in.
+        if meeting.input_kind != "text":
+            raise ApiError(
+                "meeting_audio_upgrade_required",
+                "جلسه‌نگار را به‌روز کنید و متن جلسه را از دستگاه اصلی دوباره بفرستید",
+            )
+        have = await meeting_ingest.available_audio_seqs(session, meeting.id)
         missing = [seq for seq in range(payload.total_chunks) if seq not in have]
         if missing:
             raise ApiError(
@@ -846,44 +859,60 @@ async def finish_meeting(
                 extra={"missing_seqs": missing[:1000]},
             )
         now = datetime.now(UTC)
-        if text_mode:
-            await meeting_ingest.prepare_text_finish(session, meeting, payload.duration_ms)
-        meeting.status = "processing"
+        await meeting_ingest.prepare_text_finish(session, meeting, payload.duration_ms)
+        await token_quota.require_budget(session, principal.tenant_id)
+        output = await meeting_output.stage(session, meeting, step="finish")
         meeting.ended_at = payload.ended_at
         meeting.finish_requested_at = now
         meeting.total_chunks = payload.total_chunks
-        if not text_mode:
-            meeting.duration_ms = payload.duration_ms
         meeting.updated_at = now
-        if text_mode:
-            meeting_progress.set_stage(meeting, "minutes", progress_pct=5)
-        else:
-            meeting.progress_pct = meeting_progress.compute_progress(
-                total_chunks=meeting.total_chunks,
-                received_chunks=meeting.received_chunks,
-                processed_chunks=meeting.processed_chunks,
-            )
-            meeting_progress.set_stage(meeting, "processing")
         await meeting_progress.record_event(
             session,
             meeting,
             step_key="finished",
             kind="pipeline",
             status="processing",
-            detail=meeting_progress.STAGE_LABELS["minutes" if text_mode else "processing"],
+            detail=meeting_progress.STAGE_LABELS["minutes"],
         )
         result = MeetingFinishOut(meeting_id=meeting.id, status=meeting.status)
-    if text_mode:
-        # After the commit, so the worker always finds the processing meeting.
-        if output_type_code in (None, "minutes"):
-            await _enqueue_minutes(principal.tenant_id, meeting_id, 1)
-        else:
-            await _enqueue_selected_document(
-                principal.tenant_id, meeting_id, output_type_code, output_type_input_values
-            )
-        if payload.total_chunks > 0:
-            await _enqueue_audio(principal.tenant_id, meeting_id)
+    await meeting_output.dispatch(principal.tenant_id, meeting_id, output)
+    if payload.total_chunks > 0:
+        await _enqueue_audio(principal.tenant_id, meeting_id)
     return result
+
+
+@router.post("/{meeting_id}/audio/finish", status_code=status.HTTP_202_ACCEPTED)
+async def finish_repaired_audio(
+    meeting_id: UUID, payload: MeetingFinishIn, principal: MeetingsKeyDep
+) -> dict[str, str]:
+    assert principal.tenant_id is not None and principal.user_id is not None
+    async with session_scope(principal.tenant_id) as session:
+        meeting = await _owned_meeting(
+            session, meeting_id, principal.user_id, principal.tenant_id, lock=True
+        )
+        if meeting.audio_id is not None:
+            return {"audio_status": "available"}
+        if (
+            meeting.input_kind != "text"
+            or meeting.status
+            not in ("processing", "complete", "failed_retryable", "failed_terminal")
+            or not payload.total_chunks
+            or (meeting.total_chunks and meeting.total_chunks != payload.total_chunks)
+        ):
+            raise ApiError("meeting_closed", "ارسال دوبارهٔ صدا ممکن نیست؛ وضعیت جلسه را تازه کنید")
+        have = await meeting_ingest.available_audio_seqs(session, meeting.id)
+        missing = [seq for seq in range(payload.total_chunks) if seq not in have]
+        if missing:
+            raise ApiError(
+                "meeting_incomplete_chunks",
+                "بعضی تکه‌های صدا موجود نیستند؛ ارسال صدا را دوباره امتحان کنید",
+                extra={"missing_seqs": missing[:1000]},
+            )
+        meeting.total_chunks = payload.total_chunks
+        meeting.audio_error_code = None
+        meeting.updated_at = datetime.now(UTC)
+    await _enqueue_audio(principal.tenant_id, meeting_id)
+    return {"audio_status": "processing"}
 
 
 @router.post("/{meeting_id}/cancel", response_model=MeetingFinishOut)
@@ -1438,32 +1467,6 @@ async def delete_meeting(
     await session.execute(delete(Meeting).where(Meeting.id == meeting.id))
 
 
-async def _begin_minutes_rebuild(session: AsyncSession, meeting: Meeting, *, step: str) -> int:
-    """Put a completed meeting back to `processing` for a new minutes version; returns it."""
-    version = int(
-        (
-            await session.execute(
-                select(func.coalesce(func.max(MeetingMinutes.version), 0)).where(
-                    MeetingMinutes.meeting_id == meeting.id
-                )
-            )
-        ).scalar_one()
-    )
-    meeting.status = "processing"
-    meeting.error_code = None
-    meeting.updated_at = datetime.now(UTC)
-    meeting_progress.set_stage(meeting, "minutes", progress_pct=80)
-    await meeting_progress.record_event(
-        session,
-        meeting,
-        step_key=f"{step}:{version + 1}",
-        kind="minutes",
-        status="queued",
-        detail=meeting_progress.STAGE_LABELS["minutes"],
-    )
-    return version + 1
-
-
 @router.post("/{meeting_id}/reanalyze", status_code=status.HTTP_202_ACCEPTED)
 async def reanalyze_meeting(
     meeting_id: UUID, request: Request, principal: OperatorDep
@@ -1478,7 +1481,7 @@ async def reanalyze_meeting(
                 "meeting_closed",
                 "بازتحلیل فقط برای جلسه‌ی کامل‌شده ممکن است؛ منتظر پایان پردازش بمانید",
             )
-        version = await _begin_minutes_rebuild(session, meeting, step="reanalyze")
+        output = await meeting_output.stage(session, meeting, step="reanalyze")
         await audit.record(
             session,
             actor_type="user",
@@ -1488,51 +1491,8 @@ async def reanalyze_meeting(
             payload={"meeting_id": str(meeting.id)},
             ip=client_ip(request),
         )
-    await _enqueue_minutes(principal.tenant_id, meeting_id, version)
+    await meeting_output.dispatch(principal.tenant_id, meeting_id, output)
     return {"status": "processing"}
-
-
-async def _enqueue_minutes(tenant_id: UUID, meeting_id: UUID, version: int) -> None:
-    try:
-        await get_queue().enqueue(
-            QUEUE_MEETING,
-            JOB_MEETING_MINUTES,
-            {"tenant_id": str(tenant_id), "meeting_id": str(meeting_id), "version": version},
-            job_id=f"meeting-minutes:{meeting_id}:{version}:{uuid4().hex[:8]}",
-        )
-    except Exception:
-        logger.warning(
-            "meeting minutes enqueue failed",
-            extra={"extra_fields": {"meeting_id": str(meeting_id)}},
-            exc_info=True,
-        )
-
-
-async def _enqueue_selected_document(
-    tenant_id: UUID, meeting_id: UUID, code: str, input_values: dict[str, str]
-) -> None:
-    """A text meeting whose chosen category is not the builtin minutes: generate it through
-    the generic output-types engine instead of the dedicated minutes pipeline."""
-    try:
-        async with control_session_scope() as control:
-            output_type, version = await jalase_output_types.published_version(control, code)
-        async with session_scope(tenant_id) as session:
-            document, should_enqueue = await meeting_documents.create_and_enqueue(
-                session,
-                tenant_id=tenant_id,
-                meeting_id=meeting_id,
-                code=output_type.code,
-                version_number=version.version,
-                input_values=input_values,
-            )
-        if should_enqueue:
-            await meeting_documents.enqueue_document(tenant_id, document.id)
-    except Exception:
-        logger.warning(
-            "meeting document auto-enqueue failed",
-            extra={"extra_fields": {"meeting_id": str(meeting_id), "output_type": code}},
-            exc_info=True,
-        )
 
 
 async def _enqueue_audio(tenant_id: UUID, meeting_id: UUID) -> None:
@@ -1542,7 +1502,7 @@ async def _enqueue_audio(tenant_id: UUID, meeting_id: UUID) -> None:
             QUEUE_MEETING,
             JOB_MEETING_AUDIO,
             {"tenant_id": str(tenant_id), "meeting_id": str(meeting_id)},
-            job_id=f"meeting-audio:{meeting_id}",
+            job_id=f"meeting-audio:{meeting_id}:{uuid4().hex[:8]}",
         )
     except Exception:
         logger.warning(
@@ -1558,62 +1518,19 @@ async def retry_meeting(
 ) -> dict[str, str]:
     """Re-run whatever failed: chunks that could not be transcribed, or the minutes."""
     assert principal.tenant_id is not None
-    failed_ids: list[UUID] = []
     async with session_scope(principal.tenant_id) as session:
         meeting = await _visible_meeting(session, meeting_id, principal, lock=True)
-        if meeting.status not in ("failed_retryable", "failed_terminal", "processing"):
-            raise ApiError(
-                "meeting_closed", "فقط جلسه‌ی ناموفق یا در حال پردازش را می‌توان دوباره امتحان کرد"
-            )
-        failed_ids = list(
-            (
-                await session.execute(
-                    select(MeetingChunk.id).where(
-                        MeetingChunk.meeting_id == meeting.id, MeetingChunk.status == "failed"
-                    )
-                )
-            ).scalars()
-        )
-        if failed_ids:
-            await session.execute(
-                update(MeetingChunk)
-                .where(MeetingChunk.id.in_(failed_ids))
-                .values(status="received", attempts=0, error_code=None, updated_at=func.now())
-            )
-        meeting.status = "processing"
-        meeting.error_code = None
-        meeting.updated_at = datetime.now(UTC)
-        meeting_progress.set_stage(meeting, "processing")
+        output = await meeting_output.retry(session, meeting)
         await audit.record(
             session,
             actor_type="user",
             actor_id=principal.id,
             tenant_id=principal.tenant_id,
             action="meeting.retry",
-            payload={"meeting_id": str(meeting.id), "chunks": len(failed_ids)},
+            payload={"meeting_id": str(meeting.id)},
             ip=client_ip(request),
         )
-    queue = get_queue()
-    for chunk_id in failed_ids:
-        try:
-            await queue.enqueue(
-                QUEUE_MEETING,
-                JOB_MEETING_CHUNK,
-                {
-                    "tenant_id": str(principal.tenant_id),
-                    "meeting_id": str(meeting_id),
-                    "chunk_id": str(chunk_id),
-                },
-                job_id=f"{meeting_ingest.chunk_job_id(chunk_id)}:retry:{uuid4().hex[:8]}",
-            )
-        except Exception:
-            logger.warning(
-                "meeting retry enqueue failed",
-                extra={"extra_fields": {"meeting_id": str(meeting_id)}},
-                exc_info=True,
-            )
-    if not failed_ids:
-        await _enqueue_minutes(principal.tenant_id, meeting_id, 0)
+    await meeting_output.dispatch(principal.tenant_id, meeting_id, output)
     return {"status": "processing"}
 
 

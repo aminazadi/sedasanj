@@ -2042,6 +2042,7 @@ class MeetingDeviceOut(BaseModel):
 
 class MeetingConfigValidation(BaseModel):
     ok: bool
+    user_id: UUID
     user: MeetingPairedUser
     tenant: MeetingPairedTenant
     limits: MeetingLimits
@@ -2151,6 +2152,9 @@ class MeetingStatusOut(BaseModel):
     progress_pct: int
     progress_detail: str | None
     error_code: str | None
+    audio_available: bool = False
+    audio_expected: bool = False
+    audio_error_code: str | None = None
 
 
 class MeetingFinishIn(BaseModel):

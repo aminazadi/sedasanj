@@ -443,13 +443,17 @@ async def _store(
     system: str,
 ) -> None:
     async with session_scope(tenant_id) as session:
+        # Keep the same lock order as transcript edits and output retries.
+        await session.get(Meeting, ctx.meeting_id, with_for_update=True)
         document = (
             await session.execute(
                 select(MeetingDocument)
                 .where(MeetingDocument.id == ctx.document_id)
                 .with_for_update()
             )
-        ).scalar_one()
+        ).scalar_one_or_none()
+        if document is None or document.status != "running":
+            return
         latest = int(
             (
                 await session.execute(
@@ -539,14 +543,19 @@ async def _close_meeting(session: AsyncSession, document: MeetingDocument, *, ok
 
 async def _fail(tenant_id: UUID, document_id: UUID, code: str) -> None:
     async with session_scope(tenant_id) as session:
-        await session.execute(
-            update(MeetingDocument)
-            .where(MeetingDocument.id == document_id)
-            .values(status="failed", error_code=code[:64], updated_at=datetime.now(UTC))
+        meeting_id = await session.scalar(
+            select(MeetingDocument.meeting_id).where(MeetingDocument.id == document_id)
         )
-        document = await session.get(MeetingDocument, document_id)
-        if document is not None:
-            await _close_meeting(session, document, ok=False)
+        if meeting_id is None:
+            return
+        await session.get(Meeting, meeting_id, with_for_update=True)
+        document = await session.get(MeetingDocument, document_id, with_for_update=True)
+        if document is None or document.status not in ("queued", "running"):
+            return
+        document.status = "failed"
+        document.error_code = code[:64]
+        document.updated_at = datetime.now(UTC)
+        await _close_meeting(session, document, ok=False)
 
 
 async def reopen(session: AsyncSession, document: MeetingDocument) -> None:

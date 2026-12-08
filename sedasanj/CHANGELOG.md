@@ -1,5 +1,8 @@
 ## 2026-12-08 — AMINAZADI
 
+- Persisted the selected meeting output for recovery and retries, and enabled owners to reopen failed personal processing.
+- Added independent audio repair and corrected credit reservation for long, text-only organization meetings.
+- Prevented deleted personal recordings from being recreated by late uploads and guided obsolete audio-only clients to update.
 - Added configurable Google, GitHub, Telegram, and Bale sign-in, verified organization signup, and profile account linking across the customer panel, quick demo, staff panel, and Jalase-Negar.
 - Fixed SMS setup validation and isolated invalid scheduled-report references during delivery.
 - Added TorobPay installments with encrypted merchant settings, checkout verification, settlement, and full refunds.

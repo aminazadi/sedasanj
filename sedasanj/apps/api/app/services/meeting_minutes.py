@@ -285,7 +285,7 @@ async def _set_progress(tenant_id: UUID, meeting_id: UUID, pct: int) -> None:
     async with session_scope(tenant_id) as session:
         await session.execute(
             update(Meeting)
-            .where(Meeting.id == meeting_id)
+            .where(Meeting.id == meeting_id, Meeting.status == "processing")
             .values(progress_pct=max(0, min(99, pct)), updated_at=datetime.now(UTC))
         )
 
@@ -293,7 +293,15 @@ async def _set_progress(tenant_id: UUID, meeting_id: UUID, pct: int) -> None:
 async def _load_context(tenant_id: UUID, meeting_id: UUID, version: int) -> _Context | None:
     async with session_scope(tenant_id) as session:
         meeting = await session.get(Meeting, meeting_id)
-        if meeting is None or meeting.status != "processing":
+        if (
+            meeting is None
+            or meeting.status != "processing"
+            or meeting.output_type_code not in (None, "minutes")
+            or (
+                meeting.minutes_requested_version is not None
+                and meeting.minutes_requested_version != version
+            )
+        ):
             return None
         segments = list(
             (
@@ -342,6 +350,8 @@ async def _load_context(tenant_id: UUID, meeting_id: UUID, version: int) -> _Con
                 )
             ).scalar_one()
         )
+        if meeting.minutes_requested_version is not None and version <= latest:
+            return None
         chosen = version if version > latest else latest + 1
         models = await effective_models(session)
         runtime = await resolve_provider_settings(session, capability="meeting")
@@ -421,7 +431,7 @@ async def generate_minutes(
         transient = retryable is not False and not isinstance(exc, ApiError)
         if transient and not final_attempt:
             raise MinutesRetryable(code) from exc
-        await _fail(tenant_id, meeting_id, code, detail, retryable=bool(transient))
+        await _fail(tenant_id, meeting_id, code, detail, retryable=bool(transient), version=version)
         return "failed"
 
 
@@ -446,7 +456,17 @@ async def _store(
     async with session_scope(tenant_id) as session:
         meeting = (
             await session.execute(select(Meeting).where(Meeting.id == meeting_id).with_for_update())
-        ).scalar_one()
+        ).scalar_one_or_none()
+        if (
+            meeting is None
+            or meeting.status != "processing"
+            or meeting.output_type_code not in (None, "minutes")
+            or (
+                meeting.minutes_requested_version is not None
+                and meeting.minutes_requested_version != ctx.version
+            )
+        ):
+            return
         latest = int(
             (
                 await session.execute(
@@ -487,6 +507,7 @@ async def _store(
                     exc_info=True,
                 )
         meeting.status = "complete"
+        meeting.minutes_requested_version = None
         meeting.error_code = None
         meeting.progress_pct = 100
         meeting.updated_at = now
@@ -502,14 +523,28 @@ async def _store(
 
 
 async def _fail(
-    tenant_id: UUID, meeting_id: UUID, code: str, detail: str | None, *, retryable: bool
+    tenant_id: UUID,
+    meeting_id: UUID,
+    code: str,
+    detail: str | None,
+    *,
+    retryable: bool,
+    version: int = 0,
 ) -> None:
     stage = "failed_retryable" if retryable else "failed_terminal"
     async with session_scope(tenant_id) as session:
         meeting = (
             await session.execute(select(Meeting).where(Meeting.id == meeting_id).with_for_update())
         ).scalar_one_or_none()
-        if meeting is None:
+        if (
+            meeting is None
+            or meeting.status != "processing"
+            or meeting.output_type_code not in (None, "minutes")
+            or (
+                meeting.minutes_requested_version is not None
+                and meeting.minutes_requested_version != version
+            )
+        ):
             return
         meeting.status = stage
         meeting.error_code = "meeting_minutes_failed"

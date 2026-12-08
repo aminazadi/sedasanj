@@ -80,7 +80,7 @@ async def test_meeting_reconciler_requeues_every_healthy_tenant(
     meeting = uuid4()
 
     # `session.execute` is awaited by SQLAlchemy, so give the fake session an AsyncMock.
-    fake_session = SimpleNamespace(execute=AsyncMock(return_value=Result([meeting])))
+    fake_session = SimpleNamespace(execute=AsyncMock(return_value=Result([(meeting, 2)])))
 
     @asynccontextmanager
     async def scope(tenant, **_kwargs):  # type: ignore[no-untyped-def]

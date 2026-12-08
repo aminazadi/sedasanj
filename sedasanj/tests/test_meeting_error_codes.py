@@ -14,6 +14,7 @@ from app.errors import ERROR_STATUS, RETRYABLE_CODES, ApiError, install_error_ha
 MEETING_CODES = {
     "meeting_not_found": 404,
     "meeting_closed": 409,
+    "meeting_audio_upgrade_required": 409,
     "meeting_chunk_conflict": 409,
     "meeting_incomplete_chunks": 409,
     "meeting_chunk_too_large": 413,

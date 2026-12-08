@@ -25,6 +25,7 @@ from app.models import (
     MeetingDocument,
     MeetingDocumentVersion,
     MeetingSegment,
+    MeetingSendCancellation,
     Order,
     OrderItem,
     PaymentAttempt,
@@ -56,6 +57,7 @@ from app.services import (
     jalase_rewards,
     meeting_documents,
     meeting_ingest,
+    meeting_output,
     payments,
     platform,
     ratelimit,
@@ -436,45 +438,80 @@ async def delete_my_meeting(
         ).scalar_one_or_none()
         if meeting is None:
             raise ApiError("meeting_not_found", "جلسه پیدا نشد؛ فهرست را تازه کنید.")
-        await meeting_ingest.release_meeting(session, meeting)
-        audio_ids = set(
+        await _delete_personal_meeting(session, meeting, request, principal)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.delete("/meetings/by-client/{client_meeting_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_my_client_meeting(
+    client_meeting_id: UUID, request: Request, principal: MeetingsKeyDep
+) -> Response:
+    tenant_id, user_id = await _personal(principal)
+    async with session_scope(tenant_id) as session:
+        await meeting_ingest.lock_client_meeting(session, tenant_id, client_meeting_id)
+        canceled = await session.get(MeetingSendCancellation, (tenant_id, client_meeting_id))
+        if canceled is not None and canceled.owner_user_id != user_id:
+            raise ApiError("meeting_not_found", "جلسه پیدا نشد؛ فهرست را تازه کنید.")
+        meeting = await session.scalar(
+            select(Meeting)
+            .where(Meeting.tenant_id == tenant_id, Meeting.client_meeting_id == client_meeting_id)
+            .with_for_update()
+        )
+        if meeting is not None and meeting.owner_user_id != user_id:
+            raise ApiError("meeting_not_found", "جلسه پیدا نشد؛ فهرست را تازه کنید.")
+        if canceled is None:
+            session.add(
+                MeetingSendCancellation(
+                    tenant_id=tenant_id, client_meeting_id=client_meeting_id, owner_user_id=user_id
+                )
+            )
+        if meeting is not None:
+            await _delete_personal_meeting(session, meeting, request, principal)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+async def _delete_personal_meeting(
+    session: AsyncSession, meeting: Meeting, request: Request, principal: MeetingsKeyDep
+) -> None:
+    tenant_id, user_id = meeting.tenant_id, meeting.owner_user_id
+    await meeting_ingest.release_meeting(session, meeting)
+    audio_ids = set(
+        (
+            await session.execute(
+                select(MeetingChunk.audio_id).where(
+                    MeetingChunk.meeting_id == meeting.id,
+                    MeetingChunk.audio_id.is_not(None),
+                )
+            )
+        ).scalars()
+    )
+    if meeting.audio_id is not None:
+        audio_ids.add(meeting.audio_id)
+    if audio_ids:
+        for audio in (
             (
                 await session.execute(
-                    select(MeetingChunk.audio_id).where(
-                        MeetingChunk.meeting_id == meeting.id,
-                        MeetingChunk.audio_id.is_not(None),
+                    select(AudioObject).where(
+                        AudioObject.tenant_id == tenant_id,
+                        AudioObject.id.in_(audio_ids),
+                        ~has_audio_reference(tenant_id, other_than_meeting=meeting.id),
                     )
                 )
-            ).scalars()
-        )
-        if meeting.audio_id is not None:
-            audio_ids.add(meeting.audio_id)
-        if audio_ids:
-            for audio in (
-                (
-                    await session.execute(
-                        select(AudioObject).where(
-                            AudioObject.tenant_id == tenant_id,
-                            AudioObject.id.in_(audio_ids),
-                            ~has_audio_reference(tenant_id, other_than_meeting=meeting.id),
-                        )
-                    )
-                )
-                .scalars()
-                .all()
-            ):
-                await retire_audio(session, audio)
-        await audit.record(
-            session,
-            actor_type="user",
-            actor_id=user_id,
-            tenant_id=tenant_id,
-            action="meeting.delete",
-            payload={"meeting_id": str(meeting.id), "source": "jalase_app"},
-            ip=client_ip(request),
-        )
-        await session.execute(delete(Meeting).where(Meeting.id == meeting.id))
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+            )
+            .scalars()
+            .all()
+        ):
+            await retire_audio(session, audio)
+    await audit.record(
+        session,
+        actor_type="user",
+        actor_id=user_id,
+        tenant_id=tenant_id,
+        action="meeting.delete",
+        payload={"meeting_id": str(meeting.id), "source": "jalase_app"},
+        ip=client_ip(request),
+    )
+    await session.execute(delete(Meeting).where(Meeting.id == meeting.id))
 
 
 def _diarization_status_prefix(meeting_id: UUID) -> str:
@@ -566,6 +603,27 @@ def _minutes_state(meeting: Meeting) -> dict[str, object]:
     }
 
 
+@router.post("/meetings/{meeting_id}/retry", status_code=status.HTTP_202_ACCEPTED)
+async def retry_my_meeting(
+    meeting_id: UUID, request: Request, principal: MeetingsKeyDep
+) -> dict[str, str]:
+    tenant_id, user_id = await _personal(principal)
+    async with session_scope(tenant_id) as session:
+        meeting = await _owned_meeting(session, tenant_id, user_id, meeting_id, lock=True)
+        output = await meeting_output.retry(session, meeting)
+        await audit.record(
+            session,
+            actor_type="api_key",
+            actor_id=principal.id,
+            tenant_id=tenant_id,
+            action="meeting.retry",
+            payload={"meeting_id": str(meeting_id), "source": "jalase_app"},
+            ip=client_ip(request),
+        )
+    await meeting_output.dispatch(tenant_id, meeting_id, output)
+    return {"status": "processing"}
+
+
 @router.get("/meetings/{meeting_id}/minutes")
 async def my_meeting_minutes(meeting_id: UUID, principal: MeetingsKeyDep) -> dict[str, object]:
     """The selected minutes as Markdown, so the app can show and store them."""
@@ -625,6 +683,12 @@ class DocumentEdit(BaseModel):
 MAX_DOCUMENT_VERSIONS = 50
 
 
+def _meeting_owner(principal: MeetingsKeyDep) -> tuple[UUID, UUID]:
+    if principal.tenant_id is None or principal.user_id is None:
+        raise ApiError("forbidden", "برای مشاهدهٔ خروجی جلسه با حساب مربوط به جلسه وارد شوید.")
+    return principal.tenant_id, principal.user_id
+
+
 async def _personal(principal: MeetingsKeyDep) -> tuple[UUID, UUID]:
     """The tenant and user of a personal Jalase-Negar account.
 
@@ -680,17 +744,16 @@ def _document_out(document: MeetingDocument, selected: int | None = None) -> dic
 
 
 async def _owned_meeting(
-    session: AsyncSession, tenant_id: UUID, user_id: UUID, meeting_id: UUID
+    session: AsyncSession, tenant_id: UUID, user_id: UUID, meeting_id: UUID, *, lock: bool = False
 ) -> Meeting:
-    meeting = (
-        await session.execute(
-            select(Meeting).where(
-                Meeting.id == meeting_id,
-                Meeting.tenant_id == tenant_id,
-                Meeting.owner_user_id == user_id,
-            )
-        )
-    ).scalar_one_or_none()
+    stmt = select(Meeting).where(
+        Meeting.id == meeting_id,
+        Meeting.tenant_id == tenant_id,
+        Meeting.owner_user_id == user_id,
+    )
+    if lock:
+        stmt = stmt.with_for_update()
+    meeting = (await session.execute(stmt)).scalar_one_or_none()
     if meeting is None:
         raise ApiError("meeting_not_found", "جلسه پیدا نشد.")
     return meeting
@@ -790,7 +853,7 @@ async def create_documents(
 
 @router.get("/meetings/{meeting_id}/documents")
 async def list_documents(meeting_id: UUID, principal: MeetingsKeyDep) -> dict[str, object]:
-    tenant_id, user_id = await _personal(principal)
+    tenant_id, user_id = _meeting_owner(principal)
     async with session_scope(tenant_id) as session:
         await _owned_meeting(session, tenant_id, user_id, meeting_id)
         rows = (
@@ -855,7 +918,7 @@ async def list_all_documents(
 
 @router.get("/documents/{document_id}")
 async def get_document(document_id: UUID, principal: MeetingsKeyDep) -> dict[str, object]:
-    tenant_id, user_id = await _personal(principal)
+    tenant_id, user_id = _meeting_owner(principal)
     async with session_scope(tenant_id) as session:
         document = await _owned_document(session, tenant_id, user_id, document_id)
         versions = (
@@ -1005,7 +1068,7 @@ async def export_document(
     export_format: Annotated[Literal["pdf", "docx"], Query(alias="format")] = "pdf",
 ) -> Response:
     """The selected version as a PDF or Word file (private, never cached)."""
-    tenant_id, user_id = await _personal(principal)
+    tenant_id, user_id = _meeting_owner(principal)
     await ratelimit.enforce(f"jn-export:{user_id}", 60, 3600)
     async with session_scope(tenant_id) as session:
         document = await _owned_document(session, tenant_id, user_id, document_id)

@@ -36,6 +36,7 @@ pytestmark = requires_postgres
 TABLES = (
     "jalase_credit_ledger",
     "meeting_documents",
+    "meeting_send_cancellations",
     "meeting_segments",
     "meeting_minutes",
     "meetings",
@@ -92,7 +93,7 @@ def session_in() -> MeetingSessionIn:
         sample_rate=16000,
         channels=1,
         app_version="1.0.0",
-        input_kind="audio",
+        input_kind="text",
     )
 
 
@@ -238,6 +239,20 @@ async def test_deleting_a_meeting_removes_it_and_its_documents(created: list[UUI
         ).first() is None
 
 
+async def test_delete_by_client_id_wins_even_before_session_creation(created: list[UUID]) -> None:
+    tenant_id, user_id = await personal(created)
+    actor = principal(tenant_id, user_id)
+    payload = session_in()
+    response = await jalase_negar_app.delete_my_client_meeting(
+        payload.client_meeting_id, SimpleNamespace(client=None), actor
+    )
+    assert response.status_code == 204
+    async with db.session_scope(tenant_id) as session:
+        with pytest.raises(ApiError, match="حذف") as exc:
+            await create_session(payload, SimpleNamespace(status_code=200), actor, session)
+        assert exc.value.code == "meeting_closed"
+
+
 async def test_a_deleted_account_leaves_no_active_key(created: list[UUID]) -> None:
     tenant_id, user_id = await personal(created)
     async with db.session_scope(tenant_id) as session:
@@ -271,15 +286,11 @@ async def test_a_deleted_account_leaves_no_active_key(created: list[UUID]) -> No
     async with db.session_scope(tenant_id) as session:
         assert (
             await session.execute(
-                select(JalaseCreditLedger).where(
-                    JalaseCreditLedger.tenant_id == tenant_id
-                )
+                select(JalaseCreditLedger).where(JalaseCreditLedger.tenant_id == tenant_id)
             )
         ).first() is None
         assert (
-            await session.execute(
-                select(AiUsageEvent).where(AiUsageEvent.tenant_id == tenant_id)
-            )
+            await session.execute(select(AiUsageEvent).where(AiUsageEvent.tenant_id == tenant_id))
         ).first() is None
     async with db.session_scope(staff=True) as session:
         keys = (
@@ -528,10 +539,16 @@ async def test_staff_see_a_personal_account_with_its_plan_and_orders(
 
     async with db.session_scope(staff=True) as session:
         listing = await admin_jalase_customers.list_customers(
-            None, session, q="سارا", offset=0, limit=25  # type: ignore[arg-type]
+            None,
+            session,
+            q="سارا",
+            offset=0,
+            limit=25,  # type: ignore[arg-type]
         )
         detail = await admin_jalase_customers.customer_detail(
-            tenant_id, None, session  # type: ignore[arg-type]
+            tenant_id,
+            None,
+            session,  # type: ignore[arg-type]
         )
 
     assert listing["total"] == 1
@@ -611,9 +628,7 @@ async def test_credit_ledger_appends_once_and_follows_the_grants(created: list[U
 
     # Spending the extra credit moves the balance and leaves a negative row.
     async with db.session_scope(tenant_id) as session:
-        stored = await session.scalar(
-            select(TokenGrant).where(TokenGrant.tenant_id == tenant_id)
-        )
+        stored = await session.scalar(select(TokenGrant).where(TokenGrant.tenant_id == tenant_id))
         assert stored is not None
         stored.remaining_tokens = 400
         await jalase_ledger.record(
@@ -633,7 +648,8 @@ async def test_credit_ledger_appends_once_and_follows_the_grants(created: list[U
     assert listing["items"][0]["balance_after"] == 400  # type: ignore[index]
 
 
-async def test_payment_methods_can_be_listed_before_an_amount_is_known(    created: list[UUID],
+async def test_payment_methods_can_be_listed_before_an_amount_is_known(
+    created: list[UUID],
 ) -> None:
     tenant_id, user_id = await personal(created)
     buyer = principal(tenant_id, user_id)
@@ -675,9 +691,7 @@ async def test_the_document_library_lists_documents_with_their_meeting(
         )
         await session.commit()
 
-    page = await jalase_negar_app.list_all_documents(
-        principal(tenant_id, user_id), None, 0, 30
-    )
+    page = await jalase_negar_app.list_all_documents(principal(tenant_id, user_id), None, 0, 30)
     assert page["total"] == 1
     item = page["items"][0]
     assert item["meeting_id"] == str(meeting.meeting_id)

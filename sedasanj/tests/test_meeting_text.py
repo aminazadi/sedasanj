@@ -411,6 +411,13 @@ async def test_worker_marks_the_last_attempt_final(monkeypatch: pytest.MonkeyPat
         seen.update(kwargs, version=version)
         return "complete"
 
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def lock(*_args):
+        yield True
+
+    monkeypatch.setattr(worker.meeting_output, "processing_lock", lock)
     monkeypatch.setattr(worker, "generate_minutes", done)
     payload = {"tenant_id": str(uuid4()), "meeting_id": str(uuid4()), "version": 0}
     assert await worker.reanalyze_meeting_minutes({"job_try": worker.MAX_TRIES}, payload) == (
@@ -549,6 +556,13 @@ async def test_document_job_retries_transient_failures_and_passes_the_final_atte
             raise DocumentRetryable("provider_timeout")
         return "complete"
 
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def lock(*_args):
+        yield True
+
+    monkeypatch.setattr(worker.meeting_output, "processing_lock", lock)
     monkeypatch.setattr(worker, "generate_document", fake)
     payload = {"tenant_id": str(uuid4()), "document_id": str(uuid4())}
     with pytest.raises(Retry) as caught:

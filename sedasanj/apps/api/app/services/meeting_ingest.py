@@ -102,19 +102,36 @@ def clean_device_text(items: list[dict[str, Any]] | None) -> list[dict[str, Any]
     return cleaned
 
 
+async def lock_client_meeting(
+    session: AsyncSession, tenant_id: UUID, client_meeting_id: UUID
+) -> None:
+    key = func.hashtextextended(f"meeting-session:{tenant_id}:{client_meeting_id}", 0)
+    await session.execute(select(func.pg_advisory_xact_lock(key)))
+
+
 async def _ensure_block(
-    session: AsyncSession, *, meeting: Meeting, tenant: Tenant, needed_seconds: int
+    session: AsyncSession,
+    *,
+    meeting: Meeting,
+    tenant: Tenant,
+    needed_seconds: int,
+    whole_meeting: bool = False,
 ) -> None:
     """Reserve credit blocks until the reservation covers `needed_seconds` of recorded audio."""
     if tenant.product == "jalase_negar":
         # Personal accounts are metered by LLM tokens; there is no minute ledger to hold.
         return
     settings = get_settings()
-    for _ in range(MAX_BLOCKS_PER_CHUNK):
+    for _ in range(1 if whole_meeting else MAX_BLOCKS_PER_CHUNK):
         if meeting.reserved_seconds >= needed_seconds:
             return
         balance = await billing.get_balance(session, tenant.id)
-        amount = min(settings.meeting_reserve_block_seconds, balance.seconds)
+        requested = (
+            needed_seconds - meeting.reserved_seconds
+            if whole_meeting
+            else settings.meeting_reserve_block_seconds
+        )
+        amount = min(requested, balance.seconds)
         if amount <= 0:
             raise ApiError(
                 "insufficient_credit",
@@ -157,14 +174,25 @@ def _replay(existing: MeetingChunk, actual_sha256: str) -> ChunkAccepted:
 
 
 async def accept_chunk(
-    session: AsyncSession, meeting: Meeting, seq: int, upload: ChunkUpload
+    session: AsyncSession, meeting: Meeting, seq: int, upload: ChunkUpload, *, repair: bool = False
 ) -> ChunkAccepted:
     """Store one chunk idempotently by (meeting, seq).
 
     The caller holds the meeting row locked, so counters and billing blocks cannot race. Raises
     before anything is written when the audio or the credit is not acceptable.
     """
-    if meeting.status != "receiving":
+    if repair:
+        if (
+            meeting.input_kind != "text"
+            or meeting.status
+            not in ("processing", "complete", "failed_retryable", "failed_terminal")
+            or meeting.audio_id is not None
+            or (meeting.total_chunks and seq >= meeting.total_chunks)
+        ):
+            raise ApiError(
+                "meeting_closed", "صدای این جلسه قابل ارسال دوباره نیست؛ وضعیت را تازه کنید"
+            )
+    elif meeting.status != "receiving":
         raise ApiError("meeting_closed", "این جلسه بسته شده است؛ جلسه‌ی جدید شروع کنید")
     if upload.t_end_ms < upload.t_start_ms:
         raise ApiError("invalid_request", "t_end_ms باید بعد از t_start_ms باشد")
@@ -179,7 +207,11 @@ async def accept_chunk(
 
     existing = await _existing_chunk(session, meeting.id, seq)
     if existing is not None:
-        return _replay(existing, actual_sha256)
+        audio = await session.get(AudioObject, existing.audio_id) if repair else None
+        if not repair or (audio is not None and audio.deleted_at is None):
+            return _replay(existing, actual_sha256)
+        await session.delete(existing)
+        await session.flush()
 
     try:
         probe = await probe_wav_file(upload.path)
@@ -198,8 +230,9 @@ async def accept_chunk(
     tenant = await session.get(Tenant, meeting.tenant_id)
     if tenant is None:
         raise ApiError("unauthorized", "tenant not found")
-    needed_seconds = math.ceil((meeting.received_ms + probe.duration_ms) / 1000)
-    await _ensure_block(session, meeting=meeting, tenant=tenant, needed_seconds=needed_seconds)
+    if not repair:
+        needed_seconds = math.ceil((meeting.received_ms + probe.duration_ms) / 1000)
+        await _ensure_block(session, meeting=meeting, tenant=tenant, needed_seconds=needed_seconds)
 
     key = chunk_object_key(meeting.tenant_id, meeting.id, seq)
     storage = get_storage()
@@ -292,8 +325,10 @@ async def accept_chunk(
             raise ApiError("internal", "chunk insert conflicted; retry", retryable=True)
         return _replay(winner, actual_sha256)
 
-    meeting.received_chunks += 1
-    meeting.received_ms += probe.duration_ms
+    if existing is None:
+        meeting.received_chunks += 1
+    if not repair:
+        meeting.received_ms += probe.duration_ms
     meeting.updated_at = datetime.now(UTC)
     meeting_chunks_total.labels(result="accepted").inc()
     return ChunkAccepted(chunk_id=inserted, seq=seq, status="received", duplicate=False)
@@ -337,6 +372,15 @@ async def received_seqs(session: AsyncSession, meeting_id: UUID) -> list[int]:
         .order_by(MeetingChunk.seq)
     )
     return [int(seq) for seq in rows.scalars()]
+
+
+async def available_audio_seqs(session: AsyncSession, meeting_id: UUID) -> set[int]:
+    rows = await session.scalars(
+        select(MeetingChunk.seq)
+        .join(AudioObject, AudioObject.id == MeetingChunk.audio_id)
+        .where(MeetingChunk.meeting_id == meeting_id, AudioObject.deleted_at.is_(None))
+    )
+    return set(rows)
 
 
 async def processed_seqs(session: AsyncSession, meeting_id: UUID) -> list[int]:
@@ -622,7 +666,11 @@ async def prepare_text_finish(session: AsyncSession, meeting: Meeting, requested
     if tenant is None:
         raise ApiError("unauthorized", "tenant not found")
     await _ensure_block(
-        session, meeting=meeting, tenant=tenant, needed_seconds=math.ceil(duration_ms / 1000)
+        session,
+        meeting=meeting,
+        tenant=tenant,
+        needed_seconds=math.ceil(duration_ms / 1000),
+        whole_meeting=True,
     )
     meeting.duration_ms = duration_ms
     meeting.received_ms = duration_ms

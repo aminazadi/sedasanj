@@ -85,6 +85,7 @@ async def link(
     )
     return {
         "link_id": str(row.id),
+        "organization_owner": f"{org_tenant_id}:{org_user_id}",
         "token": out.token,
         "token_prefix": out.token_prefix,
         "organization": out.tenant.name,
