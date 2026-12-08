@@ -1,5 +1,6 @@
 ## 2026-12-08 — AMINAZADI
 
+- Fixed the speaker-analysis test double to match the current processing API.
 - Fixed meeting category refresh and kept the last valid catalogue when the server response could not be read.
 - Fixed local account deletion to remove pending meeting cancellation records.
 - Updated the fresh-install database schema test and prepared release 1.1.13+22.

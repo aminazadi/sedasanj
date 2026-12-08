@@ -30,7 +30,7 @@ class _FakeActions extends MeetingActions {
   final Future<void> Function(String id) onRun;
 
   @override
-  Future<PreciseOutcome> runPreciseProcessing() async {
+  Future<PreciseOutcome> runPreciseProcessing({bool allowServer = true}) async {
     await onRun(meetingId);
     return const PreciseOutcome(PreciseStatus.done);
   }
