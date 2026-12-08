@@ -132,6 +132,9 @@ void main() {
         ),
       );
       final body = String.fromCharCodes(transport.posts.single.body);
+      final contentType = transport.posts.single.headers['Content-Type']!;
+      expect(contentType, startsWith('multipart/form-data; boundary='));
+      expect(body, startsWith('--${contentType.split('boundary=').last}\r\n'));
       expect(body, contains('filename="meeting.wav"'));
       expect(body, contains('name="num_speakers"'));
       expect(transport.posts.single.headers['Authorization'], 'Bearer secret');
@@ -248,9 +251,12 @@ class _FakeTransport implements DiarizationTransport {
   Future<DiarizationHttpResponse> post(
     Uri url, {
     required Map<String, String> headers,
-    required List<int> body,
+    required Stream<List<int>> body,
+    required int contentLength,
   }) async {
-    posts.add(_PostedRequest(url, headers, body));
+    final bytes = await body.expand((block) => block).toList();
+    expect(bytes.length, contentLength);
+    posts.add(_PostedRequest(url, headers, bytes));
     return postResponse ?? const DiarizationHttpResponse(202, '{}');
   }
 

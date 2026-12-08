@@ -1,5 +1,10 @@
 ## 2026-12-08 — AMINAZADI
 
+- Fixed Jalase-Negar server diarization uploads by streaming the WAV with a valid multipart header and retrying temporary result retrieval failures.
+- Fixed speaker analysis to preserve failure states, avoid duplicate processing, and require simultaneous speech before marking transcript tracks as overlapping.
+- Added chronological speaker tracks with individual playback and editing, and kept the selected tab, speaker filter and page in the route.
+- Changed queued speaker diarization to estimate speaker count when no hint is supplied, use unpadded timestamps, and downmix audio in bounded blocks.
+
 - Changed the FreePBX log viewer interface and status messages to English.
 
 - Added password visibility controls to the FreePBX and Issabel administration panels.

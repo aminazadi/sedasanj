@@ -15,21 +15,34 @@ const _wavHeaderSize = 44;
 
 /// Peaks (0.12..1) of a PCM16 WAV file; runs in an isolate.
 List<double> _buildPeaks(String path) {
-  final bytes = File(path).readAsBytesSync();
-  if (bytes.length <= _wavHeaderSize + 2) return const [];
-  final data = ByteData.sublistView(bytes);
-  final samples = (bytes.length - _wavHeaderSize) ~/ 2;
-  final block = (samples ~/ _barCount).clamp(1, samples);
+  final file = File(path).openSync();
   final peaks = List<double>.filled(_barCount, 0);
-  for (var i = 0; i < _barCount; i++) {
-    final start = i * block;
-    final end = (start + block).clamp(0, samples);
-    var peak = 0;
-    for (var s = start; s < end; s += 4) {
-      final v = data.getInt16(_wavHeaderSize + s * 2, Endian.little).abs();
-      if (v > peak) peak = v;
+  try {
+    final samples = (file.lengthSync() - _wavHeaderSize) ~/ 2;
+    if (samples < 2) return const [];
+    const window = 128;
+    const windowsPerBar = 8;
+    for (var bar = 0; bar < _barCount; bar++) {
+      final start = bar * samples ~/ _barCount;
+      final end = (bar + 1) * samples ~/ _barCount;
+      final count = end - start;
+      if (count <= 0) continue;
+      final width = count.clamp(1, window);
+      var peak = 0;
+      for (var i = 0; i < windowsPerBar; i++) {
+        final offset = start + i * (count - width) ~/ (windowsPerBar - 1);
+        file.setPositionSync(_wavHeaderSize + offset * 2);
+        final data = ByteData.sublistView(file.readSync(width * 2));
+        for (var j = 0; j + 1 < data.lengthInBytes; j += 2) {
+          final value = data.getInt16(j, Endian.little).abs();
+          if (value > peak) peak = value;
+        }
+        if (width == count) break;
+      }
+      peaks[bar] = peak / 32768;
     }
-    peaks[i] = peak / 32768;
+  } finally {
+    file.closeSync();
   }
   final maximum = peaks.reduce((a, b) => a > b ? a : b).clamp(0.01, 1.0);
   return [for (final p in peaks) (p / maximum).clamp(0.12, 1.0)];

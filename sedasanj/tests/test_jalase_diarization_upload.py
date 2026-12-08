@@ -160,6 +160,27 @@ async def test_task_payload_merges_segments_and_checks_the_filename(monkeypatch)
     assert payload["status_url"] == f"/v1/meetings/{meeting_id}/diarize/task-1"
 
 
+async def test_missing_result_returns_a_retryable_diarization_error(monkeypatch):
+    meeting_id = uuid4()
+
+    async def fake_json(url: str, key: str) -> tuple[int, dict[str, object]]:
+        if url.endswith("/result"):
+            return 503, {}
+        return 200, {"status": "succeeded", "filename": f"jalase-{meeting_id}.wav"}
+
+    monkeypatch.setattr(diarization_proxy, "_json", fake_json)
+
+    with pytest.raises(ApiError) as raised:
+        await diarization_proxy.task_payload(
+            meeting_id=meeting_id,
+            task_id="task-1",
+            status_prefix=f"/v1/meetings/{meeting_id}/diarize",
+            runtime=_runtime(),
+        )
+    assert raised.value.code == "meeting_diarization_failed"
+    assert raised.value.retryable is True
+
+
 async def test_task_payload_rejects_a_task_of_another_meeting(monkeypatch):
     meeting_id = uuid4()
 

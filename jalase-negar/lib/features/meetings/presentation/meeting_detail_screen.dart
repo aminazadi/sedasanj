@@ -32,6 +32,7 @@ class MeetingDetailScreen extends ConsumerStatefulWidget {
 
 class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
   final _editorKey = GlobalKey<TranscriptEditorState>();
+  final _playerKey = GlobalKey();
   final _transcriptStatus = ValueNotifier<Widget?>(null);
 
   @override
@@ -73,7 +74,17 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
           hasText: transcript.isNotEmpty,
         );
 
+        final uri = GoRouterState.of(context).uri;
+        final tabIds = [
+          'transcript',
+          if (showSpeakers) 'speakers',
+          if (showAttendees) 'attendees',
+          'output',
+        ];
+        final tabIndex = tabIds.indexOf(uri.queryParameters['tab'] ?? '');
         return DefaultTabController(
+          key: ValueKey(tabIndex),
+          initialIndex: tabIndex < 0 ? 0 : tabIndex,
           length: tabCount,
           child: Scaffold(
             appBar: SsAppBar(
@@ -90,6 +101,19 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
               ),
               bottom: tabCount > 1
                   ? TabBar(
+                      onTap: (index) {
+                        if (tabIds[index] == uri.queryParameters['tab']) return;
+                        context.replace(
+                          uri
+                              .replace(
+                                queryParameters: {
+                                  ...uri.queryParameters,
+                                  'tab': tabIds[index],
+                                },
+                              )
+                              .toString(),
+                        );
+                      },
                       tabs: [
                         const Tab(icon: Icon(Icons.notes), text: 'متن جلسه'),
                         if (showSpeakers)
@@ -128,7 +152,10 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
                           builder: (context, status, _) =>
                               status ?? const SizedBox.shrink(),
                         ),
-                      AudioWaveformPlayer(path: data.meeting.audioPath),
+                      AudioWaveformPlayer(
+                        key: _playerKey,
+                        path: data.meeting.audioPath,
+                      ),
                     ],
                   ),
                 ),
@@ -136,6 +163,7 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
             ),
             body: tabCount > 1
                 ? TabBarView(
+                    physics: const NeverScrollableScrollPhysics(),
                     children: [
                       _transcriptTab(context, ref, data, transcript),
                       if (showSpeakers)
@@ -192,6 +220,13 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        if (data.meeting.speakersState == 'failed')
+          const ListTile(
+            leading: Icon(Icons.info_outline),
+            title: Text(
+              'تحلیل کامل نشد. برای تلاش مجدد «تحلیل دوباره» را بزنید.',
+            ),
+          ),
         if (transcript.isNotEmpty && !locked) ...[
           DetectedSpeakersCard(meetingId: meetingId, segments: data.segments),
           const SizedBox(height: 12),
@@ -200,6 +235,7 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
           meetingId: meetingId,
           segments: data.segments,
           editable: !locked,
+          canPlay: data.meeting.audioPath.isNotEmpty,
         ),
       ],
     );

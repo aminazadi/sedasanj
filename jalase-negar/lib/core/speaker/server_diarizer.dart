@@ -116,7 +116,8 @@ abstract interface class DiarizationTransport {
   Future<DiarizationHttpResponse> post(
     Uri url, {
     required Map<String, String> headers,
-    required List<int> body,
+    required Stream<List<int>> body,
+    required int contentLength,
   });
 
   Future<DiarizationHttpResponse> get(
@@ -131,13 +132,20 @@ class IoDiarizationTransport implements DiarizationTransport {
   Future<DiarizationHttpResponse> post(
     Uri url, {
     required Map<String, String> headers,
-    required List<int> body,
+    required Stream<List<int>> body,
+    required int contentLength,
   }) async {
-    final request = await HttpClient().postUrl(url);
-    headers.forEach(request.headers.set);
-    request.headers.contentLength = body.length;
-    request.add(body);
-    return _read(request);
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 15);
+    try {
+      final request = await client.postUrl(url);
+      headers.forEach(request.headers.set);
+      request.headers.contentLength = contentLength;
+      await request.addStream(body);
+      return await _read(request);
+    } finally {
+      client.close(force: true);
+    }
   }
 
   @override
@@ -145,9 +153,17 @@ class IoDiarizationTransport implements DiarizationTransport {
     Uri url, {
     required Map<String, String> headers,
   }) async {
-    final request = await HttpClient().getUrl(url);
-    headers.forEach(request.headers.set);
-    return _read(request);
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 15);
+    try {
+      return await (() async {
+        final request = await client.getUrl(url);
+        headers.forEach(request.headers.set);
+        return _read(request);
+      })().timeout(const Duration(seconds: 30));
+    } finally {
+      client.close(force: true);
+    }
   }
 
   Future<DiarizationHttpResponse> _read(HttpClientRequest request) async {
@@ -196,11 +212,16 @@ class ServerDiarizationClient {
     required File audioFile,
     int? numSpeakers,
   }) async {
-    final body = await _multipartBody(audioFile, numSpeakers);
+    final boundary = '----jalase-${DateTime.now().microsecondsSinceEpoch}';
+    final (head, tail) = _multipartEdges(boundary, audioFile, numSpeakers);
     final response = await _transport.post(
       endpoint,
-      headers: _headers(apiKey),
-      body: body,
+      headers: {
+        ..._headers(apiKey),
+        'Content-Type': 'multipart/form-data; boundary=$boundary',
+      },
+      contentLength: head.length + await audioFile.length() + tail.length,
+      body: _audioBody(head, audioFile, tail),
     );
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw HttpException(
@@ -211,9 +232,13 @@ class ServerDiarizationClient {
     final decoded = _decodeBody(response.body);
     final taskId = decoded is Map ? _asString(decoded['task_id']) ?? '' : '';
     final statusPath = decoded is Map ? _asString(decoded['status_url']) : null;
+    final statusUrl = statusPath == null ? null : endpoint.resolve(statusPath);
+    if (statusUrl != null && statusUrl.origin != endpoint.origin) {
+      throw const FormatException('invalid_diarization_status_origin');
+    }
     return ServerDiarizationTask(
       taskId: taskId,
-      statusUrl: statusPath == null ? null : endpoint.resolve(statusPath),
+      statusUrl: statusUrl,
       turns: parseServerDiarization(decoded),
     );
   }
@@ -228,18 +253,26 @@ class ServerDiarizationClient {
     final statusUrl = task.statusUrl;
     if (statusUrl == null) return const [];
     final deadline = DateTime.now().add(timeout);
+    var transientFailures = 0;
     while (DateTime.now().isBefore(deadline)) {
       final response = await _transport.get(
         statusUrl,
         headers: _headers(apiKey),
       );
       if (response.statusCode == 404) return const [];
+      if (const {429, 502, 503, 504}.contains(response.statusCode) &&
+          transientFailures < 3) {
+        transientFailures++;
+        await Future<void>.delayed(interval * transientFailures);
+        continue;
+      }
       if (response.statusCode != 200) {
         throw HttpException(
           'diarize status failed: HTTP ${response.statusCode}',
           uri: statusUrl,
         );
       }
+      transientFailures = 0;
       final decoded = _decodeBody(response.body);
       final turns = parseServerDiarization(decoded);
       if (turns.isNotEmpty) return turns;
@@ -280,27 +313,37 @@ class ServerDiarizationClient {
     'User-Agent': userAgent,
   };
 
-  Future<List<int>> _multipartBody(File audioFile, int? numSpeakers) async {
-    final boundary = '----jalase-${DateTime.now().microsecondsSinceEpoch}';
-    final bytes = await audioFile.readAsBytes();
-    final filename = audioFile.uri.pathSegments.isEmpty
-        ? 'audio.wav'
-        : audioFile.uri.pathSegments.last;
-    final builder = BytesBuilder(copy: false);
-    void write(String text) => builder.add(utf8.encode(text));
-    write('--$boundary\r\n');
-    write(
-      'Content-Disposition: form-data; name="file"; filename="$filename"\r\n',
+  Stream<List<int>> _audioBody(
+    List<int> head,
+    File file,
+    List<int> tail,
+  ) async* {
+    yield head;
+    yield* file.openRead();
+    yield tail;
+  }
+
+  (List<int>, List<int>) _multipartEdges(
+    String boundary,
+    File file,
+    int? numSpeakers,
+  ) {
+    final rawName = file.uri.pathSegments.last;
+    final filename = rawName.replaceAll(RegExp(r'["\r\n]'), '_');
+    final head = utf8.encode(
+      '--$boundary\r\n'
+      'Content-Disposition: form-data; name="file"; filename="$filename"\r\n'
+      'Content-Type: audio/wav\r\n\r\n',
     );
-    write('Content-Type: audio/wav\r\n\r\n');
-    builder.add(bytes);
-    write('\r\n');
+    final tail = StringBuffer('\r\n');
     if (numSpeakers != null) {
-      write('--$boundary\r\n');
-      write('Content-Disposition: form-data; name="num_speakers"\r\n\r\n');
-      write('$numSpeakers\r\n');
+      tail.write(
+        '--$boundary\r\n'
+        'Content-Disposition: form-data; name="num_speakers"\r\n\r\n'
+        '$numSpeakers\r\n',
+      );
     }
-    write('--$boundary--\r\n');
-    return builder.toBytes();
+    tail.write('--$boundary--\r\n');
+    return (head, utf8.encode(tail.toString()));
   }
 }

@@ -394,9 +394,9 @@ def _diarize_result(local_input, args):
 
     regions = diarization_regions(
         local_input,
-        num_speakers=args.get("num_speakers"),
+        num_speakers=args.get("num_speakers") or -1,
         min_seconds=float(args.get("min_seconds", 0.3)),
-        padding_seconds=float(args.get("padding_seconds", 0.2)),
+        padding_seconds=0.0,
     )
     segments = []
     speaker_ids = []

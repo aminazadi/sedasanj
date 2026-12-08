@@ -263,7 +263,7 @@ class MeetingRepository implements UploadStore, TranscriptStore {
     final rows = await _db.db.query(
       'meetings',
       where:
-          "send_text = 1 AND (speakers_state = 'done' OR status = 'recording') "
+          "send_text = 1 AND (speakers_state IN ('done', 'failed') OR status = 'recording') "
           "AND status IN "
           "('recording', 'recorded', 'transcribed', 'uploading', 'processing')"
           "$owned",
@@ -372,7 +372,7 @@ class MeetingRepository implements UploadStore, TranscriptStore {
     final rows = await _db.db.query(
       'meetings',
       where:
-          "speakers_state != 'done' AND recording_state = 'finished' "
+          "speakers_state IN ('pending', 'analyzing') AND recording_state = 'finished' "
           "AND status != 'recording'",
       orderBy: 'created_at ASC',
     );

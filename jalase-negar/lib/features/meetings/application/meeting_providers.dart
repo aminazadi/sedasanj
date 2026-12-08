@@ -247,23 +247,26 @@ class MeetingActions {
     final meeting = await repo.byId(meetingId);
     if (meeting == null ||
         meeting.status == MeetingStatus.recording ||
-        meeting.status == MeetingStatus.uploading) {
+        meeting.status == MeetingStatus.uploading ||
+        ref.read(speakerProgressProvider).containsKey(meetingId)) {
       return const PreciseOutcome(PreciseStatus.busy);
     }
     ref.read(speakerProgressProvider.notifier).set(meetingId, 0);
     await repo.setSpeakersState(meetingId, 'analyzing');
     ref.invalidate(meetingsProvider);
     ref.invalidate(meetingDetailProvider(meetingId));
-    var cancelled = false;
+    var nextState = 'failed';
     try {
-      return await _runPrecise(repo, meeting);
+      final outcome = await _runPrecise(repo, meeting);
+      nextState = outcome.status == PreciseStatus.done ? 'done' : 'failed';
+      return outcome;
     } on PreciseCancelled {
-      cancelled = true;
+      nextState = 'pending';
       return const PreciseOutcome(PreciseStatus.busy);
+    } catch (_) {
+      return const PreciseOutcome(PreciseStatus.failed);
     } finally {
-      // A cancelled pass is retried after the recording; it must not be
-      // marked done, or the upload queue would send it unanalysed.
-      await repo.setSpeakersState(meetingId, cancelled ? 'pending' : 'done');
+      await repo.setSpeakersState(meetingId, nextState);
       ref.read(speakerProgressProvider.notifier).clear(meetingId);
       ref.invalidate(meetingsProvider);
       ref.invalidate(meetingDetailProvider(meetingId));
@@ -358,55 +361,61 @@ class MeetingActions {
     }
     // Read the lines only now: the user may have edited while it ran.
     final current = await repo.segments(meetingId);
+    if (analysis.turns.isEmpty) {
+      return const PreciseOutcome(PreciseStatus.failed);
+    }
     final relabelled = applyPreciseLabels(current, analysis);
     var changed = 0;
     for (var i = 0; i < current.length; i++) {
       if (current[i].labeledText != relabelled[i].labeledText ||
-          current[i].overlap != relabelled[i].overlap) {
+          current[i].overlap != relabelled[i].overlap ||
+          current[i].speakerPersonId != relabelled[i].speakerPersonId ||
+          current[i].speaker2PersonId != relabelled[i].speaker2PersonId ||
+          current[i].speakerConfidence != relabelled[i].speakerConfidence) {
         changed++;
       }
     }
-    await saveSegments(relabelled);
+    if (changed > 0) await saveSegments(relabelled);
     return PreciseOutcome(PreciseStatus.done, changedLines: changed);
   }
 
   /// Whole-recording diarization on the platform, or an empty list when the
   /// server is off, not reachable, or still busy.
   Future<List<SpeakerTurn>> _serverTurns(Meeting meeting) async {
-    if (!await ref.read(serverDiarizationEnabledProvider.future)) {
-      return const [];
-    }
-    final remoteId =
-        meeting.remoteMeetingId ??
-        await ref
-            .read(uploadQueueProvider.notifier)
-            .ensureRemoteMeeting(meeting.id);
-    if (remoteId == null) return const [];
-    final audio = File(meeting.audioPath);
-    if (!await audio.exists()) return const [];
-    final connectionStore = await ref.read(connectionStoreProvider.future);
-    final connection = await connectionStore.load();
-    if (connection == null) return const [];
-    // Organization meetings live in the organization tenant and use its key;
-    // personal meetings use the phone-number token. In organization-only mode
-    // the primary token *is* the organization key, so the fallback is right.
-    final organization = meeting.workspace == kWorkspaceOrg;
-    final token = organization
-        ? (await connectionStore.orgToken() ?? await connectionStore.token())
-        : await connectionStore.token();
-    if (token == null) return const [];
-    final endpoint = serverDiarizationEndpoint(
-      serverUrl: connection.serverUrl,
-      meetingId: remoteId,
-      organization: organization,
-    );
-    // Uploading and diarizing a three-hour meeting takes longer than a short
-    // one. The estimate is deliberately generous; a connection that is truly
-    // down fails in submit(), not here. ⚠ needs lab timing on the real server.
-    final timeout = Duration(
-      minutes: (meeting.duration.inMinutes ~/ 4 + 15).clamp(20, 90),
-    );
     try {
+      if (!await ref.read(serverDiarizationEnabledProvider.future)) {
+        return const [];
+      }
+      final remoteId =
+          meeting.remoteMeetingId ??
+          await ref
+              .read(uploadQueueProvider.notifier)
+              .ensureRemoteMeeting(meeting.id);
+      if (remoteId == null) return const [];
+      final audio = File(meeting.audioPath);
+      if (!await audio.exists()) return const [];
+      final connectionStore = await ref.read(connectionStoreProvider.future);
+      final connection = await connectionStore.load();
+      if (connection == null) return const [];
+      // Organization meetings live in the organization tenant and use its key;
+      // personal meetings use the phone-number token. In organization-only mode
+      // the primary token *is* the organization key, so the fallback is right.
+      final organization = meeting.workspace == kWorkspaceOrg;
+      final token = organization
+          ? (await connectionStore.orgToken() ?? await connectionStore.token())
+          : await connectionStore.token();
+      if (token == null) return const [];
+      final endpoint = serverDiarizationEndpoint(
+        serverUrl: connection.serverUrl,
+        meetingId: remoteId,
+        organization: organization,
+      );
+      // Uploading and diarizing a three-hour meeting takes longer than a short
+      // one. The estimate is deliberately generous; a connection that is truly
+      // down fails in submit(), not here. ⚠ needs lab timing on the real server.
+      final timeout = Duration(
+        minutes: (meeting.duration.inMinutes ~/ 4 + 15).clamp(20, 90),
+      );
       return await ref
           .read(serverDiarizationClientProvider)
           .diarize(
@@ -751,9 +760,6 @@ class SpeakerAnalysisController extends Notifier<SpeakerAnalysisState> {
               .read(meetingActionsProvider(meeting.id))
               .runPreciseProcessing();
           if (outcome.status == PreciseStatus.busy && _paused) break;
-          if (outcome.status == PreciseStatus.busy) {
-            await repo.setSpeakersState(meeting.id, 'done');
-          }
         }
       } while (_again &&
           !_paused &&

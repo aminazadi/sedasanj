@@ -12,6 +12,7 @@ import '../application/meeting_providers.dart';
 import '../data/attendee.dart';
 import '../data/meeting.dart';
 import '../data/speaker_edit.dart';
+import 'audio_waveform_player.dart';
 
 /// Speaker-labelled lines (`Name: text`) with a per-line speaker picker, a split
 /// into two speakers and the "precise processing" action. Shown only when at
@@ -22,22 +23,47 @@ class SpeakerLinesCard extends ConsumerWidget {
     required this.meetingId,
     required this.segments,
     required this.editable,
+    required this.canPlay,
   });
 
   final String meetingId;
   final List<Segment> segments;
   final bool editable;
+  final bool canPlay;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    final share = overlapShare(segments);
+    final uri = GoRouterState.of(context).uri;
+    final filter = uri.queryParameters['speaker'];
+    final speakers = speakersIn(segments);
+    String key(SpeakerChoice choice) => choice.personId == null
+        ? 'label:${choice.name}'
+        : 'person:${choice.personId}';
     final lines = <int>[
       for (var i = 0; i < segments.length; i++)
-        if (segments[i].text.trim().isNotEmpty) i,
-    ];
+        if (segments[i].text.trim().isNotEmpty &&
+            (filter == null ||
+                [firstSpeakerOf(segments[i]), secondSpeakerOf(segments[i])]
+                    .whereType<SpeakerChoice>()
+                    .any((speaker) => key(speaker) == filter)))
+          i,
+    ]..sort((a, b) => segments[a].startMs.compareTo(segments[b].startMs));
+    const pageSize = 25;
+    final lastPage = lines.isEmpty ? 0 : (lines.length - 1) ~/ pageSize;
+    final page = (int.tryParse(uri.queryParameters['trackPage'] ?? '') ?? 0)
+        .clamp(0, lastPage);
+    final share = overlapShare(segments);
+    void navigate(String? speaker, int page) {
+      final query = {...uri.queryParameters}
+        ..remove('speaker')
+        ..remove('trackPage');
+      if (speaker != null) query['speaker'] = speaker;
+      if (page > 0) query['trackPage'] = '$page';
+      context.replace(uri.replace(queryParameters: query).toString());
+    }
+
     return SsCard(
-      title: 'گفت‌وگو',
+      title: 'ترک‌های گفت‌وگو',
       trailing: share > 0
           ? SsBadge(
               'هم‌زمان ${toPersianDigits('${(share * 100).round()}')}٪',
@@ -47,22 +73,45 @@ class SpeakerLinesCard extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (editable)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Text(
-                'برای تغییر گوینده، روی هر خط بزنید.',
-                style: theme.textTheme.bodySmall,
-              ),
-            ),
-          for (var n = 0; n < lines.length; n++)
+          DropdownButton<String>(
+            isExpanded: true,
+            value: speakers.any((speaker) => key(speaker) == filter)
+                ? filter
+                : '',
+            items: [
+              const DropdownMenuItem(value: '', child: Text('همهٔ گویندگان')),
+              for (final speaker in speakers)
+                DropdownMenuItem(
+                  value: key(speaker),
+                  child: Text(speaker.name),
+                ),
+            ],
+            onChanged: (value) => navigate(value == '' ? null : value, 0),
+          ),
+          if (lines.isEmpty) const Text('ترکی برای این فیلتر پیدا نشد.'),
+          for (final i in lines.skip(page * pageSize).take(pageSize))
             _Line(
-              segment: segments[lines[n]],
-              showSpeaker:
-                  n == 0 ||
-                  segments[lines[n - 1]].speakerLabel !=
-                      segments[lines[n]].speakerLabel,
-              onTap: editable ? () => _edit(context, ref, lines[n]) : null,
+              segment: segments[i],
+              showSpeaker: true,
+              canPlay: canPlay,
+              onTap: editable ? () => _edit(context, ref, i) : null,
+            ),
+          if (lastPage > 0)
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                TextButton(
+                  onPressed: page > 0 ? () => navigate(filter, page - 1) : null,
+                  child: const Text('قبلی'),
+                ),
+                Text(toPersianDigits('${page + 1} از ${lastPage + 1}')),
+                TextButton(
+                  onPressed: page < lastPage
+                      ? () => navigate(filter, page + 1)
+                      : null,
+                  child: const Text('بعدی'),
+                ),
+              ],
             ),
           const SizedBox(height: 12),
           Row(
@@ -171,7 +220,7 @@ Future<void> runPreciseWithToast(
     PreciseStatus.needsModels =>
       'مدل‌های «تشخیص گوینده» نصب نیستند؛ از بخش «مدل‌ها» دانلودشان کنید.',
     PreciseStatus.tooLong =>
-      'ضبط برای پردازش دقیق روی گوشی بیش از حد طولانی است (حداکثر ۴۰ دقیقه).',
+      'برای ضبط بیش از ۴۰ دقیقه، تشخیص گوینده روی سرور را روشن کنید، اتصال را بررسی کنید و دوباره تلاش کنید.',
     PreciseStatus.busy => 'تا پایان ضبط یا ارسال جلسه، پردازش دقیق ممکن نیست.',
     PreciseStatus.failed =>
       'پردازش دقیق انجام نشد و چیزی تغییر نکرد؛ دوباره امتحان کنید.',
@@ -198,10 +247,16 @@ class _Split extends _EditAction {
 }
 
 class _Line extends StatelessWidget {
-  const _Line({required this.segment, required this.showSpeaker, this.onTap});
+  const _Line({
+    required this.segment,
+    required this.showSpeaker,
+    required this.canPlay,
+    this.onTap,
+  });
 
   final Segment segment;
   final bool showSpeaker;
+  final bool canPlay;
   final VoidCallback? onTap;
 
   @override
@@ -229,6 +284,20 @@ class _Line extends StatelessWidget {
                   ),
                 ),
               ),
+            Row(
+              children: [
+                if (canPlay && segment.endMs > segment.startMs)
+                  IconButton(
+                    tooltip: 'پخش ترک',
+                    icon: const Icon(Icons.play_arrow),
+                    onPressed: () => spanPlayRequests.value = SpanPlayRequest(
+                      segment.startMs,
+                      segment.endMs,
+                    ),
+                  ),
+                Text(formatDuration(Duration(milliseconds: segment.startMs))),
+              ],
+            ),
             Text(segment.text, style: theme.textTheme.bodyMedium),
             if (notes.isNotEmpty)
               Text(

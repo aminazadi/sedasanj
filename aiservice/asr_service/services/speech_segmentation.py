@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import math
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
 
 import numpy as np
 import soundfile as sf
@@ -38,7 +38,7 @@ def _merge_regions(
         if (
             merged
             and merged[-1].speaker == item.speaker
-            and item.start <= merged[-1].end + 0.35
+            and item.start <= merged[-1].end + (0.35 if padding_seconds else 0.0)
         ):
             previous = merged[-1]
             merged[-1] = SpeechRegion(previous.start, max(previous.end, item.end), item.speaker)
@@ -96,7 +96,7 @@ def diarization_regions(
         raise RuntimeError("Install sherpa-diarization-2speaker before diarizing mono audio")
     import sherpa_onnx
 
-    clusters = 2 if num_speakers is None else max(1, int(num_speakers))
+    clusters = 2 if num_speakers is None else int(num_speakers)
     config = sherpa_onnx.OfflineSpeakerDiarizationConfig(
         segmentation=sherpa_onnx.OfflineSpeakerSegmentationModelConfig(
             pyannote=sherpa_onnx.OfflineSpeakerSegmentationPyannoteModelConfig(
@@ -111,15 +111,28 @@ def diarization_regions(
     if not config.validate():
         raise RuntimeError("Invalid local speaker diarization model bundle")
     diarizer = sherpa_onnx.OfflineSpeakerDiarization(config)
-    audio, sample_rate = sf.read(path, dtype="float32", always_2d=True)
-    mono = audio[:, 0]
+    with sf.SoundFile(path) as source:
+        sample_rate = source.samplerate
+        mono = np.empty(source.frames, dtype=np.float32)
+        offset = 0
+        for block in source.blocks(blocksize=65536, dtype="float32", always_2d=True):
+            count = len(block)
+            mono[offset : offset + count] = block.mean(axis=1)
+            offset += count
+        mono = mono[:offset]
+    if not len(mono):
+        return []
     if sample_rate != diarizer.sample_rate:
         target_length = max(1, round(len(mono) * diarizer.sample_rate / sample_rate))
-        mono = np.interp(
-            np.linspace(0.0, 1.0, target_length, endpoint=False),
-            np.linspace(0.0, 1.0, len(mono), endpoint=False),
-            mono,
-        ).astype(np.float32)
+        resampled = np.empty(target_length, dtype=np.float32)
+        scale = len(mono) / target_length
+        for start in range(0, target_length, 65536):
+            stop = min(start + 65536, target_length)
+            positions = np.arange(start, stop, dtype=np.float64) * scale
+            left = positions.astype(np.intp)
+            right = np.minimum(left + 1, len(mono) - 1)
+            resampled[start:stop] = mono[left] + (mono[right] - mono[left]) * (positions - left)
+        mono = resampled
         sample_rate = diarizer.sample_rate
     result = diarizer.process(mono).sort_by_start_time()
     duration = len(mono) / max(sample_rate, 1)

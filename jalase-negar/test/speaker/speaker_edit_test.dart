@@ -146,8 +146,23 @@ void main() {
       expect(out.single.speakerManual, isTrue);
     });
 
-    test('a second voice heard long enough makes an overlap line', () {
-      final out = applyPreciseLabels([seg(2000, 4500, 'همزمان')], analysis);
+    test('consecutive speakers do not count as overlap', () {
+      final out = applyPreciseLabels([seg(2000, 4500, 'گفت‌وگو')], analysis);
+      expect(out.single.overlap, isFalse);
+      expect(out.single.speaker2, isNull);
+    });
+
+    test('a simultaneous second voice makes an overlap line', () {
+      final out = applyPreciseLabels(
+        [seg(2000, 4500, 'همزمان')],
+        const PreciseAnalysis(
+          turns: [
+            SpeakerTurn(startMs: 0, endMs: 3500, speaker: 0),
+            SpeakerTurn(startMs: 2500, endMs: 6000, speaker: 1),
+          ],
+          identities: {0: ali, 1: sara},
+        ),
+      );
       expect(out.single.overlap, isTrue);
       expect({out.single.speaker, out.single.speaker2}, {'علی', 'سارا'});
       expect(out.single.speakerConfidence, lessThanOrEqualTo(45));

@@ -110,7 +110,8 @@ class Meeting {
   /// an older version, which are adopted by the account that is signed in).
   final String accountId;
 
-  bool get analyzingSpeakers => speakersState != 'done';
+  bool get analyzingSpeakers =>
+      speakersState == 'pending' || speakersState == 'analyzing';
 
   /// Value equality lets the list skip rebuilding tiles whose meeting did not
   /// change when the list is reloaded.

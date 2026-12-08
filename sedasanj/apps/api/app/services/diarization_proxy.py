@@ -295,8 +295,13 @@ async def task_payload(
         )
     if payload.get("status") in {"succeeded", "partially_succeeded"}:
         result_status, result = await _json(f"{base}/v1/tasks/{safe_task_id}/result", key)
-        if result_status == 200 and isinstance(result.get("segments"), list):
-            payload["segments"] = result["segments"]
+        if result_status != 200 or not isinstance(result.get("segments"), list):
+            raise ApiError(
+                DIARIZATION_FAILED,
+                "نتیجهٔ تشخیص گوینده دریافت نشد؛ کمی بعد دوباره تلاش کنید.",
+                retryable=True,
+            )
+        payload["segments"] = result["segments"]
     payload["status_url"] = status_url(status_prefix, task_id)
     return payload
 
@@ -335,8 +340,13 @@ async def _gateway_task_payload(
         payload.get("segments"), list
     ):
         result_status, result = await _json(f"{base}/v1/tasks/{safe_task_id}/result", key)
-        if result_status == 200 and isinstance(result.get("segments"), list):
-            payload["segments"] = result["segments"]
+        if result_status != 200 or not isinstance(result.get("segments"), list):
+            raise ApiError(
+                DIARIZATION_FAILED,
+                "نتیجهٔ تشخیص گوینده دریافت نشد؛ کمی بعد دوباره تلاش کنید.",
+                retryable=True,
+            )
+        payload["segments"] = result["segments"]
     payload.setdefault("meeting_id", str(meeting_id))
     payload["status_url"] = status_url(status_prefix, task_id)
     return payload
