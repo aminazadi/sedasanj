@@ -184,27 +184,15 @@ class _SignedInAccount extends ConsumerWidget {
               child: SsCard(
                 child: Row(
                   children: [
-                    Container(
-                      width: 56,
-                      height: 56,
-                      color: SsColors.of(context).selected,
-                    ),
+                    SsSkeletonBar(width: 56, height: 56),
                     const SizedBox(width: 14),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Container(
-                            width: 140,
-                            height: 14,
-                            color: SsColors.of(context).selected,
-                          ),
+                          SsSkeletonBar(width: 140, height: 14),
                           const SizedBox(height: 8),
-                          Container(
-                            width: 100,
-                            height: 10,
-                            color: SsColors.of(context).selected,
-                          ),
+                          SsSkeletonBar(width: 100, height: 10),
                         ],
                       ),
                     ),
@@ -292,21 +280,13 @@ class _BadgesCard extends ConsumerWidget {
                         Row(
                           children: [
                             for (var i = 0; i < 5; i++) ...[
-                              Container(
-                                width: 30,
-                                height: 30,
-                                color: colors.selected,
-                              ),
+                              SsSkeletonBar(width: 30, height: 30),
                               const SizedBox(width: 6),
                             ],
                           ],
                         ),
                         const SizedBox(height: 10),
-                        Container(
-                          width: 140,
-                          height: 10,
-                          color: colors.selected,
-                        ),
+                        SsSkeletonBar(width: 140, height: 10),
                       ],
                     ),
                   )
@@ -602,23 +582,11 @@ class _BalanceCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                width: 120,
-                height: 14,
-                color: SsColors.of(context).selected,
-              ),
+              SsSkeletonBar(width: 120, height: 14),
               const SizedBox(height: 12),
-              Container(
-                width: double.infinity,
-                height: 10,
-                color: SsColors.of(context).selected,
-              ),
+              SsSkeletonBar(width: double.infinity, height: 10),
               const SizedBox(height: 8),
-              Container(
-                width: 180,
-                height: 10,
-                color: SsColors.of(context).selected,
-              ),
+              SsSkeletonBar(width: 180, height: 10),
             ],
           ),
         ),

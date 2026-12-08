@@ -412,6 +412,24 @@ class SsCard extends StatelessWidget {
   }
 }
 
+/// A rounded placeholder matching the app's input and text surfaces.
+class SsSkeletonBar extends StatelessWidget {
+  const SsSkeletonBar({super.key, required this.width, required this.height});
+
+  final double width;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: width,
+    height: height,
+    decoration: BoxDecoration(
+      color: SsColors.of(context).selected,
+      borderRadius: const BorderRadius.all(Radius.circular(4)),
+    ),
+  );
+}
+
 /// Pulsing placeholder used while a screen's content is loading, so the
 /// loading state keeps the same shape as the loaded elements instead of a
 /// spinner or an ellipsis.

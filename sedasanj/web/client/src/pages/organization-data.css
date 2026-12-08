@@ -163,6 +163,7 @@
 }
 
 .org-data-skeleton {
+  border-radius: 4px !important;
   display: block;
   height: 1rem;
   background: rgb(var(--color-primary-rgb) / .14);

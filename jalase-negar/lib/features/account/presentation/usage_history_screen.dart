@@ -50,17 +50,9 @@ class _UsageHistoryScreenState extends ConsumerState<UsageHistoryScreen> {
                     child: SsCard(
                       child: Column(
                         children: [
-                          Container(
-                            width: double.infinity,
-                            height: 12,
-                            color: SsColors.of(context).selected,
-                          ),
+                          SsSkeletonBar(width: double.infinity, height: 12),
                           SizedBox(height: 8),
-                          Container(
-                            width: double.infinity,
-                            height: 8,
-                            color: SsColors.of(context).selected,
-                          ),
+                          SsSkeletonBar(width: double.infinity, height: 8),
                         ],
                       ),
                     ),

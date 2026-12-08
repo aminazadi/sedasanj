@@ -1562,6 +1562,7 @@ class _SkeletonListState extends State<_SkeletonList>
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
                 color: SsColors.of(context).canvas,
+                borderRadius: const BorderRadius.all(Radius.circular(8)),
                 border: Border.all(color: SsColors.of(context).line),
               ),
               child: Column(
@@ -1581,9 +1582,6 @@ class _SkeletonListState extends State<_SkeletonList>
     );
   }
 
-  Widget _bar(double width, double height) => Container(
-    width: width,
-    height: height,
-    decoration: BoxDecoration(color: SsColors.of(context).selected),
-  );
+  Widget _bar(double width, double height) =>
+      SsSkeletonBar(width: width, height: height);
 }

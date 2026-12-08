@@ -89,23 +89,11 @@ class _ProgressScreenState extends ConsumerState<ProgressScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Container(
-                      width: 160,
-                      height: 14,
-                      color: SsColors.of(context).selected,
-                    ),
+                    SsSkeletonBar(width: 160, height: 14),
                     const SizedBox(height: 12),
-                    Container(
-                      width: double.infinity,
-                      height: 10,
-                      color: SsColors.of(context).selected,
-                    ),
+                    SsSkeletonBar(width: double.infinity, height: 10),
                     const SizedBox(height: 8),
-                    Container(
-                      width: 200,
-                      height: 10,
-                      color: SsColors.of(context).selected,
-                    ),
+                    SsSkeletonBar(width: 200, height: 10),
                   ],
                 ),
               ),
@@ -129,17 +117,9 @@ class _ProgressScreenState extends ConsumerState<ProgressScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Container(
-                      width: 120,
-                      height: 14,
-                      color: SsColors.of(context).selected,
-                    ),
+                    SsSkeletonBar(width: 120, height: 14),
                     const SizedBox(height: 8),
-                    Container(
-                      width: double.infinity,
-                      height: 10,
-                      color: SsColors.of(context).selected,
-                    ),
+                    SsSkeletonBar(width: double.infinity, height: 10),
                   ],
                 ),
               ),

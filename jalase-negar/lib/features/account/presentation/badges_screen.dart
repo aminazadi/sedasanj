@@ -45,23 +45,11 @@ class BadgesScreen extends ConsumerWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Container(
-                        width: 120,
-                        height: 14,
-                        color: SsColors.of(context).selected,
-                      ),
+                      SsSkeletonBar(width: 120, height: 14),
                       const SizedBox(height: 10),
-                      Container(
-                        width: double.infinity,
-                        height: 6,
-                        color: SsColors.of(context).selected,
-                      ),
+                      SsSkeletonBar(width: double.infinity, height: 6),
                       const SizedBox(height: 8),
-                      Container(
-                        width: 160,
-                        height: 10,
-                        color: SsColors.of(context).selected,
-                      ),
+                      SsSkeletonBar(width: 160, height: 10),
                     ],
                   ),
                 ),
@@ -73,27 +61,15 @@ class BadgesScreen extends ConsumerWidget {
                   child: SsCard(
                     child: Row(
                       children: [
-                        Container(
-                          width: 40,
-                          height: 40,
-                          color: SsColors.of(context).selected,
-                        ),
+                        SsSkeletonBar(width: 40, height: 40),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Container(
-                                width: 140,
-                                height: 14,
-                                color: SsColors.of(context).selected,
-                              ),
+                              SsSkeletonBar(width: 140, height: 14),
                               const SizedBox(height: 6),
-                              Container(
-                                width: double.infinity,
-                                height: 10,
-                                color: SsColors.of(context).selected,
-                              ),
+                              SsSkeletonBar(width: double.infinity, height: 10),
                             ],
                           ),
                         ),

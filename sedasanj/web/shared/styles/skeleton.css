@@ -1,12 +1,14 @@
-/* Skeleton placeholders: soft accent bars on the panel surface, square like every other element. */
-.skeleton {
+/* Skeleton placeholders follow the same corners as the loaded controls. */
+.skeleton.skeleton {
   position: relative;
+  border-radius: 4px !important;
   display: block;
   overflow: hidden;
   background: rgb(var(--color-accent-rgb) / 0.25);
 }
 
-.skeleton::after {
+.skeleton.skeleton::after {
+  border-radius: inherit !important;
   position: absolute;
   inset: 0;
   content: "";

@@ -1,5 +1,7 @@
 ## 2026-12-08 — AMINAZADI
 
+- Rounded shared and page-specific loading skeletons across the web interface.
+
 - Rounded the use-case diagram and clipped article images to their card corners.
 
 - Fixed the trust badge frame background in dark mode.

@@ -147,12 +147,12 @@ function CircularAudioProgress({ progress }: { progress: number | null }) {
 }
 
 function SkeletonLine({ className = "" }: { className?: string }) {
-  return <span className={`block rounded-full bg-slate-200 ${className}`} aria-hidden="true" />;
+  return <span className={`skeleton block ${className}`} aria-hidden="true" />;
 }
 
 function CallDetailSkeleton() {
   return (
-    <div className="space-y-5" aria-busy="true" aria-live="polite">
+    <div className="call-detail-skeleton space-y-5" aria-busy="true" aria-live="polite">
       <div className="flex items-center justify-center gap-2 rounded-xl border border-blue-100 bg-brand-50 px-4 py-3 text-sm font-medium text-brand-700">
         <span className="h-2 w-2 animate-pulse rounded-full bg-brand-500" />
         درحال استخراج اطلاعات ...

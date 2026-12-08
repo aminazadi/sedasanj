@@ -44,6 +44,22 @@
   box-shadow: none !important;
 }
 
+.help-card > .skeleton.skeleton {
+  border-radius: 0 !important;
+}
+
+.exec-kpis > .skeleton.skeleton {
+  border-radius: 8px !important;
+}
+
+.call-detail-skeleton .animate-pulse:not(.rounded-full) {
+  border-radius: 4px !important;
+}
+
+.call-detail-skeleton .animate-pulse.rounded-full {
+  border-radius: 50% !important;
+}
+
 /* Shared corner treatment for the public site and sign-in pages. */
 .marketing-site :is(
   .auth-card,

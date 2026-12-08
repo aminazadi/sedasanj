@@ -776,23 +776,11 @@ class _LoadingCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              width: 140,
-              height: 14,
-              color: SsColors.of(context).selected,
-            ),
+            SsSkeletonBar(width: 140, height: 14),
             const SizedBox(height: 10),
-            Container(
-              width: double.infinity,
-              height: 10,
-              color: SsColors.of(context).selected,
-            ),
+            SsSkeletonBar(width: double.infinity, height: 10),
             const SizedBox(height: 6),
-            Container(
-              width: 200,
-              height: 10,
-              color: SsColors.of(context).selected,
-            ),
+            SsSkeletonBar(width: 200, height: 10),
           ],
         ),
       ),
