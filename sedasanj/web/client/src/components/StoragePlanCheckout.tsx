@@ -7,7 +7,7 @@ import { ErrorBox } from "./Widgets";
 type Plan = { id: string; name: string; capacity_gib: number; price_toman: number; term_days: number; retention_days: number | null };
 type Order = { id: string; amount_toman: number };
 
-export default function StoragePlanCheckout() {
+export default function StoragePlanCheckout({ headingLevel: Heading = "h3" }: { headingLevel?: "h2" | "h3" }) {
   const offers = useResource((signal) => request<Plan[]>("/v1/billing/storage/plans", { signal }), []);
   const [order, setOrder] = useState<Order | null>(null);
   const [target, setTarget] = useState<{ version: string; key: string } | null>(null);
@@ -37,7 +37,7 @@ export default function StoragePlanCheckout() {
   }
 
   return <section className="space-y-3" aria-label="خرید فضای ذخیره‌سازی">
-    <h3 className="font-bold">خرید فضای ذخیره‌سازی</h3>
+    <Heading className="font-bold">خرید فضای ذخیره‌سازی</Heading>
     <ErrorBox message={error || offers.error || methods.error} />
     {offers.loading && <p role="status">در حال دریافت پلن‌ها</p>}
     {offers.status === "error" && <button className="btn-ghost" type="button" onClick={() => offers.reload()}>دریافت دوبارهٔ پلن‌ها</button>}
