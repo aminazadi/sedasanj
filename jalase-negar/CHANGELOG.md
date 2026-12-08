@@ -1,5 +1,6 @@
 ## 2026-12-08 — AMINAZADI
 
+- Aligned meeting date headers with the cards and made spacing between meeting sections more consistent.
 - Added a subtle square border around each meeting card.
 - Softened the meeting row glow with a wider elliptical fade and a more subdued icon.
 - Replaced the meeting row pattern with a soft corner glow behind a single audio or cloud icon.

@@ -240,20 +240,11 @@ class _MeetingsScreenState extends ConsumerState<MeetingsScreen> {
                       pinned: true,
                       delegate: _GroupHeaderDelegate(
                         label,
-                        groupIds.length,
                         onTap: () => _pickDate(context),
                       ),
                     ),
                   SliverPadding(
-                    // Without its own header above, the first group needs
-                    // the same standard top gap other sections use instead
-                    // of the header's left-over 2px.
-                    padding: EdgeInsets.fromLTRB(
-                      12,
-                      index == 0 ? 10 : 2,
-                      12,
-                      4,
-                    ),
+                    padding: EdgeInsets.fromLTRB(12, index == 0 ? 8 : 0, 12, 0),
                     sliver: SliverList.builder(
                       itemCount: groupIds.length,
                       findChildIndexCallback: (key) {
@@ -416,17 +407,16 @@ class _ModelsPromptCard extends ConsumerWidget {
 }
 
 class _GroupHeaderDelegate extends SliverPersistentHeaderDelegate {
-  const _GroupHeaderDelegate(this.label, this.count, {required this.onTap});
+  const _GroupHeaderDelegate(this.label, {required this.onTap});
 
   final String label;
-  final int count;
   final VoidCallback onTap;
 
   @override
-  double get minExtent => 38;
+  double get minExtent => 44;
 
   @override
-  double get maxExtent => 38;
+  double get maxExtent => minExtent;
 
   @override
   Widget build(
@@ -434,29 +424,39 @@ class _GroupHeaderDelegate extends SliverPersistentHeaderDelegate {
     double shrinkOffset,
     bool overlapsContent,
   ) {
-    final theme = Theme.of(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      alignment: Alignment.center,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(999),
-          onTap: onTap,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-            decoration: BoxDecoration(
-              color: SsColors.of(context).canvas,
-              border: Border.all(
-                color: SsColors.of(context).neutral.withValues(alpha: 0.5),
-              ),
-              borderRadius: BorderRadius.circular(999),
-            ),
-            child: Text(
-              label,
-              style: theme.textTheme.labelLarge?.copyWith(
-                color: SsColors.of(context).primaryDark,
-                fontWeight: FontWeight.w600,
+    final colors = SsColors.of(context);
+    return Material(
+      color: colors.canvas,
+      child: SizedBox(
+        height: maxExtent,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Tooltip(
+            message: 'رفتن به تاریخ',
+            child: InkWell(
+              onTap: onTap,
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.calendar_today_outlined,
+                    size: 15,
+                    color: colors.accent,
+                  ),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                        color: colors.primaryDark,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(child: Divider(height: 1, color: colors.line)),
+                ],
               ),
             ),
           ),
@@ -466,8 +466,7 @@ class _GroupHeaderDelegate extends SliverPersistentHeaderDelegate {
   }
 
   @override
-  bool shouldRebuild(_GroupHeaderDelegate old) =>
-      old.label != label || old.count != count;
+  bool shouldRebuild(_GroupHeaderDelegate old) => old.label != label;
 }
 
 class _NoResults extends StatelessWidget {
@@ -963,7 +962,7 @@ class _MeetingTile extends ConsumerWidget {
             ),
           ),
           Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(16, 10, 4, 12),
+            padding: const EdgeInsetsDirectional.fromSTEB(16, 10, 4, 10),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -988,10 +987,10 @@ class _MeetingTile extends ConsumerWidget {
                           ),
                         ),
                         if (preview.isNotEmpty) ...[
-                          const SizedBox(height: 4),
+                          const SizedBox(height: 6),
                           _MeetingTranscriptPreview(preview),
                         ],
-                        const SizedBox(height: 7),
+                        const SizedBox(height: 8),
                         Row(
                           children: [
                             Flexible(
@@ -1011,7 +1010,7 @@ class _MeetingTile extends ConsumerWidget {
                           ],
                         ),
                         if (meeting.status != MeetingStatus.complete) ...[
-                          const SizedBox(height: 10),
+                          const SizedBox(height: 8),
                           _StatusArea(meeting: meeting),
                         ],
                       ],
