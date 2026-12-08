@@ -19,6 +19,8 @@ import '../../people/presentation/attendee_picker_sheet.dart';
 import '../../onboarding/tour_step.dart';
 import '../../catalog/application/catalog_providers.dart';
 import '../application/live_transcript_session.dart';
+import '../application/live_engine_provider.dart';
+import '../../upload/upload_controller.dart';
 import '../application/pending_attendees.dart';
 import '../application/pending_meeting_type.dart';
 import '../application/recorder_controller.dart';
@@ -298,6 +300,59 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
     }
   }
 
+  Future<void> _chooseSend(String meetingId) async {
+    final ask = await ref.read(askSendAfterRecordingProvider.future);
+    var send = await ref.read(sendTranscriptEnabledProvider.future);
+    if (!mounted) return;
+    if (ask) {
+      var remember = false;
+      final choice = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (context) => StatefulBuilder(
+          builder: (context, setDialogState) => AlertDialog(
+            title: const Text('ارسال به صداسنج'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'صدا و متن این جلسه برای پردازش به صداسنج ارسال شود؟',
+                ),
+                CheckboxListTile(
+                  value: remember,
+                  title: const Text('انتخابم برای ضبط‌های بعدی ذخیره شود'),
+                  onChanged: (value) =>
+                      setDialogState(() => remember = value ?? false),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('ارسال نشود'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('ارسال شود'),
+              ),
+            ],
+          ),
+        ),
+      );
+      send = choice ?? false;
+      if (remember && choice != null) {
+        await ref.read(sendTranscriptEnabledProvider.notifier).set(send);
+        await ref.read(askSendAfterRecordingProvider.notifier).set(false);
+      }
+    }
+    if (send) {
+      final repo = await ref.read(meetingRepositoryProvider.future);
+      await repo.setSendText(meetingId, true);
+      unawaited(ref.read(uploadQueueProvider.notifier).kick());
+    }
+    if (mounted) context.pushReplacement('/meeting/$meetingId');
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(recorderControllerProvider);
@@ -309,7 +364,7 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
       }
       final meetingId = next.savedMeetingId;
       if (meetingId != null && meetingId != previous?.savedMeetingId) {
-        context.pushReplacement('/meeting/$meetingId');
+        unawaited(_chooseSend(meetingId));
       }
       if (next.status == RecorderStatus.recording &&
           previous?.status != RecorderStatus.recording) {

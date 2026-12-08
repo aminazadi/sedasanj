@@ -397,6 +397,7 @@ class MeetingActions {
   /// Whole-recording diarization on the platform, or an empty list when the
   /// server is off, not reachable, or still busy.
   Future<List<SpeakerTurn>> _serverTurns(Meeting meeting) async {
+    if (!meeting.sendText) return const [];
     try {
       if (!await ref.read(serverDiarizationEnabledProvider.future)) {
         return const [];

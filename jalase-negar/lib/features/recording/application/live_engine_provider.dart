@@ -245,3 +245,24 @@ final sendTranscriptEnabledProvider =
     AsyncNotifierProvider<SendTranscriptEnabled, bool>(
       SendTranscriptEnabled.new,
     );
+
+const kAskSendAfterRecordingKey = 'ask_send_after_recording';
+
+class AskSendAfterRecording extends AsyncNotifier<bool> {
+  @override
+  Future<bool> build() async {
+    final db = await ref.watch(appDatabaseProvider.future);
+    return await db.getSetting(kAskSendAfterRecordingKey) != '0';
+  }
+
+  Future<void> set(bool value) async {
+    final db = await ref.read(appDatabaseProvider.future);
+    await db.setSetting(kAskSendAfterRecordingKey, value ? '1' : '0');
+    state = AsyncData(value);
+  }
+}
+
+final askSendAfterRecordingProvider =
+    AsyncNotifierProvider<AskSendAfterRecording, bool>(
+      AskSendAfterRecording.new,
+    );

@@ -83,16 +83,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         context.go(returnTo);
       }
     });
-    // The recording tab's send switch is about a personal account. In
-    // organization-only mode the organization tab owns the destination switch
-    // ('org' / 'local'), so this card is hidden instead of fighting it.
-    final orgOnly =
-        ref.watch(orgAccessProvider).value?.kind == OrgAccessKind.orgOnly;
     final recording = <Widget>[
-      if (!orgOnly) ...[
-        const _SendTranscriptCard(),
-        const SizedBox(height: 12),
-      ],
+      const _SendTranscriptCard(),
+      const SizedBox(height: 12),
       const _SpeakerNameCard(),
       const SizedBox(height: 12),
       const CpuLimitCard(),
@@ -160,11 +153,22 @@ class _SendTranscriptCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final enabled = ref.watch(sendTranscriptEnabledProvider).value ?? true;
-    return MeetingUploadCard(
-      enabled: enabled,
-      onChanged: (value) async {
-        await ref.read(sendTranscriptEnabledProvider.notifier).set(value);
-      },
+    final ask = ref.watch(askSendAfterRecordingProvider).value ?? true;
+    return Column(
+      children: [
+        MeetingUploadCard(
+          enabled: enabled,
+          onChanged: (value) async {
+            await ref.read(sendTranscriptEnabledProvider.notifier).set(value);
+          },
+        ),
+        SwitchListTile(
+          title: const Text('بعد از هر ضبط سؤال شود'),
+          value: ask,
+          onChanged: (value) =>
+              ref.read(askSendAfterRecordingProvider.notifier).set(value),
+        ),
+      ],
     );
   }
 }

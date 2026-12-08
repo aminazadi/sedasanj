@@ -31,7 +31,7 @@ void main() {
     final toggle = find.descendant(of: header, matching: find.byType(InkWell));
     final track = find.descendant(of: toggle, matching: find.byType(Ink));
     final thumb = find.descendant(of: track, matching: find.byType(ColoredBox));
-    final description = find.textContaining('صدا برای پخش و متن');
+    final description = find.textContaining('انتخاب پیش‌فرض');
     expect(
       find.descendant(of: header, matching: find.byType(SsDots)),
       findsNothing,

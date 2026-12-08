@@ -1,5 +1,7 @@
 ## 2026-12-08 — AMINAZADI
 
+- Added a post-recording choice to send Jalase-Negar audio and text to SedaSanj, with a remembered default and a settings option to ask each time.
+
 - Fixed Jalase-Negar account and organization checks for manual sending, workspace credentials, transcript retries, and queued deletions.
 - Preserved meeting ownership and destination when reconnecting and clarified account access for meeting outputs.
 

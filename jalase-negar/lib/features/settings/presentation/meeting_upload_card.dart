@@ -29,8 +29,8 @@ class MeetingUploadCard extends StatelessWidget {
         ),
       ),
       child: Text(
-        'با روشن بودن سوییچ، پس از ضبط، صدا برای پخش و متن برای ساخت '
-        'صورت‌جلسه به صداسنج ارسال می‌شوند. این تنظیم برای جلسه‌های بعدی است.',
+        'انتخاب پیش‌فرض برای ارسال صدا و متن به صداسنج پس از ضبط. '
+        'می‌توانید تعیین کنید که بعد از هر ضبط از شما سؤال شود.',
         style: Theme.of(
           context,
         ).textTheme.bodySmall?.copyWith(color: SsColors.of(context).ink),
