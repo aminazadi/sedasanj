@@ -1,5 +1,7 @@
 ## 2026-12-08 — AMINAZADI
 
+- Positioned panel toast notifications at the bottom center of the screen.
+
 - Improved toast contrast, prominence, and stacking across both web panels.
 
 ## 2026-12-08 — AMINAZADI

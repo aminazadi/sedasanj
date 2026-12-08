@@ -1,8 +1,9 @@
 .panel-toast-stack {
   position: fixed;
   z-index: 10000;
-  inset-block-start: max(1rem, env(safe-area-inset-top));
-  inset-inline-end: max(1rem, env(safe-area-inset-left));
+  inset-block-end: max(1rem, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
   display: grid;
   gap: 0.5rem;
   width: min(24rem, calc(100vw - 2rem));
