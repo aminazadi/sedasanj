@@ -1,3 +1,4 @@
+import { PasswordInput } from "@cbi/web-shared/components/PasswordInput";
 import { Icon } from "../components/SiteIcon";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -86,10 +87,9 @@ export default function Login() {
               <label className="label" htmlFor="password">
                 گذرواژه
               </label>
-              <input
+              <PasswordInput
                 id="password"
-                className="input mb-4"
-                type="password"
+                containerClassName="mb-4" className="input"
                 autoComplete="current-password"
                 dir="ltr"
                 value={password}

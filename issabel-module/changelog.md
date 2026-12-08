@@ -1,3 +1,7 @@
+## Unreleased — AMINAZADI
+
+- Added visibility controls to the API key and archive password fields.
+
 ## 1.6.3 — 2026-12-07 — AMINAZADI
 
 - Updated the shared engine to recheck pending missed-call events and retain valid recordings when the server only acknowledges a missed-call event.

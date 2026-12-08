@@ -1,3 +1,4 @@
+import { PasswordInput } from "@cbi/web-shared/components/PasswordInput";
 import { useEffect, useState, type FormEvent } from "react";
 import { ApiError, fmt, request } from "../api";
 import { useAuth } from "../auth";
@@ -181,11 +182,11 @@ export default function StorageGiftSettings() {
                 onChange={(event) => setReason(event.target.value)} />
             </label>
             <div className="grid gap-3 md:grid-cols-2">
-              <label className="block">
-                <span className="label">گذرواژهٔ فعلی مدیر</span>
-                <input required className="input rounded-none" type="password" autoComplete="current-password"
+              <div className="block">
+                <label htmlFor="storage-gift-current-password"><span className="label">گذرواژهٔ فعلی مدیر</span></label>
+                <PasswordInput id="storage-gift-current-password" required className="input rounded-none" autoComplete="current-password"
                   value={password} maxLength={128} onChange={(event) => setPassword(event.target.value)} />
-              </label>
+              </div>
               <label className="block">
                 <span className="label">کد دومرحله‌ای (در صورت فعال بودن)</span>
                 <input className="input rounded-none" dir="ltr" inputMode="numeric" autoComplete="one-time-code"

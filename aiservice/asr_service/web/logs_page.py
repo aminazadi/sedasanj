@@ -6,6 +6,8 @@ pause, copy and clear state, and a full page keeps the dashboard's refresh loop 
 
 from __future__ import annotations
 
+from .password_visibility import password_controls, password_visibility_script
+
 LOGS_PAGE = r"""<!doctype html>
 <html lang="fa" dir="rtl">
 <head>
@@ -315,3 +317,5 @@ if(key){refresh(true)}else{openKey()}
 </body>
 </html>
 """
+
+LOGS_PAGE = password_visibility_script(password_controls(LOGS_PAGE))

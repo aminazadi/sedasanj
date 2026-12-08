@@ -1,3 +1,4 @@
+import { PasswordInput } from "@cbi/web-shared/components/PasswordInput";
 import { useToast } from "@cbi/web-shared/components/Toast";
 import { useEffect, useState } from "react";
 import { fmt, request } from "../api";
@@ -66,7 +67,7 @@ export default function TwoFactorSettings() {
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label className="label" htmlFor="totp-password">گذرواژه فعلی</label>
-              <input id="totp-password" type="password" className="input" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+              <PasswordInput id="totp-password" className="input" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
             </div>
             {codeField("totp-code", "کد گوگل آتنتیکیتور")}
           </div>

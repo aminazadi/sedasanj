@@ -1,3 +1,7 @@
+## 2026-12-08 — AMINAZADI
+
+- Added visibility controls to the dashboard, log console, and 9Router API key fields.
+
 ## 2026-12-03 — AMINAZADI
 
 - Replaced the `/admin/logs` table with a terminal-style view: full local timestamps with milliseconds, level colors, inline fields and indented exceptions, and auto-scroll that follows new lines only while the operator is at the bottom. Added `GET /api/logs/export` (admin key only), which downloads the whole buffered window as a dated `.txt` file with a generated-at/retained/capacity header. Uvicorn access records for the console itself (`/api/logs`, `/admin/logs`) are no longer stored in the ring buffer; ordinary application records that mention those paths are still kept. Tests: `tests/test_log_buffer.py` (10 passed). The page was not exercised in a real browser against a running service on this Mac.

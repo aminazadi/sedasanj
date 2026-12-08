@@ -30,7 +30,25 @@
           input.type=typeof value==='boolean'?'checkbox':typeof value==='number'?'number':(key==='api_key'||key==='archive_password')?'password':'text';
           input.dir='ltr'; input.name=section+'.'+key; input.dataset.kind=typeof value;
           if(typeof value==='boolean')input.checked=value;else input.value=value;
-          input.autocomplete='off';label.appendChild(input);box.appendChild(label);
+          input.autocomplete='off';
+          box.appendChild(label);
+          if (input.type === 'password') {
+            input.id = 'sj-setting-' + section + '-' + key;
+            label.htmlFor = input.id;
+            var toggle = button('نمایش رمز', function () {
+              var show = input.type === 'password';
+              input.type = show ? 'text' : 'password';
+              toggle.textContent = show ? 'پنهان‌سازی رمز' : 'نمایش رمز';
+            });
+            toggle.setAttribute('aria-controls', input.id);
+            var row = node('div');
+            row.className = 'sj-secret-field';
+            row.appendChild(input);
+            row.appendChild(toggle);
+            box.appendChild(row);
+          } else {
+            label.appendChild(input);
+          }
         });form.appendChild(box);
       });
       form.appendChild(button('ذخیره و راه‌اندازی مجدد',function(){

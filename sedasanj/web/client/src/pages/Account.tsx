@@ -1,3 +1,4 @@
+import { PasswordInput } from "@cbi/web-shared/components/PasswordInput";
 import { useToast } from "@cbi/web-shared/components/Toast";
 import { useTablePageSize, useTableOffset } from "../lib/useTablePagination";
 import { Icon } from "@iconify/react";
@@ -551,7 +552,7 @@ export default function Account({ section = "billing" }: { section?: AccountSect
       ) : null}
       <FormDialog open={userDialogOpen} wide title="افزودن کاربر" description="کاربر جدید با ایمیل و گذرواژهٔ موقت وارد پنل می‌شود." art={addUserArt} submitLabel="افزودن کاربر" busy={userDialogBusy} error={userDialogError} onClose={() => setUserDialogOpen(false)} onSubmit={() => void createUser()}>
         <label><span>ایمیل</span><input type="email" dir="ltr" value={userForm.email} onChange={(event) => setUserForm({ ...userForm, email: event.target.value })} required /></label>
-        <label><span>گذرواژه (حداقل ۸ نویسه)</span><input type="password" dir="ltr" value={userForm.password} onChange={(event) => setUserForm({ ...userForm, password: event.target.value })} minLength={8} required /></label>
+        <div><label htmlFor="account-new-member-password"><span>گذرواژه (حداقل ۸ نویسه)</span></label><PasswordInput id="account-new-member-password" dir="ltr" value={userForm.password} onChange={(event) => setUserForm({ ...userForm, password: event.target.value })} minLength={8} required /></div>
         <label><span>نقش</span><select value={userForm.role} onChange={(event) => setUserForm({ ...userForm, role: event.target.value })}><option value="org_admin">مدیر سازمان</option><option value="operator">اپراتور</option><option value="viewer">بیننده</option></select></label>
         <PanelAccessEditor role={userForm.role} value={userForm.panel_permissions} disabled={userDialogBusy}
           onChange={panel_permissions => setUserForm({ ...userForm, panel_permissions })} />

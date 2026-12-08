@@ -1,3 +1,4 @@
+import { PasswordInput } from "@cbi/web-shared/components/PasswordInput";
 import { useToast } from "./Toast";
 import { useState } from "react";
 import { ApiError, fmt, request } from "../api";
@@ -54,10 +55,10 @@ export default function StaffRoleEditor({ target, onClose, onSaved }: {
             </select>
           </label>
           <p className="text-sm text-slate-600">مدیر کل تنظیمات و کاربران سامانه را مدیریت می‌کند. پشتیبانی به عملیات روزمرهٔ سازمان‌ها دسترسی دارد. دسترسی جدید از درخواست بعدی کاربر اعمال می‌شود.</p>
-          <label className="block"><span className="mb-1 block">رمز فعلی شما</span>
-            <input className="input" type="password" dir="ltr" autoComplete="current-password"
+          <div className="block"><label htmlFor="staff-role-current-password"><span className="mb-1 block">رمز فعلی شما</span></label>
+            <PasswordInput id="staff-role-current-password" className="input" dir="ltr" autoComplete="current-password"
               required value={password} disabled={busy} onChange={event => setPassword(event.target.value)} />
-          </label>
+          </div>
           <label className="block"><span className="mb-1 block">کد دومرحله‌ای شما (در صورت فعال بودن)</span>
             <input className="input" dir="ltr" inputMode="numeric" autoComplete="one-time-code"
               maxLength={6} value={code} disabled={busy}

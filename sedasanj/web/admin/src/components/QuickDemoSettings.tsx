@@ -1,3 +1,4 @@
+import { PasswordInput } from "@cbi/web-shared/components/PasswordInput";
 import { useToast } from "./Toast";
 import { useEffect, useRef, useState } from "react";
 import { fmt, request } from "../api";
@@ -95,7 +96,7 @@ export default function QuickDemoSettings() {
       <fieldset disabled={busy} className="space-y-5">
       <label className="flex items-center gap-2"><input type="checkbox" checked={settings.enabled} onChange={(e) => setSettings({ ...settings, enabled: e.target.checked })}/>فعال‌بودن تست سریع و ساخت خودکار دمو</label>
       <div className="grid gap-4 md:grid-cols-2">
-        <label><span className="label">کلید API سرویس SMS.ir {settings.smsir_api_key_configured ? `(${settings.smsir_api_key_hint})` : "(تنظیم نشده)"}</span><input className="input" type="password" dir="ltr" autoComplete="new-password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="برای حفظ کلید فعلی خالی بگذارید"/></label>
+        <div><label htmlFor="quick-demo-smsir-api-key"><span className="label">کلید API سرویس SMS.ir {settings.smsir_api_key_configured ? `(${settings.smsir_api_key_hint})` : "(تنظیم نشده)"}</span></label><PasswordInput id="quick-demo-smsir-api-key" className="input" dir="ltr" autoComplete="new-password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="برای حفظ کلید فعلی خالی بگذارید"/></div>
         <label><span className="label">آدرس سرویس</span><input className="input" type="url" dir="ltr" required value={settings.smsir_base_url} onChange={(e) => setSettings({ ...settings, smsir_base_url: e.target.value })}/></label>
         <label><span className="label">شناسه قالب خدماتی ارسال سریع</span><input className="input" type="number" min={1} value={settings.smsir_template_id || ""} onChange={(e) => setSettings({ ...settings, smsir_template_id: Number(e.target.value) })}/></label>
         <label><span className="label">نام پارامتر کد در قالب</span><input className="input" dir="ltr" required pattern="[A-Za-z][A-Za-z0-9_]{0,49}" value={settings.smsir_code_parameter} onChange={(e) => setSettings({ ...settings, smsir_code_parameter: e.target.value })}/></label>

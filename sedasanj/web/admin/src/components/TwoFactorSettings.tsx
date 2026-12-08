@@ -1,3 +1,4 @@
+import { PasswordInput } from "@cbi/web-shared/components/PasswordInput";
 import { useEffect, useState } from "react";
 import { useToast } from "./Toast";
 import { ErrorBox } from "./Widgets";
@@ -62,7 +63,7 @@ export default function TwoFactorSettings() {
       <p>فعال است.</p>
       <form onSubmit={submit} className="space-y-3">
         <label className="label" htmlFor="totp-password">گذرواژه فعلی</label>
-        <input id="totp-password" type="password" autoComplete="current-password" className="input" value={password} onChange={(e) => setPassword(e.target.value)} required />
+        <PasswordInput id="totp-password" autoComplete="current-password" className="input" value={password} onChange={(e) => setPassword(e.target.value)} required />
         <label className="label" htmlFor="totp-code">کد گوگل آتنتیکیتور</label>
         <input id="totp-code" className="input" dir="ltr" inputMode="numeric" pattern="[0-9]{6}" autoComplete="one-time-code" value={code} onChange={(e) => setCode(fmt.latinDigits(e.target.value).replace(/\D/g, "").slice(0, 6))} required />
         <button className="btn" disabled={busy || code.length !== 6 || !password}>{busy ? "در حال تأیید…" : "غیرفعال‌سازی"}</button>

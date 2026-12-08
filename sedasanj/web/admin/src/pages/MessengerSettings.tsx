@@ -1,3 +1,4 @@
+import { PasswordInput } from "@cbi/web-shared/components/PasswordInput";
 import { useToast } from "../components/Toast";
 import { MessengerNav } from "../components/MessengerNav";
 import { useEffect, useState } from "react";
@@ -128,13 +129,13 @@ function ProxyCard({ route, onSaved }: { route: ProxyRoute; onSaved: (value: Pro
             value={values.username} disabled={busy}
             onChange={(event) => setValues({ ...values, username: event.target.value })} />
         </label>
-        <label className="md:col-span-2">
-          <span className="label">رمز عبور (اختیاری)</span>
-          <input className="input" dir="ltr" type="password" autoComplete="new-password"
+        <div className="md:col-span-2">
+          <label htmlFor="messenger-transport-password"><span className="label">رمز عبور (اختیاری)</span></label>
+          <PasswordInput id="messenger-transport-password" className="input" dir="ltr" autoComplete="new-password"
             value={values.password} disabled={busy}
             placeholder={route.has_password ? "رمز ذخیره شده است؛ برای تغییر مقدار جدید بنویسید" : "وارد نشده"}
             onChange={(event) => setValues({ ...values, password: event.target.value })} />
-        </label>
+        </div>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <button className="btn" disabled={busy} onClick={() => void save({})}>ذخیره</button>

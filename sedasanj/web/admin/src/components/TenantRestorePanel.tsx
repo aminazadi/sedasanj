@@ -1,3 +1,4 @@
+import { PasswordInput } from "@cbi/web-shared/components/PasswordInput";
 import { useToast } from "./Toast";
 import { useCallback, useEffect, useState } from "react";
 import { request } from "../api";
@@ -41,7 +42,7 @@ function Credentials({ password, totp, setPassword, setTotp }: {
 }) {
   return (
     <div className="grid gap-2 sm:grid-cols-2">
-      <input className="input" dir="ltr" type="password" autoComplete="current-password" placeholder="رمز عبور شما" value={password} onChange={(e) => setPassword(e.target.value)} />
+      <PasswordInput className="input" dir="ltr" autoComplete="current-password" placeholder="رمز عبور شما" value={password} onChange={(e) => setPassword(e.target.value)} />
       <input className="input" dir="ltr" inputMode="numeric" maxLength={6} placeholder="کد دومرحله‌ای (اگر فعال است)" value={totp} onChange={(e) => setTotp(e.target.value)} />
     </div>
   );

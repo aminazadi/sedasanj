@@ -1,3 +1,4 @@
+import { PasswordInput } from "@cbi/web-shared/components/PasswordInput";
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { request } from "../api";
@@ -37,11 +38,11 @@ export default function MemberAccountAction() {
     <h1>{emailToken ? "تأیید ایمیل جدید" : "بازنشانی گذرواژه"}</h1>
     {complete ? <p role="status">تغییر ذخیره شد. <Link to="/login">ورود به صداسنج</Link></p>
       : token ? <form onSubmit={(event) => void confirm(event)}>
-        {emailToken ? <p>برای ثبت ایمیل جدید به عنوان شناسهٔ ورود، آن را تأیید کنید.</p> : <label>
-          <span>گذرواژهٔ جدید</span>
-          <input type="password" dir="ltr" autoComplete="new-password" required minLength={8}
+        {emailToken ? <p>برای ثبت ایمیل جدید به عنوان شناسهٔ ورود، آن را تأیید کنید.</p> : <div>
+          <label htmlFor="member-action-new-password"><span>گذرواژهٔ جدید</span></label>
+          <PasswordInput id="member-action-new-password" dir="ltr" autoComplete="new-password" required minLength={8}
             maxLength={256} value={password} onChange={(event) => setPassword(event.target.value)} />
-        </label>}
+        </div>}
         {error ? <p role="alert">{error}</p> : null}
         <button className="btn" disabled={busy}>{emailToken ? "تأیید ایمیل" : "ذخیرهٔ گذرواژه"}</button>
       </form> : <p role="alert">از مدیر سازمان بخواهید پیوند تازه‌ای بفرستد.</p>}

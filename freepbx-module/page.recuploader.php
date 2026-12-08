@@ -844,6 +844,22 @@ $helpIcon = function ($title, $content) {
 
 <script>
 	$(function () {
+		$('#api_key, #archive_password').each(function () {
+			var input = this;
+			var showLabel = 'نمایش رمز';
+			var hideLabel = 'پنهان‌سازی رمز';
+			var toggle = $('<button type="button" class="btn btn-default"></button>')
+				.attr('aria-controls', input.id)
+				.text(showLabel)
+				.on('click', function () {
+					var show = input.type === 'password';
+					input.type = show ? 'text' : 'password';
+					$(this).text(show ? hideLabel : showLabel);
+				});
+			$(input).wrap('<div class="input-group"></div>');
+			$(input).after($('<span class="input-group-btn"></span>').append(toggle));
+		});
+
 		var sjTabNames = [
 			'endpoint', 'import', 'watcher', 'missed-calls', 'voicemail',
 			'post', 'retry', 'health', 'logging', 'changelog'

@@ -1,3 +1,4 @@
+import { PasswordInput } from "@cbi/web-shared/components/PasswordInput";
 import { ErrorToast, useToast } from "@cbi/web-shared/components/Toast";
 import { Icon } from "@iconify/react";
 import keyIcon from "@iconify-icons/lucide/key-round";
@@ -480,9 +481,9 @@ export default function ApiKeyManager({ keys, reload }: { keys: ApiKey[]; reload
             </div>
             <div className="integ-modal-body">
               <div className="grid gap-2 md:grid-cols-2">
-                <label><span className="label">کلید API</span><input className="input" dir="ltr" type="password" value={exportSecret} onChange={(event) => setExportSecret(event.target.value)} placeholder="sk_live_…" autoComplete="off" autoFocus /></label>
+                <div><label htmlFor="export-api-key"><span className="label">کلید API</span></label><PasswordInput id="export-api-key" className="input" dir="ltr" value={exportSecret} onChange={(event) => setExportSecret(event.target.value)} placeholder="sk_live_…" autoComplete="off" autoFocus /></div>
                 {exporting.archive_password_configured ? (
-                  <label><span className="label">رمز فعلی ZIP</span><input className="input" dir="ltr" type="password" value={exportPassword} onChange={(event) => setExportPassword(event.target.value)} autoComplete="off" /></label>
+                  <div><label htmlFor="export-archive-password"><span className="label">رمز فعلی ZIP</span></label><PasswordInput id="export-archive-password" className="input" dir="ltr" value={exportPassword} onChange={(event) => setExportPassword(event.target.value)} autoComplete="off" /></div>
                 ) : null}
               </div>
               <div className="integ-modal-foot">

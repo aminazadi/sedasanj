@@ -1,3 +1,4 @@
+import { PasswordInput } from "@cbi/web-shared/components/PasswordInput";
 import { ErrorToast, useToast } from "../components/Toast";
 import { FormDialog } from "../components/FormDialog";
 import { useTablePageSize, useTableOffset } from "../lib/useTablePagination";
@@ -107,10 +108,9 @@ export default function Tenants() {
             />
           </div>
           <div>
-            <label className="label">گذرواژه مدیر</label>
-            <input
+            <label className="label" htmlFor="tenant-admin-password">گذرواژه مدیر</label>
+            <PasswordInput id="tenant-admin-password"
               className="input"
-              type="password"
               dir="ltr"
               minLength={8}
               value={form.admin_password}

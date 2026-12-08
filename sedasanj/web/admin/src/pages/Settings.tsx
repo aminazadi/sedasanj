@@ -1,3 +1,4 @@
+import { PasswordInput } from "@cbi/web-shared/components/PasswordInput";
 import SiteScriptsSettings from "../components/SiteScriptsSettings";
 import StorageGiftSettings from "../components/StorageGiftSettings";
 import StoragePlanSettings from "../components/StoragePlanSettings";
@@ -726,10 +727,9 @@ export default function Settings() {
       <div className={activeTab === "connection" ? "" : "hidden"}>
         <h2 className="mb-3 font-bold">اتصال AISERVICE</h2>
         <label className="label" htmlFor="aiservice-api-key">کلید API مشترک AISERVICE</label>
-        <input id="aiservice-api-key"
+        <PasswordInput id="aiservice-api-key"
           className="input"
           dir="ltr"
-          type="password"
           autoComplete="off"
           placeholder={
             settings.api_key_configured
@@ -738,7 +738,6 @@ export default function Settings() {
           }
           value={apiKeyDraft}
           onChange={(event) => setApiKeyDraft(event.target.value)}
-
         />
         <p className="mt-1 text-xs text-slate-500">
           {settings.api_key_configured
@@ -808,7 +807,7 @@ export default function Settings() {
         </div>
         <div>
           <label className="label" htmlFor="ninerouter-api-key">کلید API مستقیم 9Router</label>
-          <input id="ninerouter-api-key" className="input" dir="ltr" type="password" autoComplete="off" value={nineRouterKeyDraft} onChange={(event) => setNineRouterKeyDraft(event.target.value)} placeholder={settings.ninerouter_api_key_configured ? `کلید فعلی: ${settings.ninerouter_api_key_hint || "••••"} (برای تغییر بنویسید)` : "9r_..."} />
+          <PasswordInput id="ninerouter-api-key" className="input" dir="ltr" autoComplete="off" value={nineRouterKeyDraft} onChange={(event) => setNineRouterKeyDraft(event.target.value)} placeholder={settings.ninerouter_api_key_configured ? `کلید فعلی: ${settings.ninerouter_api_key_hint || "••••"} (برای تغییر بنویسید)` : "9r_..."} />
           <p className="mt-1 text-xs text-slate-500">کلید با PLATFORM_SECRETS_KEY رمزگذاری می‌شود و مقدار کامل آن هرگز به مرورگر بازگردانده نمی‌شود.</p>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
@@ -836,7 +835,7 @@ export default function Settings() {
         </div>
         <div>
           <label className="label" htmlFor="bifrost-api-key">کلید API Bifrost</label>
-          <input id="bifrost-api-key" className="input" dir="ltr" type="password" autoComplete="off" value={bifrostKeyDraft} onChange={(event) => setBifrostKeyDraft(event.target.value)} placeholder={settings.bifrost_api_key_configured ? `کلید فعلی: ${settings.bifrost_api_key_hint || "••••"} (برای تغییر بنویسید)` : "sk-bf-..."} />
+          <PasswordInput id="bifrost-api-key" className="input" dir="ltr" autoComplete="off" value={bifrostKeyDraft} onChange={(event) => setBifrostKeyDraft(event.target.value)} placeholder={settings.bifrost_api_key_configured ? `کلید فعلی: ${settings.bifrost_api_key_hint || "••••"} (برای تغییر بنویسید)` : "sk-bf-..."} />
           <p className="mt-1 text-xs text-slate-500">کلید با PLATFORM_SECRETS_KEY رمزگذاری می‌شود و مقدار کامل آن هرگز به مرورگر بازگردانده نمی‌شود.</p>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">

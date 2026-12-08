@@ -1,3 +1,4 @@
+import { PasswordInput } from "@cbi/web-shared/components/PasswordInput";
 import { useToast } from "../components/Toast";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -85,10 +86,9 @@ export default function Login() {
         <label className="label font-medium text-slate-700" htmlFor="password">
           گذرواژه
         </label>
-        <input
+        <PasswordInput
           id="password"
-          className="input mb-4 border-slate-200 bg-slate-50 py-2.5 focus:bg-canvas"
-          type="password"
+          containerClassName="mb-4" className="input border-slate-200 bg-slate-50 py-2.5 focus:bg-canvas"
           dir="ltr"
           value={password}
           onChange={(event) => setPassword(event.target.value)}

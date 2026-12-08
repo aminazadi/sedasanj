@@ -1,3 +1,4 @@
+import { PasswordInput } from "@cbi/web-shared/components/PasswordInput";
 import { useToast } from "./Toast";
 import { useEffect, useState } from "react";
 import { ApiError, fmt, request } from "../api";
@@ -45,7 +46,7 @@ export default function SiteScriptsSettings() {
     {value && <form onSubmit={save} className="space-y-5"><fieldset disabled={busy} className="space-y-5">
       {([ ["public", "صفحات عمومی"], ["customer", "پنل مشتری"] ] as const).map(([scope, title]) => <div key={scope} className="space-y-3"><h3 className="font-bold">{title}</h3>{(["head", "body"] as const).map(slot => <label key={slot} className="block"><span className="label">{slot === "head" ? "داخل head" : "انتهای body"}</span><textarea className="input min-h-48 font-mono text-left" dir="ltr" spellCheck={false} maxLength={100000} value={value[scope][slot]} placeholder={'<script src="https://example.com/widget.js"></script>'} onChange={event => setValue({ ...value, [scope]: { ...value[scope], [slot]: event.target.value } })} /></label>)}</div>)}
       <p className="text-xs leading-6 text-slate-500">کد را همراه تگ script وارد کنید. برای حذف، فیلد را خالی و ذخیره کنید. اجرا پس از تشخیص وضعیت ورود انجام می‌شود و در جابه‌جایی بین صفحات همان بخش تکرار نمی‌شود. هنگام ورود یا خروج، صفحه برای جداسازی اسکریپت‌های دو بخش دوباره بارگذاری می‌شود. کدهای نیازمند اجرای هم‌زمان با تجزیه اولیه HTML یا document.write پشتیبانی نمی‌شوند.</p>
-      <label className="block"><span className="label">رمز عبور مدیر کل</span><input required type="password" autoComplete="current-password" className="input" value={password} onChange={e => setPassword(e.target.value)} /></label>
+      <div className="block"><label htmlFor="site-scripts-current-password"><span className="label">رمز عبور مدیر کل</span></label><PasswordInput id="site-scripts-current-password" required autoComplete="current-password" className="input" value={password} onChange={e => setPassword(e.target.value)} /></div>
       <label className="block"><span className="label">کد دومرحله‌ای (در صورت فعال بودن)</span><input className="input" inputMode="numeric" autoComplete="one-time-code" dir="ltr" pattern="[0-9]{6}" value={totp} onChange={e => setTotp(fmt.latinDigits(e.target.value).replace(/\D/g, "").slice(0, 6))} /></label>
       <button className="btn" disabled={busy || !dirty || !password}>{busy ? "در حال ذخیره…" : "ذخیره اسکریپت‌ها"}</button>
       {dirty && <p className="field-hint">تغییرات ذخیره‌نشده</p>}

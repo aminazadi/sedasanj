@@ -1,3 +1,4 @@
+import { PasswordInput } from "@cbi/web-shared/components/PasswordInput";
 import { Icon } from "../components/SiteIcon";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -127,7 +128,7 @@ export default function Signup() {
               <label className="label font-medium text-slate-700" htmlFor="manager-name">نام مدیر سازمان</label>
               <input id="manager-name" className="input mb-4 border-slate-200 bg-slate-50 py-2.5 focus:bg-white" required value={form.manager_name} onChange={(event) => setForm({ ...form, manager_name: event.target.value })} />
               <label className="label font-medium text-slate-700" htmlFor="signup-password">گذرواژه</label>
-              <input id="signup-password" className="input mb-4 border-slate-200 bg-slate-50 py-2.5 focus:bg-white" type="password" dir="ltr" minLength={8} required value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} />
+              <PasswordInput id="signup-password" containerClassName="mb-4" className="input border-slate-200 bg-slate-50 py-2.5 focus:bg-white" dir="ltr" minLength={8} required value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} />
             </> : null}
             <button className="btn w-full py-3 font-bold shadow-lg shadow-brand-500/25" disabled={busy}>{busy ? "در حال انجام…" : step === "identity" ? <><Icon name="send" size={18}/>ارسال کد تأیید</> : step === "code" ? <><Icon name="check" size={18}/>تأیید کد</> : <><Icon name="userPlus" size={18}/>ساخت حساب</>}</button>
             <p className="auth-switch text-center text-sm text-slate-500">حساب دارید؟ <Link className="font-bold text-brand-600" to="/login">وارد شوید</Link></p>

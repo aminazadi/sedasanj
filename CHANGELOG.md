@@ -1,5 +1,7 @@
 ## 2026-12-08 — AMINAZADI
 
+- Added password visibility controls to the FreePBX and Issabel administration panels.
+
 - Preserved queued PBX recordings when the cloud storage quota is exhausted and exposed the storage-specific pause and help code.
 
 - Prepared FreePBX module 1.5.12 for manual installation.

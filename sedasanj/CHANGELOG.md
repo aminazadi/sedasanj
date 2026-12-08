@@ -1,5 +1,7 @@
 ## 2026-12-08 — AMINAZADI
 
+- Added password visibility controls across the client and admin panels.
+
 - Fixed the call playlist details border rendering and removed duplicate recovery guidance.
 - Paused pending audio deletion by policy and aligned the rotation preview with the effective gift.
 - Kept call and meeting uploads running at capacity, added oldest-first audio rotation, and displayed remaining space in the organization menu.

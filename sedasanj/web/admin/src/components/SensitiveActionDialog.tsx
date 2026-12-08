@@ -1,3 +1,4 @@
+import { PasswordInput } from "@cbi/web-shared/components/PasswordInput";
 import { useCallback, useRef, useState, type ReactNode } from "react";
 
 export interface SensitiveProof {
@@ -43,8 +44,8 @@ export function useSensitiveAction(): [(message: string) => Promise<SensitivePro
         >
           <p className="text-sm text-slate-700">{message}</p>
           <div>
-            <label className="label">گذرواژهٔ فعلی شما</label>
-            <input className="input" type="password" autoComplete="current-password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} />
+            <label className="label" htmlFor="sensitive-action-current-password">گذرواژهٔ فعلی شما</label>
+            <PasswordInput id="sensitive-action-current-password" className="input" autoComplete="current-password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} />
           </div>
           <div>
             <label className="label">کد دو مرحله‌ای (اگر فعال است)</label>

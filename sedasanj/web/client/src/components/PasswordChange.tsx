@@ -1,3 +1,4 @@
+import { PasswordInput } from "@cbi/web-shared/components/PasswordInput";
 import { useToast } from "@cbi/web-shared/components/Toast";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { isCompleteOtp, normalizeOtp } from "@cbi/web-shared/lib/otp";
@@ -176,14 +177,14 @@ export default function PasswordChange({ mobile }: { mobile: string | null }) {
               <span className="label">کد ورود دومرحله‌ای</span>
               <input className="input" dir="ltr" inputMode="numeric" pattern="[0-9]{6}" value={totp} onChange={(event) => setTotp(normalizeOtp(event.target.value))} required />
             </label> : null}
-            <label>
-              <span className="label">گذرواژهٔ جدید (حداقل ۸ نویسه)</span>
-              <input className="input" type="password" dir="ltr" autoComplete="new-password" autoFocus minLength={8} maxLength={256} value={password} onChange={(event) => setPassword(event.target.value)} required />
-            </label>
-            <label>
-              <span className="label">تکرار گذرواژهٔ جدید</span>
-              <input className="input" type="password" dir="ltr" autoComplete="new-password" minLength={8} maxLength={256} value={confirmation} onChange={(event) => setConfirmation(event.target.value)} required />
-            </label>
+            <div>
+              <label htmlFor="password-change-new"><span className="label">گذرواژهٔ جدید (حداقل ۸ نویسه)</span></label>
+              <PasswordInput id="password-change-new" className="input" dir="ltr" autoComplete="new-password" autoFocus minLength={8} maxLength={256} value={password} onChange={(event) => setPassword(event.target.value)} required />
+            </div>
+            <div>
+              <label htmlFor="password-change-confirmation"><span className="label">تکرار گذرواژهٔ جدید</span></label>
+              <PasswordInput id="password-change-confirmation" className="input" dir="ltr" autoComplete="new-password" minLength={8} maxLength={256} value={confirmation} onChange={(event) => setConfirmation(event.target.value)} required />
+            </div>
           </fieldset>
           <div className="form-actions">
             <button className="btn" disabled={busy}>{busy ? "لطفاً صبر کنید…" : "تغییر گذرواژه"}</button>

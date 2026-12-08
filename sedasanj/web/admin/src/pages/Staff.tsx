@@ -1,3 +1,4 @@
+import { PasswordInput } from "@cbi/web-shared/components/PasswordInput";
 import { useToast } from "../components/Toast";
 import { FormDialog } from "../components/FormDialog";
 import { useTablePageSize, useTableOffset } from "../lib/useTablePagination";
@@ -127,9 +128,9 @@ export default function Staff() {
       <FormDialog open={createOpen} title="کاربر ادمین جدید" onClose={() => { setCreateOpen(false); }}>
 <form className="card grid gap-3 md:grid-cols-3" onSubmit={create}>
         <input className="input" type="email" dir="ltr" placeholder="ایمیل" value={form.email} onChange={event => setForm({ ...form, email: event.target.value })} required />
-        <input className="input" type="password" dir="ltr" placeholder="رمز کاربر جدید" value={form.password} onChange={event => setForm({ ...form, password: event.target.value })} minLength={8} required />
+        <PasswordInput className="input" dir="ltr" placeholder="رمز کاربر جدید" value={form.password} onChange={event => setForm({ ...form, password: event.target.value })} minLength={8} required />
         <select className="input" value={form.role} onChange={event => setForm({ ...form, role: event.target.value })}><option value="support">پشتیبانی</option><option value="super_admin">مدیر کل</option></select>
-        <input className="input" type="password" dir="ltr" placeholder="رمز فعلی شما" value={form.current_password} onChange={event => setForm({ ...form, current_password: event.target.value })} required />
+        <PasswordInput className="input" dir="ltr" placeholder="رمز فعلی شما" value={form.current_password} onChange={event => setForm({ ...form, current_password: event.target.value })} required />
         <input className="input" dir="ltr" inputMode="numeric" placeholder="کد دومرحله‌ای شما" value={form.totp_code} onChange={event => setForm({ ...form, totp_code: fmt.latinDigits(event.target.value) })} />
         <button className="btn">ایجاد کاربر</button>
       </form>
@@ -168,10 +169,10 @@ export default function Staff() {
             </div>
             <form className="space-y-4 px-6 py-5" onSubmit={resetPassword}>
               <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-900">پس از ثبت رمز جدید، نشست‌های فعال این کاربر باطل می‌شوند و باید دوباره وارد شود.</div>
-              <label className="block"><span className="mb-1.5 block text-sm font-medium text-slate-700">رمز فعلی شما</span><input className="input" type="password" dir="ltr" autoComplete="current-password" value={resetForm.current_password} onChange={event => setResetForm({ ...resetForm, current_password: event.target.value })} required /></label>
+              <div className="block"><label htmlFor="staff-reset-current-password"><span className="mb-1.5 block text-sm font-medium text-slate-700">رمز فعلی شما</span></label><PasswordInput id="staff-reset-current-password" className="input" dir="ltr" autoComplete="current-password" value={resetForm.current_password} onChange={event => setResetForm({ ...resetForm, current_password: event.target.value })} required /></div>
               <label className="block"><span className="mb-1.5 block text-sm font-medium text-slate-700">کد دومرحله‌ای شما <span className="font-normal text-slate-400">(در صورت فعال بودن)</span></span><input className="input" type="text" inputMode="numeric" dir="ltr" autoComplete="one-time-code" value={resetForm.totp_code} onChange={event => setResetForm({ ...resetForm, totp_code: fmt.latinDigits(event.target.value).replace(/\D/g, "").slice(0, 6) })} /></label>
-              <label className="block"><span className="mb-1.5 block text-sm font-medium text-slate-700">رمز جدید کاربر</span><input className="input" type="password" dir="ltr" autoComplete="new-password" minLength={8} value={resetForm.password} onChange={event => setResetForm({ ...resetForm, password: event.target.value })} required /><span className="mt-1 block text-xs text-slate-500">حداقل ۸ نویسه</span></label>
-              <label className="block"><span className="mb-1.5 block text-sm font-medium text-slate-700">تکرار رمز جدید</span><input className="input" type="password" dir="ltr" autoComplete="new-password" minLength={8} value={resetForm.confirm_password} onChange={event => setResetForm({ ...resetForm, confirm_password: event.target.value })} required /></label>
+              <div className="block"><label htmlFor="staff-reset-new-password"><span className="mb-1.5 block text-sm font-medium text-slate-700">رمز جدید کاربر</span></label><PasswordInput id="staff-reset-new-password" className="input" dir="ltr" autoComplete="new-password" minLength={8} value={resetForm.password} onChange={event => setResetForm({ ...resetForm, password: event.target.value })} required /><span className="mt-1 block text-xs text-slate-500">حداقل ۸ نویسه</span></div>
+              <div className="block"><label htmlFor="staff-reset-confirmation"><span className="mb-1.5 block text-sm font-medium text-slate-700">تکرار رمز جدید</span></label><PasswordInput id="staff-reset-confirmation" className="input" dir="ltr" autoComplete="new-password" minLength={8} value={resetForm.confirm_password} onChange={event => setResetForm({ ...resetForm, confirm_password: event.target.value })} required /></div>
               <div className="flex flex-col-reverse gap-2 border-t border-slate-100 pt-4 sm:flex-row sm:justify-end">
                 <button className="btn-ghost justify-center" type="button" disabled={resetBusy} onClick={closeReset}>انصراف</button>
                 <button className="btn justify-center" type="submit" disabled={resetBusy}>{resetBusy ? "در حال ذخیره…" : "ثبت رمز جدید"}</button>

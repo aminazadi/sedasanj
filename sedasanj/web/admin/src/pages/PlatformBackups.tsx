@@ -1,3 +1,4 @@
+import { PasswordInput } from "@cbi/web-shared/components/PasswordInput";
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { request } from "../api";
@@ -228,21 +229,21 @@ export default function PlatformBackups() {
                       onChange={(event) => setDestination({ ...destination, [key]: event.target.value })} />
                   </label>
                 ))}
-              <label className="label">رمز مقصد
-                <input className="input rounded-none" dir="ltr" type="password" autoComplete="new-password"
+              <div className="label"><label htmlFor="backup-destination-password">رمز مقصد</label>
+                <PasswordInput id="backup-destination-password" className="input rounded-none" dir="ltr" autoComplete="new-password"
                   value={credentials.password} onChange={(event) =>
                     setCredentials({ ...credentials, password: event.target.value })} />
-              </label>
+              </div>
               {destination.protocol === "sftp" && <>
                 <label className="label">اثر انگشت SHA-256 کلید میزبان
                   <input className="input rounded-none" dir="ltr" required value={destination.host_fingerprint}
                     onChange={(event) => setDestination({ ...destination, host_fingerprint: event.target.value })} />
                 </label>
-                <label className="label">عبارت عبور کلید خصوصی
-                  <input className="input rounded-none" dir="ltr" type="password" autoComplete="new-password"
+                <div className="label"><label htmlFor="backup-private-key-passphrase">عبارت عبور کلید خصوصی</label>
+                  <PasswordInput id="backup-private-key-passphrase" className="input rounded-none" dir="ltr" autoComplete="new-password"
                     value={credentials.passphrase} onChange={(event) =>
                       setCredentials({ ...credentials, passphrase: event.target.value })} />
-                </label>
+                </div>
                 <label className="label sm:col-span-2">کلید خصوصی SFTP
                   <textarea className="input rounded-none" dir="ltr" rows={3} value={credentials.private_key}
                     onChange={(event) => setCredentials({ ...credentials, private_key: event.target.value })} />
@@ -348,9 +349,9 @@ export default function PlatformBackups() {
           <h2 id="backup-confirmation" className="font-bold">تأیید هویت مدیر</h2>
           {action.kind === "capture" && <p>نوشتن در سرویس‌ها حین ثبت نسخه حداکثر {settings.pause_minutes.toLocaleString("fa-IR")} دقیقه متوقف می‌شود.</p>}
           <ErrorBox message={error} />
-          <label className="label">رمز حساب مدیر
-            <input autoFocus className="input rounded-none" type="password" name="password" autoComplete="current-password" required />
-          </label>
+          <div className="label"><label htmlFor="backup-operator-password">رمز حساب مدیر</label>
+            <PasswordInput id="backup-operator-password" autoFocus className="input rounded-none" name="password" autoComplete="current-password" required />
+          </div>
           <label className="label">کد دومرحله‌ای حساب
             <input className="input rounded-none" name="totp" dir="ltr" pattern="[0-9]{6}" inputMode="numeric" autoComplete="one-time-code" />
           </label>

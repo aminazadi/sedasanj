@@ -1,3 +1,4 @@
+import { CredentialInput } from "@cbi/web-shared/components/PasswordInput";
 import { useToast } from "../components/Toast";
 import { useEffect, useState } from "react";
 import ToggleSwitch from "@cbi/web-shared/components/ToggleSwitch";
@@ -68,16 +69,16 @@ function GatewayCard({ gateway, onSaved }: { gateway: Gateway; onSaved: (value: 
       <p className="text-xs leading-6 text-slate-500">{SETUP_HINTS[gateway.code]}</p>
       <div className="grid gap-3 md:grid-cols-2">
         {gateway.fields.map((field) => (
-          <label key={field.name}>
-            <span className="label">{field.label}</span>
-            <input
+          <div key={field.name}>
+            <label htmlFor={`gateway-${gateway.code}-${field.name}`}><span className="label">{field.label}</span></label>
+            <CredentialInput id={`gateway-${gateway.code}-${field.name}`}
               className="input" dir="ltr" autoComplete="off"
               type={field.name === "password" || field.name === "merchant_id" ? "password" : "text"}
               value={values[field.name] ?? ""}
               onChange={(event) => setValues({ ...values, [field.name]: event.target.value })}
               placeholder={field.configured ? `مقدار فعلی: ${field.hint} (برای تغییر، مقدار جدید بنویسید)` : "وارد نشده"}
             />
-          </label>
+          </div>
         ))}
       </div>
       <div className="grid gap-2 md:grid-cols-2">

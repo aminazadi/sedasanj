@@ -94,6 +94,17 @@ try {
   assert.equal(await passwords.count(), 2);
   assert.equal(changeRequests().length, 0, "OTP verification must not change the password");
   await passwords.first().fill("fixture-password");
+  const newPassword = page.getByLabel("گذرواژهٔ جدید (حداقل ۸ نویسه)", { exact: true });
+  const confirmation = page.getByLabel("تکرار گذرواژهٔ جدید", { exact: true });
+  await page.getByRole("button", { name: "نمایش رمز", exact: true }).first().click();
+  assert.equal(await newPassword.getAttribute("type"), "text");
+  assert.equal(await newPassword.inputValue(), "fixture-password");
+  assert.equal(await confirmation.getAttribute("type"), "password");
+  assert.equal(changeRequests().length, 0, "Showing a password must not submit the form");
+  const hide = page.getByRole("button", { name: "پنهان‌سازی رمز", exact: true });
+  await hide.press("Space");
+  assert.equal(await newPassword.getAttribute("type"), "password");
+  assert.equal(await newPassword.inputValue(), "fixture-password");
   await passwords.nth(1).fill("different-password");
   await change();
   await page.getByRole("alert").waitFor();

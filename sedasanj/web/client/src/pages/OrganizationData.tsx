@@ -1,3 +1,4 @@
+import { PasswordInput } from "@cbi/web-shared/components/PasswordInput";
 import { useToast } from "@cbi/web-shared/components/Toast";
 import { StorageGiftBreakdown, type StorageObservation } from "@cbi/web-shared/components/StorageGiftBreakdown";
 import ToggleSwitch from "@cbi/web-shared/components/ToggleSwitch";
@@ -380,9 +381,9 @@ export default function OrganizationData() {
               <input id="org-data-file" aria-label="فایل بک‌آپ" type="file" accept=".gzip,.gz,.sedasanj,application/gzip,application/octet-stream" required
                 onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
             </label>
-            {!current?.can_upload && <label><span>کلید بازیابی فایل</span>
-              <input className="input" dir="ltr" type="password" autoComplete="off" required
-                value={importKey} onChange={(event) => setImportKey(event.target.value)} /></label>}
+            {!current?.can_upload && <div className="grid gap-[.3rem]"><label htmlFor="organization-import-key"><span>کلید بازیابی فایل</span></label>
+              <PasswordInput id="organization-import-key" className="input" dir="ltr" autoComplete="off" required
+                value={importKey} onChange={(event) => setImportKey(event.target.value)} /></div>}
             <div className="org-data-actions">
               <button className="btn-ghost" type="submit" disabled={!!busy || !file}>
                 {busy === "upload" ? "در حال بارگذاری فایل…" : "بارگذاری و پیش‌نمایش"}
@@ -453,9 +454,9 @@ export default function OrganizationData() {
               value={destination.directory} onChange={(event) => setDestination({ ...destination, directory: event.target.value })} /></label>
             <label><span>نام کاربری</span><input dir="ltr" autoComplete="off" required={!!destination.host}
               value={destination.username} onChange={(event) => setDestination({ ...destination, username: event.target.value })} /></label>
-            <label><span>گذرواژه</span><input dir="ltr" type="password" autoComplete="new-password"
+            <div className="grid gap-[.3rem]"><label htmlFor="organization-destination-password"><span>گذرواژه</span></label><PasswordInput id="organization-destination-password" dir="ltr" autoComplete="new-password"
               placeholder={settings.has_password ? "ذخیره شده" : undefined} value={ftpPassword}
-              onChange={(event) => setFtpPassword(event.target.value)} /></label>
+              onChange={(event) => setFtpPassword(event.target.value)} /></div>
           </div>
           {destination.protocol === "ftp" && <p className="org-data-caution">در FTP عادی نام کاربری و گذرواژه بدون TLS منتقل می‌شوند. فایل بک‌آپ رمزگذاری شده است.</p>}
         </div>

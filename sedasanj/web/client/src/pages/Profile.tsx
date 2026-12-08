@@ -1,3 +1,4 @@
+import { PasswordInput } from "@cbi/web-shared/components/PasswordInput";
 import { useToast } from "@cbi/web-shared/components/Toast";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
@@ -179,10 +180,10 @@ export default function Profile() {
           {mobileChanged ? (
             <fieldset className="grid gap-4 border-t border-[color:var(--line)] pt-5 md:grid-cols-2" disabled={saving}>
               <legend className="label">تأیید تغییر شمارهٔ موبایل</legend>
-              <label>
-                <span className="label">گذرواژهٔ فعلی</span>
-                <input className="input" type="password" dir="ltr" autoComplete="current-password" maxLength={256} value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} required />
-              </label>
+              <div>
+                <label htmlFor="profile-current-password"><span className="label">گذرواژهٔ فعلی</span></label>
+                <PasswordInput id="profile-current-password" className="input" dir="ltr" autoComplete="current-password" maxLength={256} value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} required />
+              </div>
               {newMobile ? (
                 <div className="space-y-2">
                   <button type="button" className={mobileOtp ? "btn-ghost" : "btn"} disabled={sendingCode} onClick={() => void sendMobileCode()}>
