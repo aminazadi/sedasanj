@@ -1,4 +1,4 @@
-# Seda Sanj FreePBX Module 1.5.11
+# Seda Sanj FreePBX Module 1.5.12
 
 ## License and rights
 
