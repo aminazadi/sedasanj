@@ -66,6 +66,7 @@ void main() {
   Future<void> pump(
     WidgetTester tester, {
     Future<List<SyncedMeeting>> Function()? sync,
+    Brightness brightness = Brightness.light,
   }) async {
     tester.view.physicalSize = const Size(400, 800);
     tester.view.devicePixelRatio = 1;
@@ -103,7 +104,7 @@ void main() {
           modelsControllerProvider.overrideWith(_ReadyModels.new),
         ],
         child: MaterialApp.router(
-          theme: buildAppTheme(),
+          theme: buildAppTheme(brightness),
           builder: (context, child) =>
               Directionality(textDirection: TextDirection.rtl, child: child!),
           routerConfig: router,
@@ -119,7 +120,7 @@ void main() {
     tester,
   ) async {
     var request = Completer<List<SyncedMeeting>>();
-    await pump(tester, sync: () => request.future);
+    await pump(tester, sync: () => request.future, brightness: Brightness.dark);
     final container = ProviderScope.containerOf(
       tester.element(find.byType(MeetingsScreen)),
     );
@@ -155,6 +156,8 @@ void main() {
     await tester.pump();
     expect(find.text('جلسهٔ ابری'), findsOneWidget);
     expect(find.byType(LinearProgressIndicator), findsNothing);
+    final dateHeader = tester.widget<Text>(find.text('آبان ۱۴۰۵'));
+    expect(dateHeader.style?.color, SsColors.dark.primaryDark);
 
     container.read(_signedIn.notifier).state = false;
     await tester.pump();

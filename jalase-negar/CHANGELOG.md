@@ -1,5 +1,6 @@
 ## 2026-12-08 — AMINAZADI
 
+- Matched meeting date headers to the active theme and removed their divider and tap background.
 - Removed hover highlighting and the tooltip from meeting date headers.
 - Aligned meeting date headers with the cards and made spacing between meeting sections more consistent.
 - Added a subtle square border around each meeting card.
