@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import Literal, cast
 
 import httpx
@@ -48,6 +49,21 @@ class BazaarPayClient:
         self._destination = destination
         self._merchant_token = merchant_token
         self._transport = transport
+
+    async def test_access(self) -> None:
+        """Check authenticated reporting access without creating a checkout."""
+        until = datetime.now(UTC)
+        data = await self._post(
+            "get-checkouts-status/",
+            {
+                "start_datetime": (until - timedelta(hours=1)).isoformat(timespec="minutes"),
+                "end_datetime": until.isoformat(timespec="minutes"),
+                "filter_date_by": "creation_date",
+            },
+            expected_status=200,
+        )
+        if not isinstance(data.get("checkouts"), list):
+            raise GatewayError("bazaarpay_invalid_response", "invalid BazaarPay report response")
 
     async def create_checkout(
         self, *, provider_amount: int, service_name: str, redirect_url: str

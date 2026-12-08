@@ -71,3 +71,33 @@ async def test_unavailable_commit_does_not_expose_provider_response() -> None:
     with pytest.raises(GatewayError, match="did not accept the request") as exc:
         await client(httpx.MockTransport(handle)).commit("123")
     assert exc.value.retryable
+
+
+async def test_access_checks_reports_without_creating_checkout() -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/badje/v1/get-checkouts-status/"
+        assert request.headers["Authorization"] == "Token test-token"
+        assert json.loads(request.content)["filter_date_by"] == "creation_date"
+        return httpx.Response(200, json={"checkouts": []})
+
+    await client(httpx.MockTransport(handle)).test_access()
+
+
+async def test_admin_configuration_cannot_enable_customer_checkout() -> None:
+    from unittest.mock import AsyncMock
+
+    from app.errors import ApiError
+    from app.services import gateway_settings
+    from app.services.gateways.registry import GATEWAY_ORDER
+
+    code = gateway_settings.BAZAARPAY
+    assert code in gateway_settings.ADMIN_GATEWAY_ORDER
+    assert code not in GATEWAY_ORDER
+    assert not gateway_settings.GatewayState(
+        code, True, False, {"destination": "demo", "merchant_token": "test-token"}
+    ).usable
+
+    session = AsyncMock()
+    with pytest.raises(ApiError, match="ابتدا اتصال پرداخت مشتری"):
+        await gateway_settings.save(session, code, enabled=True, sandbox=None, credentials={})
+    session.flush.assert_not_awaited()

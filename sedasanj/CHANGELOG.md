@@ -1,5 +1,6 @@
 ## 2026-12-08 — AMINAZADI
 
+- Added encrypted BazaarPay configuration and a read-only access test to admin payment gateways.
 - Added a server-side BazaarPay checkout client for initiation, tracing, commit, and wallet refunds.
 
 - Fixed selected credit top-up button text contrast in dark mode.

@@ -12,13 +12,15 @@ import behpardakhtLogo from "../assets/payments/behpardakht.webp";
 interface Field { name: string; label: string; configured: boolean; hint: string }
 interface Gateway {
   code: string; name: string; description: string; enabled: boolean; sandbox: boolean;
-  supports_sandbox: boolean; configured: boolean; usable: boolean; min_toman: number;
-  max_toman: number | null; supports_reverse: boolean; fields: Field[]; callback_url: string;
+  supports_sandbox: boolean; configured: boolean; usable: boolean; min_toman: number | null;
+  checkout_ready?: boolean;
+  max_toman: number | null; supports_reverse: boolean; fields: Field[]; callback_url: string | null;
 }
 interface TestResult { ok: boolean; mode?: string; latency_ms?: number; code?: string; message?: string }
 
 const LOGOS: Record<string, string> = { zarinpal: zarinpalLogo, zibal: zibalLogo, saman: samanLogo, behpardakht: behpardakhtLogo };
 const SETUP_HINTS: Record<string, string> = {
+  bazaarpay: "شناسه و توکن پذیرنده را از بازارپی بگیرید. آزمون اتصال فقط دسترسی به گزارش بازارپی را بررسی می‌کند.",
   zarinpal: "در پنل زرین‌پال، IP سرور و دامنه‌ی callback را ثبت کنید (خطای ‎-۱۰ یعنی IP ثبت نشده، ‎-۱۴ یعنی دامنه نامطابق).",
   zibal: "Merchant ID را از پنل زیبال بگیرید. حالت آزمایشی از merchant مخصوص zibal استفاده می‌کند و نیازی به ورود مقدار نیست.",
   saman: "IP سرور و آدرس callback باید در پنل پذیرندگان سپ ثبت شده باشد؛ فقط پرداخت مبتنی بر توکن پشتیبانی می‌شود.",
@@ -45,7 +47,7 @@ function GatewayCard({ gateway, onSaved }: { gateway: Gateway; onSaved: (value: 
       const test = await request<TestResult>(`/v1/admin/commerce/gateways/${gateway.code}/test`, { method: "POST" });
       if (test.ok) {
         const mode = test.mode === "sandbox" ? "آزمایشی" : "واقعی";
-        notify(`اتصال برقرار شد (${mode}، ${fmt.int(test.latency_ms ?? 0)} میلی‌ثانیه).`);
+        notify(gateway.code === "bazaarpay" ? "دسترسی خواندن گزارش بازارپی تأیید شد." : `اتصال برقرار شد (${mode}، ${fmt.int(test.latency_ms ?? 0)} میلی‌ثانیه).`);
       } else {
         notify(`${test.message} (${test.code})`, "error");
       }
@@ -56,7 +58,7 @@ function GatewayCard({ gateway, onSaved }: { gateway: Gateway; onSaved: (value: 
   return (
     <section className="card space-y-4" aria-label={gateway.name}>
       <header className="flex flex-wrap items-center gap-3">
-        <img src={LOGOS[gateway.code]} alt="" width={48} height={48} className="rounded-xl" />
+        {LOGOS[gateway.code] && <img src={LOGOS[gateway.code]} alt="" width={48} height={48} className="rounded-xl" />}
         <div className="min-w-0 flex-1">
           <h2 className="font-bold">{gateway.name}</h2>
           <p className="text-xs text-slate-500">{gateway.description}</p>
@@ -73,27 +75,30 @@ function GatewayCard({ gateway, onSaved }: { gateway: Gateway; onSaved: (value: 
             <label htmlFor={`gateway-${gateway.code}-${field.name}`}><span className="label">{field.label}</span></label>
             <CredentialInput id={`gateway-${gateway.code}-${field.name}`}
               className="input" dir="ltr" autoComplete="off"
-              type={field.name === "password" || field.name === "merchant_id" ? "password" : "text"}
+              type={["password", "merchant_id", "merchant_token"].includes(field.name) ? "password" : "text"}
               value={values[field.name] ?? ""}
               onChange={(event) => setValues({ ...values, [field.name]: event.target.value })}
-              placeholder={field.configured ? `مقدار فعلی: ${field.hint} (برای تغییر، مقدار جدید بنویسید)` : "وارد نشده"}
+              placeholder={field.configured ? (field.hint ? `مقدار فعلی: ${field.hint}` : "ذخیره شده") : "وارد نشده"}
             />
           </div>
         ))}
       </div>
-      <div className="grid gap-2 md:grid-cols-2">
+      {gateway.checkout_ready === false ? (
+        <p className="text-sm text-amber-800">فعال‌سازی برای مشتری پس از تکمیل اتصال پرداخت وب امکان‌پذیر است.</p>
+      ) : <><div className="grid gap-2 md:grid-cols-2">
         <ToggleSwitch checked={gateway.enabled} disabled={busy} onChange={(checked) => void save({ enabled: checked })} label="نمایش به عنوان روش پرداخت" />
         {gateway.supports_sandbox ? <ToggleSwitch checked={gateway.sandbox} disabled={busy} onChange={(checked) => void save({ sandbox: checked })} label="حالت آزمایشی (sandbox)" /> : null}
       </div>
       <dl className="grid gap-1 text-xs text-slate-500 md:grid-cols-2">
-        <div>حداقل مبلغ: {fmt.toman(gateway.min_toman)}</div>
+        <div>حداقل مبلغ: {fmt.toman(gateway.min_toman ?? 0)}</div>
         <div>حداکثر مبلغ: {gateway.max_toman ? fmt.toman(gateway.max_toman) : "بدون سقف"}</div>
         <div>برگشت خودکار از پنل: {gateway.supports_reverse ? "پشتیبانی می‌شود" : "ندارد (بازپرداخت دستی)"}</div>
         <div className="md:col-span-2">آدرس بازگشت برای ثبت نزد بانک: <bdi dir="ltr" className="select-all font-mono">{gateway.callback_url}</bdi></div>
       </dl>
-      {/^(?:https?:\/\/)(?:localhost|127\.0\.0\.1|\[::1\])(?:[:/]|$)/i.test(gateway.callback_url) && (
+      {/^(?:https?:\/\/)(?:localhost|127\.0\.0\.1|\[::1\])(?:[:/]|$)/i.test(gateway.callback_url ?? "") && (
         <p className="text-sm text-amber-800">این آدرس محلی است. برای ثبت نزد بانک، آدرس عمومی سامانه را در تنظیمات استقرار بررسی کنید.</p>
       )}
+      </>}
       <div className="flex flex-wrap items-center gap-2">
         <button className="btn" disabled={busy || Object.values(values).every((value) => !value.trim())} onClick={() => void save({})}>ذخیره اطلاعات</button>
         <button className="btn-ghost" disabled={busy || !gateway.configured} onClick={() => void runTest()}>تست اتصال</button>

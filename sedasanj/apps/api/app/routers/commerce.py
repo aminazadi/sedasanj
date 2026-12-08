@@ -74,7 +74,8 @@ from app.services.commerce_settings import (
     public_view as commerce_settings_public_view,
 )
 from app.services.gateways import GatewayError, PaymentContext
-from app.services.gateways.registry import GATEWAY_ORDER, GATEWAYS, build_gateway
+from app.services.gateways.bazaarpay import BazaarPayClient
+from app.services.gateways.registry import GATEWAYS, build_gateway
 from app.services.phone_identity import normalize_mobile as _mobile
 from app.services.signup import create_account
 from app.services.site_footer import FooterSettings
@@ -2940,30 +2941,38 @@ class GatewayUpdate(BaseModel):
 
 
 def _gateway_view(state: gateway_settings.GatewayState) -> dict[str, Any]:
-    cls = GATEWAYS[state.code]
+    cls = GATEWAYS.get(state.code)
+    ready = cls is not None
     return {
         "code": state.code,
-        "name": cls.label,
+        "name": cls.label if cls else "بازارپی",
+        "checkout_ready": ready,
         "description": gateway_settings.DESCRIPTIONS[state.code],
         "enabled": state.enabled,
         "sandbox": state.sandbox,
         "supports_sandbox": state.code in gateway_settings.SANDBOX_GATEWAYS,
         "configured": state.configured,
         "usable": state.usable,
-        "min_toman": -(-cls.min_rial // 10),
-        "max_toman": cls.max_rial // 10 if cls.max_rial else None,
-        "supports_reverse": cls.supports_reverse,
+        "min_toman": -(-cls.min_rial // 10) if cls else None,
+        "max_toman": cls.max_rial // 10 if cls and cls.max_rial else None,
+        "supports_reverse": cls.supports_reverse if cls else False,
         "fields": [
             {
                 "name": name,
                 "label": label,
                 "configured": bool(state.credentials.get(name)),
-                "hint": gateway_settings.hint(state.credentials.get(name, "")),
+                "hint": (
+                    ""
+                    if name == "merchant_token"
+                    else gateway_settings.hint(state.credentials.get(name, ""))
+                ),
             }
             for name, label in gateway_settings.CREDENTIAL_FIELDS[state.code].items()
         ],
         "callback_url": (
             f"{get_settings().public_base_url.rstrip('/')}/v1/payments/{state.code}/callback"
+            if ready
+            else None
         ),
     }
 
@@ -2971,7 +2980,7 @@ def _gateway_view(state: gateway_settings.GatewayState) -> dict[str, Any]:
 @router.get("/admin/commerce/gateways")
 async def admin_gateways(staff: StaffDep, session: StaffSession) -> list[dict[str, Any]]:
     states = await gateway_settings.load_with(session)
-    return [_gateway_view(states[code]) for code in GATEWAY_ORDER]
+    return [_gateway_view(states[code]) for code in gateway_settings.ADMIN_GATEWAY_ORDER]
 
 
 @router.patch("/admin/commerce/gateways/{code}")
@@ -3008,11 +3017,30 @@ async def test_admin_gateway(
     code: str, staff: SuperAdminDep, session: StaffSession
 ) -> dict[str, Any]:
     """Asks the bank for a payment token (no money moves) to prove credentials, IP and mode."""
-    if code not in GATEWAYS:
+    if code not in gateway_settings.ADMIN_GATEWAY_ORDER:
         raise ApiError("not_found", "payment gateway not found")
     state = (await gateway_settings.load_with(session))[code]
     if not state.configured:
         raise ApiError("invalid_request", "enter the gateway credentials first")
+    if code == gateway_settings.BAZAARPAY:
+        started_at = datetime.now(UTC)
+        try:
+            await BazaarPayClient(
+                destination=state.credentials["destination"],
+                merchant_token=state.credentials["merchant_token"],
+            ).test_access()
+        except GatewayError as exc:
+            return {
+                "ok": False,
+                "code": exc.code,
+                "message": "توکن پذیرنده و مجوز گزارش بازارپی را بررسی کنید.",
+                "retryable": exc.retryable,
+            }
+        return {
+            "ok": True,
+            "mode": "live",
+            "latency_ms": int((datetime.now(UTC) - started_at).total_seconds() * 1000),
+        }
     cls = GATEWAYS[code]
     gateway = build_gateway(code, state.credentials, sandbox=state.sandbox)
     context = PaymentContext(

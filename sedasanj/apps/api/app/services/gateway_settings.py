@@ -23,9 +23,12 @@ from app.services.platform_secrets import decrypt_secret, encrypt_secret, secret
 logger = logging.getLogger(__name__)
 
 PREFIX = "gateway."
+BAZAARPAY = "bazaarpay"
+ADMIN_GATEWAY_ORDER = (*GATEWAY_ORDER, BAZAARPAY)
 
 # credential field -> Persian label (the admin form renders exactly these)
 CREDENTIAL_FIELDS: dict[str, dict[str, str]] = {
+    BAZAARPAY: {"destination": "شناسهٔ پذیرنده", "merchant_token": "توکن پذیرنده"},
     "zarinpal": {"merchant_id": "Merchant ID (۳۶ نویسه)"},
     "zibal": {"merchant_id": "Merchant ID"},
     "saman": {"terminal_id": "شماره ترمینال (TerminalId)"},
@@ -37,6 +40,7 @@ CREDENTIAL_FIELDS: dict[str, dict[str, str]] = {
 }
 SANDBOX_GATEWAYS = {"zarinpal", "zibal"}
 DESCRIPTIONS = {
+    BAZAARPAY: "تنظیم پذیرنده و بررسی دسترسی وب بازارپی",
     "zarinpal": "پرداخت با همه‌ی کارت‌های عضو شتاب از طریق زرین‌پال",
     "zibal": "پرداخت با همه‌ی کارت‌های عضو شتاب از طریق زیبال",
     "saman": "پرداخت مستقیم از درگاه بانک سامان (سپ)",
@@ -59,7 +63,7 @@ class GatewayState:
 
     @property
     def usable(self) -> bool:
-        return self.enabled and self.configured
+        return self.code in GATEWAYS and self.enabled and self.configured
 
 
 def _truthy(value: str | None) -> bool:
@@ -116,7 +120,7 @@ def _state(code: str, rows: dict[str, str]) -> GatewayState:
 
 async def load_with(session: AsyncSession) -> dict[str, GatewayState]:
     rows = await _rows(session)
-    return {code: _state(code, rows) for code in GATEWAY_ORDER}
+    return {code: _state(code, rows) for code in ADMIN_GATEWAY_ORDER}
 
 
 async def load_all() -> dict[str, GatewayState]:
@@ -139,8 +143,13 @@ async def save(
     sandbox: bool | None,
     credentials: dict[str, str],
 ) -> GatewayState:
-    if code not in GATEWAYS:
+    if code not in ADMIN_GATEWAY_ORDER:
         raise ApiError("not_found", "payment gateway not found")
+    if code == BAZAARPAY and (enabled or sandbox):
+        raise ApiError(
+            "invalid_request",
+            "برای فعال‌سازی بازارپی، ابتدا اتصال پرداخت مشتری را تکمیل کنید.",
+        )
     allowed = set(CREDENTIAL_FIELDS[code])
     unknown = set(credentials) - allowed
     if unknown:
