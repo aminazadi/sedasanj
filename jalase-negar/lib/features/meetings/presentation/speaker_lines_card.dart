@@ -57,6 +57,7 @@ class SpeakerLinesCard extends ConsumerWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: _Line(
             segment: segments[i],
+            showDivider: index > 1,
             onTap: editable ? () => _edit(context, ref, i) : null,
           ),
         );
@@ -161,9 +162,10 @@ class _Split extends _EditAction {
 }
 
 class _Line extends StatelessWidget {
-  const _Line({required this.segment, this.onTap});
+  const _Line({required this.segment, required this.showDivider, this.onTap});
 
   final Segment segment;
+  final bool showDivider;
   final VoidCallback? onTap;
 
   @override
@@ -177,7 +179,7 @@ class _Line extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Divider(height: 1),
+        if (showDivider) const Divider(height: 1),
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 10),
           child: Column(
