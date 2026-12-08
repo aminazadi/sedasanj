@@ -885,6 +885,7 @@ export interface MeetingMinutes {
 }
 
 export interface MeetingDetail extends MeetingListItem {
+  output_type_code: string | null;
   progress_detail: string | null;
   error_code: string | null;
   audio_available: boolean;

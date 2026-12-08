@@ -1222,6 +1222,7 @@ async def get_meeting(
             (owner.display_name or owner.email) if owner is not None else None,
             await _audio_available(session, meeting),
         ),
+        output_type_code=meeting.output_type_code,
         segments=[
             MeetingSegmentOut(
                 id=s.id,

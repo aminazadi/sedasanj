@@ -1104,6 +1104,10 @@ async def test_finish_of_a_custom_category_generates_a_document_not_minutes(
         assert meeting.output_type_code == custom_output_type
         assert meeting.output_type_input_values == {"topic": "بودجه"}
 
+    detail = await client.get(f"/v1/meetings/{meeting_id}", headers=workspace.admin)
+    assert detail.status_code == 200
+    assert detail.json()["output_type_code"] == custom_output_type
+
     body = _transcript("سلام به همه")
     await client.put(f"/v1/meetings/{meeting_id}/transcript", json=body, headers=headers)
     finish = {"ended_at": datetime.now(UTC).isoformat(), "total_chunks": 0, "duration_ms": 5000}

@@ -137,3 +137,11 @@ export function meetingPipelineStatus(status, progressPct, inputKind = "audio") 
   if (progress < 75) return "diarizing";
   return "minuting";
 }
+export function meetingDocumentsByRole(outputType, documents) {
+  const primaryCode = outputType && outputType !== "minutes" ? outputType : null;
+  return {
+    primaryCode,
+    primaryDocument: primaryCode ? documents.find((doc) => doc.code === primaryCode) : undefined,
+    secondaryDocuments: documents.filter((doc) => doc.code !== primaryCode),
+  };
+}

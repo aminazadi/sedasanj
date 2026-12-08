@@ -26,6 +26,7 @@ import {
   formatClock,
   isMeetingActive,
   meetingMinutesMarkdown,
+  meetingDocumentsByRole,
   meetingPipelineStatus,
   meetingProgress,
   meetingTabFromSearch,
@@ -89,9 +90,9 @@ export default function MeetingDetailPage() {
 
   useEffect(() => {
     if (!active) return;
-    const timer = window.setInterval(() => meeting.reload({ silent: true }), POLL_INTERVAL_MS);
+    const timer = window.setInterval(() => { meeting.reload({ silent: true }); jalaseDocs.reload({ silent: true }); }, POLL_INTERVAL_MS);
     return () => window.clearInterval(timer);
-  }, [active, meeting.reload]);
+  }, [active, meeting.reload, jalaseDocs.reload]);
 
   useEffect(() => () => { if (audioUrl) URL.revokeObjectURL(audioUrl); }, [audioUrl]);
 
@@ -239,6 +240,7 @@ export default function MeetingDetailPage() {
     ...(canDelete ? [{ label: "حذف جلسه", onClick: () => setDeleteOpen(true), disabled: busy }] : []),
   ];
   const minutesMarkdown = detail.minutes ? meetingMinutesMarkdown(detail.minutes, title) : "";
+  const { primaryCode, primaryDocument, secondaryDocuments } = meetingDocumentsByRole(detail.output_type_code, jalaseDocs.data?.items ?? []);
   const minutesMetadata: Array<[string, string]> = [["زمان جلسه", fmt.dateTime(detail.started_at)]];
   if (detail.owner_name) minutesMetadata.push(["برگزارکننده", detail.owner_name]);
   if (detail.duration_ms !== null) minutesMetadata.push(["مدت", fmt.duration(detail.duration_ms)]);
@@ -292,10 +294,14 @@ export default function MeetingDetailPage() {
       ) : null}
       {detail.status !== "complete" ? <ProcessingTimeline events={detail.processing_events ?? []} /> : null}
 
-      {jalaseDocs.data && jalaseDocs.data.items.length > 0 ? (
+      {secondaryDocuments.length > 0 || (primaryCode && detail.minutes) ? (
         <section className="card space-y-3" aria-label="اسناد جلسه‌نگار">
           <h2 className="text-base font-bold">اسناد جلسه‌نگار</h2>
-          {jalaseDocs.data.items.map((doc) => (
+          {primaryCode && detail.minutes ? <details className="border border-[color:var(--line)] p-3">
+            <summary className="cursor-pointer font-semibold">صورت‌جلسه</summary>
+            <div className="document-body mt-3"><MarkdownMessage content={minutesMarkdown} /></div>
+          </details> : null}
+          {secondaryDocuments.map((doc) => (
             <details key={doc.code} className="border border-[color:var(--line)] p-3">
               <summary className="cursor-pointer font-semibold">{doc.title}</summary>
               <div className="document-body mt-3"><MarkdownMessage content={doc.markdown} /></div>
@@ -305,10 +311,13 @@ export default function MeetingDetailPage() {
       ) : null}
 
       <section className="card">
-        <DocumentTabs align="start" value={tab} options={MEETING_TABS.map(value => ({ value, label: TAB_LABELS[value] }))} onChange={selectTab} label="بخش‌های جلسه" />
+        <DocumentTabs align="start" value={tab} options={MEETING_TABS.map(value => ({ value, label: value === "minutes" && primaryCode ? primaryDocument?.title ?? "خروجی اصلی" : TAB_LABELS[value] }))} onChange={selectTab} label="بخش‌های جلسه" />
 
         <div hidden={tab !== "minutes"}>
-          {detail.minutes ? (
+          {primaryCode ? (
+            primaryDocument ? <div className="document-body" role="tabpanel"><MarkdownMessage content={primaryDocument.markdown} /></div> :
+              jalaseDocs.error ? <ErrorBox message={jalaseDocs.error} /> : <Empty>{active ? "خروجی اصلی پس از پایان پردازش اینجا نمایش داده می‌شود." : "خروجی اصلی آماده نیست؛ وضعیت پردازش جلسه را بررسی کنید."}</Empty>
+          ) : detail.minutes ? (
             <div className="document-body" role="tabpanel">
               {canManage && detail.status === "complete" && minutesEditorReady ? <DocumentEditor
                 key={`${detail.id}:${detail.minutes.version}`}

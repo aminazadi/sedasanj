@@ -2307,6 +2307,7 @@ class MeetingEventOut(BaseModel):
 
 
 class MeetingDetail(MeetingListItem):
+    output_type_code: str | None = None
     segments: list[MeetingSegmentOut]
     speakers: list[MeetingSpeakerOut]
     attendees: list[MeetingAttendeeOut] = Field(default_factory=list)

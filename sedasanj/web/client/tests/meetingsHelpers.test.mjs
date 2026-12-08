@@ -117,3 +117,13 @@ test("processing meetings map to a pipeline stage by progress band", async () =>
   assert.equal(meetingPipelineStatus("complete", 0), "complete");
   assert.equal(meetingPipelineStatus("failed_retryable", 40), "failed_retryable");
 });
+test("selected meeting output is primary and other documents remain secondary", async () => {
+  const { meetingDocumentsByRole } = await import("../src/lib/meetingsHelpers.mjs");
+  const docs = [{ code: "tasks" }, { code: "summary" }];
+  assert.deepEqual(meetingDocumentsByRole("summary", docs), {
+    primaryCode: "summary", primaryDocument: docs[1], secondaryDocuments: [docs[0]],
+  });
+  assert.deepEqual(meetingDocumentsByRole("minutes", docs).secondaryDocuments, docs);
+  assert.equal(meetingDocumentsByRole(null, docs).primaryDocument, undefined);
+  assert.deepEqual(meetingDocumentsByRole("pending", docs).secondaryDocuments, docs);
+});
