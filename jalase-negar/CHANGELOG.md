@@ -1,5 +1,6 @@
 ## 2026-12-08 — AMINAZADI
 
+- Replaced the meeting row pattern with a soft corner glow behind a single audio or cloud icon.
 - Refined the meeting list with connected rows, compact metadata, and subtle linear accents.
 - Redesigned meeting card corners with a faded geometric accent and quiet audio and cloud symbols.
 - Refined meeting card backgrounds with fine waveform and cloud details in a soft brand gradient.

@@ -1448,86 +1448,39 @@ class _MeetingWatermark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = SsColors.of(context);
+    final accent = recording ? colors.danger : colors.accent;
+    final ink = recording ? colors.danger : colors.primary;
     return IgnorePointer(
       child: ExcludeSemantics(
-        child: CustomPaint(
-          size: const Size(128, 62),
-          painter: _MeetingWatermarkPainter(
-            accent: recording ? colors.danger : colors.accent,
-            ink: recording ? colors.danger : colors.primary,
-            cloud: cloud,
-            direction: Directionality.of(context),
+        child: SizedBox(
+          width: 112,
+          height: 62,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: RadialGradient(
+                center: const AlignmentDirectional(0.65, 0.6),
+                radius: 0.95,
+                colors: [
+                  accent.withValues(alpha: 0.18),
+                  accent.withValues(alpha: 0.07),
+                  accent.withValues(alpha: 0),
+                ],
+                stops: const [0, 0.42, 1],
+              ),
+            ),
+            child: Align(
+              alignment: const AlignmentDirectional(0.73, 0.48),
+              child: Icon(
+                cloud ? Icons.cloud_outlined : Icons.graphic_eq_rounded,
+                size: 29,
+                color: ink.withValues(alpha: 0.22),
+              ),
+            ),
           ),
         ),
       ),
     );
   }
-}
-
-class _MeetingWatermarkPainter extends CustomPainter {
-  const _MeetingWatermarkPainter({
-    required this.accent,
-    required this.ink,
-    required this.cloud,
-    required this.direction,
-  });
-
-  final Color accent;
-  final Color ink;
-  final bool cloud;
-  final TextDirection direction;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.save();
-    canvas.scale(size.width / 128, size.height / 62);
-    if (direction == TextDirection.ltr) {
-      canvas.translate(128, 0);
-      canvas.scale(-1, 1);
-    }
-
-    final fade = LinearGradient(
-      colors: [accent.withValues(alpha: 0.30), accent.withValues(alpha: 0)],
-    ).createShader(const Rect.fromLTWH(0, 0, 104, 62));
-    final rule = Paint()
-      ..shader = fade
-      ..strokeWidth = 1;
-    canvas.drawLine(const Offset(0, 46), const Offset(86, 46), rule);
-    canvas.drawLine(const Offset(0, 51), const Offset(104, 51), rule);
-    canvas.drawLine(const Offset(0, 56), const Offset(70, 56), rule);
-
-    final line = Paint()
-      ..color = ink.withValues(alpha: 0.17)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.25
-      ..strokeJoin = StrokeJoin.round
-      ..strokeCap = StrokeCap.round;
-    final motif = cloud
-        ? (Path()
-            ..moveTo(23, 48)
-            ..cubicTo(16, 48, 16, 39, 23, 38)
-            ..cubicTo(25, 30, 36, 31, 38, 39)
-            ..cubicTo(45, 39, 45, 48, 38, 48)
-            ..close())
-        : (Path()
-            ..moveTo(15, 44)
-            ..lineTo(23, 44)
-            ..lineTo(27, 38)
-            ..lineTo(32, 52)
-            ..lineTo(37, 33)
-            ..lineTo(42, 44)
-            ..lineTo(52, 44));
-    canvas.translate(0, -15);
-    canvas.drawPath(motif, line);
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(_MeetingWatermarkPainter oldDelegate) =>
-      oldDelegate.accent != accent ||
-      oldDelegate.ink != ink ||
-      oldDelegate.cloud != cloud ||
-      oldDelegate.direction != direction;
 }
 
 /// Small icon + text pair for a tile's date / time line.
