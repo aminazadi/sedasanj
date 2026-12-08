@@ -1,5 +1,6 @@
 ## 2026-12-08 — AMINAZADI
 
+- Paused pending audio deletion by policy and aligned the rotation preview with the effective gift.
 - Kept call and meeting uploads running at capacity, added oldest-first audio rotation, and displayed remaining space in the organization menu.
 - Added audited storage inventory reconciliation and detected same-size replacements in retention previews.
 - Displayed pending storage deletions and allowed staff to restore a still-present recording before purge.

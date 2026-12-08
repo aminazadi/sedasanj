@@ -824,6 +824,9 @@ async def test_rotation_keeps_active_media_and_retires_oldest_finished_audio(
             await session.flush()
             preview = await storage_retention.preview_rotation(session, tenant_id, 40)
             assert (preview["files"], preview["bytes"]) == (2, 20)
+            same_candidates = await storage_retention.preview_rotation(session, tenant_id, 39)
+            assert same_candidates["files"] == preview["files"]
+            assert same_candidates["fingerprint"] != preview["fingerprint"]
             assert await storage_retention.sweep_account(tenant_id) == (2, 0)
             assert [row.deleted_at is None for row in rows] == [True, True, False, False, True]
             assert await storage_retention.sweep_account(tenant_id) == (0, 0)
@@ -835,6 +838,14 @@ async def test_rotation_keeps_active_media_and_retires_oldest_finished_audio(
                 )
             ):
                 record.next_attempt_at = now - timedelta(seconds=1)
+                assert record.queued_by_rotation is True
+            policy.rotation, policy.retention = False, True
+            await session.flush()
+            assert await storage_retention.sweep_account(tenant_id) == (0, 0)
+            paused = await storage_retention.pending_deletions(session, tenant_id)
+            assert len(paused) == 2 and all(row.paused for row in paused)
+            assert all([await store.exists(row.object_key) for row in rows])
+            policy.rotation, policy.retention = True, False
             await session.flush()
             assert await storage_retention.sweep_account(tenant_id) == (0, 2)
             assert [await store.exists(row.object_key) for row in rows] == [
@@ -846,6 +857,29 @@ async def test_rotation_keeps_active_media_and_retires_oldest_finished_audio(
             ]
     finally:
         get_settings.cache_clear()
+
+
+async def test_rotation_preview_uses_the_same_gift_as_rollout() -> None:
+    now = datetime.now(UTC)
+    gib = storage_gifts.GIB
+    tenant_id = uuid4()
+    gifts = storage_gifts.StorageGifts(revision=1, sedasanj_gib=12, jalase_negar_gib=1)
+    session = AsyncMock(scalar=AsyncMock(return_value=4 * gib))
+    old = StorageRollout(tenant_id=tenant_id, gift_bytes=10 * gib, gift_revision=0)
+    prospective = await storage_admission.capacity_after_gift_change(
+        session, old, gifts, "sedasanj", now
+    )
+    assert prospective == 16 * gib
+    assert old.gift_bytes == 10 * gib
+    storage_admission.reconcile_gift(old, gifts, "sedasanj", now)
+    assert await storage_admission.effective_capacity(session, old, now) == prospective
+    decrease = gifts.model_copy(update={"revision": 2, "sedasanj_gib": 8})
+    assert (
+        await storage_admission.capacity_after_gift_change(session, old, decrease, "sedasanj", now)
+        == prospective
+    )
+    storage_admission.reconcile_gift(old, decrease, "sedasanj", now)
+    assert await storage_admission.effective_capacity(session, old, now) == prospective
 
 
 async def test_storage_observation_deduplicates_live_keys_and_isolates_accounts(

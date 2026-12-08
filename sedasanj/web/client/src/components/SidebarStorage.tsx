@@ -18,7 +18,7 @@ export default function SidebarStorage({ usage, unavailable, collapsed, manage }
   const label = full ? "فضای ابری پر است" : low ? "فضای ابری رو به اتمام است" : "فضای ابری";
   const amount = `${formatStorageBytes(remaining)} از ${formatStorageBytes(capacity)} باقی مانده`;
   const rotating = usage.rotation_enabled && usage.live_audio_bytes > 0 && usage.live_audio_bytes >= capacity;
-  const warning = rotating ? "قدیمی‌ترین صوت‌های واجد شرایط وارد صف حذف می‌شوند. تحلیل ادامه دارد."
+  const warning = rotating ? "روتیشن از قدیمی‌ترین صوت‌های قابل حذف شروع می‌شود. تحلیل ادامه دارد."
     : usage.pending_audio_cleanup_bytes > 0 ? "بخشی از فضا در صف پاک‌سازی است. تحلیل ادامه دارد."
     : "تحلیل تماس‌ها و جلسات ادامه دارد.";
   return <section className={`shrink-0 border-t border-white/15 py-3 ${collapsed ? "px-2" : "px-4"}`} aria-label="فضای ابری سازمان" title={`${label} · ${amount}`}>

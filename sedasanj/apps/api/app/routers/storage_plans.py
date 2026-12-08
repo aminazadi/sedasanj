@@ -184,10 +184,8 @@ async def retention_preview(
         result = await storage_retention.preview(session, tenant_id)
         if rotation:
             row = await session.get(StorageRollout, tenant_id)
-            capacity = (
-                await storage_admission.effective_capacity(session, row, datetime.now(UTC))
-                if row
-                else (await storage_gifts.load(control)).bytes_for(tenant.product)
+            capacity = await storage_admission.capacity_after_gift_change(
+                session, row, await storage_gifts.load(control), tenant.product, datetime.now(UTC)
             )
             result.update(
                 {
@@ -309,10 +307,8 @@ async def set_rollout(
             and payload.rotation
             and not (row and row.delete_enabled and row.rotation)
         ):
-            capacity = (
-                await storage_admission.effective_capacity(session, row, datetime.now(UTC))
-                if row
-                else gifts.bytes_for(tenant.product)
+            capacity = await storage_admission.capacity_after_gift_change(
+                session, row, gifts, tenant.product, datetime.now(UTC)
             )
             impact = await storage_retention.preview_rotation(session, tenant_id, capacity)
             if impact["fingerprint"] != payload.rotation_fingerprint:

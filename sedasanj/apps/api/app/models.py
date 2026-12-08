@@ -2354,6 +2354,7 @@ class StorageManagedAudio(Base):
     purged_at: Mapped[datetime | None] = mapped_column(TSTZ)
     attempts: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     rotation_exempt: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    queued_by_rotation: Mapped[bool | None] = mapped_column(Boolean)
 
 
 class Subscription(Base):

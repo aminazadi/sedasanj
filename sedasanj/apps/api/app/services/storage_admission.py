@@ -91,6 +91,23 @@ def effective_gift(policy: StorageRollout, now: datetime) -> int:
     return policy.gift_bytes
 
 
+async def capacity_after_gift_change(
+    session: AsyncSession,
+    policy: StorageRollout | None,
+    gifts: storage_gifts.StorageGifts,
+    product: str,
+    now: datetime,
+) -> int:
+    target_gift = gifts.bytes_for(product)
+    if policy is None:
+        return target_gift
+    capacity = await effective_capacity(session, policy, now)
+    if gifts.revision <= max(policy.gift_revision, policy.pending_gift_revision or 0):
+        return capacity
+    # Gift reductions have a grace period; only increases affect this rollout immediately.
+    return capacity + max(target_gift - effective_gift(policy, now), 0)
+
+
 def reconcile_gift(
     policy: StorageRollout, gifts: storage_gifts.StorageGifts, product: str, now: datetime
 ) -> bool:

@@ -26,6 +26,7 @@ from app.models import (
     Meeting,
     MeetingChunk,
     StorageManagedAudio,
+    StorageRollout,
 )
 from app.services import audio_lifecycle, storage_admission, storage_plans
 from app.services.storage import get_storage
@@ -40,9 +41,26 @@ class PendingDeletion(BaseModel):
     queued_at: datetime
     next_attempt_at: datetime | None
     attempts: int
+    queued_by_rotation: bool | None
+    paused: bool
 
 
 async def pending_deletions(session: AsyncSession, tenant_id: UUID) -> list[PendingDeletion]:
+    policy = await storage_admission.rollout(session, tenant_id)
+    deletion_enabled = bool(
+        policy and policy.delete_enabled and get_settings().storage_automatic_delete_enabled
+    )
+    rotation = bool(deletion_enabled and policy and policy.rotation)
+    retention = bool(deletion_enabled and policy and policy.retention)
+    enabled_origins = {
+        origin
+        for origin, enabled in (
+            (True, rotation),
+            (False, retention),
+            (None, rotation and retention),
+        )
+        if enabled
+    }
     rows = (
         await session.execute(
             select(StorageManagedAudio, AudioObject.bytes)
@@ -69,6 +87,8 @@ async def pending_deletions(session: AsyncSession, tenant_id: UUID) -> list[Pend
             queued_at=row.queued_at,
             next_attempt_at=row.next_attempt_at,
             attempts=row.attempts,
+            queued_by_rotation=row.queued_by_rotation,
+            paused=row.queued_by_rotation not in enabled_origins,
         )
         for row, size in rows
         if row.queued_at is not None
@@ -115,6 +135,7 @@ async def cancel_pending(session: AsyncSession, tenant_id: UUID, audio_id: UUID)
     audio.deleted_at = record.queued_at = record.next_attempt_at = record.due_at = None
     record.attempts = 0
     record.rotation_exempt = True
+    record.queued_by_rotation = None
 
 
 def _idle_audio(tenant_id: UUID) -> ColumnElement[bool]:
@@ -300,7 +321,8 @@ async def preview_rotation(
     session: AsyncSession, tenant_id: UUID, capacity: int
 ) -> dict[str, int | str]:
     rows = await _rotation_candidates(session, tenant_id, capacity)
-    signature = sha256(";".join(f"{audio.id}:{audio.bytes}" for audio, _ in rows).encode())
+    keys = ";".join(f"{audio.id}:{audio.bytes}" for audio, _ in rows)
+    signature = sha256(f"{capacity};{keys}".encode())
     return {
         "files": len(rows),
         "bytes": sum(audio.bytes for audio, _ in rows),
@@ -340,6 +362,7 @@ async def sweep_account(tenant_id: UUID) -> tuple[int, int]:
                         session.add(record)
                     audio.expires_at = None
                     record.queued_at = audio.deleted_at = now
+                    record.queued_by_rotation = True
                     record.next_attempt_at = now + wait
                     rotated += 1
                 await session.flush()
@@ -355,6 +378,7 @@ async def sweep_account(tenant_id: UUID) -> tuple[int, int]:
                 ).all()
                 for record, audio in rows:
                     record.queued_at = audio.deleted_at = now
+                    record.queued_by_rotation = False
                     record.next_attempt_at = now + wait
                 staged = len(rows)
             await session.flush()
@@ -370,14 +394,33 @@ async def sweep_account(tenant_id: UUID) -> tuple[int, int]:
                 },
             )
         async with session_scope(tenant_id) as session:
-            policy = await storage_admission.rollout(session, tenant_id)
+            # A pause can only be committed after this already-started batch finishes.
+            policy = await session.get(StorageRollout, tenant_id, with_for_update={"read": True})
             deleted = (
-                await _purge(session, tenant_id, now) if policy and policy.delete_enabled else 0
+                await _purge(
+                    session, tenant_id, now, retention=policy.retention, rotation=policy.rotation
+                )
+                if policy and policy.delete_enabled
+                else 0
             )
         return rotated + staged, deleted
 
 
-async def _purge(session: AsyncSession, tenant_id: UUID, now: datetime) -> int:
+async def _purge(
+    session: AsyncSession,
+    tenant_id: UUID,
+    now: datetime,
+    *,
+    retention: bool,
+    rotation: bool,
+) -> int:
+    if not (retention or rotation):
+        return 0
+    enabled_origin = (
+        literal(True)
+        if retention and rotation
+        else StorageManagedAudio.queued_by_rotation.is_(rotation)
+    )
     query = (
         select(StorageManagedAudio, AudioObject)
         .join(AudioObject, AudioObject.id == StorageManagedAudio.audio_id)
@@ -386,6 +429,7 @@ async def _purge(session: AsyncSession, tenant_id: UUID, now: datetime) -> int:
             AudioObject.tenant_id == tenant_id,
             StorageManagedAudio.next_attempt_at <= now,
             StorageManagedAudio.purged_at.is_(None),
+            enabled_origin,
             AudioObject.deleted_at.is_not(None),
             _idle_audio(tenant_id),
         )

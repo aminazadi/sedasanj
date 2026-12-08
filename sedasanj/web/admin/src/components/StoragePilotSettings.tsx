@@ -21,6 +21,8 @@ type Reconciliation = {
 };
 type PendingDeletion = {
   audio_id: string; bytes: number; queued_at: string; next_attempt_at: string | null; attempts: number;
+  queued_by_rotation: boolean | null;
+  paused: boolean;
 };
 
 export default function StoragePilotSettings({ tenantId }: { tenantId: string }) {
@@ -31,7 +33,7 @@ export default function StoragePilotSettings({ tenantId }: { tenantId: string })
     <button type="button" className="btn-ghost rounded-none" aria-expanded={open} onClick={() => setOpen(!open)}>
       تنظیمات پایلوت ذخیره‌سازی
     </button>
-    {open && <PilotForm tenantId={tenantId} />}
+    {open && <PilotForm key={tenantId} tenantId={tenantId} />}
   </section>;
 }
 
@@ -146,9 +148,11 @@ function PilotForm({ tenantId }: { tenantId: string }) {
         {queue && (queue.length ? <ul className="space-y-2">
           {queue.map((row) => <li key={row.audio_id} className="flex flex-wrap items-center gap-2 border p-2">
             <bdi>{row.audio_id}</bdi><span>{formatBytes(row.bytes)}</span>
+            <span>{row.queued_by_rotation === true ? "روتیشن" : row.queued_by_rotation === false ? "نگهداشت زمان‌دار" : "صف قبلی"}</span>
             <span>تلاش‌ها {fmt.int(row.attempts)}</span>
             <time dateTime={row.queued_at}>{new Date(row.queued_at).toLocaleString("fa-IR")}</time>
-            {row.next_attempt_at && <span>نوبت بعد {new Date(row.next_attempt_at).toLocaleString("fa-IR")}</span>}
+            {row.paused ? <span>حذف متوقف است</span>
+              : row.next_attempt_at && <span>نوبت بعد {new Date(row.next_attempt_at).toLocaleString("fa-IR")}</span>}
             <button type="button" className="btn-ghost rounded-none" disabled={reason.trim().length < 3}
               onClick={() => void cancelDeletion(row.audio_id)}>بازگرداندن فایل</button>
           </li>)}
