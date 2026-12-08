@@ -1,5 +1,7 @@
 ## 2026-12-08 — AMINAZADI
 
+- Aligned the speaker transcript header and content spacing with the other meeting detail tabs.
+
 - Added a small inset around the speakers tab content.
 
 - Removed the outer inset and heading padding from the speakers tab.

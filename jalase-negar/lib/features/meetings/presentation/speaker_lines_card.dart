@@ -37,7 +37,6 @@ class SpeakerLinesCard extends ConsumerWidget {
     ];
     final header = SsSectionTitle(
       title: 'متن گفت‌وگو',
-      padding: EdgeInsets.zero,
       trailing: editable
           ? TextButton.icon(
               onPressed: () => runPreciseWithToast(context, ref, meetingId),
@@ -47,16 +46,19 @@ class SpeakerLinesCard extends ConsumerWidget {
           : null,
     );
     return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+      padding: const EdgeInsets.only(bottom: 16),
       itemCount: lines.length + 1,
       itemBuilder: (context, index) {
         if (index == 0) {
           return Column(children: [?notice, header]);
         }
         final i = lines[index - 1];
-        return _Line(
-          segment: segments[i],
-          onTap: editable ? () => _edit(context, ref, i) : null,
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: _Line(
+            segment: segments[i],
+            onTap: editable ? () => _edit(context, ref, i) : null,
+          ),
         );
       },
     );
