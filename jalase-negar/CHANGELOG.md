@@ -1,5 +1,6 @@
 ## 2026-12-08 — AMINAZADI
 
+- Redesigned meeting card corners with a faded geometric accent and quiet audio and cloud symbols.
 - Refined meeting card backgrounds with fine waveform and cloud details in a soft brand gradient.
 - Moved meeting icons into a softly faded card background to give titles and details more room.
 - Aligned meeting cards in three columns for the icon, meeting content, and actions.

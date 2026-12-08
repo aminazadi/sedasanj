@@ -1445,10 +1445,10 @@ class _MeetingWatermark extends StatelessWidget {
     return IgnorePointer(
       child: ExcludeSemantics(
         child: CustomPaint(
-          size: Size(cloud ? 82 : 124, 48),
+          size: const Size(128, 62),
           painter: _MeetingWatermarkPainter(
-            edgeColor: recording ? colors.danger : colors.accent,
-            innerColor: recording ? colors.danger : colors.primary,
+            accent: recording ? colors.danger : colors.accent,
+            ink: recording ? colors.danger : colors.primary,
             cloud: cloud,
             direction: Directionality.of(context),
           ),
@@ -1460,87 +1460,75 @@ class _MeetingWatermark extends StatelessWidget {
 
 class _MeetingWatermarkPainter extends CustomPainter {
   const _MeetingWatermarkPainter({
-    required this.edgeColor,
-    required this.innerColor,
+    required this.accent,
+    required this.ink,
     required this.cloud,
     required this.direction,
   });
 
-  final Color edgeColor;
-  final Color innerColor;
+  final Color accent;
+  final Color ink;
   final bool cloud;
   final TextDirection direction;
-  static const _wave = [
-    5.0,
-    10.0,
-    18.0,
-    28.0,
-    16.0,
-    9.0,
-    14.0,
-    21.0,
-    12.0,
-    6.0,
-  ];
 
   @override
   void paint(Canvas canvas, Size size) {
     canvas.save();
-    canvas.scale(size.width / (cloud ? 82 : 124), size.height / 48);
+    canvas.scale(size.width / 128, size.height / 62);
     if (direction == TextDirection.ltr) {
-      canvas.translate(cloud ? 82.0 : 124.0, 0);
+      canvas.translate(128, 0);
       canvas.scale(-1, 1);
     }
-    final ink = Paint()
-      ..shader = LinearGradient(
-        colors: [
-          edgeColor.withValues(alpha: 0.30),
-          innerColor.withValues(alpha: 0.16),
-          innerColor.withValues(alpha: 0),
-        ],
-        stops: const [0, 0.44, 1],
-      ).createShader(Rect.fromLTWH(0, 0, cloud ? 74 : 116, 48))
-      ..strokeWidth = 1.5
-      ..strokeCap = StrokeCap.round
-      ..style = PaintingStyle.stroke;
 
-    if (cloud) {
-      final outline = Path()
-        ..moveTo(28, 38)
-        ..cubicTo(10, 38, 9, 17, 26, 16)
-        ..cubicTo(30, 2, 52, 4, 55, 19)
-        ..cubicTo(69, 19, 70, 38, 55, 38)
-        ..close();
-      canvas.drawPath(outline, ink);
-      _drawBars(canvas, ink, const [5, 10, 6], start: 34, gap: 5, center: 26);
-    } else {
-      _drawBars(canvas, ink, _wave, start: 10, gap: 9, center: 30);
-    }
+    final fade = LinearGradient(
+      begin: Alignment.bottomLeft,
+      end: Alignment.topRight,
+      colors: [accent.withValues(alpha: 0.21), accent.withValues(alpha: 0)],
+      stops: const [0, 0.9],
+    ).createShader(const Rect.fromLTWH(0, 0, 128, 62));
+    final corner = Path()
+      ..moveTo(0, 17)
+      ..lineTo(21, 17)
+      ..lineTo(89, 62)
+      ..lineTo(0, 62)
+      ..close();
+    canvas.drawPath(corner, Paint()..shader = fade);
+
+    final line = Paint()
+      ..color = ink.withValues(alpha: 0.17)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.25
+      ..strokeJoin = StrokeJoin.round
+      ..strokeCap = StrokeCap.round;
+    final motif = cloud
+        ? (Path()
+            ..moveTo(23, 48)
+            ..cubicTo(16, 48, 16, 39, 23, 38)
+            ..cubicTo(25, 30, 36, 31, 38, 39)
+            ..cubicTo(45, 39, 45, 48, 38, 48)
+            ..close())
+        : (Path()
+            ..moveTo(15, 44)
+            ..lineTo(23, 44)
+            ..lineTo(27, 38)
+            ..lineTo(32, 52)
+            ..lineTo(37, 33)
+            ..lineTo(42, 44)
+            ..lineTo(52, 44));
+    canvas.drawPath(motif, line);
+
+    final seam = Path()
+      ..moveTo(0, 10)
+      ..lineTo(23, 10)
+      ..lineTo(99, 62);
+    canvas.drawPath(seam, line..shader = fade);
     canvas.restore();
-  }
-
-  static void _drawBars(
-    Canvas canvas,
-    Paint paint,
-    List<double> heights, {
-    required double start,
-    required double gap,
-    required double center,
-  }) {
-    for (final (index, height) in heights.indexed) {
-      final x = start + gap * index;
-      canvas.drawLine(
-        Offset(x, center - height / 2),
-        Offset(x, center + height / 2),
-        paint,
-      );
-    }
   }
 
   @override
   bool shouldRepaint(_MeetingWatermarkPainter oldDelegate) =>
-      oldDelegate.edgeColor != edgeColor ||
-      oldDelegate.innerColor != innerColor ||
+      oldDelegate.accent != accent ||
+      oldDelegate.ink != ink ||
       oldDelegate.cloud != cloud ||
       oldDelegate.direction != direction;
 }
