@@ -4,7 +4,7 @@ import zibalLogo from "../assets/payments/zibal.webp";
 import samanLogo from "../assets/payments/saman.webp";
 import behpardakhtLogo from "../assets/payments/behpardakht.webp";
 
-export type GatewayCode = "zarinpal" | "zibal" | "saman" | "behpardakht" | "bazaarpay";
+export type GatewayCode = "zarinpal" | "zibal" | "saman" | "behpardakht" | "bazaarpay" | "torobpay";
 
 export interface PaymentMethod {
   code: GatewayCode;

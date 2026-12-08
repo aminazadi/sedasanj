@@ -40,7 +40,7 @@ def test_registry_has_supported_gateways_and_labels() -> None:
     assert (
         set(GATEWAY_ORDER)
         == set(GATEWAYS)
-        == {"zarinpal", "zibal", "saman", "behpardakht", "bazaarpay"}
+        == {"zarinpal", "zibal", "saman", "behpardakht", "bazaarpay", "torobpay"}
     )
     assert all(cls.label for cls in GATEWAYS.values())
 

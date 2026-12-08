@@ -35,6 +35,14 @@ class RedirectSpec:
 
 
 @dataclass(frozen=True)
+class PaymentLine:
+    id: str
+    name: str
+    quantity: int
+    amount_rial: int
+
+
+@dataclass(frozen=True)
 class PaymentContext:
     amount_rial: int
     order_ref: int
@@ -43,6 +51,7 @@ class PaymentContext:
     callback_url: str
     mobile: str
     email: str
+    lines: tuple[PaymentLine, ...] = ()
 
 
 @dataclass(frozen=True)

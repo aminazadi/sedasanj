@@ -51,6 +51,7 @@ from app.services.gateways import (
     Gateway,
     GatewayError,
     PaymentContext,
+    PaymentLine,
     Verification,
 )
 from app.services.gateways.registry import GATEWAY_ORDER, GATEWAYS, build_gateway
@@ -221,6 +222,28 @@ async def initiate(
     gateway = build_gateway(gateway_code, state.credentials, sandbox=state.sandbox)
     attempt_id = uuid4()
     order_ref = new_order_ref()
+    lines: tuple[PaymentLine, ...] = ()
+    if gateway_code == gateway_settings.TOROBPAY:
+        items = (
+            await session.scalars(
+                select(OrderItem).where(OrderItem.order_id == order.id).order_by(OrderItem.id)
+            )
+        ).all()
+        lines = tuple(
+            PaymentLine(
+                str(item.id),
+                item.description,
+                item.quantity if item.quantity * item.unit_price_toman == item.total_toman else 1,
+                (
+                    item.unit_price_toman
+                    if item.quantity * item.unit_price_toman == item.total_toman
+                    else item.total_toman
+                )
+                * 10,
+            )
+            for item in items
+            if item.quantity > 0 and item.total_toman > 0
+        )
     context = PaymentContext(
         amount_rial=amount_rial,
         order_ref=order_ref,
@@ -229,6 +252,7 @@ async def initiate(
         callback_url=_callback_url(gateway_code, order, attempt_id),
         mobile=order.customer_mobile,
         email=order.customer_email,
+        lines=lines,
     )
     try:
         started = await gateway.request(context)
@@ -1187,7 +1211,9 @@ async def _sweep_redirected(
 ) -> int:
     """No callback seen: ask the bank by token where possible, else expire after 2 hours."""
     paid = False
-    if gateway_code in {"zarinpal", "zibal"} or GATEWAYS[gateway_code].supports_checkout_inquiry:
+    if gateway_code in {"zarinpal", "zibal"} or (
+        GATEWAYS.get(gateway_code) is not None and GATEWAYS[gateway_code].supports_checkout_inquiry
+    ):
         try:
             gateway = await _gateway_for(gateway_code)
             async with session_scope(tenant_id) as session:

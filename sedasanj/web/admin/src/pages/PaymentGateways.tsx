@@ -20,6 +20,7 @@ interface TestResult { ok: boolean; mode?: string; latency_ms?: number; code?: s
 
 const LOGOS: Record<string, string> = { zarinpal: zarinpalLogo, zibal: zibalLogo, saman: samanLogo, behpardakht: behpardakhtLogo };
 const SETUP_HINTS: Record<string, string> = {
+  torobpay: "اطلاعات API و دستهٔ خدمات را از پنل پذیرندهٔ ترب‌پی دریافت کنید. تست اتصال احراز هویت را بدون سفارش آزمایشی بررسی می‌کند.",
   bazaarpay: "شناسه، توکن و واحد مبلغ را از بازارپی تأیید کنید. آزمون اتصال فقط دسترسی به گزارش را بررسی می‌کند. اقساط در صفحهٔ بازارپی و طبق قرارداد پذیرنده ارائه می‌شود.",
   zarinpal: "در پنل زرین‌پال، IP سرور و دامنه‌ی callback را ثبت کنید (خطای ‎-۱۰ یعنی IP ثبت نشده، ‎-۱۴ یعنی دامنه نامطابق).",
   zibal: "Merchant ID را از پنل زیبال بگیرید. حالت آزمایشی از merchant مخصوص zibal استفاده می‌کند و نیازی به ورود مقدار نیست.",
@@ -84,7 +85,7 @@ function GatewayCard({ gateway, onSaved }: { gateway: Gateway; onSaved: (value: 
               </select>
             ) : <CredentialInput id={`gateway-${gateway.code}-${field.name}`}
               className="input" dir="ltr" autoComplete="off"
-              type={["password", "merchant_id", "merchant_token"].includes(field.name) ? "password" : "text"}
+              type={["password", "merchant_id", "merchant_token", "client_secret"].includes(field.name) ? "password" : "text"}
               value={values[field.name] ?? ""}
               onChange={(event) => setValues({ ...values, [field.name]: event.target.value })}
               placeholder={field.configured ? (field.hint ? `مقدار فعلی: ${field.hint}` : "ذخیره شده") : "وارد نشده"}
@@ -108,7 +109,7 @@ function GatewayCard({ gateway, onSaved }: { gateway: Gateway; onSaved: (value: 
         <p className="text-sm text-amber-800">این آدرس محلی است. برای ثبت نزد بانک، آدرس عمومی سامانه را در تنظیمات استقرار بررسی کنید.</p>
       )}
       </>}
-      {gateway.code === "bazaarpay" && hasChanges && (
+      {["bazaarpay", "torobpay"].includes(gateway.code) && hasChanges && (
         <p className="text-sm text-slate-500">برای آزمون اطلاعات جدید، ابتدا آن‌ها را ذخیره کنید.</p>
       )}
       <div className="flex flex-wrap items-center gap-2">

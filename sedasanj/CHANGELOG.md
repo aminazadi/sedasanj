@@ -1,5 +1,6 @@
 ## 2026-12-08 — AMINAZADI
 
+- Added TorobPay installments with encrypted merchant settings, checkout verification, settlement, and full refunds.
 - Added Negin Rayaneh template and free-text SMS for verification and event notifications.
 - Integrated opt-in BazaarPay web checkout with order fulfillment, settlement recovery, and wallet refunds.
 - Fixed BazaarPay checkout URL handling and prevented testing stale merchant credentials.

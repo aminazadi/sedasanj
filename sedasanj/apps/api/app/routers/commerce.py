@@ -76,6 +76,7 @@ from app.services.commerce_settings import (
 from app.services.gateways import GatewayError, PaymentContext
 from app.services.gateways.bazaarpay import BazaarPayClient
 from app.services.gateways.registry import GATEWAYS, build_gateway
+from app.services.gateways.torobpay import TorobPayGateway
 from app.services.phone_identity import normalize_mobile as _mobile
 from app.services.signup import create_account
 from app.services.site_footer import FooterSettings
@@ -619,7 +620,9 @@ async def create_order(
 
 class PayRequest(BaseModel):
     model_config = {"extra": "forbid"}
-    gateway: Literal["zarinpal", "zibal", "saman", "behpardakht", "bazaarpay"] | None = None
+    gateway: (
+        Literal["zarinpal", "zibal", "saman", "behpardakht", "bazaarpay", "torobpay"] | None
+    ) = None
 
 
 @router.get("/billing/payment-methods")
@@ -2969,9 +2972,10 @@ def _gateway_view(state: gateway_settings.GatewayState) -> dict[str, Any]:
                 "configured": bool(state.credentials.get(name)),
                 "hint": (
                     state.credentials.get(name, "")
-                    if name == "amount_unit"
+                    if name in {"amount_unit", "base_url", "category"}
                     else gateway_settings.hint(state.credentials.get(name, ""))
-                    if name != "merchant_token"
+                    if name not in {"merchant_token", "client_secret"}
+                    and not (state.code == gateway_settings.TOROBPAY and name == "password")
                     else ""
                 ),
             }
@@ -3042,6 +3046,22 @@ async def test_admin_gateway(
                 "ok": False,
                 "code": exc.code,
                 "message": "توکن پذیرنده و مجوز گزارش بازارپی را بررسی کنید.",
+                "retryable": exc.retryable,
+            }
+        return {
+            "ok": True,
+            "mode": "live",
+            "latency_ms": int((datetime.now(UTC) - started_at).total_seconds() * 1000),
+        }
+    if code == gateway_settings.TOROBPAY:
+        started_at = datetime.now(UTC)
+        try:
+            await TorobPayGateway(state.credentials).test_access()
+        except GatewayError as exc:
+            return {
+                "ok": False,
+                "code": exc.code,
+                "message": "شناسه، کلید، نام کاربری و رمز پذیرندهٔ ترب‌پی را بررسی کنید.",
                 "retryable": exc.retryable,
             }
         return {

@@ -19,17 +19,28 @@ from app.config import get_settings
 from app.db import session_scope
 from app.errors import ApiError
 from app.models import PlatformSetting
+from app.services.gateways.base import GatewayError
 from app.services.gateways.registry import GATEWAY_ORDER, GATEWAYS
+from app.services.gateways.torobpay import TOROBPAY_API, torobpay_url
 from app.services.platform_secrets import decrypt_secret, encrypt_secret, secret_storage_error
 
 logger = logging.getLogger(__name__)
 
 PREFIX = "gateway."
 BAZAARPAY = "bazaarpay"
+TOROBPAY = "torobpay"
 ADMIN_GATEWAY_ORDER = GATEWAY_ORDER
 
 # credential field -> Persian label (the admin form renders exactly these)
 CREDENTIAL_FIELDS: dict[str, dict[str, str]] = {
+    TOROBPAY: {
+        "client_id": "شناسهٔ کلاینت",
+        "client_secret": "کلید محرمانهٔ کلاینت",
+        "username": "نام کاربری پذیرنده",
+        "password": "رمز عبور پذیرنده",
+        "base_url": "نشانی API ترب‌پی",
+        "category": "دستهٔ خدمات تأییدشدهٔ پذیرنده",
+    },
     BAZAARPAY: {
         "destination": "شناسهٔ پذیرنده",
         "merchant_token": "توکن پذیرنده",
@@ -46,6 +57,7 @@ CREDENTIAL_FIELDS: dict[str, dict[str, str]] = {
 }
 SANDBOX_GATEWAYS = {"zarinpal", "zibal"}
 DESCRIPTIONS = {
+    TOROBPAY: "خرید اقساطی با ترب‌پی، مطابق شرایط پذیرنده و خریدار",
     BAZAARPAY: "تنظیم پذیرنده و بررسی دسترسی وب بازارپی",
     "zarinpal": "پرداخت با همه‌ی کارت‌های عضو شتاب از طریق زرین‌پال",
     "zibal": "پرداخت با همه‌ی کارت‌های عضو شتاب از طریق زیبال",
@@ -103,6 +115,8 @@ def _state(code: str, rows: dict[str, str]) -> GatewayState:
                 extra={"extra_fields": {"gateway": code, "field": name}},
             )
             credentials[name] = ""
+    if code == TOROBPAY and prefix + "base_url" not in rows:
+        credentials["base_url"] = TOROBPAY_API
     if explicit or code != "zarinpal":
         return GatewayState(
             code,
@@ -153,16 +167,16 @@ async def save(
 ) -> GatewayState:
     if code not in ADMIN_GATEWAY_ORDER:
         raise ApiError("not_found", "payment gateway not found")
-    if code == BAZAARPAY and enabled:
+    if code in {BAZAARPAY, TOROBPAY} and enabled:
         base_url = urlsplit(get_settings().public_base_url)
         if base_url.scheme != "https" or not base_url.hostname:
             raise ApiError(
-                "invalid_request", "برای فعال‌سازی بازارپی، نشانی عمومی HTTPS سامانه را تنظیم کنید."
+                "invalid_request", "برای فعال‌سازی درگاه، نشانی عمومی HTTPS سامانه را تنظیم کنید."
             )
-    if code == BAZAARPAY and sandbox:
+    if code in {BAZAARPAY, TOROBPAY} and sandbox:
         raise ApiError(
             "invalid_request",
-            "برای بازارپی از حساب پذیرندهٔ ارائه‌شده توسط بازارپی استفاده کنید.",
+            "از حساب آزمایشی ارائه‌شده توسط پذیرنده استفاده کنید.",
         )
     allowed = set(CREDENTIAL_FIELDS[code])
     unknown = set(credentials) - allowed
@@ -187,6 +201,16 @@ async def save(
             )
         await session.flush()
     fresh = {k: v.strip() for k, v in credentials.items() if v and v.strip()}
+    if code == TOROBPAY and "base_url" in fresh:
+        try:
+            url = torobpay_url(fresh["base_url"])
+            if url.path != "/" or url.query:
+                raise GatewayError("torobpay_invalid_url", "invalid TorobPay API origin")
+        except GatewayError:
+            raise ApiError(
+                "invalid_request", "نشانی HTTPS اصلی سرویس ترب‌پی را وارد کنید."
+            ) from None
+
     if (
         code == BAZAARPAY
         and "amount_unit" in fresh

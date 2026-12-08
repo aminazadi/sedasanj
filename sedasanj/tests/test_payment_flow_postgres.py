@@ -120,7 +120,7 @@ def fake(monkeypatch):  # type: ignore[no-untyped-def]
     async def load_all():  # type: ignore[no-untyped-def]
         return {
             code: gateway_settings.GatewayState(code, False, False, {})
-            for code in ("zarinpal", "zibal", "saman", "bazaarpay")
+            for code in ("zarinpal", "zibal", "saman", "bazaarpay", "torobpay")
         } | {"behpardakht": state}
 
     async def load_one(code):  # type: ignore[no-untyped-def]
@@ -669,3 +669,82 @@ async def test_bazaarpay_commit_runs_after_durable_fulfillment(tenant, monkeypat
     assert committed
     assert await balance(tenant) == (6000, 1)
     assert await gateway.settle(AttemptRef("123", 1, 2000000))
+
+
+async def test_torobpay_settles_before_granting_minutes(tenant, monkeypatch):  # type: ignore[no-untyped-def]
+    import httpx
+
+    from app import db
+    from app.models import Order
+    from app.services import gateway_settings, payments
+    from app.services.gateways.registry import GATEWAY_ORDER
+    from app.services.gateways.torobpay import TorobPayGateway
+
+    credentials = {
+        "client_id": "id",
+        "client_secret": "secret",
+        "username": "demo",
+        "password": "test",
+        "base_url": "https://cpg.torobpay.com/",
+        "category": "Software",
+    }
+    settled = False
+
+    async def provider(request: httpx.Request) -> httpx.Response:
+        import json
+
+        nonlocal settled
+        path = request.url.path.rsplit("/", 1)[-1]
+        if path == "token" and "/oauth/" in request.url.path:
+            return httpx.Response(200, json={"access_token": "test-access"})
+        if path == "eligible":
+            result = {"eligible": True}
+        elif path == "token":
+            data = json.loads(request.content)
+            assert data["cartList"][0]["cartItems"][0]["count"] == 100
+            assert data["amount"] == 2_000_000
+            result = {
+                "paymentToken": "token-for-db-test",
+                "paymentPageUrl": "https://cpg.torobpay.com/pay",
+                "amount": data["amount"],
+            }
+        elif path == "status":
+            result = {"status": "SETTLE" if settled else "PENDING"}
+        elif path == "settle":
+            assert await balance(tenant) == (0, 0)
+            settled = True
+            result = {}
+        else:
+            assert path == "verify"
+            result = {}
+        return httpx.Response(200, json={"successful": True, "response": result})
+
+    gateway = TorobPayGateway(credentials, transport=httpx.MockTransport(provider))
+
+    async def load_all():  # type: ignore[no-untyped-def]
+        return {
+            code: gateway_settings.GatewayState(
+                code, code == "torobpay", False, credentials if code == "torobpay" else {}
+            )
+            for code in GATEWAY_ORDER
+        }
+
+    async def load_one(code):  # type: ignore[no-untyped-def]
+        return (await load_all())[code]
+
+    monkeypatch.setattr(gateway_settings, "load_all", load_all)
+    monkeypatch.setattr(gateway_settings, "load_one", load_one)
+    monkeypatch.setattr(payments, "build_gateway", lambda *args, **kwargs: gateway)
+    monkeypatch.setattr(payments, "_callback_url", lambda *args: "https://example.test/return")
+    order_id, token = await make_order(tenant, minutes=100)
+    async with db.session_scope(tenant) as session:
+        order = await session.get(Order, order_id, with_for_update=True)
+        assert order is not None
+        attempt, _ = await payments.initiate(session, order, "torobpay")
+        attempt_id = attempt.id
+    for _ in range(2):
+        result = await payments.handle_callback(
+            "torobpay", {"state": "OK"}, token=token, attempt_id=attempt_id, tenant_hint=tenant
+        )
+        assert result.result == "paid"
+    assert settled and await balance(tenant) == (6000, 1)
