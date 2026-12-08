@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../app/theme.dart';
 import '../../../app/widgets/ss_toast.dart';
 import '../../../app/widgets/ss_widgets.dart';
+import '../../../core/providers.dart';
 import '../../../core/utils/format.dart';
 import '../../people/application/people_providers.dart';
 import '../application/meeting_providers.dart';
@@ -94,6 +95,50 @@ class SpeakerLinesCard extends ConsumerWidget {
     if (action == null || !context.mounted) return;
     final actions = ref.read(meetingActionsProvider(meetingId));
     switch (action) {
+      case _AddPerson():
+        final id = await context.push<String>('/people/new?return=1');
+        if (id == null || !context.mounted) return;
+        try {
+          final person = await (await ref.read(
+            peopleRepositoryProvider.future,
+          )).person(id);
+          if (!context.mounted) return;
+          if (person == null) throw StateError('Person not found');
+          final repo = await ref.read(meetingRepositoryProvider.future);
+          final latest = await repo.segments(meetingId);
+          final original = segments[index];
+          final matches = [
+            for (var i = 0; i < latest.length; i++)
+              if (latest[i].channel == original.channel &&
+                  latest[i].startMs == original.startMs &&
+                  latest[i].endMs == original.endMs &&
+                  latest[i].text == original.text)
+                i,
+          ];
+          if (matches.length != 1) throw StateError('Line changed');
+          final result = await actions.saveSegments(
+            assignSpeaker(
+              latest,
+              matches.single,
+              SpeakerChoice(name: person.name, personId: person.clientId),
+            ),
+          );
+          if (!result.stored) throw StateError('Line not saved');
+          if (result.result == TranscriptSaveResult.savedOnDevice &&
+              context.mounted) {
+            SsToastHost.show(
+              context,
+              'تغییر روی دستگاه ذخیره شد؛ اتصال را بررسی و همگام‌سازی را دوباره امتحان کنید.',
+            );
+          }
+        } catch (_) {
+          if (context.mounted) {
+            SsToastHost.show(
+              context,
+              'انتساب فرد انجام نشد (JN-SPK-0002)؛ دوباره گوینده را انتخاب کنید.',
+            );
+          }
+        }
       case _Assign(:final choice, :final all):
         await actions.saveSegments(
           assignSpeaker(segments, index, choice, allWithSameLabel: all),
@@ -147,6 +192,10 @@ Future<void> runPreciseWithToast(
 
 sealed class _EditAction {
   const _EditAction();
+}
+
+class _AddPerson extends _EditAction {
+  const _AddPerson();
 }
 
 class _Assign extends _EditAction {
@@ -234,6 +283,11 @@ class _PickerSheet extends StatelessWidget {
         shrinkWrap: true,
         children: [
           const ListTile(title: Text('گوینده‌ی این خط چه کسی است؟')),
+          ListTile(
+            leading: const Icon(Icons.person_add_alt_1),
+            title: const Text('افزودن فرد جدید'),
+            onTap: () => Navigator.pop(context, const _AddPerson()),
+          ),
           for (final c in choices)
             ListTile(
               leading: Icon(c.isPerson ? Icons.person : Icons.person_outline),

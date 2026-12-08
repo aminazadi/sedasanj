@@ -1,5 +1,6 @@
 ## 2026-12-08 — AMINAZADI
 
+- Added person enrollment from the conversation speaker picker and assigned the selected line to the new person.
 - Removed the duplicate border below the conversation heading.
 - Fixed the meeting list renewal warning for perpetual plans and calculated expiry messaging from the actual subscription end date.
 - Removed the background from the meeting audio player play and pause button.
