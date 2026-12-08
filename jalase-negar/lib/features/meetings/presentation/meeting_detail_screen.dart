@@ -14,7 +14,6 @@ import '../data/transcript_edit.dart';
 import 'audio_waveform_player.dart';
 import 'meeting_output_tab.dart';
 import 'share_meeting_audio.dart';
-import 'detected_speakers_card.dart';
 import 'send_meeting_action.dart';
 import 'speaker_lines_card.dart';
 import 'transcript_editor.dart';
@@ -224,33 +223,6 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
           meetingId: meetingId,
           segments: data.segments,
           editable: !locked,
-          onManageVoices:
-              !locked &&
-                  data.segments.any(
-                    (segment) =>
-                        (segment.speaker?.startsWith('ناشناس') ?? false) ||
-                        (segment.speaker2?.startsWith('ناشناس') ?? false),
-                  )
-              ? () => showModalBottomSheet<void>(
-                  context: context,
-                  showDragHandle: true,
-                  isScrollControlled: true,
-                  builder: (context) => SafeArea(
-                    child: FractionallySizedBox(
-                      heightFactor: 0.75,
-                      child: ListView(
-                        padding: const EdgeInsets.all(16),
-                        children: [
-                          DetectedSpeakersCard(
-                            meetingId: meetingId,
-                            segments: data.segments,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                )
-              : null,
           canPlay: data.meeting.audioPath.isNotEmpty,
         ),
       ],

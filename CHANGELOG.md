@@ -1,5 +1,7 @@
 ## 2026-12-08 — AMINAZADI
 
+- Removed the separate voice naming panel from meeting details to keep speaker assignment in the track editor.
+
 - Rearranged meeting speaker tracks with distinct playback and edit controls and moved optional voice enrollment out of the main list.
 
 - Fixed Jalase-Negar theme buttons in release builds by avoiding a debug-only rendering property during theme transitions.

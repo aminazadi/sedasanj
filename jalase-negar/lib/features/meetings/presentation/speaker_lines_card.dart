@@ -24,14 +24,12 @@ class SpeakerLinesCard extends ConsumerWidget {
     required this.segments,
     required this.editable,
     required this.canPlay,
-    this.onManageVoices,
   });
 
   final String meetingId;
   final List<Segment> segments;
   final bool editable;
   final bool canPlay;
-  final VoidCallback? onManageVoices;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -107,11 +105,6 @@ class SpeakerLinesCard extends ConsumerWidget {
               ],
             ],
           ),
-          if (onManageVoices != null)
-            TextButton(
-              onPressed: onManageVoices,
-              child: const Text('ثبت صدا برای جلسه‌های بعد'),
-            ),
           DropdownButton<String>(
             isExpanded: true,
             value: filter ?? '',
