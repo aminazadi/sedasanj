@@ -4,8 +4,8 @@
 - Added independent audio repair and corrected credit reservation for long, text-only organization meetings.
 - Prevented deleted personal recordings from being recreated by late uploads and guided obsolete audio-only clients to update.
 - Added configurable Google, GitHub, Telegram, and Bale sign-in, verified organization signup, and profile account linking across the customer panel, quick demo, staff panel, and Jalase-Negar.
-- Fixed SMS setup validation and isolated invalid scheduled-report references during delivery.
 - Added TorobPay installments with encrypted merchant settings, checkout verification, settlement, and full refunds.
+- Fixed SMS setup validation and isolated invalid scheduled-report references during delivery.
 - Added Negin Rayaneh template and free-text SMS for verification and event notifications.
 - Integrated opt-in BazaarPay web checkout with order fulfillment, settlement recovery, and wallet refunds.
 - Fixed BazaarPay checkout URL handling and prevented testing stale merchant credentials.

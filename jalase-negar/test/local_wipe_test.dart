@@ -39,10 +39,20 @@ void main() {
         'updated_at': 1,
       });
       await db.insert('settings', {'key': 'theme', 'value': 'dark'});
+      await db.insert('meeting_send_cancellations', {
+        'meeting_id': 'm1',
+        'account_id': 'account1',
+        'origin': 'personal',
+      });
 
       await database.wipeUserData();
 
-      for (final table in const ['meetings', 'segments', 'people']) {
+      for (final table in const [
+        'meetings',
+        'segments',
+        'people',
+        'meeting_send_cancellations',
+      ]) {
         final rows = await db.query(table);
         expect(rows, isEmpty, reason: '$table should be empty');
       }

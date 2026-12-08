@@ -1,6 +1,8 @@
 ## 2026-12-08 — AMINAZADI
 
 - Fixed meeting category refresh and kept the last valid catalogue when the server response could not be read.
+- Fixed local account deletion to remove pending meeting cancellation records.
+- Updated the fresh-install database schema test and prepared release 1.1.13+22.
 - Fixed the post-recording prompt setting to match the other recording cards.
 
 - Added a configurable server address for sign-in, organization pairing, public help and catalogs, with server-specific catalog caches.
@@ -12,10 +14,13 @@
 - Preserved pending transcript edits through backups and enabled independent recovery of incomplete meeting audio.
 - Kept automatic speaker analysis on the device and added in-app retries for failed personal meetings.
 - Changed the speaker picker to assign a name directly without voice enrollment.
+
 - Added person enrollment from the conversation speaker picker and assigned the selected line to the new person.
 - Removed the duplicate border below the conversation heading.
 - Fixed the meeting list renewal warning for perpetual plans and calculated expiry messaging from the actual subscription end date.
 - Removed the background from the meeting audio player play and pause button.
+- Clarified remaining cloud storage with consistent units and corrected the menu arrow direction.
+- Added cloud storage usage and access to storage plans in the personal account menu.
 - Simplified meeting card errors to one inline message with retry guidance.
 - Refined meeting cards with grouped date and duration, a flat square surface, and a compact processing-error footer.
 - Added recording-folder preferences on Android, iOS, and Windows, with a separate system-selected backup destination.

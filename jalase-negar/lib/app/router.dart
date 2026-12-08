@@ -168,7 +168,12 @@ final routerProvider = Provider<GoRouter>((ref) {
           returnTo: state.uri.queryParameters['return'],
         ),
       ),
-      GoRoute(path: '/plans', builder: (context, state) => PlansScreen()),
+      GoRoute(
+        path: '/plans',
+        builder: (context, state) => PlansScreen(
+          openStorage: state.uri.queryParameters['section'] == 'storage',
+        ),
+      ),
       GoRoute(
         path: '/documents',
         builder: (context, state) => const DocumentLibraryScreen(),

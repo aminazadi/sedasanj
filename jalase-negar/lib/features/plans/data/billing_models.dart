@@ -866,6 +866,7 @@ class StorageUsageInfo {
   const StorageUsageInfo({
     required this.giftBytes,
     required this.remainingBytes,
+    this.paidBytes = 0,
     this.paidUntil,
     this.pendingGiftBytes,
     this.giftEffectiveAt,
@@ -874,6 +875,7 @@ class StorageUsageInfo {
   factory StorageUsageInfo.fromJson(Map<String, dynamic> json) =>
       StorageUsageInfo(
         giftBytes: (json['gift_bytes'] as num).toInt(),
+        paidBytes: (json['paid_bytes'] as num?)?.toInt() ?? 0,
         remainingBytes:
             ((json['remaining_bytes'] ?? json['available_gift_bytes']) as num)
                 .toInt(),
@@ -885,6 +887,7 @@ class StorageUsageInfo {
       );
 
   final int giftBytes;
+  final int paidBytes;
   final int remainingBytes;
   final DateTime? paidUntil;
   final int? pendingGiftBytes;

@@ -8,9 +8,21 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../app/theme_mode_controller.dart';
 import '../../features/settings/application/connection_controller.dart'
-    show appVersionProvider;
+    show
+        appVersionProvider,
+        connectionControllerProvider,
+        personalClientProvider;
+import "../../core/utils/format.dart";
+import "../../features/plans/data/billing_models.dart";
 import 'brand_logo.dart';
 import 'theme_reveal.dart';
+
+final _storageProvider = FutureProvider.autoDispose<StorageUsageInfo>((
+  ref,
+) async {
+  final client = await ref.watch(personalClientProvider.future);
+  return client.storageUsage().timeout(const Duration(seconds: 20));
+});
 
 /// Colours and metrics copied from the web panel's sidebar so the app drawer
 /// and the admin navigation read as the same product.
@@ -119,6 +131,15 @@ class AppMenuDrawer extends ConsumerWidget {
                   ),
                 ),
               ),
+              if (ref
+                      .watch(connectionControllerProvider)
+                      .value
+                      ?.connection
+                      ?.personal ??
+                  false)
+                _StorageMenu(
+                  onTap: () => _push(context, '/plans?section=storage'),
+                ),
               Container(
                 decoration: const BoxDecoration(
                   border: Border(top: BorderSide(color: _hairline)),
@@ -151,6 +172,94 @@ class AppMenuDrawer extends ConsumerWidget {
         ),
       ),
     );
+  }
+}
+
+class _StorageMenu extends ConsumerWidget {
+  const _StorageMenu({required this.onTap});
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return ref
+        .watch(_storageProvider)
+        .when(
+          loading: () => const Padding(
+            padding: EdgeInsets.all(16),
+            child: Text(
+              'در حال دریافت فضای ابری',
+              style: TextStyle(color: Colors.white),
+            ),
+          ),
+          error: (_, __) => TextButton(
+            onPressed: () => ref.invalidate(_storageProvider),
+            child: const Text(
+              'دریافت دوبارهٔ فضای ابری',
+              style: TextStyle(color: Colors.white),
+            ),
+          ),
+          data: (usage) {
+            final total = usage.giftBytes + usage.paidBytes;
+            final used = (total - usage.remainingBytes).clamp(0, total);
+            final fraction = total > 0 ? used / total : 0.0;
+            return InkWell(
+              onTap: onTap,
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          'فضای ابری',
+                          style: TextStyle(color: Colors.white),
+                        ),
+                        Text(
+                          '${toPersianDigits((fraction * 100).round().toString())}٪',
+                          style: const TextStyle(color: Colors.white),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Semantics(
+                      label: 'فضای مصرف‌شده',
+                      value:
+                          '${formatStorageAmount(used, total)} از ${formatStorageAmount(total, total)}',
+                      child: LinearProgressIndicator(
+                        value: fraction,
+                        color: Colors.white,
+                        backgroundColor: Colors.white24,
+                        minHeight: 6,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${formatStorageAmount(usage.remainingBytes, total)} از ${formatStorageAmount(total, total)} باقی مانده',
+                            style: const TextStyle(
+                              color: Colors.white70,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                        const Icon(Icons.west, color: Colors.white, size: 18),
+                      ],
+                    ),
+                    if (usage.remainingBytes == 0)
+                      const Text(
+                        'فضای ابری پر است.',
+                        style: TextStyle(color: Colors.amber),
+                      ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
   }
 }
 

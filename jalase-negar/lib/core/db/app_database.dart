@@ -18,6 +18,7 @@ class AppDatabase {
         'segments',
         'meeting_attendees',
         'server_deletes',
+        'meeting_send_cancellations',
         'sync_outbox',
         'voiceprints',
         'people',

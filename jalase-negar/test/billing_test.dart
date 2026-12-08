@@ -161,6 +161,14 @@ void main() {
   });
 
   test('numbers are shown in Persian digits with grouped prices', () {
+    expect(
+      formatStorageAmount(1007 * 1024 * 1024, 1024 * 1024 * 1024),
+      '۰.۹۸ گیگابایت',
+    );
+    expect(
+      formatStorageAmount(1024 * 1024 * 1024, 1024 * 1024 * 1024),
+      '۱ گیگابایت',
+    );
     expect(formatHours(1.5), '۱٫۵');
     expect(formatHours(20), '۲۰');
     expect(formatToman(280000), '۲۸۰٬۰۰۰ تومان');

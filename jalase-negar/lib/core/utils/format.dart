@@ -48,6 +48,25 @@ String formatBytes(int bytes) {
   return toPersianDigits(text);
 }
 
+String formatStorageAmount(int bytes, int capacity) {
+  const gb = 1024 * 1024 * 1024;
+  const mb = 1024 * 1024;
+  final unit = capacity >= gb
+      ? gb
+      : capacity >= mb
+      ? mb
+      : 1024;
+  final label = unit == gb
+      ? 'گیگابایت'
+      : unit == mb
+      ? 'مگابایت'
+      : 'کیلوبایت';
+  final value = (bytes / unit)
+      .toStringAsFixed(2)
+      .replaceFirst(RegExp(r'\.?0+$'), '');
+  return '${toPersianDigits(value)} $label';
+}
+
 /// The Gregorian years `shamsi_date` can convert. Outside this window its
 /// constructor throws `DateException("Gregorian date is out of computable
 /// range.")` instead of returning a date.

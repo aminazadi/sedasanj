@@ -45,6 +45,7 @@ Future<bool> _launch(Uri url) =>
 class PlansScreen extends ConsumerStatefulWidget {
   PlansScreen({
     super.key,
+    this.openStorage = false,
     this.launcher = _launch,
     bool? canBuy,
     StoreBillingSdk? storeSdk,
@@ -54,6 +55,7 @@ class PlansScreen extends ConsumerStatefulWidget {
        storeSdk = storeSdk ?? currentStoreSdk,
        pending = pending ?? SecurePendingPurchaseStore();
 
+  final bool openStorage;
   final PaymentLauncher launcher;
 
   /// Buying is hidden on iOS: Apple restricts paying outside the app for digital
@@ -76,6 +78,8 @@ class PlansScreen extends ConsumerStatefulWidget {
 class _PlansScreenState extends ConsumerState<PlansScreen>
     with WidgetsBindingObserver {
   bool _busy = false;
+  final _storageKey = GlobalKey();
+  String? _storageError;
 
   @override
   void initState() {
@@ -125,14 +129,33 @@ class _PlansScreenState extends ConsumerState<PlansScreen>
       final client = await ref.read(personalClientProvider.future);
       final usage = await client.storageUsage();
       if (!mounted) return;
-      setState(() => _storageUsage = usage);
+      setState(() {
+        _storageUsage = usage;
+        _storageError = null;
+      });
+      if (widget.openStorage) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          final target = _storageKey.currentContext;
+          if (mounted && target != null) {
+            Scrollable.ensureVisible(
+              target,
+              duration: const Duration(milliseconds: 300),
+            );
+          }
+        });
+      }
       if (widget.storeSdk == null &&
           !isStoreChannel(widget.storeChannel ?? kStoreChannel)) {
         final offers = await client.storageOffers();
         if (mounted) setState(() => _storageOffers = offers);
       }
     } on Object {
-      // Older servers can keep serving every existing plan and token screen.
+      if (mounted) {
+        setState(
+          () =>
+              _storageError = 'دریافت اطلاعات فضا ممکن نشد. دوباره تلاش کنید.',
+        );
+      }
     }
   }
 
@@ -484,9 +507,12 @@ class _PlansScreenState extends ConsumerState<PlansScreen>
                 )
           else
             const _SignedOutCard(),
+          if (personal && _storageError != null)
+            TextButton(onPressed: _loadStorage, child: Text(_storageError!)),
           if (personal && _storageUsage != null) ...[
             const SizedBox(height: 12),
             SsCard(
+              key: _storageKey,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
