@@ -23,37 +23,39 @@ final catalogRepositoryProvider = FutureProvider<CatalogRepository>((
   return CatalogRepository(db: db, serverUrl: server);
 });
 
-/// The built-in category, always offered even when the catalogue cannot be reached yet.
-const _builtinMinutes = OutputTypeInfo(
+/// The local category stays selectable when the published catalogue is unavailable.
+const builtinMeetingMinutes = OutputTypeInfo(
   code: kBuiltinOutputType,
   title: 'صورت جلسه عمومی',
-  description: 'صورت‌جلسه‌ی کامل این جلسه؛ همیشه در دسترس است.',
+  description: 'صورت‌جلسه‌ی کامل این جلسه',
   automatic: true,
   fields: [],
 );
 
-/// Every published category, the built-in minutes included (pre-recording picker).
-final meetingTypesProvider = StreamProvider<List<OutputTypeInfo>>((ref) async* {
+/// Every published category, including the built-in minutes.
+final meetingTypesProvider = StreamProvider.autoDispose<List<OutputTypeInfo>>((
+  ref,
+) async* {
   final repo = await ref.watch(catalogRepositoryProvider.future);
-  try {
-    await for (final value in repo.outputTypes()) {
-      yield value.value;
-    }
-  } on Object {
-    yield const [_builtinMinutes];
+  await for (final value in repo.outputTypes()) {
+    yield value.value.any((type) => type.code == kBuiltinOutputType)
+        ? value.value
+        : [builtinMeetingMinutes, ...value.value];
   }
-});
+}, retry: (_, _) => null);
 
-/// Categories for "add another category" (the built-in minutes is left out).
-final outputTypesProvider = StreamProvider<List<OutputTypeInfo>>((ref) async* {
+/// Categories for adding another output.
+final outputTypesProvider = StreamProvider.autoDispose<List<OutputTypeInfo>>((
+  ref,
+) async* {
   final repo = await ref.watch(catalogRepositoryProvider.future);
   await for (final value in repo.outputTypes()) {
     yield [
       for (final type in value.value)
-        if (!type.automatic) type,
+        if (type.code != kBuiltinOutputType) type,
     ];
   }
-});
+}, retry: (_, _) => null);
 
 /// No automatic retry: the plans screen shows the failure with its own «تلاش دوباره» button,
 /// and retrying ten times in the background would only keep a spinner on screen.

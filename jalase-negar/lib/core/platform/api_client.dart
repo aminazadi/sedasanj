@@ -612,11 +612,14 @@ List<OutputTypeInfo> parseOutputTypes(
   for (final raw in items) {
     try {
       final item = raw as Map<String, dynamic>;
+      final code = (item['code'] as String).trim();
+      final title = (item['title'] as String).trim();
+      if (code.isEmpty || title.isEmpty) continue;
       final thumb = item['thumbnail_url'] as String?;
       types.add(
         OutputTypeInfo(
-          code: item['code'] as String,
-          title: item['title'] as String,
+          code: code,
+          title: title,
           description: (item['description'] ?? '') as String,
           automatic: item['automatic'] == true,
           thumbnailUrl: thumb == null ? null : '$base$thumb',
@@ -638,6 +641,11 @@ List<OutputTypeInfo> parseOutputTypes(
     } on Object {
       continue;
     }
+  }
+  if (items.isNotEmpty && types.isEmpty) {
+    throw const FormatException(
+      'output types response has no valid categories',
+    );
   }
   return types;
 }

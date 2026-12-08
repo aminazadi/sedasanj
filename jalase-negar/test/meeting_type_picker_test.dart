@@ -73,6 +73,45 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('an unavailable catalog keeps minutes and recovers on refresh', (
+    tester,
+  ) async {
+    var requests = 0;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          meetingTypesProvider.overrideWith(
+            (ref) => ++requests == 1
+                ? Stream.error(StateError('catalog unavailable'))
+                : Stream.value(_types),
+          ),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showMeetingTypePicker(
+                  context,
+                  initial: (code: kBuiltinOutputType, values: const {}),
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(find.text('صورت جلسه عمومی'), findsOneWidget);
+    expect(find.textContaining('catalog_unavailable'), findsOneWidget);
+    await tester.tap(find.byTooltip('تازه‌سازی دسته‌ها'));
+    await tester.pumpAndSettle();
+    expect(find.text('گزارش مشاوره'), findsOneWidget);
+    expect(find.textContaining('catalog_unavailable'), findsNothing);
+    expect(requests, 2);
+  });
+
   testWidgets('picking another category asks its required fields', (
     tester,
   ) async {

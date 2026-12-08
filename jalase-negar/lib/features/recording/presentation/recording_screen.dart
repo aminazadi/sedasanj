@@ -1035,7 +1035,7 @@ class _SetupSteps extends ConsumerWidget {
     // why the admin's categories were missing. Say so instead.
     final typeLoadFailed = typesAsync.hasError && types.isEmpty;
     final typeTitle = typeLoadFailed
-        ? 'فهرست دسته‌ها بارگذاری نشد؛ برای تلاش دوباره ضربه بزنید'
+        ? 'دسته‌ها دریافت نشدند؛ برای باز کردن فهرست ضربه بزنید'
         : [
                 for (final t in types)
                   if (t.code == meetingType.code) t.title,
@@ -1050,10 +1050,7 @@ class _SetupSteps extends ConsumerWidget {
     }
 
     Future<void> pickType() async {
-      if (typeLoadFailed) {
-        ref.invalidate(meetingTypesProvider);
-        return;
-      }
+      ref.invalidate(meetingTypesProvider);
       final result = await showMeetingTypePicker(context, initial: meetingType);
       if (result != null) {
         ref.read(pendingMeetingTypeProvider.notifier).set(result);

@@ -67,63 +67,71 @@ class _MeetingTypePickerSheetState
   @override
   Widget build(BuildContext context) {
     final types = ref.watch(meetingTypesProvider);
-    final all = types.value;
+    final unavailable = types.hasError && !types.hasValue;
+    final all =
+        types.value ?? (unavailable ? const [builtinMeetingMinutes] : null);
     return SsPickerSheet(
       title: 'نوع جلسه',
+      action: IconButton(
+        tooltip: 'تازه‌سازی دسته‌ها',
+        onPressed: types.isLoading
+            ? null
+            : () => ref.invalidate(meetingTypesProvider),
+        icon: const Icon(Icons.refresh),
+      ),
       searchHint: 'جستجوی نوع جلسه',
-      bodyBuilder: (context, scroll, query) => types.when(
-        loading: () => const Center(child: SsProcessingMark(size: 30)),
-        error: (_, _) => const Center(
-          child: Padding(
-            padding: EdgeInsets.all(24),
-            child: Text(
-              'فهرست دسته‌ها بارگذاری نشد؛ برگردید و دوباره تلاش کنید.',
-              textAlign: TextAlign.center,
-            ),
-          ),
-        ),
-        data: (list) {
-          final shown = [
-            for (final t in _sorted(list))
-              if (query.isEmpty ||
-                  t.title.contains(query) ||
-                  t.description.contains(query))
-                t,
-          ];
-          if (shown.isEmpty) {
-            return const Center(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Text(
-                  'نوع جلسه‌ای با این نام پیدا نشد.',
-                  textAlign: TextAlign.center,
-                ),
+      bodyBuilder: (context, scroll, query) {
+        if (all == null) return const Center(child: SsProcessingMark(size: 30));
+        final list = all;
+        final shown = [
+          for (final t in _sorted(list))
+            if (query.isEmpty ||
+                t.title.contains(query) ||
+                t.description.contains(query))
+              t,
+        ];
+        if (shown.isEmpty && !unavailable) {
+          return const Center(
+            child: Padding(
+              padding: EdgeInsets.all(24),
+              child: Text(
+                'نوع جلسه‌ای با این نام پیدا نشد.',
+                textAlign: TextAlign.center,
               ),
-            );
-          }
-          return ListView.builder(
-            controller: scroll,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            itemCount: shown.length,
-            itemBuilder: (context, i) {
-              final t = shown[i];
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: _MeetingTypeCard(
-                  key: ValueKey(t.code),
-                  type: t,
-                  selected: _selected == t.code,
-                  values: _values.putIfAbsent(t.code, () => {}),
-                  onSelect: () => setState(() {
-                    _selected = t.code;
-                    _error = null;
-                  }),
+            ),
+          );
+        }
+        return ListView.builder(
+          controller: scroll,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          itemCount: shown.length + (unavailable ? 1 : 0),
+          itemBuilder: (context, index) {
+            if (unavailable && index == 0) {
+              return const Padding(
+                padding: EdgeInsets.only(bottom: 12),
+                child: Text(
+                  'دسته‌های صداسنج دریافت نشدند. اینترنت و نشانی سرور را بررسی کنید '
+                  'و «تازه‌سازی دسته‌ها» را بزنید. (catalog_unavailable)',
                 ),
               );
-            },
-          );
-        },
-      ),
+            }
+            final t = shown[index - (unavailable ? 1 : 0)];
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: _MeetingTypeCard(
+                key: ValueKey(t.code),
+                type: t,
+                selected: _selected == t.code,
+                values: _values.putIfAbsent(t.code, () => {}),
+                onSelect: () => setState(() {
+                  _selected = t.code;
+                  _error = null;
+                }),
+              ),
+            );
+          },
+        );
+      },
       footer: SsPickerConfirm(
         label: 'تأیید',
         error: _error,

@@ -1,5 +1,6 @@
 ## 2026-12-08 — AMINAZADI
 
+- Fixed meeting category refresh and kept the last valid catalogue when the server response could not be read.
 - Fixed the post-recording prompt setting to match the other recording cards.
 
 - Added a configurable server address for sign-in, organization pairing, public help and catalogs, with server-specific catalog caches.

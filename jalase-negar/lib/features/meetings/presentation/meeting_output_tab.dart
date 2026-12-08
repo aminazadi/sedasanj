@@ -352,15 +352,17 @@ class _OutputErrorState extends StatelessWidget {
 
 /// Opens the list of categories the admin published, in a drawer. Shown to everyone: no
 /// account or plan is needed to see what an output can be.
-class _CategoriesButton extends StatelessWidget {
+class _CategoriesButton extends ConsumerWidget {
   const _CategoriesButton();
 
   @override
-  Widget build(BuildContext context) => OutlinedButton.icon(
+  Widget build(BuildContext context, WidgetRef ref) => OutlinedButton.icon(
     icon: const Icon(Icons.auto_awesome_outlined, size: 18),
     label: const Text('دسته‌های خروجی'),
-    onPressed: () =>
-        showSsPickerSheet<void>(context, (_) => const _CategoriesSheet()),
+    onPressed: () {
+      ref.invalidate(outputTypesProvider);
+      showSsPickerSheet<void>(context, (_) => const _CategoriesSheet());
+    },
   );
 }
 

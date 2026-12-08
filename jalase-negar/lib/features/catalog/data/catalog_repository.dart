@@ -73,40 +73,50 @@ class CatalogRepository {
     T Function(Map<String, dynamic> body) parse,
   ) async* {
     final key = 'catalog:$_serverUrl:$name';
-    final cached = await _readCache(key);
-    if (cached != null) {
-      yield CatalogValue(
-        value: parse(cached.body),
-        fromCache: true,
-        fetchedAt: cached.fetchedAt,
-      );
+    _CachedBody? cached;
+    try {
+      final stored = await _readCache(key);
+      if (stored != null) {
+        final value = parse(stored.body);
+        cached = stored;
+        yield CatalogValue(
+          value: value,
+          fromCache: true,
+          fetchedAt: stored.fetchedAt,
+        );
+      }
+    } on Object {
+      // Invalid or unavailable local storage must not block a fresh request.
     }
     try {
       final response = await _dio.get<Map<String, dynamic>>(
         path,
         options: Options(
-          headers: {if (cached?.etag != null) 'If-None-Match': cached!.etag},
-          validateStatus: (s) => s != null && (s == 200 || s == 304),
+          headers: {
+            'Cache-Control': 'no-cache',
+            if (cached?.etag case final etag?) 'If-None-Match': etag,
+          },
+          validateStatus: (status) => status == 200 || status == 304,
         ),
       );
-      if (response.statusCode == 304 && cached != null) {
-        return;
+      if (response.statusCode == 304 && cached != null) return;
+      final body = response.data;
+      if (body == null) {
+        throw const FormatException('Catalog response has no body');
       }
-      final body = response.data!;
-      final etag = response.headers.value('etag');
-      await _writeCache(key, etag, body);
-      yield CatalogValue(
-        value: parse(body),
-        fromCache: false,
-        fetchedAt: DateTime.now(),
-      );
+      final value = parse(body);
+      final fetchedAt = DateTime.now();
+      try {
+        await _writeCache(key, response.headers.value('etag'), body, fetchedAt);
+      } on Object {
+        // The freshly validated catalogue is still usable in memory.
+      }
+      yield CatalogValue(value: value, fromCache: false, fetchedAt: fetchedAt);
     } on Object {
-      // Offline or server down: keep what the cache already showed. With no cache there is
-      // nothing to show, so the error reaches the screen with a retry.
       if (cached == null) {
         throw const ApiException(
           message:
-              'فهرست دریافت نشد؛ اینترنت را بررسی کنید و دوباره تلاش کنید.',
+              'فهرست دریافت نشد؛ اینترنت و نشانی سرور را بررسی و دوباره تلاش کنید.',
           code: 'catalog_unavailable',
         );
       }
@@ -132,12 +142,13 @@ class CatalogRepository {
     String key,
     String? etag,
     Map<String, dynamic> body,
+    DateTime fetchedAt,
   ) {
     return db.setSetting(
       key,
       jsonEncode({
         'etag': etag,
-        'at': DateTime.now().millisecondsSinceEpoch,
+        'at': fetchedAt.millisecondsSinceEpoch,
         'body': body,
       }),
     );
