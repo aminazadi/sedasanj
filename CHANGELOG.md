@@ -1,5 +1,7 @@
 ## 2026-12-08 — AMINAZADI
 
+- Fixed stale document details and interrupted refresh timers while Jalase-Negar meeting outputs are being generated.
+
 - Fixed Jalase-Negar meeting details to refresh after upload and processing updates, and refreshed in-progress minutes more frequently.
 
 - Fixed Windows release checkout for repository paths unsupported by Windows.

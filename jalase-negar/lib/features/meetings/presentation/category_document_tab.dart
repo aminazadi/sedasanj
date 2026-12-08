@@ -81,10 +81,13 @@ class _CategoryDocumentTabState extends ConsumerState<CategoryDocumentTab> {
   Timer? _poll;
 
   void _schedulePoll() {
-    _poll?.cancel();
-    _poll = null;
-    if (!_polling) return;
-    _poll = Timer(const Duration(seconds: 5), () {
+    if (!_polling) {
+      _poll?.cancel();
+      _poll = null;
+      return;
+    }
+    _poll ??= Timer(const Duration(seconds: 5), () {
+      _poll = null;
       if (mounted) _refresh();
     });
   }
@@ -214,6 +217,24 @@ class _DocumentPanelState extends ConsumerState<_DocumentPanel> {
       ? orgDocumentDetailProvider(widget.document.id)
       : documentDetailProvider(widget.document.id);
 
+  @override
+  void didUpdateWidget(covariant _DocumentPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.document.id != widget.document.id ||
+        oldWidget.workspace != widget.workspace ||
+        oldWidget.document.status != widget.document.status ||
+        oldWidget.document.selectedVersion != widget.document.selectedVersion) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) ref.invalidate(_detail);
+      });
+    }
+  }
+
+  void _refresh() {
+    ref.invalidate(_detail);
+    widget.onRefresh();
+  }
+
   Future<void> _regenerate() async {
     setState(() => _busy = true);
     try {
@@ -234,12 +255,25 @@ class _DocumentPanelState extends ConsumerState<_DocumentPanel> {
   Widget build(BuildContext context) {
     final title = _titleOf(context);
     final detail = ref.watch(_detail);
-    final info = detail.value?.info ?? widget.document;
+    final info = widget.document;
     if (info.inProgress) {
       return MinutesProgress(
         detail: 'در حال ساخت سند «$title»',
         progressPct: info.progressPct,
         note: 'سند پس از پایان ساخت خودکار نمایش داده می‌شود؛ منتظر بمانید.',
+      );
+    }
+    if (info.status != 'failed' && detail.isLoading) {
+      return const Center(child: SsProcessingMark(size: 30));
+    }
+    if (info.status != 'failed' &&
+        detail.hasValue &&
+        (detail.value!.info.status != info.status ||
+            detail.value!.info.selectedVersion != info.selectedVersion)) {
+      return MinutesMessage(
+        message:
+            'وضعیت سند تغییر کرده است؛ برای دریافت نسخهٔ جدید دوباره بررسی کنید.',
+        onRefresh: _refresh,
       );
     }
     if (info.status == 'failed' || detail.value?.markdown == null) {
@@ -248,7 +282,7 @@ class _DocumentPanelState extends ConsumerState<_DocumentPanel> {
             ? 'ساخت سند «$title» ناموفق بود (${info.errorCode ?? 'document_generation_failed'})؛ '
                   '«ساخت دوباره» را بزنید. اگر ادامه داشت، چند دقیقهٔ دیگر امتحان کنید.'
             : 'متن سند «$title» هنوز از سرور نرسیده است؛ دوباره بررسی کنید.',
-        onRefresh: widget.onRefresh,
+        onRefresh: _refresh,
       );
     }
     final markdown = detail.value!.markdown!;
@@ -288,7 +322,7 @@ class _DocumentPanelState extends ConsumerState<_DocumentPanel> {
               IconButton(
                 icon: const Icon(Icons.refresh),
                 tooltip: 'به‌روزرسانی',
-                onPressed: widget.onRefresh,
+                onPressed: _refresh,
               ),
             ],
           ),

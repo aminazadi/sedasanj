@@ -64,6 +64,61 @@ Future<void> _pump(
 }
 
 void main() {
+  testWidgets('shows a completed category document after polling', (
+    tester,
+  ) async {
+    var done = false;
+    var detailReads = 0;
+    await _pump(
+      tester,
+      settle: false,
+      outputTypeCode: 'lecture_notes',
+      overrides: [
+        connectionControllerProvider.overrideWith(_Connected.new),
+        usageProvider.overrideWith(
+          (ref) async => const UsageInfo(unlimited: false, exhausted: false),
+        ),
+        meetingMinutesProvider(
+          'remote-1',
+        ).overrideWith((ref) async => const MinutesResult(status: 'complete')),
+        meetingDocumentsProvider('remote-1').overrideWith(
+          (ref) async => [
+            DocumentInfo(
+              id: 'doc-1',
+              outputType: 'lecture_notes',
+              status: done ? 'done' : 'running',
+              progressPct: done ? 100 : 40,
+              selectedVersion: done ? 1 : null,
+            ),
+          ],
+        ),
+        documentDetailProvider('doc-1').overrideWith((ref) async {
+          detailReads++;
+          return DocumentDetail(
+            info: DocumentInfo(
+              id: 'doc-1',
+              outputType: 'lecture_notes',
+              status: done ? 'done' : 'running',
+              progressPct: done ? 100 : 40,
+              selectedVersion: done ? 1 : null,
+            ),
+            markdown: done ? '# نتیجه\n\nمتن آماده' : null,
+          );
+        }),
+        outputTypesProvider.overrideWith((ref) => Stream.value(const [])),
+      ],
+    );
+    expect(find.textContaining('در حال ساخت سند'), findsWidgets);
+    done = true;
+    await tester.pump(const Duration(seconds: 5));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(detailReads, greaterThan(1));
+    expect(find.textContaining('متن آماده'), findsOneWidget);
+    expect(find.textContaining('در حال ساخت سند'), findsNothing);
+  });
+
   testWidgets('asks a signed-out account to sign in', (tester) async {
     await _pump(
       tester,
