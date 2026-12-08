@@ -1094,6 +1094,7 @@ select:not([multiple], [size]) {
 
 .panel-shell :is(
   .card,
+  .call-metric-card,
   dialog,
   [role="dialog"],
   div.border,
@@ -1108,6 +1109,32 @@ select:not([multiple], [size]) {
 .panel-shell :is(button, .btn, .btn-ghost, input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
   border-radius: 4px !important;
 }
+
+.panel-shell :is(.call-action, .document-action) {
+  border-radius: 4px !important;
+}
+
+.panel-shell .call-detail-hero__accent {
+  border-radius: 8px 8px 0 0 !important;
+}
+
+.panel-shell .panel-tabs > .panel-tab {
+  border-radius: 8px !important;
+}
+
+.panel-shell :is(.exec-segmented, .segmented-control) {
+  overflow: hidden;
+  border-radius: 4px !important;
+}
+
+.panel-shell :is(.exec-segmented, .segmented-control) > button {
+  border-radius: 0 !important;
+}
+
+.panel-shell :is(.exec-segmented, .segmented-control) > button:focus-visible {
+  outline-offset: -2px;
+}
+
 
 .panel-shell {
   font-weight: 350;

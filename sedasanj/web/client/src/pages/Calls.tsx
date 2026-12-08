@@ -508,7 +508,7 @@ export default function Calls({ voicemailOnly = false }: { voicemailOnly?: boole
             onChange={(event) => setSearch(event.target.value)}
           />
         </div>
-        <div className="inline-flex min-h-[42px] shrink-0 border border-[color:var(--line)] bg-canvas" role="group" aria-label="حالت نمایش">
+        <div className="segmented-control inline-flex min-h-[42px] shrink-0 border border-[color:var(--line)] bg-canvas" role="group" aria-label="حالت نمایش">
           {(["playlist", "table"] as const).map((mode) => (
             <button
               key={mode}

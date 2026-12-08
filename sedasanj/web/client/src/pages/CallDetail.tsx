@@ -113,7 +113,7 @@ function ActionTooltip({ label, children }: { label: string; children: ReactNode
   );
 }
 
-const CALL_ACTION_CLASS = "flex h-10 w-10 items-center justify-center border border-[var(--color-neutral)] bg-canvas text-[color:var(--ink)] transition hover:bg-[var(--color-accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)] disabled:cursor-not-allowed disabled:opacity-40";
+const CALL_ACTION_CLASS = "call-action flex h-10 w-10 items-center justify-center border border-[var(--color-neutral)] bg-canvas text-[color:var(--ink)] transition hover:bg-[var(--color-accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)] disabled:cursor-not-allowed disabled:opacity-40";
 
 function CircularAudioProgress({ progress }: { progress: number | null }) {
   const radius = 8;
@@ -670,7 +670,7 @@ export default function CallDetailPage() {
       ) : null}
 
       <section className="call-detail-hero card relative overflow-visible !p-0">
-        <div className="absolute inset-x-0 top-0 h-1 bg-[var(--color-primary)]" />
+        <div className="call-detail-hero__accent absolute inset-x-0 top-0 h-1 bg-[var(--color-primary)]" />
         <div className="relative p-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs text-ink">

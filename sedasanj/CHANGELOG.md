@@ -1,5 +1,7 @@
 ## 2026-12-08 — AMINAZADI
 
+- Rounded call analysis cards and action links, including back buttons, and refined panel tabs and connected button groups.
+
 - Fixed primary document display for older meetings without a saved output selection or minutes.
 
 - Rounded bordered content boxes and native dialogs across both web panels.
