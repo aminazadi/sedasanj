@@ -1,5 +1,7 @@
 ## 2026-12-08 — AMINAZADI
 
+- Rounded the contact information panel and its icon frames.
+
 - Fixed the hero video preview to retain its original colors in all themes.
 
 - Rounded remaining public content cards, solution sections, and quick-demo controls.

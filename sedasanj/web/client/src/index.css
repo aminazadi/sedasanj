@@ -84,6 +84,7 @@
   .solutions-model > article,
   .solutions-access,
   .solutions-notes,
+  .contact-aside,
   .contact-methods > a,
   .contact-methods > div,
   .contact-success,
@@ -96,7 +97,7 @@
   border-radius: 8px !important;
 }
 
-.marketing-site :is(.site-app-icon, .timeline-node, .site-footer-trust-slots span, .why-story-cta a),
+.marketing-site :is(.site-app-icon, .timeline-node, .site-footer-trust-slots span, .why-story-cta a, .contact-methods i),
 :is(.demo-dialog, .demo-page, .quick-demo-auth-page) :is(button, .btn, .btn-ghost, .demo-button, input:not([type="checkbox"]):not([type="radio"]), textarea, select) {
   border-radius: 4px !important;
 }
