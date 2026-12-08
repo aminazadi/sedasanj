@@ -183,7 +183,16 @@ class _RouterAppState extends ConsumerState<_RouterApp>
       builder: (context, child) => ThemeRevealHost(
         child: SsToastHost(
           child: PushHost(
-            child: UpdatePromptHost(child: SedasanjIntroHost(child: child!)),
+            child: UpdatePromptHost(
+              child: SedasanjIntroHost(
+                child: SafeArea(
+                  top: false,
+                  left: false,
+                  right: false,
+                  child: child!,
+                ),
+              ),
+            ),
           ),
         ),
       ),

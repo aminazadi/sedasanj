@@ -1,5 +1,13 @@
 ## 2026-12-08 — AMINAZADI
 
+- Refined Jalase-Negar storage settings and replaced the recording folder name dialog with system folder selection where supported.
+
+- Fixed automatic post-recording speaker analysis to try server diarization before falling back to the device.
+
+- Fixed Jalase-Negar navigation bars disappearing while scrolling across tabs.
+
+## 2026-12-08 — AMINAZADI
+
 - Redesigned the post-recording send dialog with a geometric illustration and clearer choices.
 
 - Fixed stale document details and interrupted refresh timers while Jalase-Negar meeting outputs are being generated.

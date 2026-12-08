@@ -29,71 +29,13 @@ class ShellScreen extends ConsumerStatefulWidget {
   ConsumerState<ShellScreen> createState() => _ShellScreenState();
 }
 
-class _ShellScreenState extends ConsumerState<ShellScreen>
-    with SingleTickerProviderStateMixin {
-  // 0 → header and bottom bar fully shown; 1 → fully hidden. A short scroll
-  // in either direction commits to the opposite end, eased in smoothly —
-  // it does not track the finger 1:1, so even a brief scroll plays the
-  // whole transition.
-  late final AnimationController _hidden = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 260),
-  )..addListener(() => setState(() {}));
-
-  /// Continuous scroll (logical pixels, same direction) that commits to
-  /// fully hiding or showing the bars.
-  static const _commitThreshold = 8.0;
-
-  /// Scroll since the last commit (or direction reversal); not yet acted on.
-  double _dragAccum = 0;
-
+class _ShellScreenState extends ConsumerState<ShellScreen> {
   /// Whether the hamburger drawer is open (or more than halfway through an
   /// edge-swipe open). The record button lives in a Stack entry painted
   /// above the whole Scaffold — including its native drawer, which is
   /// otherwise above everything else Scaffold draws — so it has to hide
   /// itself for the menu to read as on top of it.
   bool _drawerOpen = false;
-
-  @override
-  void dispose() {
-    _hidden.dispose();
-    super.dispose();
-  }
-
-  bool _onScroll(ScrollNotification notification) {
-    if (notification.metrics.axis != Axis.vertical) return false;
-    if (notification is ScrollUpdateNotification) {
-      final delta = notification.scrollDelta;
-      if (delta == null || delta == 0) return false;
-      // Excludes only a list snapping itself back from an overscroll once
-      // the finger has already lifted — not overscroll in general, and not
-      // a fling's own momentum (an in-range `ScrollUpdateNotification` with
-      // no `dragDetails` is completely normal there, and is most of how
-      // real scrolling happens; excluding every driver-less update, as an
-      // earlier version of this did, meant scrolling barely reacted at
-      // all). Overscroll itself stays in while a finger is still actively
-      // dragging it, which is what lets a page with little or no real
-      // scroll range — where any drag is immediately "out of range" — show
-      // the bars again; ignoring all out-of-range scrolling, as an even
-      // earlier version did, left such a page's bars stuck hidden for good.
-      if (notification.dragDetails == null && notification.metrics.outOfRange) {
-        return false;
-      }
-      if (_dragAccum != 0 && delta.sign != _dragAccum.sign) _dragAccum = 0;
-      _dragAccum += delta;
-      if (_dragAccum.abs() >= _commitThreshold) {
-        _hidden.animateTo(
-          _dragAccum > 0 ? 1 : 0,
-          duration: const Duration(milliseconds: 260),
-          curve: Curves.easeOutCubic,
-        );
-        _dragAccum = 0;
-      }
-    } else if (notification is ScrollEndNotification) {
-      _dragAccum = 0;
-    }
-    return false;
-  }
 
   int _currentIndex(BuildContext context) {
     final location = GoRouterState.of(context).uri.path;
@@ -138,14 +80,13 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
     final pageTitle = _pageTitle(context);
 
     final bottomInset = MediaQuery.paddingOf(context).bottom;
-    final progress = _hidden.value;
+    const progress = 0.0;
 
     final scaffold = Scaffold(
       // Every tab scrolls behind the bar so it stays visible through the notch
       // under the record button; tabs pad their scroll content by
       // MediaQuery.paddingOf(context).bottom, which the Scaffold sets to the
-      // bar height. That reserved height stays constant even as the bar
-      // hides, so this padding never jumps mid-scroll.
+      // bar height so the last item remains accessible.
       extendBody: true,
       drawer: const AppMenuDrawer(),
       onDrawerChanged: (opened) => setState(() => _drawerOpen = opened),
@@ -215,16 +156,9 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
                 ],
               ),
             ),
-      body: NotificationListener<ScrollNotification>(
-        onNotification: _onScroll,
-        // The same `widget.child` instance every time, so this listener
-        // (rebuilt each time the bars move) never forces the tab's own page
-        // to rebuild along with it. A fixed bottom gap keeps every tab's
-        // content from sitting under the special bottom bar.
-        child: Padding(
-          padding: const EdgeInsets.only(bottom: 16),
-          child: widget.child,
-        ),
+      body: Padding(
+        padding: const EdgeInsets.only(bottom: 16),
+        child: widget.child,
       ),
       bottomNavigationBar: _HidingBottomBar(
         progress: progress,

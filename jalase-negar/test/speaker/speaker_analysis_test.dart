@@ -27,11 +27,11 @@ class _IdleUploads extends UploadController {
 class _FakeActions extends MeetingActions {
   _FakeActions(super.ref, super.meetingId, this.onRun);
 
-  final Future<void> Function(String id) onRun;
+  final Future<void> Function(String id, bool allowServer) onRun;
 
   @override
   Future<PreciseOutcome> runPreciseProcessing({bool allowServer = true}) async {
-    await onRun(meetingId);
+    await onRun(meetingId, allowServer);
     return const PreciseOutcome(PreciseStatus.done);
   }
 }
@@ -63,6 +63,7 @@ void main() {
 
       final gate = Completer<void>();
       final processed = <String>[];
+      final serverAllowed = <bool>[];
       final container = ProviderContainer(
         overrides: [
           appDatabaseProvider.overrideWith((ref) async => db),
@@ -70,12 +71,13 @@ void main() {
           recorderControllerProvider.overrideWith(_IdleRecorder.new),
           uploadQueueProvider.overrideWith(_IdleUploads.new),
           meetingActionsProvider.overrideWith(
-            (ref, id) => _FakeActions(ref, id, (name) async {
+            (ref, id) => _FakeActions(ref, id, (name, allowServer) async {
+              serverAllowed.add(allowServer);
               processed.add(name);
-            if (name == 'm1') {
-              await gate.future;
-            }
-            await repo.setSpeakersState(name, 'done');
+              if (name == 'm1') {
+                await gate.future;
+              }
+              await repo.setSpeakersState(name, 'done');
             }),
           ),
         ],
@@ -92,6 +94,7 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 100));
 
       expect(processed, ['m1', 'm2']);
+      expect(serverAllowed, [true, true]);
     },
   );
 }

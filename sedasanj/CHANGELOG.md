@@ -1,5 +1,7 @@
 ## 2026-12-08 — AMINAZADI
 
+- Rounded sidebar highlights and floating menus in both web panels.
+
 - Rounded shared and page-specific loading skeletons across the web interface.
 
 - Rounded the use-case diagram and clipped article images to their card corners.
@@ -14,9 +16,8 @@
 
 - Added subtle rounding to public-page cards, forms, and buttons.
 
-- Rounded call analysis cards and action links, including back buttons, and refined panel tabs and connected button groups.
-
 - Fixed primary document display for older meetings without a saved output selection or minutes.
+- Rounded call analysis cards and action links, including back buttons, and refined panel tabs and connected button groups.
 
 - Rounded bordered content boxes and native dialogs across both web panels.
 

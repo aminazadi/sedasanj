@@ -85,7 +85,13 @@ class AppMenuDrawer extends ConsumerWidget {
 
     return Drawer(
       backgroundColor: Colors.transparent,
-      shape: const RoundedRectangleBorder(),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadiusDirectional.only(
+          topEnd: Radius.circular(8),
+          bottomEnd: Radius.circular(8),
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
       child: DecoratedBox(
         decoration: BoxDecoration(gradient: dark ? _panelDark : _panelLight),
         child: SafeArea(
@@ -508,6 +514,7 @@ class _MenuPill extends StatelessWidget {
           Opacity(opacity: opacity, child: child),
       child: Container(
         decoration: BoxDecoration(
+          borderRadius: const BorderRadius.all(Radius.circular(4)),
           color: active ? Colors.white.withValues(alpha: 0.15) : null,
           gradient: active
               ? null
@@ -646,33 +653,36 @@ class _ThemeSegmented extends StatelessWidget {
   final ValueChanged<ThemeMode> onChanged;
 
   @override
-  Widget build(BuildContext context) => Container(
-    color: Colors.black.withValues(alpha: 0.10),
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _ThemeChoice(
-          mode: ThemeMode.light,
-          icon: Icons.light_mode_outlined,
-          label: 'روشن',
-          selected: mode == ThemeMode.light,
-          onChanged: onChanged,
-        ),
-        _ThemeChoice(
-          mode: ThemeMode.dark,
-          icon: Icons.dark_mode_outlined,
-          label: 'تاریک',
-          selected: mode == ThemeMode.dark,
-          onChanged: onChanged,
-        ),
-        _ThemeChoice(
-          mode: ThemeMode.system,
-          icon: Icons.brightness_auto_outlined,
-          label: 'سیستم',
-          selected: mode == ThemeMode.system,
-          onChanged: onChanged,
-        ),
-      ],
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: const BorderRadius.all(Radius.circular(4)),
+    child: Container(
+      color: Colors.black.withValues(alpha: 0.10),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _ThemeChoice(
+            mode: ThemeMode.light,
+            icon: Icons.light_mode_outlined,
+            label: 'روشن',
+            selected: mode == ThemeMode.light,
+            onChanged: onChanged,
+          ),
+          _ThemeChoice(
+            mode: ThemeMode.dark,
+            icon: Icons.dark_mode_outlined,
+            label: 'تاریک',
+            selected: mode == ThemeMode.dark,
+            onChanged: onChanged,
+          ),
+          _ThemeChoice(
+            mode: ThemeMode.system,
+            icon: Icons.brightness_auto_outlined,
+            label: 'سیستم',
+            selected: mode == ThemeMode.system,
+            onChanged: onChanged,
+          ),
+        ],
+      ),
     ),
   );
 }

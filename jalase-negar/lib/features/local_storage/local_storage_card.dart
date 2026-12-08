@@ -106,58 +106,11 @@ class _LocalStorageCardState extends ConsumerState<LocalStorageCard> {
     final database = await ref.read(appDatabaseProvider.future);
     final folder = reset
         ? ''
-        : Platform.isWindows
-        ? await StorageDestination.pickRecordingDirectory()
-        : await _pickPrivateFolder();
+        : await StorageDestination.pickRecordingDirectory();
     if (folder == null) return null;
     await database.setSetting(AppPaths.recordingDirectorySetting, folder);
     if (mounted) setState(() => _settings = _load());
     return 'پوشه برای ضبط‌های جدید ذخیره شد.';
-  }
-
-  Future<String?> _pickPrivateFolder() async {
-    final paths = await ref.read(appPathsProvider.future);
-    if (!mounted) return null;
-    final form = GlobalKey<FormState>();
-    String name = '';
-    final picked = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('پوشهٔ ضبط در فضای برنامه'),
-        content: Form(
-          key: form,
-          child: TextFormField(
-            autofocus: true,
-            decoration: const InputDecoration(labelText: 'نام پوشه'),
-            onChanged: (value) => name = value.trim(),
-            validator: (_) {
-              try {
-                paths.privateRecordingDirectory(name);
-                return null;
-              } on ArgumentError {
-                return 'نامی تا ۶۰ حرف با حروف، اعداد، فاصله، خط تیره یا زیرخط وارد کنید.';
-              }
-            },
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('انصراف'),
-          ),
-          TextButton(
-            onPressed: () {
-              if (form.currentState!.validate()) Navigator.pop(context, name);
-            },
-            child: const Text('ذخیره'),
-          ),
-        ],
-      ),
-    );
-    if (picked != null) {
-      await paths.privateRecordingDirectory(picked).create(recursive: true);
-    }
-    return picked;
   }
 
   Future<String?> _backup(StorageDestination destination) async {
@@ -249,83 +202,112 @@ class _LocalStorageCardState extends ConsumerState<LocalStorageCard> {
   }
 
   @override
-  Widget build(BuildContext context) => SsCard(
-    child: FutureBuilder(
-      future: _settings,
-      builder: (context, snapshot) {
-        final destination = snapshot.data?.$1;
-        final recording = snapshot.data?.$2;
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'ذخیره‌سازی و پشتیبان',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            if (snapshot.hasError)
-              const Text(
+  Widget build(BuildContext context) => FutureBuilder(
+    future: _settings,
+    builder: (context, snapshot) {
+      final destination = snapshot.data?.$1;
+      final recording = snapshot.data?.$2;
+      final theme = Theme.of(context);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (snapshot.hasError)
+            const SsCard(
+              child: Text(
                 'تنظیمات ذخیره‌سازی باز نشد. دوباره این صفحه را باز کنید. (JN-STG-0003)',
               ),
-            if (snapshot.hasData)
-              Text(
-                'پایگاه دادهٔ برنامه: ${snapshot.data!.$3}',
-                textDirection: TextDirection.rtl,
-              ),
-            const Text(
-              'پایگاه داده در فضای برنامه نگهداری می‌شود و محل آن قابل تغییر نیست.',
             ),
-            ...[
-              Text(
-                recording == null || recording.isEmpty
-                    ? 'پوشهٔ ضبط: پیش‌فرض دستگاه'
-                    : 'پوشهٔ ضبط‌های جدید: $recording',
-              ),
-              Wrap(
-                children: [
-                  TextButton(
-                    onPressed: _busy ? null : () => _run(_setRecordingFolder),
-                    child: const Text('انتخاب پوشهٔ ضبط'),
-                  ),
-                  if (recording != null && recording.isNotEmpty)
-                    TextButton(
-                      onPressed: _busy
-                          ? null
-                          : () => _run(() => _setRecordingFolder(reset: true)),
-                      child: const Text('بازگشت به پوشهٔ پیش‌فرض'),
-                    ),
-                ],
-              ),
-            ],
-            Text(
-              destination == null
-                  ? 'پوشهٔ پشتیبان انتخاب نشده است.'
-                  : 'پوشهٔ پشتیبان: ${destination.label}',
-            ),
-            const Text(
-              'نسخهٔ پشتیبان شامل متن و صوت جلسه‌هاست و تنظیمات، مدل‌ها و همهٔ داده‌های پایگاه داده را شامل نمی‌شود. فایل رمزنگاری نشده است؛ آن را در محل امن نگه دارید.',
-            ),
-            Wrap(
+          SsCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                TextButton(
-                  onPressed: _busy ? null : () => _run(_pickBackupFolder),
-                  child: const Text('انتخاب پوشهٔ پشتیبان'),
+                Text('محل ضبط جلسه‌ها', style: theme.textTheme.titleMedium),
+                const SizedBox(height: 12),
+                Text(
+                  recording == null || recording.isEmpty
+                      ? 'پوشهٔ پیش‌فرض برنامه'
+                      : recording,
+                  textDirection: recording == null || recording.isEmpty
+                      ? TextDirection.rtl
+                      : TextDirection.ltr,
                 ),
-                TextButton(
-                  onPressed: _busy || destination == null
-                      ? null
-                      : () => _run(() => _backup(destination)),
-                  child: const Text('ساخت پشتیبان'),
-                ),
-                TextButton(
-                  onPressed: _busy ? null : () => _run(_restore),
-                  child: const Text('بازیابی از فایل'),
+                const SizedBox(height: 8),
+                const Text('این تنظیم برای ضبط‌های جدید اعمال می‌شود.'),
+                const SizedBox(height: 16),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    if (Platform.isWindows)
+                      OutlinedButton.icon(
+                        onPressed: _busy
+                            ? null
+                            : () => _run(_setRecordingFolder),
+                        icon: const Icon(Icons.folder_open_outlined),
+                        label: const Text('انتخاب پوشهٔ ضبط'),
+                      ),
+                    if (recording != null && recording.isNotEmpty)
+                      TextButton(
+                        onPressed: _busy
+                            ? null
+                            : () =>
+                                  _run(() => _setRecordingFolder(reset: true)),
+                        child: const Text('بازگشت به پوشهٔ پیش‌فرض'),
+                      ),
+                  ],
                 ),
               ],
             ),
-            if (_busy) const LinearProgressIndicator(),
-          ],
-        );
-      },
-    ),
+          ),
+          const SizedBox(height: 16),
+          SsCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'پشتیبان‌گیری و بازیابی',
+                  style: theme.textTheme.titleMedium,
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  destination == null
+                      ? 'پوشهٔ پشتیبان انتخاب نشده است.'
+                      : 'پوشهٔ پشتیبان: ${destination.label}',
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'نسخهٔ پشتیبان شامل متن و صوت جلسه‌هاست و تنظیمات، مدل‌ها و همهٔ داده‌های پایگاه داده را شامل نمی‌شود. فایل رمزنگاری نشده است؛ آن را در محل امن نگه دارید.',
+                ),
+                const SizedBox(height: 16),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: _busy ? null : () => _run(_pickBackupFolder),
+                      icon: const Icon(Icons.folder_open_outlined),
+                      label: const Text('انتخاب پوشهٔ پشتیبان'),
+                    ),
+                    FilledButton.icon(
+                      onPressed: _busy || destination == null
+                          ? null
+                          : () => _run(() => _backup(destination)),
+                      icon: const Icon(Icons.backup_outlined),
+                      label: const Text('ساخت پشتیبان'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _busy ? null : () => _run(_restore),
+                      icon: const Icon(Icons.restore),
+                      label: const Text('بازیابی از فایل'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          if (_busy) const LinearProgressIndicator(),
+        ],
+      );
+    },
   );
 }

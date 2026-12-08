@@ -1,5 +1,8 @@
 ## 2026-12-08 — AMINAZADI
 
+- Prepared Jalase-Negar release 1.1.14+23.
+- Rounded the navigation drawer, menu highlights, and theme selector.
+
 - Rounded loading placeholders and meeting skeleton cards to match app surfaces.
 
 - Rounded shared cards, meeting controls, menus, and dialogs throughout Jalase-Negar.
@@ -19,6 +22,7 @@
 - Moved meeting icons into a softly faded card background to give titles and details more room.
 - Aligned meeting cards in three columns for the icon, meeting content, and actions.
 - Updated meeting cards with a flat waveform icon, a distinct cloud icon, and aligned transcript previews.
+- Fixed Android system navigation overlapping app content.
 - Synchronized the personal and organization meeting lists on sign-in, pairing, foreground resume, and pull-to-refresh, with separate progress and retry feedback for each workspace.
 - Added read-only access to the transcript and outputs of cloud meetings while keeping local recordings and edits intact.
 

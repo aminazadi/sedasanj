@@ -161,6 +161,16 @@
   border-end-start-radius: 0 !important;
 }
 
+/* Keep sidebar highlights and floating menus aligned with panel controls. */
+.panel-sidebar :is(.sidebar-nav-item, .sidebar-group-toggle, .sidebar-active-pill, .sidebar-hover-pill),
+.sidebar-tooltip {
+  border-radius: 4px !important;
+}
+
+:is([role="menu"], [role="listbox"], ul.fixed[role="group"]) {
+  border-radius: 8px !important;
+}
+
 body {
   font-family: YekanBakh, Tahoma, system-ui, sans-serif;
   @apply bg-slate-50 text-slate-900 antialiased;
