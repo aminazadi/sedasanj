@@ -28,6 +28,7 @@ import 'live_voice_stage.dart';
 import 'meeting_illustration.dart';
 import 'recording_start_sound.dart';
 import 'recording_tour.dart';
+import 'send_recording_dialog.dart';
 
 class RecordingScreen extends ConsumerStatefulWidget {
   const RecordingScreen({super.key, this.liveTranscript, this.showTour = true});
@@ -305,42 +306,13 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
     var send = await ref.read(sendTranscriptEnabledProvider.future);
     if (!mounted) return;
     if (ask) {
-      var remember = false;
-      final choice = await showDialog<bool>(
+      final choice = await showDialog<SendRecordingChoice>(
         context: context,
         barrierDismissible: false,
-        builder: (context) => StatefulBuilder(
-          builder: (context, setDialogState) => AlertDialog(
-            title: const Text('ارسال به صداسنج'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text(
-                  'صدا و متن این جلسه برای پردازش به صداسنج ارسال شود؟',
-                ),
-                CheckboxListTile(
-                  value: remember,
-                  title: const Text('انتخابم برای ضبط‌های بعدی ذخیره شود'),
-                  onChanged: (value) =>
-                      setDialogState(() => remember = value ?? false),
-                ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text('ارسال نشود'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: const Text('ارسال شود'),
-              ),
-            ],
-          ),
-        ),
+        builder: (context) => const SendRecordingDialog(),
       );
-      send = choice ?? false;
-      if (remember && choice != null) {
+      send = choice?.send ?? false;
+      if (choice?.remember == true) {
         await ref.read(sendTranscriptEnabledProvider.notifier).set(send);
         await ref.read(askSendAfterRecordingProvider.notifier).set(false);
       }
