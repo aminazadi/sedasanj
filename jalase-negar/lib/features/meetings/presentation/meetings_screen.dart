@@ -947,6 +947,10 @@ class _MeetingTile extends ConsumerWidget {
     final canSwipe =
         meeting.status != MeetingStatus.recording &&
         meeting.status != MeetingStatus.transcribing;
+    final meetingIcon = _MeetingIcon(
+      cloud: cloud,
+      recording: meeting.status == MeetingStatus.recording,
+    );
 
     final card = SsCard(
       ripple: true,
@@ -959,7 +963,15 @@ class _MeetingTile extends ConsumerWidget {
           children: [
             Row(
               children: [
-                const _MeetingIcon(),
+                if (cloud)
+                  Tooltip(
+                    message: meeting.workspace == kWorkspaceOrg
+                        ? 'جلسهٔ سازمان در صداسنج'
+                        : 'جلسهٔ حساب شخصی در صداسنج',
+                    child: meetingIcon,
+                  )
+                else
+                  meetingIcon,
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
@@ -1002,14 +1014,9 @@ class _MeetingTile extends ConsumerWidget {
                   ),
                 ),
                 if (cloud)
-                  Padding(
-                    padding: const EdgeInsetsDirectional.only(end: 12),
-                    child: Tooltip(
-                      message: meeting.workspace == kWorkspaceOrg
-                          ? 'جلسهٔ سازمان در صداسنج'
-                          : 'جلسهٔ حساب شخصی در صداسنج',
-                      child: const Icon(Icons.cloud_outlined, size: 18),
-                    ),
+                  const Padding(
+                    padding: EdgeInsetsDirectional.only(end: 12),
+                    child: Icon(Icons.arrow_forward_ios, size: 13),
                   )
                 else
                   _menu(context, ref, meeting, preview),
@@ -1017,15 +1024,19 @@ class _MeetingTile extends ConsumerWidget {
             ),
             if (preview.isNotEmpty)
               Padding(
-                padding: const EdgeInsetsDirectional.only(end: 12, top: 10),
+                padding: const EdgeInsetsDirectional.only(
+                  start: 52,
+                  end: 12,
+                  top: 6,
+                ),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Padding(
                       padding: const EdgeInsets.only(top: 3),
                       child: Icon(
-                        Icons.subject_outlined,
-                        size: 16,
+                        Icons.notes_outlined,
+                        size: 14,
                         color: SsColors.of(context).accent,
                       ),
                     ),
@@ -1422,26 +1433,34 @@ class _FailedPanel extends StatelessWidget {
 }
 
 class _MeetingIcon extends StatelessWidget {
-  const _MeetingIcon();
+  const _MeetingIcon({required this.cloud, required this.recording});
+
+  final bool cloud;
+  final bool recording;
 
   @override
   Widget build(BuildContext context) {
     final colors = SsColors.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        border: Border.all(color: colors.line),
-        gradient: LinearGradient(
-          begin: Alignment.topRight,
-          end: Alignment.bottomLeft,
-          colors: [colors.selected, colors.canvas],
-        ),
-      ),
+    return ExcludeSemantics(
       child: SizedBox.square(
-        dimension: 46,
-        child: Center(
-          child: CustomPaint(
-            size: const Size.square(28),
-            painter: _MeetingGlyph(colors.primaryDark, colors.accent),
+        dimension: 40,
+        child: ColoredBox(
+          color: recording
+              ? colors.danger.withValues(alpha: 0.1)
+              : colors.selected,
+          child: Center(
+            child: cloud
+                ? Icon(
+                    Icons.cloud_outlined,
+                    size: 20,
+                    color: colors.primaryDark,
+                  )
+                : CustomPaint(
+                    size: const Size(24, 20),
+                    painter: _WaveformGlyph(
+                      recording ? colors.danger : colors.primaryDark,
+                    ),
+                  ),
           ),
         ),
       ),
@@ -1449,51 +1468,31 @@ class _MeetingIcon extends StatelessWidget {
   }
 }
 
-class _MeetingGlyph extends CustomPainter {
-  const _MeetingGlyph(this.outline, this.accent);
+class _WaveformGlyph extends CustomPainter {
+  const _WaveformGlyph(this.color);
 
-  final Color outline;
-  final Color accent;
+  final Color color;
+  static const _heights = [4.0, 10.0, 17.0, 11.0, 6.0];
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.save();
-    canvas.scale(size.width / 28, size.height / 28);
-    final stroke = Paint()
-      ..color = outline
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.4
-      ..strokeJoin = StrokeJoin.round
-      ..strokeCap = StrokeCap.round;
-
-    final note = Path()
-      ..moveTo(6, 3)
-      ..lineTo(17, 3)
-      ..lineTo(22, 8)
-      ..lineTo(22, 25)
-      ..lineTo(6, 25)
-      ..close()
-      ..moveTo(17, 3)
-      ..lineTo(17, 8)
-      ..lineTo(22, 8)
-      ..moveTo(10, 21)
-      ..lineTo(15, 21);
-    canvas.drawPath(note, stroke);
-
-    final waveform = Path()
-      ..moveTo(9, 15)
-      ..lineTo(11, 15)
-      ..lineTo(12.5, 12)
-      ..lineTo(15, 18)
-      ..lineTo(17, 14)
-      ..lineTo(19, 14);
-    canvas.drawPath(waveform, stroke..color = accent);
-    canvas.restore();
+    const strokeWidth = 1.5;
+    final ink = Paint()..color = color;
+    final gap = size.width / (_heights.length + 1);
+    for (final (index, height) in _heights.indexed) {
+      canvas.drawRect(
+        Rect.fromCenter(
+          center: Offset(gap * (index + 1), size.height / 2),
+          width: strokeWidth,
+          height: height,
+        ),
+        ink,
+      );
+    }
   }
 
   @override
-  bool shouldRepaint(_MeetingGlyph oldDelegate) =>
-      oldDelegate.outline != outline || oldDelegate.accent != accent;
+  bool shouldRepaint(_WaveformGlyph oldDelegate) => oldDelegate.color != color;
 }
 
 /// Small icon + text pair for a tile's date / time line.
