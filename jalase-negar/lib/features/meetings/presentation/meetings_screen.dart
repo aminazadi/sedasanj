@@ -947,131 +947,125 @@ class _MeetingTile extends ConsumerWidget {
     final canSwipe =
         meeting.status != MeetingStatus.recording &&
         meeting.status != MeetingStatus.transcribing;
-    final colors = SsColors.of(context);
-    final card = Material(
-      color: colors.canvas,
-      shape: Border(bottom: BorderSide(color: colors.line)),
-      child: InkWell(
-        onTap: () => context.push('/meeting/${meeting.id}'),
-        splashFactory: InkRipple.splashFactory,
-        splashColor: colors.primary.withValues(alpha: 0.08),
-        highlightColor: colors.primary.withValues(alpha: 0.04),
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: Align(
-                alignment: AlignmentDirectional.bottomEnd,
-                child: _MeetingWatermark(
-                  cloud: cloud,
-                  recording: meeting.status == MeetingStatus.recording,
-                ),
+    final card = SsCard(
+      ripple: true,
+      padding: EdgeInsets.zero,
+      onTap: () => context.push('/meeting/${meeting.id}'),
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: Align(
+              alignment: AlignmentDirectional.bottomEnd,
+              child: _MeetingWatermark(
+                cloud: cloud,
+                recording: meeting.status == MeetingStatus.recording,
               ),
             ),
-            Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(16, 10, 4, 12),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Hero(
-                            tag: 'meeting-title-${meeting.id}',
-                            child: Material(
-                              type: MaterialType.transparency,
-                              child: Text(
-                                displayMeetingTitle(meeting.title),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.titleMedium?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                ),
+          ),
+          Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(16, 10, 4, 12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Hero(
+                          tag: 'meeting-title-${meeting.id}',
+                          child: Material(
+                            type: MaterialType.transparency,
+                            child: Text(
+                              displayMeetingTitle(meeting.title),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
                           ),
-                          if (preview.isNotEmpty) ...[
-                            const SizedBox(height: 4),
-                            _MeetingTranscriptPreview(preview),
-                          ],
-                          const SizedBox(height: 7),
-                          Row(
-                            children: [
-                              Flexible(
-                                child: _Meta(
-                                  Icons.calendar_today_outlined,
-                                  '${formatJalaliDay(meeting.createdAt)}  ·  '
-                                  '${formatClock(meeting.createdAt)}',
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Flexible(
-                                child: _Meta(
-                                  Icons.timer_outlined,
-                                  formatDuration(meeting.duration),
-                                ),
-                              ),
-                            ],
-                          ),
-                          if (meeting.status != MeetingStatus.complete) ...[
-                            const SizedBox(height: 10),
-                            _StatusArea(meeting: meeting),
-                          ],
+                        ),
+                        if (preview.isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          _MeetingTranscriptPreview(preview),
                         ],
-                      ),
+                        const SizedBox(height: 7),
+                        Row(
+                          children: [
+                            Flexible(
+                              child: _Meta(
+                                Icons.calendar_today_outlined,
+                                '${formatJalaliDay(meeting.createdAt)}  ·  '
+                                '${formatClock(meeting.createdAt)}',
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Flexible(
+                              child: _Meta(
+                                Icons.timer_outlined,
+                                formatDuration(meeting.duration),
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (meeting.status != MeetingStatus.complete) ...[
+                          const SizedBox(height: 10),
+                          _StatusArea(meeting: meeting),
+                        ],
+                      ],
                     ),
                   ),
-                  SizedBox.square(
-                    dimension: 48,
-                    child: cloud
-                        ? Tooltip(
-                            message: meeting.workspace == kWorkspaceOrg
-                                ? 'جلسهٔ سازمان در صداسنج'
-                                : 'جلسهٔ حساب شخصی در صداسنج',
-                            child: const Icon(
-                              Icons.arrow_forward_ios,
-                              size: 13,
-                            ),
-                          )
-                        : _menu(context, ref, meeting, preview),
-                  ),
-                ],
-              ),
+                ),
+                SizedBox.square(
+                  dimension: 48,
+                  child: cloud
+                      ? Tooltip(
+                          message: meeting.workspace == kWorkspaceOrg
+                              ? 'جلسهٔ سازمان در صداسنج'
+                              : 'جلسهٔ حساب شخصی در صداسنج',
+                          child: const Icon(Icons.arrow_forward_ios, size: 13),
+                        )
+                      : _menu(context, ref, meeting, preview),
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
 
-    return cloud
-        ? card
-        : canSwipe
-        ? Dismissible(
-            key: ValueKey('dismiss-${meeting.id}'),
-            // Swipe one way to rename (the card stays), the other to delete.
-            direction: DismissDirection.horizontal,
-            background: const _SwipeBackground.rename(),
-            secondaryBackground: const _SwipeBackground.delete(),
-            confirmDismiss: (direction) async {
-              if (direction != DismissDirection.startToEnd) return true;
-              await _rename(context, ref, meeting);
-              return false;
-            },
-            onDismissed: (_) => _deleteWithUndo(context, meeting),
-            child: card,
-          )
-        : Dismissible(
-            key: ValueKey('rename-${meeting.id}'),
-            direction: DismissDirection.startToEnd,
-            background: const _SwipeBackground.rename(),
-            confirmDismiss: (_) async {
-              await _rename(context, ref, meeting);
-              return false;
-            },
-            child: card,
-          );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: cloud
+          ? card
+          : canSwipe
+          ? Dismissible(
+              key: ValueKey('dismiss-${meeting.id}'),
+              // Swipe one way to rename (the card stays), the other to delete.
+              direction: DismissDirection.horizontal,
+              background: const _SwipeBackground.rename(),
+              secondaryBackground: const _SwipeBackground.delete(),
+              confirmDismiss: (direction) async {
+                if (direction != DismissDirection.startToEnd) return true;
+                await _rename(context, ref, meeting);
+                return false;
+              },
+              onDismissed: (_) => _deleteWithUndo(context, meeting),
+              child: card,
+            )
+          : Dismissible(
+              key: ValueKey('rename-${meeting.id}'),
+              direction: DismissDirection.startToEnd,
+              background: const _SwipeBackground.rename(),
+              confirmDismiss: (_) async {
+                await _rename(context, ref, meeting);
+                return false;
+              },
+              child: card,
+            ),
+    );
   }
 
   /// Hides the tile now and deletes for real once the undo toast closes
