@@ -1,5 +1,7 @@
 ## 2026-12-08 — AMINAZADI
 
+- Fixed the trust badge frame background in dark mode.
+
 - Rounded the contact information panel and its icon frames.
 
 - Fixed the hero video preview to retain its original colors in all themes.
