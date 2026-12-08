@@ -831,6 +831,7 @@ final meetingDetailProvider = FutureProvider.family<MeetingDetail?, String>((
   ref,
   meetingId,
 ) async {
+  ref.watch(uploadQueueProvider.select((state) => state.tick));
   final repo = await ref.watch(meetingRepositoryProvider.future);
   final meeting = await repo.byId(meetingId);
   if (meeting == null) return null;

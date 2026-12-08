@@ -50,7 +50,7 @@ class _MinutesTabState extends ConsumerState<MinutesTab> {
   void _schedulePoll(MinutesResult result) {
     _poll?.cancel();
     if (!result.processing) return;
-    _poll = Timer(const Duration(seconds: 30), () {
+    _poll = Timer(const Duration(seconds: 5), () {
       if (mounted) ref.invalidate(_provider);
     });
   }
