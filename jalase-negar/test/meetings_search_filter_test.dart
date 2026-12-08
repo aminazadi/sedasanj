@@ -15,7 +15,12 @@ import 'package:jalase_negar/features/upload/upload_controller.dart';
 // The search box and status filter live in the app shell's header (not on
 // the meetings screen itself), so these tests drive ShellScreen as a whole.
 
-Meeting _meeting(String id, String title, MeetingStatus status) => Meeting(
+Meeting _meeting(
+  String id,
+  String title,
+  MeetingStatus status, {
+  String? error,
+}) => Meeting(
   id: id,
   title: title,
   createdAt: DateTime(2026, 11, 4),
@@ -24,11 +29,18 @@ Meeting _meeting(String id, String title, MeetingStatus status) => Meeting(
   sampleRate: 16000,
   channels: 1,
   status: status,
+  error: error,
 );
 
 void main() {
   final a = _meeting('a', 'جلسهٔ الف', MeetingStatus.complete);
-  final b = _meeting('b', 'جلسهٔ ب', MeetingStatus.failed);
+  final b = _meeting(
+    'b',
+    'جلسهٔ ب',
+    MeetingStatus.failed,
+    error:
+        'پردازش جلسه در صداسنج ناموفق بود؛ در پنل صداسنج «تلاش مجدد» را بزنید.',
+  );
 
   Future<void> pump(WidgetTester tester) async {
     tester.view.physicalSize = const Size(400, 800);
@@ -91,13 +103,15 @@ void main() {
     expect(tester.getCenter(timer).dy, tester.getCenter(calendar).dy);
     expect(tester.getCenter(timer).dx, lessThan(tester.getCenter(calendar).dx));
 
-    final failureHeading = find.text('پردازش ناموفق بود');
-    expect(failureHeading, findsOneWidget);
+    final failureMessage = find.text(
+      'پردازش ناموفق بود؛ در پنل صداسنج «تلاش مجدد» را بزنید.',
+    );
+    expect(failureMessage, findsOneWidget);
     expect(
-      find.descendant(of: failedTile, matching: failureHeading),
+      find.descendant(of: failedTile, matching: failureMessage),
       findsOneWidget,
     );
-    expect(find.text('برای بررسی، جزئیات جلسه را باز کنید.'), findsOneWidget);
+    expect(find.text('پردازش ناموفق بود'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

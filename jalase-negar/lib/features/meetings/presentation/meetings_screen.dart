@@ -1258,44 +1258,19 @@ class _FailedPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final error = meeting.error;
     // Stored errors may be raw exceptions; only show human (Persian) text.
-    const heading = 'پردازش ناموفق بود';
     final message = error != null && RegExp(r'[؀-ۿ]').hasMatch(error)
-        ? error
-        : 'برای بررسی، جزئیات جلسه را باز کنید.';
+        ? error.replaceFirst(
+            'پردازش جلسه در صداسنج ناموفق بود؛',
+            'پردازش ناموفق بود؛',
+          )
+        : 'پردازش ناموفق بود؛ جزئیات جلسه را باز کنید.';
     final theme = Theme.of(context);
-    final colors = SsColors.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        border: BorderDirectional(
-          top: BorderSide(color: colors.line),
-          start: BorderSide(color: colors.danger),
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 0, 0),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(Icons.error_outline, size: 16, color: colors.danger),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    heading,
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: colors.danger,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(message, style: theme.textTheme.bodySmall),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
+    return Row(
+      children: [
+        Icon(Icons.error_outline, size: 14, color: SsColors.of(context).danger),
+        const SizedBox(width: 6),
+        Expanded(child: Text(message, style: theme.textTheme.labelSmall)),
+      ],
     );
   }
 }
