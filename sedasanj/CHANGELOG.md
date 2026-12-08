@@ -1,5 +1,7 @@
 ## 2026-12-08 — AMINAZADI
 
+- Added subtle corner rounding to common controls and cards in both web panels.
+
 - Fixed meeting details to show the selected output as the primary document and keep other documents in accordions.
 - Persisted the selected meeting output for recovery and retries, and enabled owners to reopen failed personal processing.
 - Added independent audio repair and corrected credit reservation for long, text-only organization meetings.

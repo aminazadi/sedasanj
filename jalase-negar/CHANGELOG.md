@@ -1,5 +1,7 @@
 ## 2026-12-08 — AMINAZADI
 
+- Added subtle corner rounding to shared controls, cards, and dialogs.
+
 - Matched meeting date headers to the active theme and removed their divider and tap background.
 - Removed hover highlighting and the tooltip from meeting date headers.
 - Aligned meeting date headers with the cards and made spacing between meeting sections more consistent.

@@ -222,12 +222,17 @@ ThemeData buildAppTheme([Brightness brightness = Brightness.light]) {
 
   final border = BorderSide(color: c.line);
   final strongBorder = BorderSide(color: c.lineStrong);
-  const square = RoundedRectangleBorder();
-  final squareLine = RoundedRectangleBorder(side: border);
+  const square = RoundedRectangleBorder(
+    borderRadius: BorderRadius.all(Radius.circular(4)),
+  );
+  final squareLine = RoundedRectangleBorder(
+    side: border,
+    borderRadius: const BorderRadius.all(Radius.circular(8)),
+  );
 
   OutlineInputBorder inputBorder(Color col, [double w = 1]) =>
       OutlineInputBorder(
-        borderRadius: BorderRadius.zero,
+        borderRadius: const BorderRadius.all(Radius.circular(4)),
         borderSide: BorderSide(color: col, width: w),
       );
 
@@ -396,7 +401,10 @@ ThemeData buildAppTheme([Brightness brightness = Brightness.light]) {
       backgroundColor: c.canvas,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
-      shape: RoundedRectangleBorder(side: strongBorder),
+      shape: RoundedRectangleBorder(
+        side: strongBorder,
+        borderRadius: const BorderRadius.all(Radius.circular(8)),
+      ),
       titleTextStyle: _text(17, FontWeight.w500, c.primary),
       contentTextStyle: _text(14, FontWeight.w400, c.ink, height: 1.7),
     ),
@@ -404,7 +412,10 @@ ThemeData buildAppTheme([Brightness brightness = Brightness.light]) {
       backgroundColor: c.canvas,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
-      shape: RoundedRectangleBorder(side: strongBorder),
+      shape: RoundedRectangleBorder(
+        side: strongBorder,
+        borderRadius: const BorderRadius.all(Radius.circular(8)),
+      ),
     ),
     snackBarTheme: SnackBarThemeData(
       backgroundColor: c.primaryDark,
