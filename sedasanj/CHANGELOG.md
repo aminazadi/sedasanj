@@ -1,5 +1,6 @@
 ## 2026-12-08 — AMINAZADI
 
+- Fixed the call playlist details border rendering and removed duplicate recovery guidance.
 - Paused pending audio deletion by policy and aligned the rotation preview with the effective gift.
 - Kept call and meeting uploads running at capacity, added oldest-first audio rotation, and displayed remaining space in the organization menu.
 - Added audited storage inventory reconciliation and detected same-size replacements in retention previews.
@@ -12,9 +13,11 @@
 
 ## 2026-12-07 — AMINAZADI
 
+- Guarded platform backup capture during tenant database recovery and reused the sealed deployment configuration for isolated restores.
+
 - Preserved completed transcription and voice sentiment when automatic correction requires provider configuration.
 
-- Guarded platform backup capture during tenant database recovery and reused the sealed deployment configuration for isolated restores.
+- Matched the playlist call metadata border color to the surrounding cards.
 
 - Fixed call transcription so every configured fallback can run and the transcript records the model that responded.
 - Fixed direct gateway model selection for execution chains and meeting document types with explicit routes.
@@ -22,10 +25,6 @@
 - Fixed call processing to skip disabled correction settings and record configuration failures from the correction worker.
 
 - Added matching spacing around playlist row controls and loading skeletons.
-
-- Added scheduled platform disaster-recovery backups with FTP, FTPS, and SFTP, offsite checksum verification, and restore drill tracking.
-
-- Hardened tenant database routing, migration retries, restore recovery, and retention of the latest verified tenant backup.
 
 - Improved call processing error presentation with clear guidance and expandable technical details.
 
@@ -35,11 +34,15 @@
 
 - Redesigned call and meeting processing reports as chronological timelines with stage details.
 
-- Fixed direct 9Router call analysis by building the client from the admin settings resolved for each execution.
-
 - Removed the status marker beside processing stepper headings.
 
+- Fixed direct 9Router call analysis by building the client from the admin settings resolved for each execution.
+
 - Restored subtle visibility to dotted backgrounds across the client panel.
+
+- Hardened tenant database routing, migration retries, restore recovery, and retention of the latest verified tenant backup.
+
+- Added scheduled platform disaster-recovery backups with FTP, FTPS, and SFTP, offsite checksum verification, and restore drill tracking.
 
 - Strengthened processing stepper connectors through the reached stage.
 
@@ -101,13 +104,13 @@
 
 - Redesigned the dashboard performance summary with separate period changes, readable metrics, and a shortcut to the highest-priority follow-up.
 
-- Fixed dark-mode contrast for rich editor toolbars, menus, and dialogs in the client and admin panels.
-
-- Added connected chat titles to the messenger destination picker when creating or editing scheduled reports.
+- Added the `--remote-api` development script option to run both panels against api.sedasanj.ir.
 
 - Reduced the contrast of dotted background patterns across the public site, client panel, and admin panel.
 
-- Added the `--remote-api` development script option to run both panels against api.sedasanj.ir.
+- Fixed dark-mode contrast for rich editor toolbars, menus, and dialogs in the client and admin panels.
+
+- Added connected chat titles to the messenger destination picker when creating or editing scheduled reports.
 
 - Improved mobile public reports with touch-sized controls, visible tabs, wrapping metadata, and independently scrolling wide tables.
 
