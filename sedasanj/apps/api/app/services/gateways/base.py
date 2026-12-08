@@ -91,6 +91,7 @@ class Gateway(ABC):
     max_rial: int | None = None
     supports_reverse: bool = False
     needs_settle: bool = False
+    supports_checkout_inquiry: bool = False
 
     def __init__(
         self,

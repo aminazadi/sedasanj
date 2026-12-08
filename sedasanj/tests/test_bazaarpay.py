@@ -83,24 +83,15 @@ async def test_access_checks_reports_without_creating_checkout() -> None:
     await client(httpx.MockTransport(handle)).test_access()
 
 
-async def test_admin_configuration_cannot_enable_customer_checkout() -> None:
-    from unittest.mock import AsyncMock
-
-    from app.errors import ApiError
+def test_customer_checkout_requires_confirmed_unit_and_opt_in() -> None:
     from app.services import gateway_settings
-    from app.services.gateways.registry import GATEWAY_ORDER
 
     code = gateway_settings.BAZAARPAY
-    assert code in gateway_settings.ADMIN_GATEWAY_ORDER
-    assert code not in GATEWAY_ORDER
-    assert not gateway_settings.GatewayState(
-        code, True, False, {"destination": "demo", "merchant_token": "test-token"}
-    ).usable
-
-    session = AsyncMock()
-    with pytest.raises(ApiError, match="ابتدا اتصال پرداخت مشتری"):
-        await gateway_settings.save(session, code, enabled=True, sandbox=None, credentials={})
-    session.flush.assert_not_awaited()
+    credentials = {"destination": "demo", "merchant_token": "test-token"}
+    assert not gateway_settings.GatewayState(code, True, False, credentials).usable
+    credentials["amount_unit"] = "rial"
+    assert not gateway_settings.GatewayState(code, False, False, credentials).usable
+    assert gateway_settings.GatewayState(code, True, False, credentials).usable
 
 
 async def test_checkout_accepts_token_separately_from_payment_url() -> None:
@@ -128,3 +119,40 @@ async def test_checkout_rejects_invalid_callback_before_provider_request(callbac
         await client(httpx.MockTransport(handle)).create_checkout(
             provider_amount=50000, service_name="Credit", redirect_url=callback
         )
+
+
+@pytest.mark.parametrize(("unit", "expected"), [("rial", 50000), ("toman", 5000)])
+async def test_gateway_checkout_and_commit_use_separate_provider_operations(
+    unit: str, expected: int
+) -> None:
+    from app.services.gateways.base import AttemptRef, PaymentContext
+    from app.services.gateways.bazaarpay import BazaarPayGateway
+
+    calls = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        path = request.url.path.removeprefix("/badje/v1/")
+        calls.append(path)
+        if path == "checkout/init/":
+            assert json.loads(request.content)["amount"] == expected
+            return httpx.Response(
+                200,
+                json={"checkout_token": "123", "payment_url": "https://app.bazaar-pay.ir/payment"},
+            )
+        if path == "trace/":
+            return httpx.Response(200, json={"status": "paid_not_committed"})
+        return httpx.Response(204)
+
+    gateway = BazaarPayGateway(
+        {"destination": "demo", "merchant_token": "test-token", "amount_unit": unit},
+        transport=httpx.MockTransport(handle),
+    )
+    checkout = await gateway.request(
+        PaymentContext(50000, 1, "ORDER", "Credit", "https://example.test/return", "", "")
+    )
+    assert gateway.parse_callback({"status": "success", "token": "forged"}).token is None
+    attempt = AttemptRef(checkout.token, 1, 50000)
+    assert (await gateway.verify(attempt)).success
+    assert calls == ["checkout/init/", "trace/"]
+    assert await gateway.settle(attempt)
+    assert calls == ["checkout/init/", "trace/", "trace/", "commit/"]

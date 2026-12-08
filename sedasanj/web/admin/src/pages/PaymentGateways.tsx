@@ -20,7 +20,7 @@ interface TestResult { ok: boolean; mode?: string; latency_ms?: number; code?: s
 
 const LOGOS: Record<string, string> = { zarinpal: zarinpalLogo, zibal: zibalLogo, saman: samanLogo, behpardakht: behpardakhtLogo };
 const SETUP_HINTS: Record<string, string> = {
-  bazaarpay: "شناسه و توکن پذیرنده را از بازارپی بگیرید. آزمون اتصال فقط دسترسی به گزارش بازارپی را بررسی می‌کند.",
+  bazaarpay: "شناسه، توکن و واحد مبلغ را از بازارپی تأیید کنید. آزمون اتصال فقط دسترسی به گزارش را بررسی می‌کند. اقساط در صفحهٔ بازارپی و طبق قرارداد پذیرنده ارائه می‌شود.",
   zarinpal: "در پنل زرین‌پال، IP سرور و دامنه‌ی callback را ثبت کنید (خطای ‎-۱۰ یعنی IP ثبت نشده، ‎-۱۴ یعنی دامنه نامطابق).",
   zibal: "Merchant ID را از پنل زیبال بگیرید. حالت آزمایشی از merchant مخصوص zibal استفاده می‌کند و نیازی به ورود مقدار نیست.",
   saman: "IP سرور و آدرس callback باید در پنل پذیرندگان سپ ثبت شده باشد؛ فقط پرداخت مبتنی بر توکن پشتیبانی می‌شود.",
@@ -74,13 +74,21 @@ function GatewayCard({ gateway, onSaved }: { gateway: Gateway; onSaved: (value: 
         {gateway.fields.map((field) => (
           <div key={field.name}>
             <label htmlFor={`gateway-${gateway.code}-${field.name}`}><span className="label">{field.label}</span></label>
-            <CredentialInput id={`gateway-${gateway.code}-${field.name}`}
+            {field.name === "amount_unit" ? (
+              <select id={`gateway-${gateway.code}-${field.name}`} className="input"
+                value={values[field.name] ?? field.hint}
+                onChange={(event) => setValues({ ...values, [field.name]: event.target.value })}>
+                <option value="" disabled>انتخاب کنید</option>
+                <option value="rial">ریال</option>
+                <option value="toman">تومان</option>
+              </select>
+            ) : <CredentialInput id={`gateway-${gateway.code}-${field.name}`}
               className="input" dir="ltr" autoComplete="off"
               type={["password", "merchant_id", "merchant_token"].includes(field.name) ? "password" : "text"}
               value={values[field.name] ?? ""}
               onChange={(event) => setValues({ ...values, [field.name]: event.target.value })}
               placeholder={field.configured ? (field.hint ? `مقدار فعلی: ${field.hint}` : "ذخیره شده") : "وارد نشده"}
-            />
+            />}
           </div>
         ))}
       </div>

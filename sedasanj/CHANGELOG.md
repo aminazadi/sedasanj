@@ -1,5 +1,6 @@
 ## 2026-12-08 — AMINAZADI
 
+- Integrated opt-in BazaarPay web checkout with order fulfillment, settlement recovery, and wallet refunds.
 - Fixed BazaarPay checkout URL handling and prevented testing stale merchant credentials.
 - Added encrypted BazaarPay configuration and a read-only access test to admin payment gateways.
 - Added a server-side BazaarPay checkout client for initiation, tracing, commit, and wallet refunds.

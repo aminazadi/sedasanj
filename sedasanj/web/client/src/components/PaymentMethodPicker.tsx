@@ -73,7 +73,7 @@ export default function PaymentMethodPicker({ amountToman, value, onChange, onAv
               disabled={!method.available}
               onChange={() => onChange(method.code)}
             />
-            <img src={GATEWAY_LOGOS[method.code]} alt="" width={44} height={44} loading="lazy" />
+            {GATEWAY_LOGOS[method.code] && <img src={GATEWAY_LOGOS[method.code]} alt="" width={44} height={44} loading="lazy" />}
             <span className="pay-method-text">
               <strong>{method.name}</strong>
               <small>

@@ -3,6 +3,7 @@ from __future__ import annotations
 import httpx
 
 from app.services.gateways.base import Gateway
+from app.services.gateways.bazaarpay import BazaarPayGateway
 from app.services.gateways.behpardakht import BehpardakhtGateway
 from app.services.gateways.saman import SamanGateway
 from app.services.gateways.zarinpal import ZarinpalGateway
@@ -13,9 +14,10 @@ GATEWAYS: dict[str, type[Gateway]] = {
     "zibal": ZibalGateway,
     "saman": SamanGateway,
     "behpardakht": BehpardakhtGateway,
+    "bazaarpay": BazaarPayGateway,
 }
 # Display order for customers and the admin page.
-GATEWAY_ORDER = ("zarinpal", "zibal", "saman", "behpardakht")
+GATEWAY_ORDER = ("zarinpal", "zibal", "saman", "behpardakht", "bazaarpay")
 
 
 def build_gateway(

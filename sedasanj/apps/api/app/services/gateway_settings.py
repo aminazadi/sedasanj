@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import re
 from dataclasses import dataclass, field
+from urllib.parse import urlsplit
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -25,11 +26,15 @@ logger = logging.getLogger(__name__)
 
 PREFIX = "gateway."
 BAZAARPAY = "bazaarpay"
-ADMIN_GATEWAY_ORDER = (*GATEWAY_ORDER, BAZAARPAY)
+ADMIN_GATEWAY_ORDER = GATEWAY_ORDER
 
 # credential field -> Persian label (the admin form renders exactly these)
 CREDENTIAL_FIELDS: dict[str, dict[str, str]] = {
-    BAZAARPAY: {"destination": "شناسهٔ پذیرنده", "merchant_token": "توکن پذیرنده"},
+    BAZAARPAY: {
+        "destination": "شناسهٔ پذیرنده",
+        "merchant_token": "توکن پذیرنده",
+        "amount_unit": "واحد مبلغ تأییدشدهٔ پذیرنده",
+    },
     "zarinpal": {"merchant_id": "Merchant ID (۳۶ نویسه)"},
     "zibal": {"merchant_id": "Merchant ID"},
     "saman": {"terminal_id": "شماره ترمینال (TerminalId)"},
@@ -60,6 +65,8 @@ class GatewayState:
     def configured(self) -> bool:
         if self.sandbox and self.code == "zibal":
             return True
+        if self.code == BAZAARPAY and self.credentials.get("amount_unit") not in {"rial", "toman"}:
+            return False
         return all(self.credentials.get(name) for name in CREDENTIAL_FIELDS[self.code])
 
     @property
@@ -146,10 +153,16 @@ async def save(
 ) -> GatewayState:
     if code not in ADMIN_GATEWAY_ORDER:
         raise ApiError("not_found", "payment gateway not found")
-    if code == BAZAARPAY and (enabled or sandbox):
+    if code == BAZAARPAY and enabled:
+        base_url = urlsplit(get_settings().public_base_url)
+        if base_url.scheme != "https" or not base_url.hostname:
+            raise ApiError(
+                "invalid_request", "برای فعال‌سازی بازارپی، نشانی عمومی HTTPS سامانه را تنظیم کنید."
+            )
+    if code == BAZAARPAY and sandbox:
         raise ApiError(
             "invalid_request",
-            "برای فعال‌سازی بازارپی، ابتدا اتصال پرداخت مشتری را تکمیل کنید.",
+            "برای بازارپی از حساب پذیرندهٔ ارائه‌شده توسط بازارپی استفاده کنید.",
         )
     allowed = set(CREDENTIAL_FIELDS[code])
     unknown = set(credentials) - allowed
@@ -174,6 +187,12 @@ async def save(
             )
         await session.flush()
     fresh = {k: v.strip() for k, v in credentials.items() if v and v.strip()}
+    if (
+        code == BAZAARPAY
+        and "amount_unit" in fresh
+        and fresh["amount_unit"] not in {"rial", "toman"}
+    ):
+        raise ApiError("invalid_request", "واحد مبلغ را طبق قرارداد روی ریال یا تومان تنظیم کنید.")
     merchant_token = fresh.get("merchant_token")
     if code == BAZAARPAY and merchant_token and not re.fullmatch(r"[!-~]+", merchant_token):
         raise ApiError(

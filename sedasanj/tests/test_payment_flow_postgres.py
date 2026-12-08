@@ -120,7 +120,7 @@ def fake(monkeypatch):  # type: ignore[no-untyped-def]
     async def load_all():  # type: ignore[no-untyped-def]
         return {
             code: gateway_settings.GatewayState(code, False, False, {})
-            for code in ("zarinpal", "zibal", "saman")
+            for code in ("zarinpal", "zibal", "saman", "bazaarpay")
         } | {"behpardakht": state}
 
     async def load_one(code):  # type: ignore[no-untyped-def]
@@ -605,3 +605,67 @@ async def test_order_canceled_while_paying_is_never_fulfilled(tenant, fake):  # 
     status, failure, _, _ = await attempt_state(tenant, attempt_id)
     assert status == "failed" and failure == "order_canceled"
     assert (await balance(tenant))[0] == 0
+
+
+async def test_bazaarpay_commit_runs_after_durable_fulfillment(tenant, monkeypatch):  # type: ignore[no-untyped-def]
+    import httpx
+
+    from app import db
+    from app.models import Order
+    from app.services import gateway_settings, payments
+    from app.services.gateways.base import AttemptRef
+    from app.services.gateways.bazaarpay import BazaarPayGateway
+    from app.services.gateways.registry import GATEWAY_ORDER
+
+    credentials = {"destination": "demo", "merchant_token": "test-token", "amount_unit": "rial"}
+    committed = False
+
+    async def provider(request: httpx.Request) -> httpx.Response:
+        nonlocal committed
+        path = request.url.path.removeprefix("/badje/v1/")
+        if path == "checkout/init/":
+            return httpx.Response(
+                200,
+                json={"checkout_token": "123", "payment_url": "https://app.bazaar-pay.ir/payment"},
+            )
+        if path == "trace/":
+            return httpx.Response(
+                200, json={"status": "paid_committed" if committed else "paid_not_committed"}
+            )
+        assert path == "commit/"
+        assert await balance(tenant) == (6000, 1)
+        committed = True
+        return httpx.Response(204)
+
+    gateway = BazaarPayGateway(credentials, transport=httpx.MockTransport(provider))
+
+    async def load_all():  # type: ignore[no-untyped-def]
+        return {
+            code: gateway_settings.GatewayState(
+                code, code == "bazaarpay", False, credentials if code == "bazaarpay" else {}
+            )
+            for code in GATEWAY_ORDER
+        }
+
+    async def load_one(code):  # type: ignore[no-untyped-def]
+        return (await load_all())[code]
+
+    monkeypatch.setattr(gateway_settings, "load_all", load_all)
+    monkeypatch.setattr(gateway_settings, "load_one", load_one)
+    monkeypatch.setattr(payments, "build_gateway", lambda *args, **kwargs: gateway)
+    monkeypatch.setattr(payments, "_callback_url", lambda *args: "https://example.test/return")
+    order_id, token = await make_order(tenant, minutes=100)
+    async with db.session_scope(tenant) as session:
+        order = await session.get(Order, order_id, with_for_update=True)
+        assert order is not None
+        attempt, redirect = await payments.initiate(session, order, "bazaarpay")
+        attempt_id = attempt.id
+        assert redirect["method"] == "GET"
+    for _ in range(2):
+        outcome = await payments.handle_callback(
+            "bazaarpay", {}, token=token, attempt_id=attempt_id, tenant_hint=tenant
+        )
+        assert outcome.result == "paid"
+    assert committed
+    assert await balance(tenant) == (6000, 1)
+    assert await gateway.settle(AttemptRef("123", 1, 2000000))

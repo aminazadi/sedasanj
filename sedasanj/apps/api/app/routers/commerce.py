@@ -453,7 +453,11 @@ async def request_signup_otp(
     session.add(row)
     await session.flush()
     sms_settings = await demo_settings.load(session)
-    development_code = get_settings().dev_otp_visible and not sms_settings.smsir_api_key
+    development_code = (
+        get_settings().dev_otp_visible
+        and sms_settings.otp_sms_mode == "smsir"
+        and not sms_settings.smsir_api_key
+    )
     if not development_code:
         await smsir.send_verification(mobile, code, sms_settings)
     await audit.record(
@@ -615,7 +619,7 @@ async def create_order(
 
 class PayRequest(BaseModel):
     model_config = {"extra": "forbid"}
-    gateway: Literal["zarinpal", "zibal", "saman", "behpardakht"] | None = None
+    gateway: Literal["zarinpal", "zibal", "saman", "behpardakht", "bazaarpay"] | None = None
 
 
 @router.get("/billing/payment-methods")
@@ -830,7 +834,7 @@ async def jalase_return(
 async def gateway_callback(gateway: str, request: Request) -> RedirectResponse:
     """Bank return URL.  Banks reach it with GET (ZarinPal, Zibal) or a form POST (SEP, Mellat)."""
     query = dict(request.query_params)
-    token = query.pop("token", "")
+    token = query.pop("return_state" if gateway == gateway_settings.BAZAARPAY else "token", "")
     raw_attempt = query.pop("attempt", "")
     raw_tenant = query.pop("t", "")
     params = dict(query)
@@ -2954,7 +2958,9 @@ def _gateway_view(state: gateway_settings.GatewayState) -> dict[str, Any]:
         "configured": state.configured,
         "usable": state.usable,
         "min_toman": -(-cls.min_rial // 10) if cls else None,
-        "max_toman": cls.max_rial // 10 if cls and cls.max_rial else None,
+        "max_toman": payments.gateway_max_amount_rial(state) // 10
+        if cls and cls.max_rial
+        else None,
         "supports_reverse": cls.supports_reverse if cls else False,
         "fields": [
             {
@@ -2962,9 +2968,11 @@ def _gateway_view(state: gateway_settings.GatewayState) -> dict[str, Any]:
                 "label": label,
                 "configured": bool(state.credentials.get(name)),
                 "hint": (
-                    ""
-                    if name == "merchant_token"
+                    state.credentials.get(name, "")
+                    if name == "amount_unit"
                     else gateway_settings.hint(state.credentials.get(name, ""))
+                    if name != "merchant_token"
+                    else ""
                 ),
             }
             for name, label in gateway_settings.CREDENTIAL_FIELDS[state.code].items()

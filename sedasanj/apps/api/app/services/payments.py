@@ -113,7 +113,7 @@ async def available_methods(amount_toman: int | None = None) -> list[dict[str, A
             continue
         cls = GATEWAYS[code]
         min_toman = math.ceil(cls.min_rial / 10)
-        max_toman = cls.max_rial // 10 if cls.max_rial else None
+        max_toman = gateway_max_amount_rial(state) // 10 if cls.max_rial else None
         available = amount_toman is None or (
             amount_toman >= min_toman and (max_toman is None or amount_toman <= max_toman)
         )
@@ -131,9 +131,23 @@ async def available_methods(amount_toman: int | None = None) -> list[dict[str, A
     return methods
 
 
+def gateway_max_amount_rial(state: gateway_settings.GatewayState) -> int:
+    limit = GATEWAYS[state.code].max_rial
+    assert limit is not None
+    if state.code == gateway_settings.BAZAARPAY and state.credentials.get("amount_unit") == "rial":
+        return limit // 10
+    return limit
+
+
 def _callback_url(gateway: str, order: Order, attempt_id: UUID) -> str:
     query = urlencode(
-        {"token": order.callback_token, "attempt": str(attempt_id), "t": str(order.tenant_id)}
+        {
+            (
+                "return_state" if gateway == gateway_settings.BAZAARPAY else "token"
+            ): order.callback_token,
+            "attempt": str(attempt_id),
+            "t": str(order.tenant_id),
+        }
     )
     return f"{get_settings().public_base_url.rstrip('/')}/v1/payments/{gateway}/callback?{query}"
 
@@ -181,7 +195,9 @@ async def initiate(
     state = states[gateway_code]
     cls = GATEWAYS[gateway_code]
     amount_rial = order.amount_toman * 10
-    if amount_rial < cls.min_rial or (cls.max_rial is not None and amount_rial > cls.max_rial):
+    if amount_rial < cls.min_rial or (
+        cls.max_rial is not None and amount_rial > gateway_max_amount_rial(state)
+    ):
         raise ApiError(
             "payment_method_unavailable",
             f"the amount is outside the limits of {cls.label}; choose another payment method",
@@ -1016,7 +1032,7 @@ def _safe(verification: Verification) -> dict[str, Any]:
 
 
 async def settle_attempt(tenant_id: UUID, attempt_id: UUID) -> bool:
-    """Mellat bpSettleRequest; repeated until the bank accepts (idempotent)."""
+    """Finalize verified payments after the local transaction has committed."""
     async with session_scope(tenant_id) as session:
         attempt = await session.get(PaymentAttempt, attempt_id, with_for_update=True)
         if attempt is None or attempt.status != "verified" or attempt.settled_at is not None:
@@ -1090,7 +1106,7 @@ async def reconcile_attempt(session: AsyncSession, payment_id: UUID) -> Order:
     attempt.verified_at = now
     attempt.settled_at = None if gateway.needs_settle else now
     await fulfill_order(session, order)
-    if gateway.needs_settle:
+    if gateway.needs_settle and attempt.gateway != gateway_settings.BAZAARPAY:
         await _settle_in(session, attempt)
     return order
 
@@ -1171,7 +1187,7 @@ async def _sweep_redirected(
 ) -> int:
     """No callback seen: ask the bank by token where possible, else expire after 2 hours."""
     paid = False
-    if gateway_code in {"zarinpal", "zibal"}:
+    if gateway_code in {"zarinpal", "zibal"} or GATEWAYS[gateway_code].supports_checkout_inquiry:
         try:
             gateway = await _gateway_for(gateway_code)
             async with session_scope(tenant_id) as session:
@@ -1428,6 +1444,10 @@ async def refund_order(
             raise ApiError("not_found", "payment attempt not found")
         if attempt.status != "verified":
             raise ApiError("invalid_request", "only a verified payment can be reversed")
+        if attempt.gateway == gateway_settings.BAZAARPAY and attempt.settled_at is None:
+            raise ApiError(
+                "invalid_request", "ابتدا پرداخت بازارپی را تطبیق دهید و سپس بازپرداخت کنید."
+            )
         gateway = await _gateway_for(attempt.gateway)
         if not gateway.supports_reverse:
             raise ApiError(

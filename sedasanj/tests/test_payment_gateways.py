@@ -36,8 +36,12 @@ def context(**overrides: object) -> PaymentContext:
     return PaymentContext(**values)  # type: ignore[arg-type]
 
 
-def test_registry_has_four_gateways_and_labels() -> None:
-    assert set(GATEWAY_ORDER) == set(GATEWAYS) == {"zarinpal", "zibal", "saman", "behpardakht"}
+def test_registry_has_supported_gateways_and_labels() -> None:
+    assert (
+        set(GATEWAY_ORDER)
+        == set(GATEWAYS)
+        == {"zarinpal", "zibal", "saman", "behpardakht", "bazaarpay"}
+    )
     assert all(cls.label for cls in GATEWAYS.values())
 
 

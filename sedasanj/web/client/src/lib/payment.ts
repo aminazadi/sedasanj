@@ -4,7 +4,7 @@ import zibalLogo from "../assets/payments/zibal.webp";
 import samanLogo from "../assets/payments/saman.webp";
 import behpardakhtLogo from "../assets/payments/behpardakht.webp";
 
-export type GatewayCode = "zarinpal" | "zibal" | "saman" | "behpardakht";
+export type GatewayCode = "zarinpal" | "zibal" | "saman" | "behpardakht" | "bazaarpay";
 
 export interface PaymentMethod {
   code: GatewayCode;
@@ -22,7 +22,7 @@ export interface RedirectSpec {
   fields: Record<string, string>;
 }
 
-export const GATEWAY_LOGOS: Record<GatewayCode, string> = {
+export const GATEWAY_LOGOS: Partial<Record<GatewayCode, string>> = {
   zarinpal: zarinpalLogo,
   zibal: zibalLogo,
   saman: samanLogo,

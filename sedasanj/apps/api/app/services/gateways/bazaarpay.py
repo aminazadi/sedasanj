@@ -4,11 +4,21 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from typing import Literal, cast
 
 import httpx
 
-from app.services.gateways.base import GatewayError
+from app.services.gateways.base import (
+    AttemptRef,
+    CallbackInfo,
+    Gateway,
+    GatewayError,
+    PaymentContext,
+    PaymentStart,
+    RedirectSpec,
+    Verification,
+)
 
 _API_BASE = "https://api.bazaar-pay.ir/badje/v1/"
 _CHECKOUT_HOST = "app.bazaar-pay.ir"
@@ -167,3 +177,74 @@ class BazaarPayClient:
         if not isinstance(data, dict):
             raise GatewayError("bazaarpay_invalid_response", "invalid BazaarPay response")
         return data
+
+
+class BazaarPayGateway(Gateway):
+    code = "bazaarpay"
+    label = "بازارپی"
+    min_rial = 10
+    max_rial = 10_000_000_000
+    needs_settle = True
+    supports_reverse = True
+    supports_checkout_inquiry = True
+
+    def _provider(self) -> BazaarPayClient:
+        return BazaarPayClient(
+            destination=self.credentials["destination"],
+            merchant_token=self.credentials["merchant_token"],
+            transport=self._transport,
+        )
+
+    async def request(self, ctx: PaymentContext) -> PaymentStart:
+        unit = self.credentials.get("amount_unit")
+        if unit not in {"rial", "toman"}:
+            raise GatewayError("bazaarpay_invalid_credentials", "confirm the BazaarPay amount unit")
+        amount = ctx.amount_rial if unit == "rial" else ctx.amount_rial // 10
+        if not 0 < amount <= 1_000_000_000:
+            raise GatewayError("bazaarpay_amount_out_of_range", "choose another payment method")
+        checkout = await self._provider().create_checkout(
+            provider_amount=amount, service_name=ctx.description, redirect_url=ctx.callback_url
+        )
+        return PaymentStart(checkout.token, RedirectSpec("GET", checkout.payment_url), {})
+
+    def parse_callback(self, params: dict[str, str]) -> CallbackInfo:
+        # Browser fields cannot establish payment status. Trace the stored checkout token.
+        return CallbackInfo("ok", None, None, None, None)
+
+    async def inquiry(self, attempt: AttemptRef) -> Verification:
+        status = await self._provider().trace(attempt.authority)
+        if status in {"paid_not_committed", "paid_committed"}:
+            return Verification(
+                True,
+                ref_id=sha256(attempt.authority.encode()).hexdigest(),
+                already_verified=status == "paid_committed",
+            )
+        return Verification(False, code=status)
+
+    async def verify(self, attempt: AttemptRef) -> Verification:
+        result = await self.inquiry(attempt)
+        if result.code == "unpaid":
+            raise GatewayError(
+                "bazaarpay_payment_pending", "check the payment status again", retryable=True
+            )
+        return result
+
+    async def settle(self, attempt: AttemptRef) -> bool:
+        provider = self._provider()
+        status = await provider.trace(attempt.authority)
+        if status == "paid_committed":
+            return True
+        if status != "paid_not_committed":
+            raise GatewayError(f"bazaarpay_{status}", "reconcile the payment with BazaarPay")
+        await provider.commit(attempt.authority)
+        return True
+
+    async def reverse(self, attempt: AttemptRef) -> bool:
+        provider = self._provider()
+        status = await provider.trace(attempt.authority)
+        if status in {"refunded", "paid_not_committed_refunded"}:
+            return True
+        if status != "paid_committed":
+            return False
+        await provider.refund(attempt.authority)
+        return True
