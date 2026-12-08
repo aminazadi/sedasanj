@@ -959,20 +959,46 @@ class _MeetingTile extends ConsumerWidget {
           children: [
             Row(
               children: [
+                const _MeetingIcon(),
+                const SizedBox(width: 12),
                 Expanded(
-                  child: Hero(
-                    tag: 'meeting-title-${meeting.id}',
-                    child: Material(
-                      type: MaterialType.transparency,
-                      child: Text(
-                        displayMeetingTitle(meeting.title),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Hero(
+                        tag: 'meeting-title-${meeting.id}',
+                        child: Material(
+                          type: MaterialType.transparency,
+                          child: Text(
+                            displayMeetingTitle(meeting.title),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
                         ),
                       ),
-                    ),
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          Flexible(
+                            child: _Meta(
+                              Icons.calendar_today_outlined,
+                              '${formatJalaliDay(meeting.createdAt)}  ·  '
+                              '${formatClock(meeting.createdAt)}',
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Flexible(
+                            child: _Meta(
+                              Icons.timer_outlined,
+                              formatDuration(meeting.duration),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
                 ),
                 if (cloud)
@@ -989,34 +1015,36 @@ class _MeetingTile extends ConsumerWidget {
                   _menu(context, ref, meeting, preview),
               ],
             ),
-            Padding(
-              padding: const EdgeInsetsDirectional.only(end: 12),
-              child: Row(
-                children: [
-                  Flexible(
-                    child: _Meta(
-                      Icons.calendar_today_outlined,
-                      '${formatJalaliDay(meeting.createdAt)}  ·  '
-                      '${formatClock(meeting.createdAt)}',
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-                  _Meta(Icons.timer_outlined, formatDuration(meeting.duration)),
-                ],
-              ),
-            ),
             if (preview.isNotEmpty)
               Padding(
                 padding: const EdgeInsetsDirectional.only(end: 12, top: 10),
-                child: Text(
-                  toPersianDigits(preview),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    fontSize: 13,
-                    height: 1.65,
-                    color: SsColors.of(context).ink.withValues(alpha: 0.8),
-                  ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: 3),
+                      child: Icon(
+                        Icons.subject_outlined,
+                        size: 16,
+                        color: SsColors.of(context).accent,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        toPersianDigits(preview),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontSize: 13,
+                          height: 1.65,
+                          color: SsColors.of(
+                            context,
+                          ).ink.withValues(alpha: 0.8),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             if (meeting.status != MeetingStatus.complete)
@@ -1393,6 +1421,81 @@ class _FailedPanel extends StatelessWidget {
   }
 }
 
+class _MeetingIcon extends StatelessWidget {
+  const _MeetingIcon();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = SsColors.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border.all(color: colors.line),
+        gradient: LinearGradient(
+          begin: Alignment.topRight,
+          end: Alignment.bottomLeft,
+          colors: [colors.selected, colors.canvas],
+        ),
+      ),
+      child: SizedBox.square(
+        dimension: 46,
+        child: Center(
+          child: CustomPaint(
+            size: const Size.square(28),
+            painter: _MeetingGlyph(colors.primaryDark, colors.accent),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MeetingGlyph extends CustomPainter {
+  const _MeetingGlyph(this.outline, this.accent);
+
+  final Color outline;
+  final Color accent;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.scale(size.width / 28, size.height / 28);
+    final stroke = Paint()
+      ..color = outline
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.4
+      ..strokeJoin = StrokeJoin.round
+      ..strokeCap = StrokeCap.round;
+
+    final note = Path()
+      ..moveTo(6, 3)
+      ..lineTo(17, 3)
+      ..lineTo(22, 8)
+      ..lineTo(22, 25)
+      ..lineTo(6, 25)
+      ..close()
+      ..moveTo(17, 3)
+      ..lineTo(17, 8)
+      ..lineTo(22, 8)
+      ..moveTo(10, 21)
+      ..lineTo(15, 21);
+    canvas.drawPath(note, stroke);
+
+    final waveform = Path()
+      ..moveTo(9, 15)
+      ..lineTo(11, 15)
+      ..lineTo(12.5, 12)
+      ..lineTo(15, 18)
+      ..lineTo(17, 14)
+      ..lineTo(19, 14);
+    canvas.drawPath(waveform, stroke..color = accent);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_MeetingGlyph oldDelegate) =>
+      oldDelegate.outline != outline || oldDelegate.accent != accent;
+}
+
 /// Small icon + text pair for a tile's date / time line.
 class _Meta extends StatelessWidget {
   const _Meta(this.icon, this.text);
@@ -1405,7 +1508,7 @@ class _Meta extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 14, color: SsColors.of(context).neutral),
+        Icon(icon, size: 14, color: SsColors.of(context).accent),
         const SizedBox(width: 5),
         Flexible(
           child: Text(
