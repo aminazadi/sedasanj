@@ -2323,6 +2323,7 @@ img.article-thumbnail-fallback { object-fit: cover; background: var(--color-canv
 .topup-chip:hover { border-color: var(--color-primary); }
 .topup-chip:active { transform: translateY(1px); }
 .topup-chip.is-selected { background: var(--color-primary-solid); border-color: var(--color-primary); color: var(--color-canvas); }
+:root[data-theme="dark"] .topup-chip.is-selected { color: #fff; }
 .topup-package, .topup-total, .pay-method, .pay-empty { border-radius: 0; }
 .topup-package { transition: border-color .15s, background .15s, transform .15s; }
 .topup-package:hover { transform: translateY(-2px); border-color: var(--color-primary); }
