@@ -34,8 +34,10 @@ class FakeStore implements UploadStore {
   ];
 
   @override
-  Future<List<String>> pendingServerDeletes({int limit = 50}) async =>
-      serverDeletes.take(limit).toList();
+  Future<List<String>> pendingServerDeletes({
+    int limit = 50,
+    String? accountId,
+  }) async => serverDeletes.take(limit).toList();
 
   @override
   Future<void> clearServerDelete(String remoteMeetingId) async =>
@@ -700,4 +702,46 @@ void main() {
     expect(uploadBackoff(1, r).inSeconds, lessThan(10));
     expect(uploadBackoff(20, r).inSeconds, lessThanOrEqualTo(375));
   });
+
+  test(
+    'pending transcript retries use only their own account and workspace',
+    () async {
+      final otherAccount = meeting(
+        accountId: 'other',
+        remoteId: 'remote',
+        sendText: false,
+      ).copyWith(textSyncPending: true);
+      final otherWorkspace = meeting(
+        accountId: 'owner',
+        workspace: kWorkspaceOrg,
+        remoteId: 'remote',
+        sendText: false,
+      ).copyWith(textSyncPending: true);
+      for (final item in [otherAccount, otherWorkspace]) {
+        final localStore = FakeStore([item], {'m1': lines});
+        final client = FakeApi();
+        await UploadQueue(
+          store: localStore,
+          api: client,
+          accountId: 'owner',
+        ).processOnce();
+        expect(client.transcriptCalls, 0);
+        expect(localStore.meetings.single.textSyncPending, isTrue);
+      }
+      final owned = meeting(
+        accountId: 'owner',
+        remoteId: 'remote',
+        sendText: false,
+      ).copyWith(textSyncPending: true);
+      final localStore = FakeStore([owned], {'m1': lines});
+      final client = FakeApi();
+      await UploadQueue(
+        store: localStore,
+        api: client,
+        accountId: 'owner',
+      ).processOnce();
+      expect(client.transcriptCalls, 1);
+      expect(localStore.meetings.single.textSyncPending, isFalse);
+    },
+  );
 }

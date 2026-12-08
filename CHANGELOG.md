@@ -1,5 +1,8 @@
 ## 2026-12-08 — AMINAZADI
 
+- Fixed Jalase-Negar account and organization checks for manual sending, workspace credentials, transcript retries, and queued deletions.
+- Preserved meeting ownership and destination when reconnecting and clarified account access for meeting outputs.
+
 - Standardized Jalase-Negar header height, title alignment, and long-title truncation across screens.
 
 - Aligned the speaker transcript header and content spacing with the other meeting detail tabs.

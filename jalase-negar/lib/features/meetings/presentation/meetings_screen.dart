@@ -768,7 +768,7 @@ class _SignInNoticeState extends State<_SignInNotice> {
   @override
   void initState() {
     super.initState();
-    _link.onTap = () => context.push('/login');
+    _link.onTap = () => showAccountAccessChoices(context);
   }
 
   @override
@@ -798,7 +798,7 @@ class _SignInNoticeState extends State<_SignInNotice> {
                     text: 'برای استفاده از امکانات پردازش جلسات، لطفا ',
                   ),
                   TextSpan(
-                    text: 'وارد حساب کاربری خود شوید',
+                    text: 'وارد حساب شوید یا به سازمان متصل شوید',
                     recognizer: _link,
                     style: TextStyle(
                       color: red,
@@ -1005,18 +1005,19 @@ class _MeetingTile extends ConsumerWidget {
       position: PopupMenuPosition.under,
       onSelected: (value) => switch (value) {
         'rename' => _rename(context, ref, meeting),
-        'send' => sendMeetingToSedasanj(context, ref, meeting.id),
+        'send' =>
+          canSendMeetingText(meeting, hasText: preview.isNotEmpty)
+              ? sendMeetingToSedasanj(context, ref, meeting.id)
+              : SsToastHost.show(
+                  context,
+                  'ارسال در وضعیت فعلی جلسه ممکن نیست؛ ابتدا از آماده بودن متن و پایان پردازش مطمئن شوید.',
+                ),
         'share' => shareMeetingAudio(context, meeting),
         _ => _confirmDelete(context, ref, meeting),
       },
       itemBuilder: (context) => [
         item('rename', Icons.edit_outlined, 'تغییر نام'),
-        item(
-          'send',
-          Icons.cloud_upload_outlined,
-          'ارسال به صداسنج',
-          enabled: canSendMeetingText(meeting, hasText: preview.isNotEmpty),
-        ),
+        item('send', Icons.cloud_upload_outlined, 'ارسال به صداسنج'),
         item('share', Icons.ios_share, 'اشتراک‌گذاری فایل صوتی'),
         item(
           'delete',

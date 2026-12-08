@@ -302,16 +302,25 @@ class MeetingRepository implements UploadStore, TranscriptStore {
 
   /// Remembers that a meeting must also be removed from SedaSanj. Survives a
   /// lost connection, so deleting on the phone always reaches the server.
-  Future<void> queueServerDelete(String remoteMeetingId) =>
-      _db.db.insert('server_deletes', {
-        'remote_meeting_id': remoteMeetingId,
-        'created_at': DateTime.now().millisecondsSinceEpoch,
-      }, conflictAlgorithm: ConflictAlgorithm.ignore);
+  Future<void> queueServerDelete(
+    String remoteMeetingId, {
+    required String accountId,
+  }) => _db.db.insert('server_deletes', {
+    'remote_meeting_id': remoteMeetingId,
+    'account_id': accountId,
+    'created_at': DateTime.now().millisecondsSinceEpoch,
+  }, conflictAlgorithm: ConflictAlgorithm.ignore);
 
   @override
-  Future<List<String>> pendingServerDeletes({int limit = 50}) async {
+  Future<List<String>> pendingServerDeletes({
+    int limit = 50,
+    String? accountId,
+  }) async {
+    if (accountId == null || accountId.isEmpty) return [];
     final rows = await _db.db.query(
       'server_deletes',
+      where: 'account_id = ?',
+      whereArgs: [accountId],
       orderBy: 'created_at ASC',
       limit: limit,
     );
@@ -447,10 +456,10 @@ class MeetingRepository implements UploadStore, TranscriptStore {
 
   /// Queues the meeting's transcript for (re)sending, e.g. from the detail
   /// screen after the switch was off or a send failed for good.
-  Future<void> requestSend(String id) => _db.db.rawUpdate(
+  Future<int> requestSend(String id) => _db.db.rawUpdate(
     '''
     UPDATE meetings SET send_text = 1, error = NULL, text_sync_pending = 0,
-      remote_meeting_id = NULL, status = 'recorded'
+      status = 'recorded'
     WHERE id = ? AND status IN ('recorded', 'transcribed', 'failed')
   ''',
     [id],

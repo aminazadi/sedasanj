@@ -84,14 +84,15 @@ class UploadController extends Notifier<UploadState> {
     final connectionStore = await ref.read(connectionStoreProvider.future);
     final connection = await connectionStore.load();
     if (connection == null) return null;
-    final token = await connectionStore.token();
-    if (token == null) return null;
     final repo = await ref.read(meetingRepositoryProvider.future);
     final meeting = await repo.byId(meetingId);
     if (meeting == null) return null;
-    final effectiveToken = meeting.workspace == kWorkspaceOrg
-        ? (await connectionStore.orgToken() ?? token)
-        : token;
+    if (meeting.accountId != connection.accountId) return null;
+    final effectiveToken = await connectionStore.workspaceToken(
+      connection,
+      meeting.workspace,
+    );
+    if (effectiveToken == null) return null;
     final queue = UploadQueue(
       store: repo,
       api: ApiClient(serverUrl: connection.serverUrl, token: effectiveToken),

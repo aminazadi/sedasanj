@@ -61,6 +61,7 @@ class AppDatabase {
         await _migrateToV14(db);
         await _migrateToV15(db);
         await _migrateToV16(db);
+        await _migrateToV17(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 4) await _migrateToV4(db);
@@ -76,6 +77,7 @@ class AppDatabase {
         if (oldVersion < 14) await _migrateToV14(db);
         if (oldVersion < 15) await _migrateToV15(db);
         if (oldVersion < 16) await _migrateToV16(db);
+        if (oldVersion < 17) await _migrateToV17(db);
       },
       onOpen: _ensureUploadChunksTable,
     );
@@ -92,7 +94,7 @@ class AppDatabase {
     return AppDatabase._(db);
   }
 
-  static const int schemaVersion = 16;
+  static const int schemaVersion = 17;
 
   /// Creates the schema as the last app version before people existed (v8).
   /// Only for migration tests.
@@ -382,6 +384,10 @@ class AppDatabase {
         created_at INTEGER NOT NULL
       )
     ''');
+  }
+
+  static Future<void> _migrateToV17(Database db) async {
+    await db.execute('ALTER TABLE server_deletes ADD COLUMN account_id TEXT');
   }
 
   Future<String?> getSetting(String key) async {

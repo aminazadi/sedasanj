@@ -63,6 +63,20 @@ class ConnectionStore {
 
   Future<String?> token() => _secure.read(key: _kTokenKey);
 
+  /// Returns only the credential belonging to the requested workspace.
+  Future<String?> workspaceToken(
+    PlatformConnection connection,
+    String workspace,
+  ) async {
+    if (workspace == 'org') {
+      if (!connection.personal) return token();
+      if (await loadOrg() == null) return null;
+      return orgToken();
+    }
+    if (workspace == 'primary' && connection.personal) return token();
+    return null;
+  }
+
   static String _binding(String origin, String token) =>
       '$origin\n${sha256.convert(utf8.encode(token))}';
 

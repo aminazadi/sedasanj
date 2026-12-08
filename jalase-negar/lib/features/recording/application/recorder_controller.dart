@@ -461,21 +461,24 @@ class RecorderController extends Notifier<RecorderState> {
       final paths = await ref.read(appPathsProvider.future);
       final repo = await ref.read(meetingRepositoryProvider.future);
       final meetingId = const Uuid().v4();
-      final customRecordingFolder = Platform.isWindows ||
-          Platform.isAndroid || Platform.isIOS;
+      final customRecordingFolder =
+          Platform.isWindows || Platform.isAndroid || Platform.isIOS;
       final folderSetting = customRecordingFolder
-          ? await (await ref.read(appDatabaseProvider.future))
-              .getSetting(AppPaths.recordingDirectorySetting)
+          ? await (await ref.read(
+              appDatabaseProvider.future,
+            )).getSetting(AppPaths.recordingDirectorySetting)
           : null;
       String? recordingFolder;
       if (folderSetting != null && folderSetting.isNotEmpty) {
         final directory = Platform.isWindows
             ? Directory(folderSetting)
-            : await paths.privateRecordingDirectory(folderSetting)
-                .create(recursive: true);
+            : await paths
+                  .privateRecordingDirectory(folderSetting)
+                  .create(recursive: true);
         if (!await directory.exists()) {
           state = state.copyWith(
-            error: 'پوشهٔ ضبط در دسترس نیست؛ در تنظیمات پوشه را دوباره انتخاب کنید. (JN-STG-0003)',
+            error:
+                'پوشهٔ ضبط در دسترس نیست؛ در تنظیمات پوشه را دوباره انتخاب کنید. (JN-STG-0003)',
           );
           await recorder.dispose();
           return;
@@ -858,7 +861,10 @@ class RecorderController extends Notifier<RecorderState> {
       // its removal so the discarded audio does not stay there.
       if (meeting.remoteMeetingId != null &&
           meeting.workspace == kWorkspacePrimary) {
-        await repo.queueServerDelete(meeting.remoteMeetingId!);
+        await repo.queueServerDelete(
+          meeting.remoteMeetingId!,
+          accountId: meeting.accountId,
+        );
       }
       final paths = await ref.read(appPathsProvider.future);
       await repo.delete(meeting, extraFiles: [paths.multiChannelWavPath(id)]);

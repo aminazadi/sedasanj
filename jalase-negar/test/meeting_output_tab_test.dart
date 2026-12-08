@@ -70,8 +70,11 @@ void main() {
       overrides: [connectionControllerProvider.overrideWith(_Disconnected.new)],
     );
 
-    expect(find.text('برای ساخت خروجی وارد شوید.'), findsOneWidget);
-    expect(find.text('ورود'), findsOneWidget);
+    expect(
+      find.text('برای ساخت خروجی وارد حساب شوید یا به سازمان متصل شوید.'),
+      findsOneWidget,
+    );
+    expect(find.text('اتصال به صداسنج'), findsOneWidget);
     expect(find.text('صورت‌جلسه'), findsNothing);
   });
 
@@ -105,7 +108,7 @@ void main() {
 
     // The list is behind a button now, next to «ورود», not spread over the tab.
     expect(find.text('گزارش مشاوره'), findsNothing);
-    expect(find.text('ورود'), findsOneWidget);
+    expect(find.text('اتصال به صداسنج'), findsOneWidget);
     expect(find.text('دسته‌های خروجی'), findsOneWidget);
 
     await tester.tap(find.text('دسته‌های خروجی'));

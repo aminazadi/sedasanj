@@ -14,6 +14,7 @@ import '../data/meeting.dart';
 import '../../settings/application/connection_controller.dart';
 import 'category_document_tab.dart';
 import 'minutes_tab.dart';
+import 'send_meeting_action.dart';
 
 /// «خروجی جلسه»: the server-built minutes and documents, shown only to a
 /// signed-in account with usable plan hours; otherwise a locked state asking
@@ -24,6 +25,7 @@ class MeetingOutputTab extends ConsumerWidget {
     super.key,
     this.remoteMeetingId,
     this.workspace = kWorkspacePrimary,
+    this.accountId,
     this.outputTypeCode = kBuiltinOutputType,
   });
 
@@ -38,16 +40,41 @@ class MeetingOutputTab extends ConsumerWidget {
   /// The organization's meetings are read with its own device key; the
   /// personal plan check does not apply to them.
   final String workspace;
+  final String? accountId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final connection = ref
-        .watch(connectionControllerProvider)
-        .value
-        ?.connection;
+    final connectionState = ref.watch(connectionControllerProvider);
+    if (connectionState.isLoading && !connectionState.hasValue) {
+      return const Center(child: SsProcessingMark(size: 30));
+    }
+    if (connectionState.hasError && !connectionState.hasValue) {
+      return _OutputErrorState(
+        message: 'وضعیت اتصال خوانده نشد؛ دوباره تلاش کنید.',
+        onRefresh: () => ref.invalidate(connectionControllerProvider),
+      );
+    }
+    final connection = connectionState.value?.connection;
     final loggedIn = connection != null && connection.personal;
     final remote = remoteMeetingId;
-    if (workspace == kWorkspaceOrg && remote != null) {
+    if (connection != null &&
+        accountId != null &&
+        accountId != connection.accountId) {
+      return _OutputErrorState(
+        message:
+            'این جلسه متعلق به حساب فعلی نیست؛ با حساب مربوط به جلسه وارد شوید.',
+        actionLabel: 'ورود به حساب',
+        onRefresh: () => context.push(
+          Uri(
+            path: '/login',
+            queryParameters: {
+              'return': GoRouterState.of(context).uri.toString(),
+            },
+          ).toString(),
+        ),
+      );
+    }
+    if (workspace == kWorkspaceOrg && remote != null && connection != null) {
       return _OutputTabs(
         remoteMeetingId: remote,
         workspace: workspace,
@@ -60,13 +87,13 @@ class MeetingOutputTab extends ConsumerWidget {
       final noPlan =
           loggedIn && (ref.watch(usageProvider).value?.exhausted ?? false);
       const pending = 'این جلسه هنوز پردازش نشده است.';
-      final prompt = !loggedIn
+      final prompt = connection == null
           ? _OutputPrompt(
               image: 'assets/images/brand/login-required.svg',
               pending: remote == null ? pending : null,
-              hint: 'برای ساخت خروجی وارد شوید.',
-              actionLabel: 'ورود',
-              onAction: () => context.push('/login'),
+              hint: 'برای ساخت خروجی وارد حساب شوید یا به سازمان متصل شوید.',
+              actionLabel: 'اتصال به صداسنج',
+              onAction: () => showAccountAccessChoices(context),
             )
           : noPlan
           ? _OutputPrompt(
@@ -279,10 +306,15 @@ String _usageErrorMessage(Object error) {
 }
 
 class _OutputErrorState extends StatelessWidget {
-  const _OutputErrorState({required this.message, required this.onRefresh});
+  const _OutputErrorState({
+    required this.message,
+    required this.onRefresh,
+    this.actionLabel = 'بررسی دوباره',
+  });
 
   final String message;
   final VoidCallback onRefresh;
+  final String actionLabel;
 
   @override
   Widget build(BuildContext context) => Center(
@@ -293,10 +325,7 @@ class _OutputErrorState extends StatelessWidget {
         children: [
           Text(message, textAlign: TextAlign.center),
           const SizedBox(height: 12),
-          OutlinedButton(
-            onPressed: onRefresh,
-            child: const Text('بررسی دوباره'),
-          ),
+          OutlinedButton(onPressed: onRefresh, child: Text(actionLabel)),
         ],
       ),
     ),

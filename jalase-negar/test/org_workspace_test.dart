@@ -201,6 +201,34 @@ void main() {
   });
 
   test(
+    'pending server deletions are limited to their owning account',
+    () async {
+      sqfliteFfiInit();
+      final dir = Directory.systemTemp.createTempSync('delete-owner');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final db = await AppDatabase.open(
+        '${dir.path}/a.db',
+        factory: databaseFactoryFfi,
+      );
+      addTearDown(db.db.close);
+      final repo = MeetingRepository(db);
+      await repo.queueServerDelete('first', accountId: 'account-a');
+      await repo.queueServerDelete('second', accountId: 'account-b');
+      await db.db.insert('server_deletes', {
+        'remote_meeting_id': 'legacy',
+        'created_at': 0,
+      });
+      expect(await repo.pendingServerDeletes(accountId: 'account-a'), [
+        'first',
+      ]);
+      expect(await repo.pendingServerDeletes(accountId: 'account-b'), [
+        'second',
+      ]);
+      expect(await repo.pendingServerDeletes(), isEmpty);
+    },
+  );
+
+  test(
     'organization-only mode sends to the org unless the switch is off',
     () async {
       sqfliteFfiInit();
@@ -377,11 +405,21 @@ void main() {
       expect(await store.orgToken(), 'jn_org_secret');
       final connection = await store.load();
       expect(connection!.personal, isTrue);
+      expect(
+        await store.workspaceToken(connection, kWorkspacePrimary),
+        'jn_personal_secret',
+      );
+      expect(
+        await store.workspaceToken(connection, kWorkspaceOrg),
+        'jn_org_secret',
+      );
+      expect(await store.workspaceToken(connection, kWorkspaceLocal), isNull);
       expect(connection.userName, 'کاربر شخصی');
       expect((await store.loadOrg())!.organization, 'سازمان نمونه');
       // Unlinking drops only the organization slot.
       await store.clearOrg();
       expect(await store.orgToken(), isNull);
+      expect(await store.workspaceToken(connection, kWorkspaceOrg), isNull);
       expect(await store.token(), 'jn_personal_secret');
     },
   );

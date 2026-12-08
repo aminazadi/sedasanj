@@ -68,7 +68,7 @@ abstract class UploadStore {
   Future<void> setTextSyncPending(String id, bool pending);
 
   /// Meetings deleted on the phone that still have to be deleted on the server.
-  Future<List<String>> pendingServerDeletes({int limit});
+  Future<List<String>> pendingServerDeletes({int limit, String? accountId});
   Future<void> clearServerDelete(String remoteMeetingId);
 }
 
@@ -140,7 +140,10 @@ class UploadQueue {
     // just because the phone was offline when they removed it. Only personal
     // meetings are queued; an organization's copy belongs to its panel.
     if (workspace == kWorkspacePrimary) {
-      for (final remoteId in await store.pendingServerDeletes(limit: 20)) {
+      for (final remoteId in await store.pendingServerDeletes(
+        limit: 20,
+        accountId: accountId,
+      )) {
         try {
           await api.deleteMeeting(remoteId);
           await store.clearServerDelete(remoteId);
@@ -212,6 +215,10 @@ class UploadQueue {
   ) async {
     String? lastError;
     for (final meeting in await store.textSyncPendingMeetings()) {
+      if (meeting.workspace != workspace ||
+          (accountId != null && meeting.accountId != accountId)) {
+        continue;
+      }
       final remoteId = meeting.remoteMeetingId;
       if (remoteId == null) continue;
       try {
@@ -481,8 +488,9 @@ class UploadQueue {
     } on ApiException catch (e) {
       if (e.requiresReconnect ||
           e.statusCode == 402 ||
-          e.code == 'meeting_closed')
+          e.code == 'meeting_closed') {
         return e;
+      }
       if (e.code == 'meeting_chunk_conflict') {
         // The server already holds different audio for this seq; resync
         // instead of looping.

@@ -122,7 +122,7 @@ class OrgLinkCardState extends ConsumerState<OrgLinkCard> {
     setState(() => _busy = false);
     await SsToastHost.show(
       context,
-      'اتصال به سازمان قطع شد؛ جلسه‌های ارسال‌نشده به حساب شخصی برگشتند.',
+      'اتصال به سازمان قطع شد؛ مقصد جلسه‌های ارسال‌نشده حفظ شد.',
     );
   }
 

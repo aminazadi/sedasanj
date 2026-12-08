@@ -17,7 +17,6 @@ import '../../people/application/people_providers.dart';
 import '../../people/data/people_repository.dart';
 import '../../plans/data/billing_models.dart';
 import '../../plans/store_purchase_store.dart';
-import '../../recording/application/live_engine_provider.dart';
 import '../../upload/upload_controller.dart';
 
 /// The running app's version name, read from the installed package so it can
@@ -109,9 +108,7 @@ class ConnectionController extends AsyncNotifier<ConnectionState> {
       // An organization-only connection starts with its send switch on.
       if (!connection.personal) await store.setDefaultWorkspace(kWorkspaceOrg);
       state = AsyncData(ConnectionState(connection: connection));
-      // Auto-send: as soon as SedaSanj is connected, everything waiting goes
-      // out (when the settings switch is on).
-      if (await ref.read(sendTranscriptEnabledProvider.future)) {
+      {
         final repo = await ref.read(meetingRepositoryProvider.future);
         // Only when the device had no account id yet: recordings made before
         // accounts were stored belong to whoever connects first.
@@ -119,7 +116,6 @@ class ConnectionController extends AsyncNotifier<ConnectionState> {
             connection.accountId.isNotEmpty) {
           await repo.adoptLegacyMeetings(connection.accountId);
         }
-        await repo.enableSendForUnsent(accountId: connection.accountId);
         ref.invalidate(meetingsProvider);
       }
       ref.invalidate(orgLinkProvider);
@@ -178,7 +174,7 @@ class ConnectionController extends AsyncNotifier<ConnectionState> {
       // The switch of the organization tab starts on: new meetings go out.
       await store.setDefaultWorkspace(kWorkspaceOrg);
       state = AsyncData(ConnectionState(connection: connection));
-      if (await ref.read(sendTranscriptEnabledProvider.future)) {
+      {
         final repo = await ref.read(meetingRepositoryProvider.future);
         // Same rule as a config-file pairing: recordings that predate account
         // ids belong to the account that connects first, not to a lost key.
@@ -186,7 +182,6 @@ class ConnectionController extends AsyncNotifier<ConnectionState> {
             connection.accountId.isNotEmpty) {
           await repo.adoptLegacyMeetings(connection.accountId);
         }
-        await repo.enableSendForUnsent(accountId: connection.accountId);
         ref.invalidate(meetingsProvider);
       }
       ref.invalidate(orgLinkProvider);
@@ -230,10 +225,6 @@ class ConnectionController extends AsyncNotifier<ConnectionState> {
         from: previous.accountId,
         to: connection.accountId,
       );
-      // Only the meetings the device kept for itself join the organization;
-      // the ones already sent there stay as they are, and an unsigned-out
-      // personal backlog keeps waiting for its own account.
-      await repo.moveUnsentToWorkspace(kWorkspaceOrg, from: kWorkspaceLocal);
     }
     await store.save(connection, login.token);
     state = AsyncData(ConnectionState(connection: connection));
@@ -245,10 +236,7 @@ class ConnectionController extends AsyncNotifier<ConnectionState> {
         connection.accountId.isNotEmpty) {
       await repo.adoptLegacyMeetings(connection.accountId);
     }
-    if (await ref.read(sendTranscriptEnabledProvider.future)) {
-      await repo.enableSendForUnsent(accountId: connection.accountId);
-      ref.invalidate(meetingsProvider);
-    }
+    ref.invalidate(meetingsProvider);
     ref.invalidate(orgLinkProvider);
     ref.read(uploadQueueProvider.notifier).kick();
   }
@@ -413,8 +401,7 @@ class ConnectionController extends AsyncNotifier<ConnectionState> {
   }
 
   /// Revokes the organization key (best effort) and forgets it on this device.
-  /// Meetings already sent stay in the organization; unsent ones go back to
-  /// the own account (or stay on the phone when there is no personal account).
+  /// Meetings keep their original destination until the user chooses another.
   Future<void> unlinkOrganization() async {
     final store = await ref.read(connectionStoreProvider.future);
     final link = await store.loadOrg();
@@ -435,14 +422,6 @@ class ConnectionController extends AsyncNotifier<ConnectionState> {
         debugPrint('JN-LINK: server unlink failed: $e');
       }
     }
-    final repo = await ref.read(meetingRepositoryProvider.future);
-    // Without a personal account there is nowhere to send: keep the meetings
-    // on the phone instead of queueing them for a key that is gone.
-    final personal = connection?.personal ?? false;
-    await repo.moveUnsentToWorkspace(
-      personal ? kWorkspacePrimary : kWorkspaceLocal,
-      from: kWorkspaceOrg,
-    );
     await store.clearOrg();
     ref.invalidate(orgLinkProvider);
     ref.invalidate(meetingsProvider);
@@ -458,8 +437,7 @@ class ConnectionController extends AsyncNotifier<ConnectionState> {
   /// meetings to the organization, off keeps them where the device can reach
   /// without it — the account's own workspace when a personal account is
   /// signed in, the phone itself ('local') when the organization *is* the
-  /// account. Meetings that were never sent follow the switch either way, so
-  /// turning it on delivers the backlog and turning it off stops it.
+  /// account. Unsent meetings follow this explicit destination switch.
   Future<void> setOrgSendEnabled(bool enabled) async {
     final store = await ref.read(connectionStoreProvider.future);
     final connection = await store.load();
@@ -571,7 +549,7 @@ final meetingMinutesProvider = FutureProvider.autoDispose
       )).connection;
       final store = await ref.watch(connectionStoreProvider.future);
       final token = await store.token();
-      if (connection == null || token == null) {
+      if (connection == null || !connection.personal || token == null) {
         throw const ApiException(
           message: 'ابتدا با شماره موبایل وارد شوید.',
           requiresReconnect: true,

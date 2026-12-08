@@ -4,15 +4,12 @@ import 'package:go_router/go_router.dart';
 
 import '../../../app/theme.dart';
 import '../../../app/widgets/ss_widgets.dart';
-import '../../../core/providers.dart';
 import '../../local_storage/local_storage_card.dart';
-import '../../meetings/application/meeting_providers.dart';
 import '../../models/presentation/models_screen.dart' show ModelsBody;
 import '../../onboarding/tour_step.dart';
 import '../../push/push_host.dart';
 import '../../recording/application/live_engine_provider.dart';
 import '../../updates/presentation/update_check_card.dart';
-import '../../upload/upload_controller.dart';
 import '../application/org_access.dart';
 import 'cpu_limit_card.dart';
 import 'server_diarization_card.dart';
@@ -69,6 +66,23 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(orgAccessProvider, (previous, next) {
+      final before = previous?.value?.kind;
+      final after = next.value?.kind;
+      if (before == null ||
+          after == null ||
+          before == after ||
+          (after != OrgAccessKind.orgOnly &&
+              after != OrgAccessKind.personalLinked)) {
+        return;
+      }
+      final returnTo = GoRouterState.of(context).uri.queryParameters['return'];
+      if (returnTo != null &&
+          returnTo.startsWith('/') &&
+          !returnTo.startsWith('//')) {
+        context.go(returnTo);
+      }
+    });
     // The recording tab's send switch is about a personal account. In
     // organization-only mode the organization tab owns the destination switch
     // ('org' / 'local'), so this card is hidden instead of fighting it.
@@ -150,12 +164,6 @@ class _SendTranscriptCard extends ConsumerWidget {
       enabled: enabled,
       onChanged: (value) async {
         await ref.read(sendTranscriptEnabledProvider.notifier).set(value);
-        if (value) {
-          final repo = await ref.read(meetingRepositoryProvider.future);
-          await repo.enableSendForUnsent();
-          ref.invalidate(meetingsProvider);
-          ref.read(uploadQueueProvider.notifier).kick();
-        }
       },
     );
   }

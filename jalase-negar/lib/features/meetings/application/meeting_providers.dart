@@ -72,13 +72,18 @@ class TranscriptSave {
 
 /// The server connection used to send an edited text; null when the app is
 /// not paired. Overridden in tests.
-final textSyncApiProvider = FutureProvider<MeetingUploadApi?>((ref) async {
-  final store = await ref.watch(connectionStoreProvider.future);
-  final connection = await store.load();
-  final token = await store.token();
-  if (connection == null || token == null) return null;
-  return ApiClient(serverUrl: connection.serverUrl, token: token);
-});
+final textSyncApiProvider =
+    FutureProvider.family<MeetingUploadApi?, (String, String)>((
+      ref,
+      owner,
+    ) async {
+      final store = await ref.watch(connectionStoreProvider.future);
+      final connection = await store.load();
+      if (connection == null || connection.accountId != owner.$2) return null;
+      final token = await store.workspaceToken(connection, owner.$1);
+      if (token == null) return null;
+      return ApiClient(serverUrl: connection.serverUrl, token: token);
+    });
 
 /// Runs the whole-recording speaker analysis. Overridden in tests.
 final preciseRunnerProvider = Provider<PreciseRunner>(
@@ -173,12 +178,22 @@ class MeetingActions {
 
   /// Sends this meeting's transcript now (works even when the settings
   /// switch was off while it was recorded).
-  Future<void> sendText() async {
+  Future<bool> sendText() async {
     final repo = await ref.read(meetingRepositoryProvider.future);
-    await repo.requestSend(meetingId);
+    final meeting = await repo.byId(meetingId);
+    final store = await ref.read(connectionStoreProvider.future);
+    final connection = await store.load();
+    if (meeting == null ||
+        connection == null ||
+        meeting.accountId != connection.accountId ||
+        await store.workspaceToken(connection, meeting.workspace) == null) {
+      return false;
+    }
+    if (await repo.requestSend(meetingId) == 0) return false;
     ref.invalidate(meetingsProvider);
     ref.invalidate(meetingDetailProvider(meetingId));
     ref.read(uploadQueueProvider.notifier).kick();
+    return true;
   }
 
   /// Saves the edited transcript text: one segment per line, keeping the
@@ -397,13 +412,12 @@ class MeetingActions {
       final connectionStore = await ref.read(connectionStoreProvider.future);
       final connection = await connectionStore.load();
       if (connection == null) return const [];
-      // Organization meetings live in the organization tenant and use its key;
-      // personal meetings use the phone-number token. In organization-only mode
-      // the primary token *is* the organization key, so the fallback is right.
+      if (meeting.accountId != connection.accountId) return const [];
       final organization = meeting.workspace == kWorkspaceOrg;
-      final token = organization
-          ? (await connectionStore.orgToken() ?? await connectionStore.token())
-          : await connectionStore.token();
+      final token = await connectionStore.workspaceToken(
+        connection,
+        meeting.workspace,
+      );
       if (token == null) return const [];
       final endpoint = serverDiarizationEndpoint(
         serverUrl: connection.serverUrl,
@@ -576,7 +590,9 @@ class MeetingActions {
     Meeting meeting,
     List<Segment> segments,
   ) async {
-    final api = await ref.read(textSyncApiProvider.future);
+    final api = await ref.read(
+      textSyncApiProvider((meeting.workspace, meeting.accountId)).future,
+    );
     String? problem;
     if (api == null) {
       problem = 'اپ به صداسنج وصل نیست.';
@@ -611,7 +627,10 @@ class MeetingActions {
     // minutes and documents); the queue retries when offline.
     if (meeting.remoteMeetingId != null &&
         meeting.workspace == kWorkspacePrimary) {
-      await repo.queueServerDelete(meeting.remoteMeetingId!);
+      await repo.queueServerDelete(
+        meeting.remoteMeetingId!,
+        accountId: meeting.accountId,
+      );
     }
     final paths = await ref.read(appPathsProvider.future);
     final chunksDir = paths.meetingChunksDir(meetingId);

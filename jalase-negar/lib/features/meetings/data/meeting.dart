@@ -134,6 +134,7 @@ class Meeting {
       other.textSyncPending == textSyncPending &&
       other.speakersState == speakersState &&
       other.workspace == workspace &&
+      other.accountId == accountId &&
       other.outputTypeCode == outputTypeCode &&
       jsonEncode(other.outputTypeInputValues) ==
           jsonEncode(outputTypeInputValues);
@@ -156,6 +157,7 @@ class Meeting {
     textSyncPending,
     speakersState,
     workspace,
+    accountId,
     outputTypeCode,
     jsonEncode(outputTypeInputValues),
   );
@@ -200,6 +202,7 @@ class Meeting {
     textSyncPending: textSyncPending ?? this.textSyncPending,
     speakersState: speakersState ?? this.speakersState,
     workspace: workspace ?? this.workspace,
+    accountId: accountId,
     outputTypeCode: outputTypeCode ?? this.outputTypeCode,
     outputTypeInputValues: outputTypeInputValues ?? this.outputTypeInputValues,
   );

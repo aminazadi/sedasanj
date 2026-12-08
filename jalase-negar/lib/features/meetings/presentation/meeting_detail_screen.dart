@@ -183,6 +183,7 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
                             MeetingOutputTab(
                               remoteMeetingId: data.meeting.remoteMeetingId,
                               workspace: data.meeting.workspace,
+                              accountId: data.meeting.accountId,
                               outputTypeCode: data.meeting.outputTypeCode,
                             ),
                           ],
@@ -343,18 +344,19 @@ class _MeetingMenu extends ConsumerWidget {
       position: PopupMenuPosition.under,
       onSelected: (value) => switch (value) {
         'rename' => _rename(context, ref),
-        'send' => sendMeetingToSedasanj(context, ref, meeting.id),
+        'send' =>
+          canSend
+              ? sendMeetingToSedasanj(context, ref, meeting.id)
+              : SsToastHost.show(
+                  context,
+                  'ارسال در وضعیت فعلی جلسه ممکن نیست؛ ابتدا از آماده بودن متن و پایان پردازش مطمئن شوید.',
+                ),
         'share' => shareMeetingAudio(context, meeting),
         _ => _confirmDelete(context, ref),
       },
       itemBuilder: (context) => [
         item('rename', Icons.edit_outlined, 'ویرایش عنوان'),
-        item(
-          'send',
-          Icons.cloud_upload_outlined,
-          'ارسال به صداسنج',
-          enabled: canSend,
-        ),
+        item('send', Icons.cloud_upload_outlined, 'ارسال به صداسنج'),
         item('share', Icons.ios_share, 'اشتراک‌گذاری فایل صوتی'),
         item(
           'delete',
