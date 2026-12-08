@@ -72,6 +72,54 @@
   border-radius: 4px !important;
 }
 
+/* Public content surfaces and the standalone quick-demo flow. */
+.marketing-site :is(
+  .site-article-grid article,
+  .solutions-pair,
+  .solutions-flow,
+  .solutions-industries > article,
+  .solutions-capabilities > article,
+  .solutions-deploy > article,
+  .solutions-roadmap > article,
+  .solutions-model > article,
+  .solutions-access,
+  .solutions-notes,
+  .contact-methods > a,
+  .contact-methods > div,
+  .contact-success,
+  .contact-error,
+  .why-video-play-box,
+  .why-story,
+  .site-dl-list a
+),
+:is(.demo-dialog, .demo-page .demo-card, .quick-demo-auth-page .quick-demo-qr-card, .quick-demo-auth-page .quick-demo-path-option) {
+  border-radius: 8px !important;
+}
+
+.marketing-site :is(.site-app-icon, .timeline-node, .site-footer-trust-slots span, .why-story-cta a),
+:is(.demo-dialog, .demo-page, .quick-demo-auth-page) :is(button, .btn, .btn-ghost, .demo-button, input:not([type="checkbox"]):not([type="radio"]), textarea, select) {
+  border-radius: 4px !important;
+}
+
+.marketing-site .solutions-pair,
+.marketing-site .solutions-flow {
+  overflow: hidden;
+}
+
+.marketing-site .site-billing button {
+  border-radius: 0 !important;
+}
+
+.marketing-site .site-billing button:first-child {
+  border-start-start-radius: 4px !important;
+  border-end-start-radius: 4px !important;
+}
+
+.marketing-site .site-billing button:last-child {
+  border-start-end-radius: 4px !important;
+  border-end-end-radius: 4px !important;
+}
+
 .marketing-site .help-hero form input {
   border-start-end-radius: 0 !important;
   border-end-end-radius: 0 !important;
