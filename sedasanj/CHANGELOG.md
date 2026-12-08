@@ -1,5 +1,7 @@
 ## 2026-12-08 — AMINAZADI
 
+- Fixed the hero video preview to retain its original colors in all themes.
+
 - Rounded remaining public content cards, solution sections, and quick-demo controls.
 
 - Added subtle rounding to public-page cards, forms, and buttons.
