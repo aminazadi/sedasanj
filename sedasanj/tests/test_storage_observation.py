@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
+from plan_helpers import requires_postgres, scratch  # noqa: F401
 from pydantic import ValidationError
 from sqlalchemy import select, text
 from sqlalchemy.engine import make_url
@@ -17,6 +18,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.schema import CreateSchema, DropSchema
 from starlette.requests import Request
 
+from app import db
 from app.config import get_settings
 from app.db import TenantDatabaseUnavailable
 from app.deps import Principal
@@ -29,6 +31,7 @@ from app.models import (
     AuditEvent,
     Base,
     Invoice,
+    Meeting,
     Order,
     OrderItem,
     PlatformSetting,
@@ -52,10 +55,12 @@ from app.services import (
     storage_inventory,
     storage_notices,
     storage_plans,
+    storage_reconciliation,
+    storage_retention,
     storage_store,
     store_billing,
 )
-from app.services.storage import MemoryStorage
+from app.services.storage import MemoryStorage, S3Storage
 
 
 def test_marketplace_verification_token_is_redacted_from_http_logs() -> None:
@@ -74,6 +79,7 @@ def test_observation_endpoints_are_mounted() -> None:
     assert set(paths["/v1/admin/settings/storage-gifts"]) == {"get", "put"}
     assert set(paths["/v1/admin/storage/plans"]) == {"get", "post"}
     assert "/v1/billing/storage/orders" in paths
+    assert set(paths["/v1/admin/storage/accounts/{tenant_id}/reconciliation"]) == {"post"}
 
 
 def test_storage_retention_rounds_up_to_the_next_local_run() -> None:
@@ -99,6 +105,149 @@ async def test_invalid_stored_policy_is_reported_without_echoing_its_value(caplo
         await storage_gifts.load(AsyncMock(get=AsyncMock(return_value=contribution)))
     assert error.value.code == "database_unavailable"
     assert "bad-json-value" not in caplog.text
+
+
+async def test_reconciliation_failure_returns_retryable_error(monkeypatch, caplog) -> None:
+    monkeypatch.setattr(
+        storage_reconciliation, "_references", AsyncMock(side_effect=OSError("sensitive-detail"))
+    )
+    with pytest.raises(ApiError) as failed:
+        await storage_reconciliation.reconcile(uuid4())
+    assert (failed.value.code, failed.value.status_code, failed.value.retry_after) == (
+        "storage_accounting_unavailable",
+        503,
+        30,
+    )
+    assert failed.value.retryable
+    assert "sensitive-detail" not in caplog.text
+
+
+@requires_postgres
+async def test_retention_preview_detects_replacement_at_same_count_and_size(scratch) -> None:  # noqa: F811
+    tenant_id = uuid4()
+    now = datetime.now(UTC)
+    async with db.get_sessionmaker()() as session:
+        await db.apply_rls_context(session, tenant_id, staff=True)
+        session.add(Tenant(id=tenant_id, name="Storage preview", price_per_minute_toman=0))
+        await session.flush()
+        a = AudioObject(
+            tenant_id=tenant_id,
+            bucket="audio",
+            object_key=f"{tenant_id}/a.wav",
+            bytes=12,
+            sha256="0" * 64,
+            sample_rate=16000,
+            channels=1,
+            duration_ms=1000,
+        )
+        b = AudioObject(
+            tenant_id=tenant_id,
+            bucket="audio",
+            object_key=f"{tenant_id}/b.wav",
+            bytes=12,
+            sha256="0" * 64,
+            sample_rate=16000,
+            channels=1,
+            duration_ms=1000,
+        )
+        session.add_all((a, b))
+        await session.flush()
+        due = now - timedelta(minutes=5)
+        scheduled = StorageManagedAudio(
+            audio_id=a.id, tenant_id=tenant_id, gift_revision=0, due_at=due
+        )
+        session.add(scheduled)
+        await session.flush()
+        before = await storage_retention.preview(session, tenant_id)
+        assert before == await storage_retention.preview(session, tenant_id)
+        await session.delete(scheduled)
+        session.add(
+            StorageManagedAudio(audio_id=b.id, tenant_id=tenant_id, gift_revision=0, due_at=due)
+        )
+        await session.flush()
+        after = await storage_retention.preview(session, tenant_id)
+        assert (before["files"], before["bytes"]) == (after["files"], after["bytes"]) == (1, 12)
+        assert before["fingerprint"] != after["fingerprint"]
+
+
+@requires_postgres
+async def test_cancel_pending_retention_restores_only_live_referenced_objects(
+    scratch, monkeypatch  # noqa: F811
+) -> None:
+    tenant_id = uuid4()
+    now = datetime.now(UTC)
+    store = MemoryStorage()
+    key = f"{tenant_id}/audio.wav"
+    monkeypatch.setattr(storage_retention, "get_storage", lambda: store)
+    async with db.get_sessionmaker()() as session:
+        await db.apply_rls_context(session, tenant_id, staff=True)
+        session.add(Tenant(id=tenant_id, name="Storage preview", price_per_minute_toman=0))
+        await session.flush()
+        user = User(
+            tenant_id=tenant_id,
+            role="org_admin",
+            email="fixture@example.test",
+            password_hash="unused",
+        )
+        audio = AudioObject(
+            tenant_id=tenant_id,
+            bucket=store.bucket,
+            object_key=key,
+            bytes=12,
+            sha256="0" * 64,
+            sample_rate=16000,
+            channels=1,
+            duration_ms=1000,
+            deleted_at=now,
+        )
+        session.add_all((user, audio))
+        await session.flush()
+        session.add(
+            Meeting(
+                tenant_id=tenant_id,
+                owner_user_id=user.id,
+                client_meeting_id=uuid4(),
+                started_at=now,
+                status="complete",
+                audio_id=audio.id,
+            )
+        )
+        queued = StorageManagedAudio(
+            audio_id=audio.id,
+            tenant_id=tenant_id,
+            gift_revision=0,
+            due_at=now,
+            queued_at=now,
+            next_attempt_at=now,
+        )
+        session.add(queued)
+        await session.flush()
+        assert [
+            row.audio_id for row in await storage_retention.pending_deletions(session, tenant_id)
+        ] == [audio.id]
+        with pytest.raises(ApiError, match="نسخهٔ پشتیبان"):
+            await storage_retention.cancel_pending(session, tenant_id, audio.id)
+        assert audio.deleted_at == now
+        await store.put(key, b"sample audio")
+        await storage_retention.cancel_pending(session, tenant_id, audio.id)
+        await session.flush()
+        assert audio.deleted_at is None and queued.due_at is None
+        assert await storage_retention.pending_deletions(session, tenant_id) == []
+        assert await store.exists(key)
+
+
+async def test_reconciliation_marks_an_unstable_or_incomplete_inventory(monkeypatch) -> None:
+    tenant_id = uuid4()
+    store = MemoryStorage()
+    await store.put(f"{tenant_id}/one.wav", b"audio")
+    monkeypatch.setattr(storage_reconciliation, "get_storage", lambda: store)
+    changes = AsyncMock(side_effect=[{}, {(store.bucket, f"{tenant_id}/one.wav"): (5, 5)}])
+    monkeypatch.setattr(storage_reconciliation, "_references", changes)
+    unstable = await storage_reconciliation.reconcile(tenant_id)
+    assert unstable.complete and not unstable.stable and unstable.unexpected == 0
+    monkeypatch.setattr(storage_reconciliation, "_references", AsyncMock(return_value=None))
+    incomplete = await storage_reconciliation.reconcile(tenant_id)
+    assert not incomplete.complete and not incomplete.stable and incomplete.expected == 0
 
 
 async def test_database_failure_uses_retryable_error(monkeypatch, caplog) -> None:
@@ -181,6 +330,9 @@ async def storage_sessions(monkeypatch) -> AsyncIterator[async_sessionmaker]:
         monkeypatch.setattr(storage_notices, "control_session_scope", sessions.begin)
         monkeypatch.setattr(storage_notices, "session_scope", lambda _: sessions.begin())
         monkeypatch.setattr(storage_plans, "control_session_scope", sessions.begin)
+        monkeypatch.setattr(
+            storage_reconciliation, "session_scope", lambda *_, **kw: sessions.begin()
+        )
         monkeypatch.setattr(storage_store, "session_scope", lambda _: sessions.begin())
         monkeypatch.setattr(store_billing, "control_session_scope", sessions.begin)
         monkeypatch.setattr(store_billing, "session_scope", lambda _: sessions.begin())
@@ -189,6 +341,98 @@ async def storage_sessions(monkeypatch) -> AsyncIterator[async_sessionmaker]:
         async with engine.begin() as connection:
             await connection.execute(DropSchema(schema, cascade=True, if_exists=True))
         await engine.dispose()
+
+
+async def test_reconciliation_compares_bytes_and_isolates_accounts(
+    storage_sessions, monkeypatch
+) -> None:
+    tenant_id, other_tenant = uuid4(), uuid4()
+    store = MemoryStorage()
+    prefix = f"{tenant_id}/"
+    for path in ("sized.wav", "orphan.wav", "retired.wav", "recent.wav", "upload.wav"):
+        await store.put(prefix + path, b"sample")
+    store.modified[prefix + "orphan.wav"] = datetime.now(UTC) - timedelta(days=1)
+    await store.put(f"{other_tenant}/unrelated.wav", b"sample")
+    monkeypatch.setattr(storage_reconciliation, "get_storage", lambda: store)
+    async with storage_sessions.begin() as session:
+        session.add(Tenant(id=tenant_id, name="Storage account", price_per_minute_toman=0))
+        await session.flush()
+        for path, size in (("missing.wav", 6), ("sized.wav", 8), ("retired.wav", 6)):
+            session.add(
+                AudioObject(
+                    tenant_id=tenant_id,
+                    bucket=store.bucket,
+                    object_key=prefix + path,
+                    bytes=size,
+                    sha256="0" * 64,
+                    sample_rate=16000,
+                    channels=1,
+                    duration_ms=1000,
+                    deleted_at=datetime.now(UTC) if path == "retired.wav" else None,
+                )
+            )
+        session.add(
+            StorageReservation(
+                tenant_id=tenant_id,
+                object_key=prefix + "upload.wav",
+                bucket=store.bucket,
+                bytes=6,
+                expires_at=datetime.now(UTC) + timedelta(hours=4),
+            )
+        )
+    report = await storage_reconciliation.reconcile(tenant_id)
+    assert report.complete and report.stable
+    assert (report.expected, report.missing, report.wrong_size, report.unexpected) == (2, 1, 1, 1)
+    assert report.recent_untracked == 1
+    assert await store.exists(prefix + "orphan.wav")
+
+
+async def test_reconciliation_checks_restored_object_on_s3(storage_sessions, monkeypatch) -> None:
+    endpoint = os.environ.get("STORAGE_TEST_S3_ENDPOINT")
+    if not endpoint:
+        pytest.skip("isolated S3 endpoint not supplied")
+    assert endpoint.startswith("http://127.0.0.1:"), "use a disposable local object store"
+    tenant_id = uuid4()
+    key = f"{tenant_id}/audio.wav"
+    payload = b"sample audio"
+    settings = get_settings().model_copy(
+        update={
+            "minio_endpoint": endpoint,
+            "minio_access_key": "storage_fixture",
+            "minio_secret_key": "fixture-only-password",
+            "minio_bucket_audio": "storage-reconciliation-scratch",
+        }
+    )
+    store = S3Storage(settings)
+    await store.ensure_bucket()
+    monkeypatch.setattr(storage_reconciliation, "get_storage", lambda: store)
+    async with storage_sessions.begin() as session:
+        session.add(Tenant(id=tenant_id, name="Storage drill", price_per_minute_toman=0))
+        await session.flush()
+        session.add(
+            AudioObject(
+                tenant_id=tenant_id,
+                bucket=store.bucket,
+                object_key=key,
+                bytes=len(payload),
+                sha256="0" * 64,
+                sample_rate=16000,
+                channels=1,
+                duration_ms=1000,
+            )
+        )
+    try:
+        await store.put(key, payload)
+        backup = await store.get(key)
+        assert (await storage_reconciliation.reconcile(tenant_id)).missing == 0
+        await store.delete(key)
+        assert (await storage_reconciliation.reconcile(tenant_id)).missing == 1
+        await store.put(key, backup)
+        report = await storage_reconciliation.reconcile(tenant_id)
+        assert report.complete and report.stable and report.missing == report.wrong_size == 0
+        assert await store.get(key) == payload
+    finally:
+        await store.delete(key)
 
 
 @pytest.mark.parametrize("store", ["bazaar", "myket"])

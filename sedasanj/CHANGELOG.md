@@ -1,5 +1,7 @@
 ## 2026-12-08 — AMINAZADI
 
+- Added audited storage inventory reconciliation and detected same-size replacements in retention previews.
+- Displayed pending storage deletions and allowed staff to restore a still-present recording before purge.
 - Added versioned storage plans, direct checkout, per-account pilot controls, upload capacity reservations, and a separate scheduled media cleanup queue.
 - Added storage checkout through Cafe Bazaar and Myket with immutable purchase recovery.
 - Added per-product gift retention, scheduled gift changes, and storage usage and renewal notices.

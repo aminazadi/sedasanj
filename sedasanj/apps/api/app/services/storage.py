@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import abc
 from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import aclosing
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -40,10 +41,14 @@ class Storage(abc.ABC):
         """Every object under ``prefix`` with its last-modified time (UTC)."""
         ...
 
-    @abc.abstractmethod
-    def iter_sizes(self, prefix: str) -> AsyncGenerator[int, None]:
+    async def iter_sizes(self, prefix: str) -> AsyncGenerator[int, None]:
         """Object sizes under the prefix, fetched incrementally."""
-        ...
+        async with aclosing(self.iter_objects(prefix)) as entries:
+            async for _, size, _ in entries:
+                yield size
+
+    @abc.abstractmethod
+    def iter_objects(self, prefix: str) -> AsyncGenerator[tuple[str, int, datetime], None]: ...
 
     @abc.abstractmethod
     async def exists(self, key: str) -> bool: ...
@@ -152,12 +157,14 @@ class S3Storage(Storage):
                 raise
             return True
 
-    async def iter_sizes(self, prefix: str) -> AsyncGenerator[int, None]:
+    async def iter_objects(self, prefix: str) -> AsyncGenerator[tuple[str, int, datetime], None]:
         async with self._client() as client:
             pages = client.get_paginator("list_objects_v2")
             async for page in pages.paginate(Bucket=self.bucket, Prefix=prefix):
                 for item in page.get("Contents", []):
-                    yield int(item["Size"])
+                    modified: datetime = item["LastModified"]
+                    modified = modified.replace(tzinfo=UTC) if modified.tzinfo is None else modified
+                    yield item["Key"], int(item["Size"]), modified.astimezone(UTC)
 
     async def presigned_url(self, key: str, expires_in: int) -> str:
         async with self._client(public=True) as client:
@@ -219,10 +226,10 @@ class MemoryStorage(Storage):
     async def exists(self, key: str) -> bool:
         return key in self.objects
 
-    async def iter_sizes(self, prefix: str) -> AsyncGenerator[int, None]:
+    async def iter_objects(self, prefix: str) -> AsyncGenerator[tuple[str, int, datetime], None]:
         for key, data in self.objects.items():
             if key.startswith(prefix):
-                yield len(data)
+                yield key, len(data), self.modified.get(key, datetime.now(UTC))
 
     async def presigned_url(self, key: str, expires_in: int) -> str:
         return f"memory://{self.bucket}/{key}?expires_in={expires_in}"

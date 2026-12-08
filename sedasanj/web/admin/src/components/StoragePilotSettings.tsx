@@ -13,7 +13,15 @@ const switches = [
 ] as const;
 type Flags = Record<typeof switches[number][0], boolean>;
 type Rollout = Flags & { revision: number; pilot_gate: boolean; deletion_gate: boolean; gift_effective_at: string | null };
-type Preview = { files: number; bytes: number };
+type Preview = { files: number; bytes: number; fingerprint: string };
+type Reconciliation = {
+  measured_at: string; complete: boolean; stable: boolean; expected: number;
+  missing: number; wrong_size: number; unexpected: number; invalid_location: number;
+  conflicting_reference: number; recent_untracked: number;
+};
+type PendingDeletion = {
+  audio_id: string; bytes: number; queued_at: string; next_attempt_at: string | null; attempts: number;
+};
 
 export default function StoragePilotSettings({ tenantId }: { tenantId: string }) {
   const { session } = useAuth();
@@ -32,6 +40,8 @@ function PilotForm({ tenantId }: { tenantId: string }) {
   const rollout = useResource((signal) => request<Rollout>(`${endpoint}/rollout`, { signal }), [tenantId]);
   const [draft, setDraft] = useState<Partial<Flags>>({});
   const [preview, setPreview] = useState<Preview | null>(null);
+  const [comparison, setComparison] = useState<Reconciliation | null>(null);
+  const [queue, setQueue] = useState<PendingDeletion[] | null>(null);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -47,6 +57,34 @@ function PilotForm({ tenantId }: { tenantId: string }) {
     finally { setBusy(false); }
   }
 
+  async function reconcile() {
+    setError(null); setComparison(null); setBusy(true);
+    try { setComparison(await request<Reconciliation>(`${endpoint}/reconciliation`, { method: "POST", retry: false })); }
+    catch (failure) { setError((failure as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  async function loadQueue() {
+    setError(null); setBusy(true);
+    try { setQueue(await request<PendingDeletion[]>(`${endpoint}/retention-queue`)); }
+    catch (failure) { setError((failure as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  async function cancelDeletion(id: string) {
+    const proof = await ask("تأیید بازگرداندن فایل از صف حذف");
+    if (!proof) return;
+    setError(null); setBusy(true);
+    try {
+      await request(`${endpoint}/retention-queue/${id}/cancel`, {
+        method: "POST", retry: false, body: { ...proof, reason: reason.trim() },
+      });
+      setQueue((rows) => rows?.filter((row) => row.audio_id !== id) ?? null);
+      setPreview(null); setReason(""); notify("فایل از صف حذف خارج شد.");
+    } catch (failure) { setError((failure as Error).message); }
+    finally { setBusy(false); }
+  }
+
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!value || busy) return;
@@ -56,6 +94,7 @@ function PilotForm({ tenantId }: { tenantId: string }) {
     try {
       await request(`${endpoint}/rollout`, { method: "PUT", retry: false, body: {
         ...proof, revision: value.revision, reason: reason.trim(), preview_files: preview?.files ?? null,
+        preview_fingerprint: preview?.fingerprint ?? null,
         checkout: value.checkout, enforce: value.enforce, retention: value.retention, delete_enabled: value.delete_enabled,
       } });
       setDraft({}); setReason(""); setPreview(null); rollout.reload(); notify("تنظیمات پایلوت ثبت شد.");
@@ -76,7 +115,33 @@ function PilotForm({ tenantId }: { tenantId: string }) {
         {!value.deletion_gate && <p>حذف فیزیکی در تنظیمات استقرار خاموش است.</p>}
         <button type="button" className="btn-ghost rounded-none" onClick={() => void inspect()}>پیش‌نمایش حذف</button>
         {preview && <p role="status">{fmt.int(preview.files)} فایل · {formatBytes(preview.bytes)}</p>}
+        <button type="button" className="btn-ghost rounded-none" onClick={() => void reconcile()}>تطبیق انبار و دیتابیس</button>
+        {comparison && <div role="status" className="space-y-1">
+          <p>{new Date(comparison.measured_at).toLocaleString("fa-IR")}</p>
+          {!comparison.complete ? <p>اسکن به سقف بررسی رسید. نتیجه برای این حساب کامل نیست.</p>
+            : !comparison.stable ? <p>فهرست فایل‌ها هنگام بررسی تغییر کرد. دوباره تطبیق بگیرید.</p>
+            : <dl className="grid gap-1 sm:grid-cols-2">
+                <div><dt>فایل ثبت‌شده</dt><dd>{fmt.int(comparison.expected)}</dd></div>
+                <div><dt>فایل پیدا نشد</dt><dd>{fmt.int(comparison.missing)}</dd></div>
+                <div><dt>اختلاف حجم</dt><dd>{fmt.int(comparison.wrong_size)}</dd></div>
+                <div><dt>فایل قدیمیِ بدون سابقه</dt><dd>{fmt.int(comparison.unexpected)}</dd></div>
+                <div><dt>مسیر نامعتبر</dt><dd>{fmt.int(comparison.invalid_location)}</dd></div>
+                <div><dt>ارجاع متعارض</dt><dd>{fmt.int(comparison.conflicting_reference)}</dd></div>
+                <div><dt>فایل تازه در انتظار بررسی</dt><dd>{fmt.int(comparison.recent_untracked)}</dd></div>
+              </dl>}
+        </div>}
         <label className="block"><span className="label">دلیل تغییر</span><input required className="input rounded-none" value={reason} maxLength={240} onChange={(e) => setReason(e.target.value)} /></label>
+        <button type="button" className="btn-ghost rounded-none" onClick={() => void loadQueue()}>نمایش صف حذف</button>
+        {queue && (queue.length ? <ul className="space-y-2">
+          {queue.map((row) => <li key={row.audio_id} className="flex flex-wrap items-center gap-2 border p-2">
+            <bdi>{row.audio_id}</bdi><span>{formatBytes(row.bytes)}</span>
+            <span>تلاش‌ها {fmt.int(row.attempts)}</span>
+            <time dateTime={row.queued_at}>{new Date(row.queued_at).toLocaleString("fa-IR")}</time>
+            {row.next_attempt_at && <span>نوبت بعد {new Date(row.next_attempt_at).toLocaleString("fa-IR")}</span>}
+            <button type="button" className="btn-ghost rounded-none" disabled={reason.trim().length < 3}
+              onClick={() => void cancelDeletion(row.audio_id)}>بازگرداندن فایل</button>
+          </li>)}
+        </ul> : <p role="status">فایلی در صف حذف خودکار نیست.</p>)}
         <button type="submit" className="btn rounded-none" disabled={reason.trim().length < 3 || (value.delete_enabled && !saved?.delete_enabled && !preview)}>ذخیرهٔ پایلوت</button>
       </fieldset>
     </form>}

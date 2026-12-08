@@ -6,17 +6,110 @@ import logging
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import Select, func, select
+from pydantic import BaseModel
+from sqlalchemy import Select, Text, func, literal, select
+from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.db import routable_tenant_ids, session_scope
-from app.models import AudioObject, Call, Job, Meeting, MeetingChunk, StorageManagedAudio
+from app.errors import ApiError
+from app.models import (
+    AudioDeletion,
+    AudioObject,
+    Call,
+    Job,
+    Meeting,
+    MeetingChunk,
+    StorageManagedAudio,
+)
 from app.services import audio_lifecycle, storage_admission
 from app.services.storage import get_storage
 
 logger = logging.getLogger(__name__)
 BATCH_SIZE = 15
+
+
+class PendingDeletion(BaseModel):
+    audio_id: UUID
+    bytes: int
+    queued_at: datetime
+    next_attempt_at: datetime | None
+    attempts: int
+
+
+async def pending_deletions(session: AsyncSession, tenant_id: UUID) -> list[PendingDeletion]:
+    rows = (
+        await session.execute(
+            select(StorageManagedAudio, AudioObject.bytes)
+            .join(AudioObject, AudioObject.id == StorageManagedAudio.audio_id)
+            .where(
+                StorageManagedAudio.tenant_id == tenant_id,
+                StorageManagedAudio.queued_at.is_not(None),
+                StorageManagedAudio.purged_at.is_(None),
+                AudioObject.tenant_id == tenant_id,
+                AudioObject.deleted_at.is_not(None),
+            )
+            .order_by(
+                StorageManagedAudio.attempts.desc(),
+                StorageManagedAudio.queued_at,
+                StorageManagedAudio.audio_id,
+            )
+            .limit(50)
+        )
+    ).all()
+    return [
+        PendingDeletion(
+            audio_id=row.audio_id,
+            bytes=size,
+            queued_at=row.queued_at,
+            next_attempt_at=row.next_attempt_at,
+            attempts=row.attempts,
+        )
+        for row, size in rows
+        if row.queued_at is not None
+    ]
+
+
+async def cancel_pending(session: AsyncSession, tenant_id: UUID, audio_id: UUID) -> None:
+    """Cancel an unprocessed retention deletion while the caller owns the media lock."""
+    result = (
+        await session.execute(
+            select(StorageManagedAudio, AudioObject)
+            .join(AudioObject, AudioObject.id == StorageManagedAudio.audio_id)
+            .where(
+                StorageManagedAudio.audio_id == audio_id,
+                StorageManagedAudio.tenant_id == tenant_id,
+                StorageManagedAudio.queued_at == AudioObject.deleted_at,
+                StorageManagedAudio.purged_at.is_(None),
+                AudioObject.tenant_id == tenant_id,
+                audio_lifecycle.has_audio_reference(tenant_id),
+            )
+            .with_for_update()
+        )
+    ).one_or_none()
+    message = "این فایل دیگر قابل بازگردانی از صف نیست. وضعیت فایل یا نسخهٔ پشتیبان را بررسی کنید."
+    if result is None:
+        raise ApiError("storage_plan_conflict", message)
+    record, audio = result
+    store = get_storage()
+    if audio.bucket != store.bucket or not audio.object_key.startswith(f"{tenant_id}/"):
+        raise ApiError("storage_plan_conflict", message)
+    if await session.get(AudioDeletion, (tenant_id, audio.bucket, audio.object_key)) is not None:
+        raise ApiError("storage_plan_conflict", message)
+    try:
+        exists = await store.exists(audio.object_key)
+    except Exception:
+        raise ApiError(
+            "storage_accounting_unavailable",
+            "موجودبودن فایل تأیید نشد. دسترسی انبار را بررسی و دوباره تلاش کنید.",
+            retryable=True,
+            retry_after=30,
+        ) from None
+    if not exists:
+        raise ApiError("storage_plan_conflict", message)
+    audio.deleted_at = record.queued_at = record.next_attempt_at = record.due_at = None
+    record.attempts = 0
 
 
 def _due(tenant_id: UUID, now: datetime) -> Select[tuple[StorageManagedAudio, AudioObject]]:
@@ -75,19 +168,45 @@ def _due(tenant_id: UUID, now: datetime) -> Select[tuple[StorageManagedAudio, Au
     )
 
 
-async def preview(session: AsyncSession, tenant_id: UUID) -> dict[str, int]:
+async def preview(session: AsyncSession, tenant_id: UUID) -> dict[str, int | str]:
     candidates = (
         _due(tenant_id, datetime.now(UTC))
         .with_only_columns(
-            AudioObject.bucket, AudioObject.object_key, func.max(AudioObject.bytes).label("bytes")
+            AudioObject.bucket,
+            AudioObject.object_key,
+            func.max(AudioObject.bytes).label("bytes"),
+            func.string_agg(
+                AudioObject.id.cast(Text), aggregate_order_by(literal(","), AudioObject.id)
+            ).label("references"),
         )
         .group_by(AudioObject.bucket, AudioObject.object_key)
         .subquery()
     )
-    count, size = (
-        await session.execute(select(func.count(), func.coalesce(func.sum(candidates.c.bytes), 0)))
+    snapshot = func.jsonb_build_array(
+        candidates.c.bucket, candidates.c.object_key, candidates.c.bytes, candidates.c.references
+    ).cast(Text)
+    digest = func.sha256(
+        func.convert_to(
+            func.coalesce(
+                func.string_agg(
+                    snapshot,
+                    aggregate_order_by(literal("\n"), candidates.c.bucket, candidates.c.object_key),
+                ),
+                "",
+            ),
+            "UTF8",
+        )
+    )
+    count, size, fingerprint = (
+        await session.execute(
+            select(
+                func.count(),
+                func.coalesce(func.sum(candidates.c.bytes), 0),
+                func.encode(digest, "hex"),
+            )
+        )
     ).one()
-    return {"files": int(count), "bytes": int(size)}
+    return {"files": int(count), "bytes": int(size), "fingerprint": str(fingerprint)}
 
 
 async def sweep_account(tenant_id: UUID) -> tuple[int, int]:

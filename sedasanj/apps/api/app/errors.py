@@ -117,6 +117,7 @@ ERROR_STATUS: dict[str, int] = {
     "quota_exceeded": status.HTTP_402_PAYMENT_REQUIRED,
     "storage_quota_exceeded": status.HTTP_402_PAYMENT_REQUIRED,
     "storage_plan_conflict": status.HTTP_409_CONFLICT,
+    "storage_accounting_unavailable": status.HTTP_503_SERVICE_UNAVAILABLE,
     "token_quota_exceeded": status.HTTP_402_PAYMENT_REQUIRED,
     "subscription_inactive": status.HTTP_402_PAYMENT_REQUIRED,
     "tenant_suspended": status.HTTP_403_FORBIDDEN,

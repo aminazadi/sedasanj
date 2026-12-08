@@ -17,11 +17,13 @@ from app.errors import ApiError
 from app.models import StoragePlanVersion, StorageRollout, Tenant, User
 from app.schemas import StaffSensitiveAction
 from app.services import (
+    audio_lifecycle,
     audit,
     ratelimit,
     storage_admission,
     storage_gifts,
     storage_plans,
+    storage_reconciliation,
     storage_retention,
     store_billing,
 )
@@ -44,6 +46,7 @@ class RolloutUpdate(StaffSensitiveAction):
     retention: bool = False
     delete_enabled: bool = False
     preview_files: int | None = Field(default=None, ge=0)
+    preview_fingerprint: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=240)]
 
     @model_validator(mode="after")
@@ -51,6 +54,11 @@ class RolloutUpdate(StaffSensitiveAction):
         if self.delete_enabled and not self.retention:
             raise ValueError("retention must be enabled before physical deletion")
         return self
+
+
+class CancelDeletion(StaffSensitiveAction):
+    model_config = ConfigDict(extra="forbid")
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=240)]
 
 
 class StorageOrderIn(BaseModel):
@@ -159,12 +167,77 @@ async def get_rollout(tenant_id: UUID, staff: SuperAdminDep) -> dict[str, int | 
 
 
 @router.get("/admin/storage/accounts/{tenant_id}/retention-preview")
-async def retention_preview(tenant_id: UUID, staff: SuperAdminDep) -> dict[str, int]:
+async def retention_preview(tenant_id: UUID, staff: SuperAdminDep) -> dict[str, int | str]:
     await ratelimit.enforce(f"storage-retention-preview:{staff.id}", 10)
     async with session_scope(tenant_id) as session:
         if await session.get(Tenant, tenant_id) is None:
             raise ApiError("not_found", "حساب پیدا نشد. شناسهٔ حساب را بررسی کنید.")
         return await storage_retention.preview(session, tenant_id)
+
+
+@router.post("/admin/storage/accounts/{tenant_id}/reconciliation")
+async def reconcile_account(
+    tenant_id: UUID, request: Request, staff: SuperAdminDep, control: StaffSession
+) -> storage_reconciliation.Reconciliation:
+    await ratelimit.enforce(f"storage-reconciliation:{staff.id}", 4, 60)
+    await ratelimit.enforce(f"storage-reconciliation-account:{tenant_id}", 2, 60)
+    report = await storage_reconciliation.reconcile(tenant_id)
+    await audit.record(
+        control,
+        actor_type="staff",
+        actor_id=staff.id,
+        tenant_id=tenant_id,
+        action="storage.reconciled",
+        ip=client_ip(request),
+        payload=report.model_dump(mode="json"),
+    )
+    return report
+
+
+@router.get("/admin/storage/accounts/{tenant_id}/retention-queue")
+async def retention_queue(
+    tenant_id: UUID, staff: SuperAdminDep
+) -> list[storage_retention.PendingDeletion]:
+    await ratelimit.enforce(f"storage-retention-queue:{staff.id}", 20)
+    async with session_scope(tenant_id) as session:
+        return await storage_retention.pending_deletions(session, tenant_id)
+
+
+@router.post("/admin/storage/accounts/{tenant_id}/retention-queue/{audio_id}/cancel")
+async def cancel_retention_deletion(
+    tenant_id: UUID,
+    audio_id: UUID,
+    payload: CancelDeletion,
+    request: Request,
+    staff: SuperAdminDep,
+    control: StaffSession,
+) -> dict[str, bool]:
+    from app.routers.admin import _verify_sensitive_staff_action
+
+    await ratelimit.enforce(f"storage-retention-cancel:{staff.id}", 10)
+    await _verify_sensitive_staff_action(
+        control, staff, payload.current_password, payload.totp_code
+    )
+    async with audio_lifecycle.try_media_cleanup(tenant_id) as acquired:
+        if not acquired:
+            raise ApiError(
+                "storage_plan_conflict", "عملیات دیگری روی فایل‌ها در جریان است. دوباره تلاش کنید."
+            )
+        async with session_scope(tenant_id) as session:
+            tenant = await session.get(Tenant, tenant_id)
+            if tenant is None or tenant.status == "deleted":
+                raise ApiError("not_found", "حساب فعال را از فهرست دوباره انتخاب کنید.")
+            await storage_retention.cancel_pending(session, tenant_id, audio_id)
+            await audit.record(
+                session,
+                actor_type="staff",
+                actor_id=staff.id,
+                tenant_id=tenant_id,
+                action="storage.deletion_canceled",
+                ip=client_ip(request),
+                payload={"audio_id": str(audio_id), "reason": payload.reason},
+            )
+    return {"restored": True}
 
 
 @router.put("/admin/storage/accounts/{tenant_id}/rollout")
@@ -195,7 +268,10 @@ async def set_rollout(
             )
         if payload.delete_enabled and not (row and row.delete_enabled):
             impact = await storage_retention.preview(session, tenant_id)
-            if payload.preview_files is None or impact["files"] != payload.preview_files:
+            if (
+                impact["files"] != payload.preview_files
+                or impact["fingerprint"] != payload.preview_fingerprint
+            ):
                 raise ApiError(
                     "storage_plan_conflict", "پیش‌نمایش حذف تغییر کرده است. دوباره آن را بررسی کنید."
                 )
