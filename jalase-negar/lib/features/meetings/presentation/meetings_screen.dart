@@ -957,112 +957,79 @@ class _MeetingTile extends ConsumerWidget {
       padding: EdgeInsets.zero,
       onTap: () => context.push('/meeting/${meeting.id}'),
       child: Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 4, 14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        padding: const EdgeInsetsDirectional.fromSTEB(16, 10, 4, 12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                if (cloud)
-                  Tooltip(
-                    message: meeting.workspace == kWorkspaceOrg
-                        ? 'جلسهٔ سازمان در صداسنج'
-                        : 'جلسهٔ حساب شخصی در صداسنج',
-                    child: meetingIcon,
-                  )
-                else
-                  meetingIcon,
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Hero(
-                        tag: 'meeting-title-${meeting.id}',
-                        child: Material(
-                          type: MaterialType.transparency,
-                          child: Text(
-                            displayMeetingTitle(meeting.title),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Row(
-                        children: [
-                          Flexible(
-                            child: _Meta(
-                              Icons.calendar_today_outlined,
-                              '${formatJalaliDay(meeting.createdAt)}  ·  '
-                              '${formatClock(meeting.createdAt)}',
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Flexible(
-                            child: _Meta(
-                              Icons.timer_outlined,
-                              formatDuration(meeting.duration),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                if (cloud)
-                  const Padding(
-                    padding: EdgeInsetsDirectional.only(end: 12),
-                    child: Icon(Icons.arrow_forward_ios, size: 13),
-                  )
-                else
-                  _menu(context, ref, meeting, preview),
-              ],
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: cloud
+                  ? Tooltip(
+                      message: meeting.workspace == kWorkspaceOrg
+                          ? 'جلسهٔ سازمان در صداسنج'
+                          : 'جلسهٔ حساب شخصی در صداسنج',
+                      child: meetingIcon,
+                    )
+                  : meetingIcon,
             ),
-            if (preview.isNotEmpty)
-              Padding(
-                padding: const EdgeInsetsDirectional.only(
-                  start: 52,
-                  end: 12,
-                  top: 6,
-                ),
-                child: Row(
+            const SizedBox(width: 12),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Padding(
-                      padding: const EdgeInsets.only(top: 3),
-                      child: Icon(
-                        Icons.notes_outlined,
-                        size: 14,
-                        color: SsColors.of(context).accent,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        toPersianDigits(preview),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          fontSize: 13,
-                          height: 1.65,
-                          color: SsColors.of(
-                            context,
-                          ).ink.withValues(alpha: 0.8),
+                    Hero(
+                      tag: 'meeting-title-${meeting.id}',
+                      child: Material(
+                        type: MaterialType.transparency,
+                        child: Text(
+                          displayMeetingTitle(meeting.title),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
                     ),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        Flexible(
+                          child: _Meta(
+                            Icons.calendar_today_outlined,
+                            '${formatJalaliDay(meeting.createdAt)}  ·  '
+                            '${formatClock(meeting.createdAt)}',
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Flexible(
+                          child: _Meta(
+                            Icons.timer_outlined,
+                            formatDuration(meeting.duration),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (preview.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      _MeetingTranscriptPreview(preview),
+                    ],
+                    if (meeting.status != MeetingStatus.complete) ...[
+                      const SizedBox(height: 10),
+                      _StatusArea(meeting: meeting),
+                    ],
                   ],
                 ),
               ),
-            if (meeting.status != MeetingStatus.complete)
-              Padding(
-                padding: const EdgeInsetsDirectional.only(end: 12, top: 12),
-                child: _StatusArea(meeting: meeting),
-              ),
+            ),
+            SizedBox.square(
+              dimension: 48,
+              child: cloud
+                  ? const Icon(Icons.arrow_forward_ios, size: 13)
+                  : _menu(context, ref, meeting, preview),
+            ),
           ],
         ),
       ),
@@ -1427,6 +1394,39 @@ class _FailedPanel extends StatelessWidget {
         Icon(Icons.error_outline, size: 14, color: SsColors.of(context).danger),
         const SizedBox(width: 6),
         Expanded(child: Text(message, style: theme.textTheme.labelSmall)),
+      ],
+    );
+  }
+}
+
+class _MeetingTranscriptPreview extends StatelessWidget {
+  const _MeetingTranscriptPreview(this.preview);
+
+  final String preview;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = SsColors.of(context);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 3),
+          child: Icon(Icons.notes_outlined, size: 14, color: colors.accent),
+        ),
+        const SizedBox(width: 5),
+        Expanded(
+          child: Text(
+            toPersianDigits(preview),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              fontSize: 13,
+              height: 1.65,
+              color: colors.ink.withValues(alpha: 0.8),
+            ),
+          ),
+        ),
       ],
     );
   }
