@@ -530,14 +530,28 @@ class RecorderController extends Notifier<RecorderState> {
           state = state.copyWith(chunkCount: chunk.seq + 1);
         },
       );
-      const sendText = false;
-      // Never let a failed read stop the recording; the own account is the default.
+      var sendText = false;
       var workspace = kWorkspacePrimary;
       var accountId = '';
+      String? destination;
+      String? sendOrigin;
       try {
         final store = await ref.read(connectionStoreProvider.future);
         workspace = await store.defaultWorkspace();
-        accountId = (await store.load())?.accountId ?? '';
+        final connection = await store.load();
+        accountId = connection?.accountId ?? '';
+        sendOrigin = connection?.serverUrl;
+        if (connection != null) {
+          destination = (await store.workspaceCredential(
+            connection,
+            workspace,
+          ))?.destination;
+        }
+        final ask = await ref.read(askSendAfterRecordingProvider.future);
+        sendText =
+            !ask &&
+            (workspace != kWorkspaceOrg || destination != null) &&
+            await ref.read(sendTranscriptEnabledProvider.future);
       } on Object catch (e) {
         debugPrint('JN-REC: reading the workspace failed: $e');
       }
@@ -561,6 +575,8 @@ class RecorderController extends Notifier<RecorderState> {
           speakersState: 'pending',
           workspace: workspace,
           accountId: accountId,
+          destination: destination,
+          sendOrigin: sendOrigin,
           outputTypeCode: outputTypeCode,
           outputTypeInputValues: outputTypeInputValues,
         ),
@@ -947,6 +963,7 @@ class RecorderController extends Notifier<RecorderState> {
         liveDone,
         if (rawWriter != null) rawWriter.close(),
       ]);
+      if (_discarding) await repo.setSendText(meetingId, false);
       await repo.finishRecording(meetingId, writer.duration);
     } catch (failure) {
       await liveDone;
@@ -954,7 +971,7 @@ class RecorderController extends Notifier<RecorderState> {
       if (ref.mounted) state = const RecorderState(error: _saveError);
       // The row would stay "recording" and never be sent; the upload queue
       // repairs it from the WAV on its next pass now that nothing is capturing.
-      unawaited(_resumeUpload());
+      if (!_discarding) unawaited(_resumeUpload());
       return;
     }
 
@@ -967,7 +984,7 @@ class RecorderController extends Notifier<RecorderState> {
       savedMeetingId: _discarding ? null : meetingId,
       error: error,
     );
-    unawaited(_resumeUpload());
+    if (!_discarding) unawaited(_resumeUpload());
   }
 
   Future<void> _resumeUpload() async {

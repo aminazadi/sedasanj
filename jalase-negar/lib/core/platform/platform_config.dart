@@ -116,6 +116,7 @@ class PlatformConnection {
     required this.tokenPrefix,
     this.personal = false,
     this.accountId = '',
+    this.ownerId = '',
   });
 
   final String serverUrl;
@@ -130,4 +131,5 @@ class PlatformConnection {
   /// account). Local meetings and people are keyed by it, so two accounts with
   /// the same display name never share data.
   final String accountId;
+  final String ownerId;
 }

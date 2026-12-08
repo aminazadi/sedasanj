@@ -17,6 +17,7 @@ import 'package:jalase_negar/core/utils/format.dart';
 import 'package:jalase_negar/features/people/application/people_providers.dart';
 import 'package:jalase_negar/features/people/data/person.dart';
 import 'package:jalase_negar/features/recording/application/live_audio_waveform.dart';
+import 'package:jalase_negar/features/recording/application/live_engine_provider.dart';
 import 'package:jalase_negar/features/recording/application/live_transcript_session.dart';
 import 'package:jalase_negar/features/recording/application/recorder_controller.dart';
 import 'package:jalase_negar/features/recording/presentation/live_transcript_panel.dart';
@@ -109,6 +110,8 @@ void main() {
         overrides: [
           recorderControllerProvider.overrideWith(() => recorder),
           peopleProvider.overrideWith((_) async => _people),
+          askSendAfterRecordingProvider.overrideWith(_DoNotAskToSend.new),
+          sendTranscriptEnabledProvider.overrideWith(_KeepRecordingLocal.new),
         ],
         child: MaterialApp.router(
           theme: buildAppTheme(),
@@ -536,4 +539,14 @@ class _StartSound implements RecordingStartSound {
     await closeGate?.future;
     closed = true;
   }
+}
+
+class _DoNotAskToSend extends AskSendAfterRecording {
+  @override
+  Future<bool> build() async => false;
+}
+
+class _KeepRecordingLocal extends SendTranscriptEnabled {
+  @override
+  Future<bool> build() async => false;
 }

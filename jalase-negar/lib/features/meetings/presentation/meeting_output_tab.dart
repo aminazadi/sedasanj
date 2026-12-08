@@ -14,6 +14,7 @@ import '../data/meeting.dart';
 import '../../settings/application/connection_controller.dart';
 import 'category_document_tab.dart';
 import 'minutes_tab.dart';
+import '../application/meeting_providers.dart';
 import 'send_meeting_action.dart';
 
 /// «خروجی جلسه»: the server-built minutes and documents, shown only to a
@@ -25,6 +26,7 @@ class MeetingOutputTab extends ConsumerWidget {
     super.key,
     this.remoteMeetingId,
     this.workspace = kWorkspacePrimary,
+    this.destination,
     this.accountId,
     this.outputTypeCode = kBuiltinOutputType,
   });
@@ -40,6 +42,7 @@ class MeetingOutputTab extends ConsumerWidget {
   /// The organization's meetings are read with its own device key; the
   /// personal plan check does not apply to them.
   final String workspace;
+  final String? destination;
   final String? accountId;
 
   @override
@@ -75,6 +78,21 @@ class MeetingOutputTab extends ConsumerWidget {
       );
     }
     if (workspace == kWorkspaceOrg && remote != null && connection != null) {
+      final credential = ref.watch(
+        textSyncApiProvider((workspace, accountId ?? '', destination)),
+      );
+      if (credential.isLoading) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      if (credential.value == null) {
+        return _OutputErrorState(
+          message: 'خروجی این جلسه به اتصال سازمان زمان ارسال نیاز دارد.',
+          actionLabel: 'بررسی اتصال',
+          onRefresh: () => ref.invalidate(
+            textSyncApiProvider((workspace, accountId ?? '', destination)),
+          ),
+        );
+      }
       return _OutputTabs(
         remoteMeetingId: remote,
         workspace: workspace,

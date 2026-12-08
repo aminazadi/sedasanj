@@ -53,6 +53,17 @@ abstract class UploadStore {
   });
   Future<List<Segment>> segments(String meetingId);
   Future<Meeting?> meeting(String id);
+  Future<bool> claimUpload(
+    Meeting meeting, {
+    String? destination,
+    String? origin,
+  });
+  Future<void> setAudioRetry(
+    String id,
+    bool pending, {
+    String? error,
+    bool submitted = false,
+  });
 
   /// People chosen as present when the meeting was recorded.
   Future<List<Attendee>> attendees(String meetingId);
@@ -65,7 +76,7 @@ abstract class UploadStore {
 
   /// Meetings already on SedaSanj whose edited text the server has not taken.
   Future<List<Meeting>> textSyncPendingMeetings();
-  Future<void> setTextSyncPending(String id, bool pending);
+  Future<void> setTextSyncPending(String id, bool pending, {int? revision});
 
   /// Meetings deleted on the phone that still have to be deleted on the server.
   Future<List<String>> pendingServerDeletes({int limit, String? accountId});
@@ -108,6 +119,9 @@ class UploadQueue {
     this.concurrency = 2,
     this.workspace = kWorkspacePrimary,
     this.accountId,
+    this.destination,
+    this.origin,
+    this.prepareAudio,
     Random? random,
     DateTime Function()? now,
   }) : _random = random ?? Random(),
@@ -123,8 +137,23 @@ class UploadQueue {
 
   /// Only meetings of this server account are sent with this queue's key.
   final String? accountId;
+  final String? destination;
+  final String? origin;
+  final Future<void> Function(Meeting)? prepareAudio;
   final Random _random;
   final DateTime Function() _now;
+
+  bool owns(Meeting meeting) =>
+      meeting.workspace == workspace &&
+      (accountId == null || meeting.accountId == accountId) &&
+      (origin == null ||
+          meeting.sendOrigin == null ||
+          meeting.sendOrigin == origin) &&
+      (destination == null
+          ? workspace != kWorkspaceOrg
+          : meeting.destination == destination ||
+                (workspace == kWorkspacePrimary &&
+                    meeting.destination == null));
 
   Future<UploadOutcome> processOnce() async {
     var needsReconnect = false;
@@ -160,7 +189,7 @@ class UploadQueue {
 
     for (final meeting in (await store.uploadableMeetings(
       accountId: accountId,
-    )).where((m) => m.workspace == workspace)) {
+    )).where(owns)) {
       try {
         final result = await _processMeeting(meeting, wakeIn);
         if (result != null) lastError = result;
@@ -178,11 +207,18 @@ class UploadQueue {
         if (e.statusCode == 402) {
           creditExhausted = true;
           lastError = e.message;
+          wakeIn(const Duration(minutes: 1));
           continue;
         }
         lastError = e.message;
         if (e.retryable) {
           wakeIn(uploadBackoff(1, _random));
+        } else if (meeting.audioRetry) {
+          await store.setAudioRetry(
+            meeting.id,
+            false,
+            error: '$_audioWarning ${e.message}',
+          );
         } else {
           // The server refused this meeting for good; stop retrying it.
           await store.setStatus(
@@ -215,8 +251,7 @@ class UploadQueue {
   ) async {
     String? lastError;
     for (final meeting in await store.textSyncPendingMeetings()) {
-      if (meeting.workspace != workspace ||
-          (accountId != null && meeting.accountId != accountId)) {
+      if (!owns(meeting)) {
         continue;
       }
       final remoteId = meeting.remoteMeetingId;
@@ -226,8 +261,10 @@ class UploadQueue {
           for (final s in await store.segments(meeting.id))
             if (s.text.trim().isNotEmpty) s,
         ];
-        if (segments.isEmpty) {
-          await store.setTextSyncPending(meeting.id, false);
+        if (segments.isEmpty) continue;
+        final newest = await store.meeting(meeting.id);
+        if (newest?.textRevision != meeting.textRevision) {
+          wakeIn(const Duration(seconds: 1));
           continue;
         }
         await api.putTranscript(
@@ -235,7 +272,11 @@ class UploadQueue {
           segments: segments,
           asrIdentity: meeting.asrIdentity,
         );
-        await store.setTextSyncPending(meeting.id, false);
+        await store.setTextSyncPending(
+          meeting.id,
+          false,
+          revision: meeting.textRevision,
+        );
         // The server rebuilds the minutes; the next passes follow that.
         await store.setStatus(meeting.id, MeetingStatus.processing);
         wakeIn(const Duration(seconds: 5));
@@ -244,7 +285,13 @@ class UploadQueue {
           return (needsReconnect: true, lastError: e.message);
         }
         lastError = e.message;
-        if (e.retryable) wakeIn(uploadBackoff(1, _random));
+        if (e.code == 'meeting_closed') {
+          wakeIn(const Duration(seconds: 20));
+        } else if (e.statusCode == 402) {
+          wakeIn(const Duration(minutes: 1));
+        } else if (e.retryable) {
+          wakeIn(uploadBackoff(1, _random));
+        }
       }
     }
     return (needsReconnect: false, lastError: lastError);
@@ -254,20 +301,16 @@ class UploadQueue {
   /// creating the session when it has not been uploaded yet. Returns null when
   /// the server rejects it (for example an old app version).
   Future<String?> ensureRemote(Meeting meeting) async {
+    if (!owns(meeting)) return null;
     if (meeting.remoteMeetingId != null) return meeting.remoteMeetingId;
-    final chunks = await store.chunks(meeting.id);
-    final ensured = await _ensureRemote(meeting, chunks);
-    return ensured?.meeting.remoteMeetingId;
+    return (await _ensureRemote(meeting))?.remoteMeetingId;
   }
 
-  Future<({Meeting meeting, List<UploadChunk> chunks})?> _ensureRemote(
-    Meeting current,
-    List<UploadChunk> chunks,
-  ) async {
-    if (current.remoteMeetingId != null) {
-      return (meeting: current, chunks: chunks);
-    }
+  Future<Meeting?> _ensureRemote(Meeting current) async {
+    if (current.remoteMeetingId != null) return current;
     final attendees = await store.attendees(current.id);
+    final latest = await store.meeting(current.id);
+    if (latest == null || !latest.sendText || !owns(latest)) return null;
     RemoteSession session;
     try {
       session = await api.createSession(
@@ -284,14 +327,15 @@ class UploadQueue {
           current.outputTypeCode == kBuiltinOutputType) {
         rethrow;
       }
-      session = await api.createSession(
-        clientMeetingId: current.id,
-        title: current.title,
-        startedAt: current.createdAt,
-        appVersion: appVersion,
-        attendees: attendees,
+      await store.setStatus(
+        current.id,
+        MeetingStatus.failed,
+        error:
+            'قالب انتخاب‌شده در صداسنج در دسترس نیست؛ نوع جلسه را دوباره انتخاب کنید. (JN-UPL-0003)',
       );
+      return null;
     }
+    if (await store.meeting(current.id) == null) return null;
     if (session.inputKind != 'text') {
       await store.setStatus(
         current.id,
@@ -303,13 +347,9 @@ class UploadQueue {
     }
     current = current.copyWith(remoteMeetingId: session.meetingId);
     await store.setRemoteMeetingId(current.id, session.meetingId);
-    for (final chunk in chunks) {
-      if (session.receivedSeqs.contains(chunk.seq) && chunk.status != 'sent') {
-        await store.updateChunk(current.id, chunk.seq, status: 'sent');
-      }
-    }
-    chunks = await store.chunks(current.id);
-    return (meeting: current, chunks: chunks);
+    // Sequence numbers alone do not prove the server has the same bytes.
+    // Pending chunks replay by checksum through the regular upload endpoint.
+    return current;
   }
 
   /// Returns a user-facing problem text, or null when the pass went fine.
@@ -329,9 +369,7 @@ class UploadQueue {
         final resumed = await api.resumeUpload(remoteId);
         final received = resumed.receivedSeqs.toSet();
         for (final chunk in await store.chunks(meeting.id)) {
-          if (received.contains(chunk.seq) && chunk.status != 'sent') {
-            await store.updateChunk(meeting.id, chunk.seq, status: 'sent');
-          } else if (!received.contains(chunk.seq) && chunk.status == 'sent') {
+          if (!received.contains(chunk.seq) && chunk.status == 'sent') {
             await store.updateChunk(
               meeting.id,
               chunk.seq,
@@ -355,13 +393,23 @@ class UploadQueue {
     Meeting meeting,
     void Function(Duration) wakeIn,
   ) async {
-    final live = meeting.recordingState == 'recording';
-    var current = meeting;
+    final latest = await store.meeting(meeting.id);
+    if (latest == null ||
+        (!latest.sendText && !latest.audioRetry) ||
+        !owns(latest)) {
+      return null;
+    }
+    if (latest.audioRetry && latest.remoteMeetingId != null) {
+      return _repairAudio(latest, latest.remoteMeetingId!, wakeIn);
+    }
+    final live = latest.recordingState == 'recording';
+    var current = latest;
     if (current.status == MeetingStatus.processing &&
         current.remoteMeetingId != null) {
       return _followProcessing(current, current.remoteMeetingId!, wakeIn);
     }
 
+    if (!live) await _prepareAudio(current);
     var chunks = await store.chunks(current.id);
     if (live && chunks.isEmpty) return null;
 
@@ -388,18 +436,23 @@ class UploadQueue {
       }
     }
 
+    if (!live) {
+      if (!await store.claimUpload(
+        current,
+        destination: destination,
+        origin: origin,
+      )) {
+        return null;
+      }
+      current = current.copyWith(status: MeetingStatus.uploading);
+    }
     if (current.remoteMeetingId == null) {
-      final ensured = await _ensureRemote(current, chunks);
+      final ensured = await _ensureRemote(current);
       if (ensured == null) return null;
-      current = ensured.meeting;
-      chunks = ensured.chunks;
+      current = ensured;
     }
     final remoteId = current.remoteMeetingId!;
 
-    if (!live && current.status != MeetingStatus.uploading) {
-      current = current.copyWith(status: MeetingStatus.uploading);
-      await store.setStatus(current.id, MeetingStatus.uploading);
-    }
     // Idempotent on the server (same content hash replays), so a retry after
     // a dropped connection is safe.
     if (!live) {
@@ -454,8 +507,9 @@ class UploadQueue {
     Meeting meeting,
     String remoteId,
     UploadChunk chunk,
-    void Function(Duration) wakeIn,
-  ) async {
+    void Function(Duration) wakeIn, {
+    bool repair = false,
+  }) async {
     try {
       final file = File(chunk.path);
       if (!await file.exists()) {
@@ -482,6 +536,7 @@ class UploadQueue {
         endMs: chunk.endMs,
         sha256: digest,
         deviceText: chunk.deviceText,
+        repair: repair,
       );
       await store.updateChunk(meeting.id, chunk.seq, status: 'sent');
       return null;
@@ -492,16 +547,13 @@ class UploadQueue {
         return e;
       }
       if (e.code == 'meeting_chunk_conflict') {
-        // The server already holds different audio for this seq; resync
-        // instead of looping.
-        final remote = await api.status(remoteId);
         await store.updateChunk(
           meeting.id,
           chunk.seq,
-          status: remote.receivedSeqs.contains(chunk.seq) ? 'sent' : 'failed',
+          status: 'failed',
           lastError: e.code,
         );
-        return null;
+        return e;
       }
       if (e.retryable) {
         final delay = uploadBackoff(chunk.attempts + 1, _random);
@@ -533,9 +585,10 @@ class UploadQueue {
     String remoteId,
     List<UploadChunk> chunks,
   ) async {
-    final audioComplete =
-        chunks.isNotEmpty && chunks.every((c) => c.status == 'sent');
-    final total = audioComplete ? chunks.map((c) => c.seq).reduce(max) + 1 : 0;
+    final total = _completeChunkCount(chunks);
+    final audioMissing =
+        total == 0 &&
+        (chunks.isNotEmpty || await File(meeting.audioPath).exists());
     try {
       await api.finish(
         meetingId: remoteId,
@@ -559,14 +612,127 @@ class UploadQueue {
       }
       rethrow;
     }
-    await store.setStatus(meeting.id, MeetingStatus.processing);
-    if (audioComplete) {
-      for (final c in chunks) {
-        final file = File(c.path);
+    await store.setStatus(
+      meeting.id,
+      MeetingStatus.processing,
+      error: audioMissing ? _audioWarning : null,
+    );
+  }
+
+  int _completeChunkCount(List<UploadChunk> chunks) {
+    final sent = {
+      for (final chunk in chunks)
+        if (chunk.status == 'sent') chunk.seq,
+    };
+    return sent.length == chunks.length &&
+            List.generate(chunks.length, (index) => index).every(sent.contains)
+        ? chunks.length
+        : 0;
+  }
+
+  Future<void> _prepareAudio(Meeting meeting) async {
+    try {
+      await prepareAudio?.call(meeting);
+    } on FileSystemException {
+      // The transcript can still finish if the local audio cannot be recovered.
+    } on FormatException {
+      // Audio corruption is handled by the upload result.
+    }
+  }
+
+  Future<void> _cleanUploadedChunks(String meetingId) async {
+    for (final chunk in await store.chunks(meetingId)) {
+      if (chunk.status != 'sent') continue;
+      try {
+        final file = File(chunk.path);
         if (await file.exists()) await file.delete();
+      } on FileSystemException {
+        // Cleanup is optional once the server has published the audio.
       }
     }
   }
+
+  Future<String?> _repairAudio(
+    Meeting meeting,
+    String remoteId,
+    void Function(Duration) wakeIn,
+  ) async {
+    final status = await api.status(remoteId);
+    if (status.audioAvailable == true) {
+      await store.setAudioRetry(meeting.id, false);
+      await _cleanUploadedChunks(meeting.id);
+      if (meeting.status == MeetingStatus.processing) {
+        wakeIn(const Duration(seconds: 1));
+      }
+      return null;
+    }
+    if (meeting.audioRetrySubmitted) {
+      if (status.audioErrorCode != null) {
+        await store.setAudioRetry(meeting.id, false, error: _audioWarning);
+      } else {
+        wakeIn(const Duration(seconds: 20));
+      }
+      return null;
+    }
+    await _prepareAudio(meeting);
+    var chunks = await store.chunks(meeting.id);
+    for (final chunk in chunks.where((chunk) => chunk.status == 'pending')) {
+      final delay = (chunk.nextAttemptAt ?? 0) - _now().millisecondsSinceEpoch;
+      if (delay > 0) {
+        wakeIn(Duration(milliseconds: delay));
+        continue;
+      }
+      final error = await _uploadChunk(
+        meeting,
+        remoteId,
+        chunk,
+        wakeIn,
+        repair: true,
+      );
+      if (error == null || error.retryable) continue;
+      if (error.requiresReconnect || error.statusCode == 402) throw error;
+      await store.setAudioRetry(
+        meeting.id,
+        false,
+        error: '$_audioWarning ${error.message}',
+      );
+      return error.message;
+    }
+    chunks = await store.chunks(meeting.id);
+    if (chunks.any((chunk) => chunk.status == 'pending')) return null;
+    final total = _completeChunkCount(chunks);
+    if (total == 0) {
+      await store.setAudioRetry(meeting.id, false, error: _audioWarning);
+      return _audioWarning;
+    }
+    try {
+      await api.finishAudio(remoteId, total);
+      await store.setAudioRetry(
+        meeting.id,
+        true,
+        error: _audioWarning,
+        submitted: true,
+      );
+    } on ApiException catch (error) {
+      if (error.code != 'meeting_incomplete_chunks') rethrow;
+      for (final chunk in chunks.where(
+        (chunk) => error.missingSeqs.contains(chunk.seq),
+      )) {
+        await store.updateChunk(
+          meeting.id,
+          chunk.seq,
+          status: 'pending',
+          attempts: 0,
+          nextAttemptAt: 0,
+        );
+      }
+    }
+    wakeIn(const Duration(seconds: 20));
+    return null;
+  }
+
+  static const _audioWarning =
+      'صدا در صداسنج آماده نیست؛ فایل ضبط را نگه دارید و ارسال صدا را دوباره امتحان کنید. (JN-UPL-0002)';
 
   Future<String?> _followProcessing(
     Meeting meeting,
@@ -587,13 +753,27 @@ class UploadQueue {
       return null;
     }
     if (remote.isComplete) {
-      await store.setStatus(meeting.id, MeetingStatus.complete);
+      if (remote.audioAvailable == true || remote.audioAvailable == null) {
+        await _cleanUploadedChunks(meeting.id);
+      }
+      await store.setStatus(
+        meeting.id,
+        MeetingStatus.complete,
+        error: remote.audioErrorCode != null ? _audioWarning : meeting.error,
+      );
+      if (remote.audioExpected &&
+          remote.audioAvailable == false &&
+          remote.audioErrorCode == null) {
+        await store.setAudioRetry(meeting.id, true, submitted: true);
+        wakeIn(const Duration(seconds: 20));
+      }
     } else if (remote.isFailed) {
       await store.setStatus(
         meeting.id,
         MeetingStatus.failed,
-        error:
-            'پردازش جلسه در صداسنج ناموفق بود؛ در پنل صداسنج «تلاش مجدد» را بزنید.',
+        error: workspace == kWorkspacePrimary
+            ? 'پردازش جلسه ناموفق بود؛ از منوی همین جلسه دوباره تلاش کنید.'
+            : 'پردازش جلسه ناموفق بود؛ در پنل سازمان «تلاش مجدد» را بزنید.',
       );
     } else {
       wakeIn(const Duration(seconds: 20));

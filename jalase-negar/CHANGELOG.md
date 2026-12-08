@@ -1,5 +1,8 @@
 ## 2026-12-08 — AMINAZADI
 
+- Bound meeting uploads and speaker analysis to the confirmed destination and made personal deletion resilient to interrupted session creation.
+- Preserved pending transcript edits through backups and enabled independent recovery of incomplete meeting audio.
+- Kept automatic speaker analysis on the device and added in-app retries for failed personal meetings.
 - Changed the speaker picker to assign a name directly without voice enrollment.
 - Added person enrollment from the conversation speaker picker and assigned the selected line to the new person.
 - Removed the duplicate border below the conversation heading.

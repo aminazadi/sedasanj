@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:isolate';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
@@ -73,16 +74,25 @@ class TranscriptSave {
 /// The server connection used to send an edited text; null when the app is
 /// not paired. Overridden in tests.
 final textSyncApiProvider =
-    FutureProvider.family<MeetingUploadApi?, (String, String)>((
+    FutureProvider.family<MeetingUploadApi?, (String, String, String?)>((
       ref,
       owner,
     ) async {
+      ref.watch(connectionControllerProvider);
+      ref.watch(orgLinkProvider);
       final store = await ref.watch(connectionStoreProvider.future);
       final connection = await store.load();
       if (connection == null || connection.accountId != owner.$2) return null;
-      final token = await store.workspaceToken(connection, owner.$1);
-      if (token == null) return null;
-      return ApiClient(serverUrl: connection.serverUrl, token: token);
+      final credential = await store.workspaceCredential(connection, owner.$1);
+      if (credential == null ||
+          (owner.$3 != credential.destination &&
+              (owner.$1 != kWorkspacePrimary || owner.$3 != null))) {
+        return null;
+      }
+      return ApiClient(
+        serverUrl: connection.serverUrl,
+        token: credential.token,
+      );
     });
 
 /// Runs the whole-recording speaker analysis. Overridden in tests.
@@ -178,18 +188,58 @@ class MeetingActions {
 
   /// Sends this meeting's transcript now (works even when the settings
   /// switch was off while it was recorded).
-  Future<bool> sendText() async {
+  Future<bool> sendText({
+    required String workspace,
+    required String destination,
+  }) async {
     final repo = await ref.read(meetingRepositoryProvider.future);
     final meeting = await repo.byId(meetingId);
     final store = await ref.read(connectionStoreProvider.future);
     final connection = await store.load();
     if (meeting == null ||
         connection == null ||
-        meeting.accountId != connection.accountId ||
-        await store.workspaceToken(connection, meeting.workspace) == null) {
+        meeting.accountId != connection.accountId) {
       return false;
     }
-    if (await repo.requestSend(meetingId) == 0) return false;
+    final credential = await store.workspaceCredential(connection, workspace);
+    if (credential == null || credential.destination != destination) {
+      return false;
+    }
+    if (meeting.remoteMeetingId != null &&
+        meeting.status == MeetingStatus.failed &&
+        meeting.workspace == kWorkspacePrimary &&
+        workspace == kWorkspacePrimary &&
+        (meeting.destination == null || meeting.destination == destination)) {
+      final api = ApiClient(
+        serverUrl: connection.serverUrl,
+        token: credential.token,
+      );
+      final remote = await api.status(meeting.remoteMeetingId!);
+      if (remote.status.startsWith('failed') || remote.status == 'processing') {
+        await api.retryPersonalMeeting(meeting.remoteMeetingId!);
+        await repo.setStatus(meetingId, MeetingStatus.processing);
+      } else if (remote.status == 'complete') {
+        await repo.setStatus(meetingId, MeetingStatus.complete);
+      } else if (await repo.requestSend(
+            meetingId,
+            workspace: workspace,
+            accountId: connection.accountId,
+            destination: destination,
+            origin: connection.serverUrl,
+          ) ==
+          0) {
+        return false;
+      }
+    } else if (await repo.requestSend(
+          meetingId,
+          workspace: workspace,
+          accountId: connection.accountId,
+          destination: destination,
+          origin: connection.serverUrl,
+        ) ==
+        0) {
+      return false;
+    }
     ref.invalidate(meetingsProvider);
     ref.invalidate(meetingDetailProvider(meetingId));
     ref.read(uploadQueueProvider.notifier).kick();
@@ -234,16 +284,16 @@ class MeetingActions {
     List<Segment> edited, {
     required bool settle,
   }) async {
-    await repo.replaceSegments(meetingId, edited);
+    final sync = isTextSentToServer(meeting);
+    final revision = await repo.saveEditedSegments(
+      meetingId,
+      edited,
+      sync: sync,
+    );
     ref.invalidate(meetingPreviewProvider(meetingId));
     var result = const TranscriptSave(TranscriptSaveResult.saved);
-    if (isTextSentToServer(meeting)) {
-      if (settle) {
-        result = await _pushText(repo, meeting, edited);
-      } else {
-        // Remembered, so an edit survives the app being closed before it is sent.
-        await repo.setTextSyncPending(meetingId, true);
-      }
+    if (sync && settle) {
+      result = await _pushText(repo, meeting, edited, revision: revision);
     }
     ref.invalidate(meetingsProvider);
     ref.invalidate(meetingDetailProvider(meetingId));
@@ -257,7 +307,7 @@ class MeetingActions {
   /// screen show the loading mark and nothing is sent); afterwards it is
   /// released to the upload queue whatever the outcome, so a missing model or
   /// a failed analysis never holds a meeting back for good.
-  Future<PreciseOutcome> runPreciseProcessing() async {
+  Future<PreciseOutcome> runPreciseProcessing({bool allowServer = true}) async {
     final repo = await ref.read(meetingRepositoryProvider.future);
     final meeting = await repo.byId(meetingId);
     if (meeting == null ||
@@ -272,7 +322,11 @@ class MeetingActions {
     ref.invalidate(meetingDetailProvider(meetingId));
     var nextState = 'failed';
     try {
-      final outcome = await _runPrecise(repo, meeting);
+      final outcome = await _runPrecise(
+        repo,
+        meeting,
+        allowServer: allowServer,
+      );
       nextState = outcome.status == PreciseStatus.done ? 'done' : 'failed';
       return outcome;
     } on PreciseCancelled {
@@ -291,8 +345,9 @@ class MeetingActions {
 
   Future<PreciseOutcome> _runPrecise(
     MeetingRepository repo,
-    Meeting meeting,
-  ) async {
+    Meeting meeting, {
+    required bool allowServer,
+  }) async {
     final store = await ref.read(modelStoreProvider.future);
     const embedding = ModelCatalog.speakerEmbedding;
     const segmentation = ModelCatalog.speakerSegmentation;
@@ -332,7 +387,9 @@ class MeetingActions {
       }
     });
     try {
-      final serverTurns = await _serverTurns(meeting);
+      final serverTurns = allowServer
+          ? await _serverTurns(meeting)
+          : const <SpeakerTurn>[];
       if (serverTurns.isEmpty) {
         // The on-device fallback needs the whole waveform in memory.
         if (meeting.duration > kPreciseMaxDuration) {
@@ -415,11 +472,16 @@ class MeetingActions {
       if (connection == null) return const [];
       if (meeting.accountId != connection.accountId) return const [];
       final organization = meeting.workspace == kWorkspaceOrg;
-      final token = await connectionStore.workspaceToken(
+      final credential = await connectionStore.workspaceCredential(
         connection,
         meeting.workspace,
       );
-      if (token == null) return const [];
+      if (credential == null ||
+          (meeting.destination != credential.destination &&
+              (meeting.workspace != kWorkspacePrimary ||
+                  meeting.destination != null))) {
+        return const [];
+      }
       final endpoint = serverDiarizationEndpoint(
         serverUrl: connection.serverUrl,
         meetingId: remoteId,
@@ -431,15 +493,23 @@ class MeetingActions {
       final timeout = Duration(
         minutes: (meeting.duration.inMinutes ~/ 4 + 15).clamp(20, 90),
       );
-      return await ref
-          .read(serverDiarizationClientProvider)
-          .diarize(
-            endpoint: endpoint,
-            apiKey: token,
-            audioFile: audio,
-            timeout: timeout,
-          )
-          .timeout(timeout + const Duration(minutes: 1));
+      final bytes = await audio.length();
+      final elapsed = Stopwatch()..start();
+      try {
+        return await ref
+            .read(serverDiarizationClientProvider)
+            .diarize(
+              endpoint: endpoint,
+              apiKey: credential.token,
+              audioFile: audio,
+              timeout: timeout,
+            )
+            .timeout(timeout + const Duration(minutes: 1));
+      } finally {
+        debugPrint(
+          'JN-SPEAKER: server audio bytes=$bytes elapsed_ms=${elapsed.elapsedMilliseconds}',
+        );
+      }
     } catch (_) {
       // Busy, offline, unauthorized, or failed: diarize on the phone instead.
       return const [];
@@ -580,6 +650,7 @@ class MeetingActions {
       repo,
       meeting,
       await repo.segments(meetingId),
+      revision: meeting.textRevision,
     );
     ref.invalidate(meetingsProvider);
     ref.invalidate(meetingDetailProvider(meetingId));
@@ -589,16 +660,26 @@ class MeetingActions {
   Future<TranscriptSave> _pushText(
     MeetingRepository repo,
     Meeting meeting,
-    List<Segment> segments,
-  ) async {
+    List<Segment> segments, {
+    required int revision,
+  }) async {
     final api = await ref.read(
-      textSyncApiProvider((meeting.workspace, meeting.accountId)).future,
+      textSyncApiProvider((
+        meeting.workspace,
+        meeting.accountId,
+        meeting.destination,
+      )).future,
     );
     String? problem;
     if (api == null) {
       problem = 'اپ به صداسنج وصل نیست.';
     } else {
       try {
+        final current = await repo.byId(meeting.id);
+        if (current?.textRevision != revision) {
+          ref.read(uploadQueueProvider.notifier).kick();
+          return const TranscriptSave(TranscriptSaveResult.savedOnDevice);
+        }
         await api.putTranscript(
           meetingId: meeting.remoteMeetingId!,
           segments: [
@@ -608,7 +689,7 @@ class MeetingActions {
           asrIdentity: meeting.asrIdentity,
         );
         // The server rebuilds the minutes; the queue follows that to the end.
-        await repo.setTextSyncPending(meeting.id, false);
+        await repo.setTextSyncPending(meeting.id, false, revision: revision);
         await repo.setStatus(meeting.id, MeetingStatus.processing);
         ref.read(uploadQueueProvider.notifier).kick();
         return const TranscriptSave(TranscriptSaveResult.synced);
@@ -616,28 +697,61 @@ class MeetingActions {
         problem = e.message;
       }
     }
-    await repo.setTextSyncPending(meeting.id, true);
+    await repo.setTextSyncPending(meeting.id, true, revision: revision);
+    ref.read(uploadQueueProvider.notifier).kick();
     return TranscriptSave(TranscriptSaveResult.savedOnDevice, problem);
+  }
+
+  Future<bool> retryAudio() async {
+    final repo = await ref.read(meetingRepositoryProvider.future);
+    final meeting = await repo.byId(meetingId);
+    if (meeting == null ||
+        meeting.remoteMeetingId == null ||
+        !await File(meeting.audioPath).exists()) {
+      return false;
+    }
+    final api = await ref.read(
+      textSyncApiProvider((
+        meeting.workspace,
+        meeting.accountId,
+        meeting.destination,
+      )).future,
+    );
+    if (api == null) return false;
+    await repo.requestAudioRetry(meeting.id);
+    ref.invalidate(meetingDetailProvider(meeting.id));
+    ref.read(uploadQueueProvider.notifier).kick();
+    return true;
   }
 
   Future<void> deleteMeeting() async {
     final repo = await ref.read(meetingRepositoryProvider.future);
     final meeting = await repo.byId(meetingId);
     if (meeting == null) return;
-    // Deleting on the phone must also remove the server copy (audio, text,
-    // minutes and documents); the queue retries when offline.
-    if (meeting.remoteMeetingId != null &&
-        meeting.workspace == kWorkspacePrimary) {
-      await repo.queueServerDelete(
-        meeting.remoteMeetingId!,
-        accountId: meeting.accountId,
-      );
-    }
+    final store = await ref.read(connectionStoreProvider.future);
+    final connection = await store.load();
+    final credential = connection == null
+        ? null
+        : await store.workspaceCredential(connection, kWorkspacePrimary);
+    final verifiedOrigin =
+        connection?.accountId == meeting.accountId &&
+            credential != null &&
+            (meeting.destination == null ||
+                meeting.destination == credential.destination)
+        ? connection?.serverUrl
+        : null;
+    final cancelOrigin =
+        meeting.workspace == kWorkspacePrimary &&
+            meeting.accountId.isNotEmpty &&
+            (meeting.remoteMeetingId != null || meeting.sendText)
+        ? meeting.sendOrigin ?? verifiedOrigin
+        : null;
     final paths = await ref.read(appPathsProvider.future);
     final chunksDir = paths.meetingChunksDir(meetingId);
     if (await chunksDir.exists()) await chunksDir.delete(recursive: true);
     await repo.delete(
       meeting,
+      cancelOrigin: cancelOrigin,
       extraFiles: [
         paths.multiChannelWavPath(meetingId),
         for (var ch = 0; ch < meeting.channels; ch++)
@@ -778,7 +892,7 @@ class SpeakerAnalysisController extends Notifier<SpeakerAnalysisState> {
           }
           final outcome = await ref
               .read(meetingActionsProvider(meeting.id))
-              .runPreciseProcessing();
+              .runPreciseProcessing(allowServer: false);
           if (outcome.status == PreciseStatus.busy && _paused) break;
         }
       } while (_again &&

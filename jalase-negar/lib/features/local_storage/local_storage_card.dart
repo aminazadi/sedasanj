@@ -1,8 +1,6 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
-import 'package:crypto/crypto.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -12,7 +10,6 @@ import 'package:uuid/uuid.dart';
 
 import '../../app/widgets/ss_widgets.dart';
 import '../../core/io/app_paths.dart';
-import '../../core/platform/connection_store.dart';
 import '../../core/providers.dart';
 import '../meetings/application/meeting_providers.dart';
 import '../recording/application/recorder_controller.dart';
@@ -45,14 +42,10 @@ class _LocalStorageCardState extends ConsumerState<LocalStorageCard> {
   Future<BackupScope> _scope() async {
     final store = await ref.read(connectionStoreProvider.future);
     final connection = await store.load();
-    final org = await store.loadOrg();
-    var organization = org?.linkId ?? '';
-    if (org != null && ConnectionStore.isDeviceLink(org)) {
-      final token = await store.orgToken();
-      organization = token == null
-          ? ''
-          : sha256.convert(utf8.encode(token)).toString();
-    }
+    final organization = connection == null
+        ? ''
+        : (await store.workspaceCredential(connection, 'org'))?.destination ??
+              '';
     return (
       account: connection?.accountId ?? '',
       origin: connection?.serverUrl ?? '',

@@ -9,6 +9,7 @@ import '../../settings/application/org_access.dart';
 import '../../upload/upload_controller.dart';
 import '../application/meeting_providers.dart';
 import '../data/meeting.dart';
+import 'meeting_type_picker_sheet.dart';
 
 /// Queues a meeting's text and audio for SedaSanj now. Shared by the list tile
 /// and the detail header so both behave the same. With a linked organization,
@@ -85,7 +86,11 @@ Future<void> _sendMeetingToSedasanj(
       workspace = kWorkspacePrimary;
     }
   }
-  if (await store.workspaceToken(connection, workspace) == null) {
+  final credential = await store.workspaceCredential(connection, workspace);
+  if (credential == null ||
+      (workspace == kWorkspaceOrg &&
+          link != null &&
+          (await store.loadOrg())?.linkId != link.linkId)) {
     if (!context.mounted) return;
     SsToastHost.show(
       context,
@@ -122,10 +127,24 @@ Future<void> _sendMeetingToSedasanj(
     );
     return;
   }
-  if (workspace != meeting.workspace) {
-    await repo.setWorkspace(meetingId, workspace);
+  if (meeting.remoteMeetingId == null &&
+      (meeting.error?.contains('JN-UPL-0003') ?? false)) {
+    if (!context.mounted) return;
+    final type = await showMeetingTypePicker(
+      context,
+      initial: (
+        code: meeting.outputTypeCode,
+        values: meeting.outputTypeInputValues,
+      ),
+    );
+    if (type == null || !context.mounted) return;
+    if (!await repo.updateUnsentOutput(meetingId, type.code, type.values)) {
+      return;
+    }
   }
-  final queued = await ref.read(meetingActionsProvider(meetingId)).sendText();
+  final queued = await ref
+      .read(meetingActionsProvider(meetingId))
+      .sendText(workspace: workspace, destination: credential.destination);
   if (!context.mounted) return;
   SsToastHost.show(
     context,

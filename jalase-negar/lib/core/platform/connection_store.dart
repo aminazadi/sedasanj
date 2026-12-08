@@ -14,10 +14,13 @@ const _kTokenPrefix = 'platform_token_prefix';
 const _kTokenKey = 'platform_token';
 const _kPersonal = 'platform_personal';
 const _kAccountId = 'platform_account_id';
+const _kOwnerId = 'platform_owner_id';
 const _kPushBinding = 'platform_push_binding';
 const _kOrgLinkId = 'org_link_id';
 const _kOrgName = 'org_name';
 const _kOrgUser = 'org_user';
+const _kOrgDestination = 'org_destination';
+const _kOrgTokenBinding = 'org_token_binding';
 const _kOrgTokenKey = 'platform_org_token';
 const _kWorkspaceDefault = 'workspace_default';
 
@@ -27,11 +30,13 @@ class OrgLink {
     required this.linkId,
     required this.organization,
     required this.userName,
+    this.destination,
   });
 
   final String linkId;
   final String organization;
   final String userName;
+  final String? destination;
 }
 
 /// The link id of an organization that was connected without a personal
@@ -58,6 +63,7 @@ class ConnectionStore {
       tokenPrefix: await _db.getSetting(_kTokenPrefix) ?? '',
       personal: await _db.getSetting(_kPersonal) == '1',
       accountId: await _db.getSetting(_kAccountId) ?? '',
+      ownerId: await _db.getSetting(_kOwnerId) ?? '',
     );
   }
 
@@ -68,14 +74,70 @@ class ConnectionStore {
     PlatformConnection connection,
     String workspace,
   ) async {
-    if (workspace == 'org') {
-      if (!connection.personal) return token();
-      if (await loadOrg() == null) return null;
-      return orgToken();
-    }
-    if (workspace == 'primary' && connection.personal) return token();
-    return null;
+    return (await workspaceCredential(connection, workspace))?.token;
   }
+
+  Future<({String token, String destination})?> workspaceCredential(
+    PlatformConnection connection,
+    String workspace,
+  ) async {
+    if (workspace == 'org' && connection.personal) {
+      final link = await loadOrg();
+      final secret = await orgToken();
+      final binding = await _db.getSetting(_kOrgTokenBinding);
+      final currentLink = await loadOrg();
+      if (link == null ||
+          secret == null ||
+          currentLink?.linkId != link.linkId ||
+          currentLink?.destination != link.destination ||
+          (binding != null && binding != _fingerprint(secret)) ||
+          (binding == null && await orgToken() != secret) ||
+          !await _sameConnection(connection)) {
+        return null;
+      }
+      return (
+        token: secret,
+        destination: _destination(
+          connection.serverUrl,
+          'org',
+          link.destination ?? _fingerprint(secret),
+        ),
+      );
+    }
+    if (workspace != (connection.personal ? 'primary' : 'org')) return null;
+    final secret = await token();
+    if (secret == null ||
+        connection.accountId.isEmpty ||
+        connection.tokenPrefix.isEmpty ||
+        !secret.startsWith(connection.tokenPrefix) ||
+        !await _sameConnection(connection)) {
+      return null;
+    }
+    final owner = connection.personal
+        ? connection.accountId
+        : connection.ownerId.isNotEmpty
+        ? '${connection.accountId}:${connection.ownerId}'
+        : _fingerprint(secret);
+    return (
+      token: secret,
+      destination: _destination(connection.serverUrl, workspace, owner),
+    );
+  }
+
+  Future<bool> _sameConnection(PlatformConnection connection) async {
+    final current = await load();
+    return current?.serverUrl == connection.serverUrl &&
+        current?.accountId == connection.accountId &&
+        current?.tokenPrefix == connection.tokenPrefix &&
+        current?.personal == connection.personal &&
+        current?.ownerId == connection.ownerId;
+  }
+
+  static String _fingerprint(String value) =>
+      sha256.convert(utf8.encode(value)).toString();
+
+  static String _destination(String origin, String workspace, String owner) =>
+      _fingerprint(jsonEncode([origin, workspace, owner]));
 
   static String _binding(String origin, String token) =>
       '$origin\n${sha256.convert(utf8.encode(token))}';
@@ -116,6 +178,7 @@ class ConnectionStore {
     await _db.setSetting(_kTokenPrefix, connection.tokenPrefix);
     await _db.setSetting(_kPersonal, connection.personal ? '1' : '0');
     await _db.setSetting(_kAccountId, connection.accountId);
+    await _db.setSetting(_kOwnerId, connection.ownerId);
     await _secure.write(
       key: _kPushBinding,
       value: _binding(connection.serverUrl, token),
@@ -129,24 +192,38 @@ class ConnectionStore {
       linkId: id,
       organization: await _db.getSetting(_kOrgName) ?? '',
       userName: await _db.getSetting(_kOrgUser) ?? '',
+      destination: await _db.getSetting(_kOrgDestination),
     );
   }
 
   Future<String?> orgToken() => _secure.read(key: _kOrgTokenKey);
 
   Future<void> saveOrg(OrgLink link, String token) async {
+    await _db.db.delete('settings', where: 'key = ?', whereArgs: [_kOrgLinkId]);
+    await _db.setSetting(_kOrgTokenBinding, _fingerprint(token));
+    await _db.setSetting(
+      _kOrgDestination,
+      link.destination ?? _fingerprint(token),
+    );
     await _secure.write(key: _kOrgTokenKey, value: token);
-    await _db.setSetting(_kOrgLinkId, link.linkId);
     await _db.setSetting(_kOrgName, link.organization);
     await _db.setSetting(_kOrgUser, link.userName);
+    await _db.setSetting(_kOrgLinkId, link.linkId);
   }
 
   Future<void> clearOrg() async {
     await _deleteSecret(_kOrgTokenKey);
     await _db.db.delete(
       'settings',
-      where: 'key IN (?, ?, ?, ?)',
-      whereArgs: [_kOrgLinkId, _kOrgName, _kOrgUser, _kWorkspaceDefault],
+      where: 'key IN (?, ?, ?, ?, ?, ?)',
+      whereArgs: [
+        _kOrgLinkId,
+        _kOrgName,
+        _kOrgUser,
+        _kWorkspaceDefault,
+        _kOrgDestination,
+        _kOrgTokenBinding,
+      ],
     );
   }
 
@@ -164,14 +241,19 @@ class ConnectionStore {
   Future<void> promotePairedOrgToLink({
     required String organization,
     required String userName,
+    String? destination,
   }) async {
     final token = await _secure.read(key: _kTokenKey);
-    if (token != null) {
-      await _secure.write(key: _kOrgTokenKey, value: token);
-    }
-    await _db.setSetting(_kOrgLinkId, kDeviceOrgLinkId);
-    await _db.setSetting(_kOrgName, organization);
-    await _db.setSetting(_kOrgUser, userName);
+    if (token == null) return;
+    await saveOrg(
+      OrgLink(
+        linkId: kDeviceOrgLinkId,
+        organization: organization,
+        userName: userName,
+        destination: destination,
+      ),
+      token,
+    );
     await _db.setSetting(_kWorkspaceDefault, 'org');
   }
 
@@ -218,7 +300,7 @@ class ConnectionStore {
     await _deleteSecret(_kPushBinding);
     await _db.db.delete(
       'settings',
-      where: 'key IN (?, ?, ?, ?, ?, ?)',
+      where: 'key IN (?, ?, ?, ?, ?, ?, ?)',
       whereArgs: [
         _kServerUrl,
         _kUserName,
@@ -226,6 +308,7 @@ class ConnectionStore {
         _kTokenPrefix,
         _kPersonal,
         _kAccountId,
+        _kOwnerId,
       ],
     );
   }

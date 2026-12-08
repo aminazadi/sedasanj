@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:sqflite/sqflite.dart';
 
@@ -76,8 +78,22 @@ class MeetingRepository implements UploadStore, TranscriptStore {
   Future<void> delete(
     Meeting meeting, {
     List<String> extraFiles = const [],
+    String? cancelOrigin,
   }) async {
-    await _db.db.delete('meetings', where: 'id = ?', whereArgs: [meeting.id]);
+    await _db.db.transaction((txn) async {
+      if (cancelOrigin != null) {
+        await txn.insert(
+          'meeting_send_cancellations',
+          {
+            'meeting_id': meeting.id,
+            'account_id': meeting.accountId,
+            'origin': cancelOrigin,
+          },
+          conflictAlgorithm: ConflictAlgorithm.ignore,
+        );
+      }
+      await txn.delete('meetings', where: 'id = ?', whereArgs: [meeting.id]);
+    });
     for (final path in [meeting.audioPath, ...extraFiles]) {
       final file = File(path);
       if (await file.exists()) await file.delete();
@@ -144,14 +160,42 @@ class MeetingRepository implements UploadStore, TranscriptStore {
   }
 
   @override
-  Future<void> replaceSegments(String meetingId, List<Segment> segments) async {
-    final batch = _db.db.batch();
+  Future<void> replaceSegments(String meetingId, List<Segment> segments) =>
+      _replaceSegments(meetingId, segments, sync: false);
+
+  Future<int> saveEditedSegments(
+    String meetingId,
+    List<Segment> segments, {
+    required bool sync,
+  }) => _replaceSegments(meetingId, segments, sync: sync);
+
+  Future<int> _replaceSegments(
+    String meetingId,
+    List<Segment> segments, {
+    required bool sync,
+  }) => _db.db.transaction((txn) async {
+    final batch = txn.batch();
     batch.delete('segments', where: 'meeting_id = ?', whereArgs: [meetingId]);
     for (final s in segments) {
       batch.insert('segments', {'meeting_id': meetingId, ...s.toRow()});
     }
+    if (sync) {
+      batch.rawUpdate(
+        'UPDATE meetings SET text_revision = text_revision + 1, '
+        'text_sync_pending = 1 WHERE id = ?',
+        [meetingId],
+      );
+    }
     await batch.commit(noResult: true);
-  }
+    if (!sync) return 0;
+    final row = await txn.query(
+      'meetings',
+      columns: ['text_revision'],
+      where: 'id = ?',
+      whereArgs: [meetingId],
+    );
+    return row.single['text_revision'] as int;
+  });
 
   /// Records how the stored transcript was produced (ASR parity identity).
   @override
@@ -212,7 +256,6 @@ class MeetingRepository implements UploadStore, TranscriptStore {
       for (final c in await chunkRows(meeting.id)) {
         endMs = c['t_end_ms'] as int;
       }
-      var seq = registered.length;
       final dir = Directory('$chunksRoot/${meeting.id}');
       if (await dir.exists()) {
         final files = await dir
@@ -223,6 +266,9 @@ class MeetingRepository implements UploadStore, TranscriptStore {
         files.sort();
         for (final path in files) {
           if (registered.contains(path)) continue;
+          final filename = path.split(Platform.pathSeparator).last;
+          final seq = int.tryParse(filename.replaceFirst('.wav', ''));
+          if (seq == null) continue;
           final length = await repairWavHeader(path);
           if (length == null || length == Duration.zero) {
             await File(path).delete();
@@ -237,7 +283,6 @@ class MeetingRepository implements UploadStore, TranscriptStore {
           );
           await insertChunk(meeting.id, info);
           endMs = info.endMs;
-          seq += 1;
         }
       }
       final duration = fullDuration ?? Duration(milliseconds: endMs);
@@ -257,15 +302,123 @@ class MeetingRepository implements UploadStore, TranscriptStore {
     return rows.length;
   }
 
+  Future<void> recoverUploadAudio(Meeting meeting, Directory directory) async {
+    final source = File(meeting.audioPath);
+    if (!await source.exists()) return;
+    final original = await chunks(meeting.id);
+    final info = await readWavInfo(source.path);
+    if (info.channels != 1 || info.sampleRate != 16000) return;
+    final forming = <UploadChunk>[];
+    for (final chunk in original) {
+      if (chunk.status != 'sent' && !await File(chunk.path).exists()) {
+        forming.add(chunk);
+      }
+    }
+    if (original.isEmpty ||
+        (meeting.remoteMeetingId == null &&
+            (forming.isNotEmpty ||
+                original.last.endMs < info.duration.inMilliseconds ||
+                original.asMap().entries.any(
+                  (entry) => entry.key != entry.value.seq,
+                )))) {
+      await directory.create(recursive: true);
+      final staging = await directory.createTemp('recovered-');
+      final recovered = <ChunkInfo>[];
+      final writer = ChunkWriter(
+        dir: staging,
+        onChunk: recovered.add,
+        sampleRate: info.sampleRate,
+      );
+      try {
+        await for (final block in source.openRead(
+          info.dataOffset,
+          info.dataOffset + info.dataBytes,
+        )) {
+          await writer.add(
+            block is Uint8List ? block : Uint8List.fromList(block),
+          );
+        }
+        await writer.close();
+        await _db.db.transaction((txn) async {
+          final batch = txn.batch();
+          batch.delete(
+            'upload_chunks',
+            where: 'meeting_id = ?',
+            whereArgs: [meeting.id],
+          );
+          for (final chunk in recovered) {
+            batch.insert('upload_chunks', {
+              'meeting_id': meeting.id,
+              'seq': chunk.seq,
+              'local_path': chunk.path,
+              'bytes': chunk.bytes,
+              't_start_ms': chunk.startMs,
+              't_end_ms': chunk.endMs,
+            });
+          }
+          await batch.commit(noResult: true);
+        });
+      } catch (_) {
+        await writer.close().catchError((Object _) {});
+        await staging.delete(recursive: true);
+        rethrow;
+      }
+      return;
+    }
+    for (final chunk in forming) {
+      final start = (chunk.startMs * info.sampleRate ~/ 1000).clamp(
+        0,
+        info.frameCount,
+      );
+      final end = (chunk.endMs * info.sampleRate ~/ 1000).clamp(
+        start,
+        info.frameCount,
+      );
+      if (end <= start) continue;
+      final target = File(chunk.path);
+      await target.parent.create(recursive: true);
+      final temporary = await target.parent.createTemp('repair-');
+      try {
+        final output = File('${temporary.path}/part.wav');
+        final writer = await WavFileWriter.open(
+          output,
+          sampleRate: info.sampleRate,
+          channels: 1,
+        );
+        try {
+          await for (final block in source.openRead(
+            info.dataOffset + start * 2,
+            info.dataOffset + end * 2,
+          )) {
+            await writer.add(
+              block is Uint8List ? block : Uint8List.fromList(block),
+            );
+          }
+        } finally {
+          await writer.close();
+        }
+        await output.rename(target.path);
+        await _db.db.update(
+          'upload_chunks',
+          {'bytes': await target.length(), 'sha256': null},
+          where: 'meeting_id = ? AND seq = ?',
+          whereArgs: [meeting.id, chunk.seq],
+        );
+      } finally {
+        await temporary.delete(recursive: true);
+      }
+    }
+  }
+
   @override
   Future<List<Meeting>> uploadableMeetings({String? accountId}) async {
     final owned = _ownedBy(accountId);
     final rows = await _db.db.query(
       'meetings',
       where:
-          "send_text = 1 AND (speakers_state IN ('done', 'failed') OR status = 'recording') "
-          "AND status IN "
-          "('recording', 'recorded', 'transcribed', 'uploading', 'processing')"
+          "(audio_retry > 0 OR (send_text = 1 AND recording_state = 'finished' "
+          "AND speakers_state IN ('done', 'failed') AND status IN "
+          "('recorded', 'transcribed', 'uploading', 'processing')))"
           "$owned",
       orderBy: 'created_at ASC',
     );
@@ -456,13 +609,57 @@ class MeetingRepository implements UploadStore, TranscriptStore {
 
   /// Queues the meeting's transcript for (re)sending, e.g. from the detail
   /// screen after the switch was off or a send failed for good.
-  Future<int> requestSend(String id) => _db.db.rawUpdate(
+  Future<bool> updateUnsentOutput(
+    String id,
+    String code,
+    Map<String, String> values,
+  ) async =>
+      await _db.db.update(
+        'meetings',
+        {
+          'output_type_code': code,
+          'output_type_input_values': jsonEncode(values),
+        },
+        where: "id = ? AND remote_meeting_id IS NULL AND status = 'failed'",
+        whereArgs: [id],
+      ) ==
+      1;
+
+  Future<int> requestSend(
+    String id, {
+    required String workspace,
+    required String accountId,
+    required String destination,
+    required String origin,
+  }) => _db.db.rawUpdate(
     '''
-    UPDATE meetings SET send_text = 1, error = NULL, text_sync_pending = 0,
-      status = 'recorded'
-    WHERE id = ? AND status IN ('recorded', 'transcribed', 'failed')
+    UPDATE meetings SET send_text = 1, error = NULL,
+      workspace = ?, destination = ?, send_origin = ?, status = 'recorded'
+    WHERE id = ? AND account_id = ? AND status IN ('recorded', 'transcribed', 'failed')
+      AND speakers_state IN ('done', 'failed')
+      AND (remote_meeting_id IS NULL OR
+        (workspace = ? AND (destination IS ? OR (workspace = 'primary' AND destination IS NULL))))
   ''',
-    [id],
+    [workspace, destination, origin, id, accountId, workspace, destination],
+  );
+
+  Future<List<String>> pendingSendCancellations(
+    String accountId,
+    String origin,
+  ) async {
+    final rows = await _db.db.query(
+      'meeting_send_cancellations',
+      where: 'account_id = ? AND origin = ?',
+      whereArgs: [accountId, origin],
+      limit: 20,
+    );
+    return [for (final row in rows) row['meeting_id'] as String];
+  }
+
+  Future<void> clearSendCancellation(String id) => _db.db.delete(
+    'meeting_send_cancellations',
+    where: 'meeting_id = ?',
+    whereArgs: [id],
   );
 
   /// Turns sending back on for meetings that were recorded while the switch
@@ -496,12 +693,13 @@ class MeetingRepository implements UploadStore, TranscriptStore {
 
   /// Marks whether an edit of an already sent text still has to reach SedaSanj.
   @override
-  Future<void> setTextSyncPending(String id, bool pending) => _db.db.update(
-    'meetings',
-    {'text_sync_pending': pending ? 1 : 0},
-    where: 'id = ?',
-    whereArgs: [id],
-  );
+  Future<void> setTextSyncPending(String id, bool pending, {int? revision}) =>
+      _db.db.update(
+        'meetings',
+        {'text_sync_pending': pending ? 1 : 0},
+        where: revision == null ? 'id = ?' : 'id = ? AND text_revision = ?',
+        whereArgs: [id, ?revision],
+      );
 
   @override
   Future<void> setSendText(String id, bool send) => _db.db.update(
@@ -513,6 +711,60 @@ class MeetingRepository implements UploadStore, TranscriptStore {
 
   @override
   Future<Meeting?> meeting(String id) => byId(id);
+
+  @override
+  Future<void> setAudioRetry(
+    String id,
+    bool pending, {
+    String? error,
+    bool submitted = false,
+  }) async {
+    await _db.db.update(
+      'meetings',
+      {'audio_retry': pending ? (submitted ? 2 : 1) : 0, 'error': error},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  Future<void> requestAudioRetry(String meetingId) =>
+      _db.db.transaction((txn) async {
+        await txn.update(
+          'upload_chunks',
+          {'status': 'pending', 'attempts': 0, 'next_attempt_at': 0},
+          where: 'meeting_id = ? AND status = ?',
+          whereArgs: [meetingId, 'failed'],
+        );
+        await txn.update(
+          'meetings',
+          {'audio_retry': 1},
+          where: 'id = ?',
+          whereArgs: [meetingId],
+        );
+      });
+
+  @override
+  Future<bool> claimUpload(
+    Meeting meeting, {
+    String? destination,
+    String? origin,
+  }) async =>
+      await _db.db.rawUpdate(
+        "UPDATE meetings SET status = 'uploading', destination = coalesce(destination, ?), "
+        "send_origin = coalesce(send_origin, ?) "
+        "WHERE id = ? AND send_text = 1 AND workspace = ? AND account_id = ? "
+        "AND destination IS ? AND speakers_state IN ('done', 'failed') "
+        "AND status IN ('recorded', 'transcribed', 'uploading')",
+        [
+          destination,
+          origin,
+          meeting.id,
+          meeting.workspace,
+          meeting.accountId,
+          meeting.destination,
+        ],
+      ) ==
+      1;
 
   @override
   Future<void> setRemoteMeetingId(String id, String remoteId) => _db.db.update(

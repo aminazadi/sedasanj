@@ -22,14 +22,15 @@ class FakeStore implements UploadStore {
       if ((accountId == null ||
               accountId.isEmpty ||
               m.accountId == accountId) &&
-          m.sendText &&
-          const [
-            MeetingStatus.recording,
-            MeetingStatus.recorded,
-            MeetingStatus.transcribed,
-            MeetingStatus.uploading,
-            MeetingStatus.processing,
-          ].contains(m.status))
+          (m.audioRetry ||
+              (m.sendText &&
+                  const [
+                    MeetingStatus.recording,
+                    MeetingStatus.recorded,
+                    MeetingStatus.transcribed,
+                    MeetingStatus.uploading,
+                    MeetingStatus.processing,
+                  ].contains(m.status))))
         m,
   ];
 
@@ -82,7 +83,17 @@ class FakeStore implements UploadStore {
 
   @override
   Future<Meeting?> meeting(String id) async =>
-      meetings.firstWhere((m) => m.id == id);
+      meetings.where((m) => m.id == id).firstOrNull;
+
+  @override
+  Future<bool> claimUpload(
+    Meeting meeting, {
+    String? destination,
+    String? origin,
+  }) async {
+    await setStatus(meeting.id, MeetingStatus.uploading);
+    return true;
+  }
 
   @override
   Future<void> setRemoteMeetingId(String id, String remoteId) async {
@@ -101,6 +112,21 @@ class FakeStore implements UploadStore {
   }
 
   @override
+  Future<void> setAudioRetry(
+    String id,
+    bool pending, {
+    String? error,
+    bool submitted = false,
+  }) async {
+    final i = meetings.indexWhere((m) => m.id == id);
+    meetings[i] = meetings[i].copyWith(
+      audioRetry: pending,
+      audioRetrySubmitted: submitted,
+      error: error,
+    );
+  }
+
+  @override
   Future<void> setSendText(String id, bool send) async {
     final i = meetings.indexWhere((m) => m.id == id);
     meetings[i] = meetings[i].copyWith(sendText: send);
@@ -113,9 +139,15 @@ class FakeStore implements UploadStore {
   ];
 
   @override
-  Future<void> setTextSyncPending(String id, bool pending) async {
+  Future<void> setTextSyncPending(
+    String id,
+    bool pending, {
+    int? revision,
+  }) async {
     final i = meetings.indexWhere((m) => m.id == id);
-    meetings[i] = meetings[i].copyWith(textSyncPending: pending);
+    if (revision == null || meetings[i].textRevision == revision) {
+      meetings[i] = meetings[i].copyWith(textSyncPending: pending);
+    }
   }
 }
 
@@ -134,6 +166,8 @@ class FakeApi implements MeetingUploadApi {
   String sessionKind = 'text';
   String remoteStatus = 'processing';
   String? remoteErrorCode;
+  bool? remoteAudioAvailable;
+  bool remoteAudioExpected = false;
   final List<String> resumed = [];
   List<int> resumableSeqs = const [];
   ApiException? transcriptError;
@@ -146,6 +180,9 @@ class FakeApi implements MeetingUploadApi {
 
   @override
   Future<void> cancel(String meetingId) async => cancelled.add(meetingId);
+
+  @override
+  Future<void> finishAudio(String meetingId, int totalChunks) async {}
 
   @override
   Future<void> deleteMeeting(String meetingId) async => deleted.add(meetingId);
@@ -188,6 +225,7 @@ class FakeApi implements MeetingUploadApi {
     required int endMs,
     required String sha256,
     String? deviceText,
+    bool repair = false,
   }) async {
     if (chunkError != null) throw chunkError!;
     chunkSeqs.add(seq);
@@ -211,6 +249,8 @@ class FakeApi implements MeetingUploadApi {
     receivedSeqs: const [],
     progressPct: 50,
     errorCode: remoteErrorCode,
+    audioAvailable: remoteAudioAvailable,
+    audioExpected: remoteAudioExpected,
   );
 
   @override
@@ -250,6 +290,7 @@ void main() {
     Map<String, String> outputTypeInputValues = const {},
     String accountId = '',
     String workspace = kWorkspacePrimary,
+    String? destination,
   }) => Meeting(
     id: 'm1',
     title: 'جلسه',
@@ -266,6 +307,7 @@ void main() {
     outputTypeInputValues: outputTypeInputValues,
     accountId: accountId,
     workspace: workspace,
+    destination: destination,
   );
 
   const lines = [
@@ -300,6 +342,36 @@ void main() {
     api = FakeApi();
     store = FakeStore([m], {'m1': segments}, {'m1': makeChunks(chunks)});
   }
+
+  test(
+    'an unsent organization meeting is bound to the confirmed destination',
+    () async {
+      final record = meeting(
+        workspace: kWorkspaceOrg,
+        accountId: 'personal',
+        destination: 'org-a',
+      );
+      final store = FakeStore([record], {record.id: lines});
+      final wrong = FakeApi();
+      await UploadQueue(
+        store: store,
+        api: wrong,
+        workspace: kWorkspaceOrg,
+        accountId: 'personal',
+        destination: 'org-b',
+      ).processOnce();
+      expect(wrong.createCalls, 0);
+      final original = FakeApi();
+      await UploadQueue(
+        store: store,
+        api: original,
+        workspace: kWorkspaceOrg,
+        accountId: 'personal',
+        destination: 'org-a',
+      ).processOnce();
+      expect(original.createCalls, 1);
+    },
+  );
 
   test(
     'sends the text only when there is no audio, finishing with zero chunks',
@@ -373,8 +445,8 @@ void main() {
       expect(store.meetings.single.status, MeetingStatus.processing);
       expect(
         File('${dir.path}/0.wav').existsSync(),
-        isFalse,
-        reason: 'chunk copies are removed once the server has them',
+        isTrue,
+        reason: 'chunk copies remain until assembled audio is confirmed',
       );
     },
   );
@@ -436,22 +508,18 @@ void main() {
     expect(api.lastOutputTypeInputValues, const {'client': 'شرکت نمونه'});
   });
 
-  test('a category the admin unpublished falls back to the minutes', () async {
-    setUpStore(
-      meeting(
-        outputTypeCode: 'counseling',
-        outputTypeInputValues: const {'client': 'شرکت نمونه'},
-      ),
-    );
-    api.unpublishedType = 'counseling';
-    await queue().processOnce();
-    // Refused once, then accepted as the builtin minutes; not marked failed.
-    expect(api.createCalls, 2);
-    expect(api.lastOutputType, kBuiltinOutputType);
-    expect(api.lastOutputTypeInputValues, const <String, String>{});
-    expect(store.meetings.single.status, isNot(MeetingStatus.failed));
-    expect(store.meetings.single.remoteMeetingId, 'remote-1');
-  });
+  test(
+    'an unpublished category requires the user to select another type',
+    () async {
+      setUpStore(meeting(outputTypeCode: 'counseling'));
+      api.unpublishedType = 'counseling';
+      await queue().processOnce();
+      expect(api.createCalls, 1);
+      expect(api.transcriptCalls, 0);
+      expect(store.meetings.single.status, MeetingStatus.failed);
+      expect(store.meetings.single.error, contains('JN-UPL-0003'));
+    },
+  );
 
   test('a meeting with the switch off is never touched', () async {
     setUpStore(meeting(sendText: false));
@@ -637,6 +705,31 @@ void main() {
     expect(store.meetings.single.status, MeetingStatus.complete);
     expect(api.transcriptCalls, 0);
   });
+
+  test(
+    'minutes finish even when verified audio is still being assembled',
+    () async {
+      setUpStore(
+        meeting(status: MeetingStatus.processing, remoteId: 'original'),
+        lines,
+        1,
+      );
+      await store.updateChunk('m1', 0, status: 'sent');
+      api.remoteStatus = 'complete';
+      api.remoteAudioExpected = true;
+      api.remoteAudioAvailable = false;
+      final outcome = await queue().processOnce();
+      expect(store.meetings.single.status, MeetingStatus.complete);
+      expect(store.meetings.single.audioRetrySubmitted, isTrue);
+      expect(outcome.nextWake, const Duration(seconds: 20));
+      expect(File('${dir.path}/0.wav').existsSync(), isTrue);
+
+      api.remoteAudioAvailable = true;
+      await queue().processOnce();
+      expect(store.meetings.single.audioRetry, isFalse);
+      expect(File('${dir.path}/0.wav').existsSync(), isFalse);
+    },
+  );
 
   test('a failed server run marks the meeting failed', () async {
     setUpStore(meeting(status: MeetingStatus.processing, remoteId: 'remote-1'));

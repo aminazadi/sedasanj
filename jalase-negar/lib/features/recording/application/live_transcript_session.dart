@@ -378,7 +378,6 @@ class LiveTranscriptSession {
     _writes = _writes.then((_) async {
       try {
         if (!_identityWritten) {
-          _identityWritten = true;
           await store.setAsrIdentity(
             meetingId,
             buildAsrIdentity(
@@ -387,10 +386,12 @@ class LiveTranscriptSession {
               live: true,
             ),
           );
+          _identityWritten = true;
         }
         await store.appendSegments(meetingId, batch);
       } catch (_) {
-        // Held in memory too: the stop-time rewrite retries the whole draft.
+        _unsaved.addAll(due);
+        _unsaved.sort((left, right) => left.$1.compareTo(right.$1));
       }
     });
   }

@@ -167,6 +167,36 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
             body: Column(
               children: [
                 _MeetingAnalysisStatus(meeting: data.meeting),
+                if (data.meeting.error case final warning?
+                    when warning.contains('JN-UPL-0002'))
+                  Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      children: [
+                        Text(warning),
+                        TextButton(
+                          onPressed: data.meeting.audioRetry
+                              ? null
+                              : () async {
+                                  final queued = await ref
+                                      .read(meetingActionsProvider(meetingId))
+                                      .retryAudio();
+                                  if (context.mounted && !queued) {
+                                    SsToastHost.show(
+                                      context,
+                                      'اتصال مقصد و فایل ضبط را بررسی کنید و دوباره تلاش کنید.',
+                                    );
+                                  }
+                                },
+                          child: Text(
+                            data.meeting.audioRetry
+                                ? 'در حال بازیابی صدا'
+                                : 'ارسال دوبارهٔ صدا',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 Expanded(
                   child: tabCount > 1
                       ? TabBarView(
@@ -184,6 +214,7 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
                               remoteMeetingId: data.meeting.remoteMeetingId,
                               workspace: data.meeting.workspace,
                               accountId: data.meeting.accountId,
+                              destination: data.meeting.destination,
                               outputTypeCode: data.meeting.outputTypeCode,
                             ),
                           ],
@@ -356,7 +387,12 @@ class _MeetingMenu extends ConsumerWidget {
       },
       itemBuilder: (context) => [
         item('rename', Icons.edit_outlined, 'ویرایش عنوان'),
-        item('send', Icons.cloud_upload_outlined, 'ارسال به صداسنج'),
+        item(
+          'send',
+          Icons.cloud_upload_outlined,
+          'ارسال به صداسنج',
+          enabled: canSend,
+        ),
         item('share', Icons.ios_share, 'اشتراک‌گذاری فایل صوتی'),
         item(
           'delete',
@@ -483,6 +519,7 @@ class _MeetingAnalysisStatusState
     final labels = <String>[
       if (meeting.analyzingSpeakers) 'در حال تحلیل گویندگان',
       if (meeting.status == MeetingStatus.uploading) 'در حال ارسال جلسه',
+      if (meeting.audioRetrySubmitted) 'در حال آماده‌سازی صدا در صداسنج',
     ];
     final remote = meeting.remoteMeetingId;
     if (remote != null) {
@@ -503,16 +540,23 @@ class _MeetingAnalysisStatusState
       if (documents.any((doc) => doc.inProgress)) {
         labels.add('در حال ساخت سند');
       }
-      _poll ??= Timer(const Duration(seconds: 15), () {
+      if ((result?.processing ?? false) ||
+          meeting.status == MeetingStatus.processing ||
+          documents.any((doc) => doc.inProgress)) {
+        _poll ??= Timer(const Duration(seconds: 15), () {
+          _poll = null;
+          if (!mounted ||
+              widget.meeting.remoteMeetingId != remote ||
+              widget.meeting.workspace != meeting.workspace) {
+            return;
+          }
+          ref.invalidate(minutes);
+          ref.invalidate(docs);
+        });
+      } else {
+        _poll?.cancel();
         _poll = null;
-        if (!mounted ||
-            widget.meeting.remoteMeetingId != remote ||
-            widget.meeting.workspace != meeting.workspace) {
-          return;
-        }
-        ref.invalidate(minutes);
-        ref.invalidate(docs);
-      });
+      }
     } else {
       _poll?.cancel();
       _poll = null;

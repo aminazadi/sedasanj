@@ -62,6 +62,7 @@ class AppDatabase {
         await _migrateToV15(db);
         await _migrateToV16(db);
         await _migrateToV17(db);
+        await _migrateToV18(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 4) await _migrateToV4(db);
@@ -78,6 +79,7 @@ class AppDatabase {
         if (oldVersion < 15) await _migrateToV15(db);
         if (oldVersion < 16) await _migrateToV16(db);
         if (oldVersion < 17) await _migrateToV17(db);
+        if (oldVersion < 18) await _migrateToV18(db);
       },
       onOpen: _ensureUploadChunksTable,
     );
@@ -94,7 +96,25 @@ class AppDatabase {
     return AppDatabase._(db);
   }
 
-  static const int schemaVersion = 17;
+  static const int schemaVersion = 18;
+
+  static Future<void> _migrateToV18(Database db) async {
+    await db.execute('ALTER TABLE meetings ADD COLUMN destination TEXT');
+    await db.execute('ALTER TABLE meetings ADD COLUMN send_origin TEXT');
+    await db.execute(
+      'ALTER TABLE meetings ADD COLUMN audio_retry INTEGER NOT NULL DEFAULT 0',
+    );
+    await db.execute(
+      'ALTER TABLE meetings ADD COLUMN text_revision INTEGER NOT NULL DEFAULT 0',
+    );
+    await db.execute('''
+      CREATE TABLE meeting_send_cancellations (
+        meeting_id TEXT PRIMARY KEY,
+        account_id TEXT NOT NULL,
+        origin TEXT NOT NULL
+      )
+    ''');
+  }
 
   /// Creates the schema as the last app version before people existed (v8).
   /// Only for migration tests.

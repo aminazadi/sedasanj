@@ -103,6 +103,7 @@ class ConnectionController extends AsyncNotifier<ConnectionState> {
             : info.tenantName,
         tokenPrefix: paired.tokenPrefix,
         accountId: info.tenantId,
+        ownerId: info.userId,
       );
       await store.save(connection, paired.token);
       // An organization-only connection starts with its send switch on.
@@ -167,6 +168,7 @@ class ConnectionController extends AsyncNotifier<ConnectionState> {
             : info.tenantName,
         tokenPrefix: paired.tokenPrefix,
         accountId: info.tenantId,
+        ownerId: info.userId,
       );
       final store = await ref.read(connectionStoreProvider.future);
       final previous = await store.load();
@@ -215,16 +217,26 @@ class ConnectionController extends AsyncNotifier<ConnectionState> {
     // Signing in after an organization-only connection keeps that organization:
     // its device key moves to the linked-org slot and its meetings follow the
     // new personal account id, so the organization queue still sends them.
-    if (previous != null && !previous.personal) {
+    if (previous != null &&
+        !previous.personal &&
+        previous.accountId.isNotEmpty &&
+        previous.serverUrl == serverUrl) {
       await store.promotePairedOrgToLink(
         organization: previous.tenantName,
         userName: previous.userName,
+        destination: previous.ownerId.isEmpty
+            ? null
+            : '${previous.accountId}:${previous.ownerId}',
       );
       final repo = await ref.read(meetingRepositoryProvider.future);
       await repo.reassignAccountId(
         from: previous.accountId,
         to: connection.accountId,
       );
+    } else if (previous != null &&
+        (previous.accountId != connection.accountId ||
+            previous.serverUrl != serverUrl)) {
+      await store.clearOrg();
     }
     await store.save(connection, login.token);
     state = AsyncData(ConnectionState(connection: connection));
@@ -321,15 +333,23 @@ class ConnectionController extends AsyncNotifier<ConnectionState> {
             appVersion: await ref.read(appVersionProvider.future),
             platform: _serverPlatform(),
           );
+      final current = await store.load();
+      if (current?.accountId != connection.accountId ||
+          current?.serverUrl != connection.serverUrl ||
+          current?.tokenPrefix != connection.tokenPrefix) {
+        return 'حساب تغییر کرده است؛ در حساب فعلی اتصال سازمان را دوباره برقرار کنید.';
+      }
       await store.saveOrg(
         OrgLink(
           linkId: result.linkId,
+          destination: result.destination,
           organization: result.organization,
           userName: result.userName,
         ),
         result.token,
       );
       ref.invalidate(orgLinkProvider);
+      ref.read(uploadQueueProvider.notifier).kick();
       return null;
     } on ApiException catch (e) {
       return e.message;
@@ -457,14 +477,7 @@ class ConnectionController extends AsyncNotifier<ConnectionState> {
       return;
     }
     final target = enabled ? on : off;
-    final source = enabled ? off : on;
     await store.setDefaultWorkspace(target);
-    final repo = await ref.read(meetingRepositoryProvider.future);
-    await repo.moveUnsentToWorkspace(
-      target,
-      from: source,
-      accountId: connection?.accountId,
-    );
     ref.invalidate(orgLinkProvider);
     ref.invalidate(meetingsProvider);
     if (enabled) ref.read(uploadQueueProvider.notifier).kick();
@@ -610,23 +623,18 @@ final orgClientProvider = FutureProvider.autoDispose<ApiClient>((ref) async {
     connectionControllerProvider.future,
   )).connection;
   final store = await ref.watch(connectionStoreProvider.future);
-  // Organization-only mode: the primary token *is* the organization's key.
-  if (connection != null && !connection.personal) {
-    final token = await store.token();
-    if (token != null) {
-      return ApiClient(serverUrl: connection.serverUrl, token: token);
-    }
-  }
-  final token = await store.orgToken();
-  final link = await store.loadOrg();
-  if (connection == null || token == null || link == null) {
+  ref.watch(orgLinkProvider);
+  final credential = connection == null
+      ? null
+      : await store.workspaceCredential(connection, kWorkspaceOrg);
+  if (connection == null || credential == null) {
     throw const ApiException(
       message:
           'اتصال به سازمان برقرار نیست؛ از «تنظیمات» دوباره به سازمان متصل شوید.',
       requiresReconnect: true,
     );
   }
-  return ApiClient(serverUrl: connection.serverUrl, token: token);
+  return ApiClient(serverUrl: connection.serverUrl, token: credential.token);
 });
 
 /// The client that owns a meeting of [workspace]: the personal account for

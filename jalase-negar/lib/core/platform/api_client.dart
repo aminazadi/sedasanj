@@ -73,12 +73,14 @@ class OtpRequestResult {
 class OrgLinkResult {
   const OrgLinkResult({
     required this.linkId,
+    this.destination,
     required this.token,
     required this.organization,
     required this.userName,
   });
 
   final String linkId;
+  final String? destination;
   final String token;
   final String organization;
   final String userName;
@@ -375,6 +377,9 @@ class RemoteStatus {
     required this.progressPct,
     this.progressDetail,
     this.errorCode,
+    this.audioAvailable,
+    this.audioExpected = false,
+    this.audioErrorCode,
   });
 
   final String status;
@@ -382,6 +387,10 @@ class RemoteStatus {
   final int progressPct;
   final String? progressDetail;
   final String? errorCode;
+
+  final bool? audioAvailable;
+  final bool audioExpected;
+  final String? audioErrorCode;
 
   bool get isComplete => status == 'complete';
   bool get isFailed => status.startsWith('failed') || status == 'canceled';
@@ -407,6 +416,7 @@ abstract class MeetingUploadApi {
     required int endMs,
     required String sha256,
     String? deviceText,
+    bool repair = false,
   });
 
   /// Replaces the whole transcript of a text session (idempotent).
@@ -433,6 +443,7 @@ abstract class MeetingUploadApi {
 
   /// Removes the server copy of a meeting the user deleted on the phone.
   Future<void> deleteMeeting(String meetingId);
+  Future<void> finishAudio(String meetingId, int totalChunks);
 }
 
 class ServerInfo {
@@ -440,11 +451,13 @@ class ServerInfo {
     required this.userName,
     required this.tenantName,
     this.tenantId = '',
+    this.userId = '',
   });
 
   final String userName;
   final String tenantName;
   final String tenantId;
+  final String userId;
 }
 
 ApiException mapDioError(DioException e) {
@@ -1340,6 +1353,7 @@ class ApiClient implements MeetingUploadApi, SpeakerSyncApi {
       final body = res.data!;
       return OrgLinkResult(
         linkId: body['link_id'] as String,
+        destination: body['organization_owner'] as String?,
         token: body['token'] as String,
         organization: (body['organization'] ?? '') as String,
         userName: (body['user'] ?? '') as String,
@@ -1544,6 +1558,7 @@ class ApiClient implements MeetingUploadApi, SpeakerSyncApi {
         userName: ((body['user'] as Map?)?['display_name'] ?? '') as String,
         tenantName: ((body['tenant'] as Map?)?['name'] ?? '') as String,
         tenantId: ((body['tenant'] as Map?)?['id'] ?? '') as String,
+        userId: body['user_id'] as String? ?? '',
       );
     } on DioException catch (e) {
       throw mapDioError(e);
@@ -1618,10 +1633,12 @@ class ApiClient implements MeetingUploadApi, SpeakerSyncApi {
     required int endMs,
     required String sha256,
     String? deviceText,
+    bool repair = false,
   }) async {
     try {
       await _dio.put<Object?>(
         '/v1/meetings/$meetingId/chunks/$seq',
+        queryParameters: repair ? {'repair': true} : null,
         data: FormData.fromMap({
           'audio': await MultipartFile.fromFile(filePath, filename: '$seq.wav'),
           't_start_ms': startMs,
@@ -1720,6 +1737,9 @@ class ApiClient implements MeetingUploadApi, SpeakerSyncApi {
         progressPct: (body['progress_pct'] as num?)?.toInt() ?? 0,
         progressDetail: body['progress_detail'] as String?,
         errorCode: body['error_code'] as String?,
+        audioAvailable: body['audio_available'] as bool?,
+        audioExpected: body['audio_expected'] == true,
+        audioErrorCode: body['audio_error_code'] as String?,
       );
     } on DioException catch (e) {
       throw mapDioError(e);
@@ -1754,6 +1774,40 @@ class ApiClient implements MeetingUploadApi, SpeakerSyncApi {
     } on DioException catch (e) {
       // A meeting the server already closed needs no second cancel.
       if (e.response?.statusCode == 409) return;
+      throw mapDioError(e);
+    }
+  }
+
+  @override
+  Future<void> finishAudio(String meetingId, int totalChunks) async {
+    try {
+      await _dio.post<Object?>(
+        '/v1/meetings/$meetingId/audio/finish',
+        data: {
+          'total_chunks': totalChunks,
+          'duration_ms': 0,
+          'ended_at': DateTime.now().toUtc().toIso8601String(),
+        },
+      );
+    } on DioException catch (e) {
+      throw mapDioError(e);
+    }
+  }
+
+  Future<void> deleteMeetingByClientId(String clientId) async {
+    try {
+      await _dio.delete<Object?>(
+        '/v1/jalase-negar/meetings/by-client/$clientId',
+      );
+    } on DioException catch (e) {
+      throw mapDioError(e);
+    }
+  }
+
+  Future<void> retryPersonalMeeting(String meetingId) async {
+    try {
+      await _dio.post<Object?>('/v1/jalase-negar/meetings/$meetingId/retry');
+    } on DioException catch (e) {
       throw mapDioError(e);
     }
   }

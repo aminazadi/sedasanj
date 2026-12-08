@@ -48,7 +48,11 @@ class _MeetingTypePickerSheetState
   );
 
   void _confirm(List<OutputTypeInfo> types) {
-    final type = types.firstWhere((t) => t.code == _selected);
+    final type = types.where((t) => t.code == _selected).firstOrNull;
+    if (type == null) {
+      setState(() => _error = 'یکی از انواع جلسهٔ در دسترس را انتخاب کنید.');
+      return;
+    }
     if (!_complete(type)) {
       setState(() => _error = 'فیلدهای اجباری «${type.title}» را پر کنید.');
       return;

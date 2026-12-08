@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:jalase_negar/core/models/model_catalog.dart';
 import 'package:jalase_negar/features/meetings/application/meeting_providers.dart';
 import 'package:jalase_negar/features/meetings/data/meeting.dart';
@@ -219,7 +220,7 @@ void main() {
       find.widgetWithText(PopupMenuItem<String>, 'ارسال به صداسنج'),
     );
     expect(send.enabled, isFalse);
-    expect(find.textContaining('در حال استخراج گوینده‌ها'), findsWidgets);
+    expect(find.textContaining('در حال تحلیل گویندگان'), findsWidgets);
   });
 
   testWidgets('shows live speaker progress on the meeting card and tab', (
@@ -262,14 +263,14 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: MaterialApp(home: MeetingDetailScreen(meetingId: meeting.id)),
+        child: _detailApp(meeting.id),
       ),
     );
     await tester.pump();
     await tester.tap(find.text('گوینده‌ها'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.textContaining('(۷۳٪)'), findsOneWidget);
+    expect(find.textContaining('۷۳٪ انجام شده'), findsOneWidget);
   });
 
   testWidgets('failed meetings offer no audio transcription retry', (
@@ -289,7 +290,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('پردازش این جلسه ناموفق بود'), findsOneWidget);
+    expect(find.textContaining('پردازش ناموفق بود'), findsOneWidget);
     expect(find.text('تلاش مجدد'), findsNothing);
   });
 }
@@ -321,12 +322,7 @@ Future<void> _openDetail(
       overrides: [
         meetingDetailProvider(meeting.id).overrideWith((ref) async => detail),
       ],
-      child: MaterialApp(
-        home: Directionality(
-          textDirection: TextDirection.rtl,
-          child: MeetingDetailScreen(meetingId: meeting.id),
-        ),
-      ),
+      child: _detailApp(meeting.id),
     ),
   );
   if (settle) {
@@ -338,6 +334,22 @@ Future<void> _openDetail(
   expect(find.byType(AudioWaveformPlayer), findsOneWidget);
   expect(find.text('تبدیل صوت به متن'), findsNothing);
   expect(find.byIcon(Icons.transcribe), findsNothing);
+}
+
+Widget _detailApp(String id) {
+  final router = GoRouter(
+    routes: [
+      GoRoute(
+        path: '/',
+        builder: (_, _) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: MeetingDetailScreen(meetingId: id),
+        ),
+      ),
+    ],
+  );
+  addTearDown(router.dispose);
+  return MaterialApp.router(routerConfig: router);
 }
 
 Meeting _meeting(MeetingStatus status, {String? identity}) => Meeting(

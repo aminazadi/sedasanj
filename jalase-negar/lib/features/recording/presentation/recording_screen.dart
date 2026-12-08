@@ -345,11 +345,11 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
         await ref.read(askSendAfterRecordingProvider.notifier).set(false);
       }
     }
-    if (send) {
+    if (ask) {
       final repo = await ref.read(meetingRepositoryProvider.future);
-      await repo.setSendText(meetingId, true);
-      unawaited(ref.read(uploadQueueProvider.notifier).kick());
+      await repo.setSendText(meetingId, send);
     }
+    if (send) unawaited(ref.read(uploadQueueProvider.notifier).kick());
     if (mounted) context.pushReplacement('/meeting/$meetingId');
   }
 

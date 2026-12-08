@@ -60,6 +60,11 @@ class Meeting {
     this.outputTypeCode = kBuiltinOutputType,
     this.outputTypeInputValues = const {},
     this.accountId = '',
+    this.destination,
+    this.sendOrigin,
+    this.audioRetry = false,
+    this.audioRetrySubmitted = false,
+    this.textRevision = 0,
   });
 
   final String id;
@@ -109,6 +114,11 @@ class Meeting {
   /// Stable server account this meeting belongs to (empty for rows written by
   /// an older version, which are adopted by the account that is signed in).
   final String accountId;
+  final String? destination;
+  final String? sendOrigin;
+  final bool audioRetry;
+  final bool audioRetrySubmitted;
+  final int textRevision;
 
   bool get analyzingSpeakers =>
       speakersState == 'pending' || speakersState == 'analyzing';
@@ -135,6 +145,11 @@ class Meeting {
       other.speakersState == speakersState &&
       other.workspace == workspace &&
       other.accountId == accountId &&
+      other.destination == destination &&
+      other.sendOrigin == sendOrigin &&
+      other.audioRetry == audioRetry &&
+      other.audioRetrySubmitted == audioRetrySubmitted &&
+      other.textRevision == textRevision &&
       other.outputTypeCode == outputTypeCode &&
       jsonEncode(other.outputTypeInputValues) ==
           jsonEncode(outputTypeInputValues);
@@ -157,7 +172,14 @@ class Meeting {
     textSyncPending,
     speakersState,
     workspace,
-    accountId,
+    Object.hash(
+      accountId,
+      destination,
+      sendOrigin,
+      textRevision,
+      audioRetry,
+      audioRetrySubmitted,
+    ),
     outputTypeCode,
     jsonEncode(outputTypeInputValues),
   );
@@ -183,6 +205,8 @@ class Meeting {
     bool? textSyncPending,
     String? speakersState,
     String? workspace,
+    bool? audioRetry,
+    bool? audioRetrySubmitted,
     String? outputTypeCode,
     Map<String, String>? outputTypeInputValues,
   }) => Meeting(
@@ -203,6 +227,11 @@ class Meeting {
     speakersState: speakersState ?? this.speakersState,
     workspace: workspace ?? this.workspace,
     accountId: accountId,
+    destination: destination,
+    sendOrigin: sendOrigin,
+    audioRetry: audioRetry ?? this.audioRetry,
+    audioRetrySubmitted: audioRetrySubmitted ?? this.audioRetrySubmitted,
+    textRevision: textRevision,
     outputTypeCode: outputTypeCode ?? this.outputTypeCode,
     outputTypeInputValues: outputTypeInputValues ?? this.outputTypeInputValues,
   );
@@ -229,6 +258,11 @@ class Meeting {
       row['output_type_input_values'] as String?,
     ),
     accountId: (row['account_id'] as String?) ?? '',
+    destination: row['destination'] as String?,
+    sendOrigin: row['send_origin'] as String?,
+    audioRetry: (row['audio_retry'] as int? ?? 0) > 0,
+    audioRetrySubmitted: row['audio_retry'] == 2,
+    textRevision: (row['text_revision'] as int?) ?? 0,
   );
 
   Map<String, Object?> toRow() => {
@@ -251,6 +285,10 @@ class Meeting {
     'output_type_code': outputTypeCode,
     'output_type_input_values': jsonEncode(outputTypeInputValues),
     'account_id': accountId,
+    'destination': destination,
+    'send_origin': sendOrigin,
+    'audio_retry': audioRetry ? (audioRetrySubmitted ? 2 : 1) : 0,
+    'text_revision': textRevision,
   };
 }
 

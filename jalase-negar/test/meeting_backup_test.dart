@@ -121,7 +121,7 @@ void main() {
       final row = (await target.db.query('meetings')).single;
       expect(row['id'], id);
       expect(row['remote_meeting_id'], 'remote');
-      expect(row['text_sync_pending'], 0);
+      expect(row['text_sync_pending'], 1);
       final restoredAudio = File(row['audio_path'] as String);
       expect(restoredAudio.path, startsWith(targetPaths.recordingsDir.path));
       expect(await restoredAudio.readAsBytes(), orderedEquals(audio));

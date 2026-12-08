@@ -184,7 +184,7 @@ class MeetingBackup {
         final header = await _readMetadata(input) as List;
         if (header.length != 5 ||
             header[0] != _signature ||
-            header[1] != AppDatabase.schemaVersion) {
+            !const [17, AppDatabase.schemaVersion].contains(header[1])) {
           throw BackupProblem.invalid;
         }
         if (header[2] != _binding(scope)) throw BackupProblem.account;
@@ -260,13 +260,16 @@ class MeetingBackup {
         'channel:$channel': paths.channelWavPath(id, channel),
     };
     row['audio_path'] = destinations['main'];
-    row['text_sync_pending'] = 0;
     final organizationIsOffline =
-        meeting.workspace == kWorkspaceOrg && !canSyncOrganization;
+        meeting.workspace == kWorkspaceOrg &&
+        (!canSyncOrganization || meeting.destination == null);
     if (organizationIsOffline) {
       row['workspace'] = kWorkspaceLocal;
       row['remote_meeting_id'] = null;
       row['send_text'] = 0;
+      row['destination'] = null;
+      row['text_sync_pending'] = 0;
+      row['audio_retry'] = 0;
     }
     if (organizationIsOffline || row['status'] == 'transcribing') {
       row['status'] = (metadata['segments'] as List).isEmpty
@@ -327,17 +330,28 @@ class MeetingBackup {
         final existing = await txn.query(
           'meetings',
           columns: ['id'],
-          where:
-              'id = ? OR (remote_meeting_id = ? AND account_id = ? AND workspace = ?)',
+          where: remote == null
+              ? 'id = ?'
+              : 'id = ? OR (remote_meeting_id = ? AND account_id = ? AND workspace = ?)',
           whereArgs: [
             meeting.id,
-            remote,
-            meeting.row['account_id'],
-            meeting.row['workspace'],
+            if (remote != null) ...[
+              remote,
+              meeting.row['account_id'],
+              meeting.row['workspace'],
+            ],
           ],
           limit: 1,
         );
         if (existing.isNotEmpty) continue;
+        final canceled = await txn.query(
+          'meeting_send_cancellations',
+          columns: ['meeting_id'],
+          where: 'meeting_id = ?',
+          whereArgs: [meeting.id],
+          limit: 1,
+        );
+        if (canceled.isNotEmpty) continue;
         if (remote != null &&
             (await txn.query(
               'server_deletes',

@@ -88,19 +88,19 @@ class UploadController extends Notifier<UploadState> {
     final meeting = await repo.byId(meetingId);
     if (meeting == null) return null;
     if (meeting.accountId != connection.accountId) return null;
-    final effectiveToken = await connectionStore.workspaceToken(
+    final credential = await connectionStore.workspaceCredential(
       connection,
       meeting.workspace,
     );
-    if (effectiveToken == null) return null;
+    if (credential == null) return null;
     final queue = UploadQueue(
       store: repo,
-      api: ApiClient(serverUrl: connection.serverUrl, token: effectiveToken),
+      api: ApiClient(serverUrl: connection.serverUrl, token: credential.token),
       appVersion: await ref.read(appVersionProvider.future),
-      workspace: meeting.workspace == kWorkspaceOrg
-          ? kWorkspaceOrg
-          : kWorkspacePrimary,
+      workspace: meeting.workspace,
       accountId: connection.accountId,
+      destination: credential.destination,
+      origin: connection.serverUrl,
     );
     return queue.ensureRemote(meeting);
   }
@@ -116,6 +116,7 @@ class UploadController extends Notifier<UploadState> {
       if (ref.read(recorderControllerProvider.notifier).isCapturing) return;
       if (await repo.recoverInterruptedRecordings(paths.chunksDir.path) > 0) {
         ref.invalidate(meetingsProvider);
+        unawaited(ref.read(speakerAnalysisProvider.notifier).kick());
       }
     } catch (_) {
       // Retried on the next pass; sending the other meetings must go on.
@@ -126,15 +127,56 @@ class UploadController extends Notifier<UploadState> {
     MeetingRepository repo,
     ApiClient api,
     String workspace,
-    String? accountId,
-  ) async {
+    String accountId,
+    String destination,
+    String origin, {
+    bool cancelPersonal = false,
+  }) async {
     try {
-      return await UploadQueue(
+      final appVersion = await ref.read(appVersionProvider.future);
+      ApiException? cancellationError;
+      if (cancelPersonal) {
+        final pending = await repo.pendingSendCancellations(accountId, origin);
+        for (final id in pending) {
+          try {
+            await api.deleteMeetingByClientId(id);
+            await repo.clearSendCancellation(id);
+          } on ApiException catch (error) {
+            if (error.requiresReconnect) {
+              return UploadOutcome(
+                needsReconnect: true,
+                lastError: error.message,
+              );
+            }
+            cancellationError = error;
+            break;
+          }
+        }
+        if (pending.length == 20 && cancellationError == null) _again = true;
+      }
+      final result = await UploadQueue(
         store: repo,
         api: api,
+        appVersion: appVersion,
         workspace: workspace,
         accountId: accountId,
+        destination: destination,
+        origin: origin,
+        prepareAudio: (meeting) async {
+          final paths = await ref.read(appPathsProvider.future);
+          await repo.recoverUploadAudio(
+            meeting,
+            paths.meetingChunksDir(meeting.id),
+          );
+        },
       ).processOnce();
+      if (cancellationError == null) return result;
+      return UploadOutcome(
+        needsReconnect: result.needsReconnect,
+        creditExhausted: result.creditExhausted,
+        nextWake: _earlier(result.nextWake, const Duration(minutes: 1)),
+        lastError: result.lastError ?? cancellationError.message,
+      );
     } catch (e) {
       return UploadOutcome(
         nextWake: const Duration(seconds: 30),
@@ -149,54 +191,71 @@ class UploadController extends Notifier<UploadState> {
 
   Future<void> _pass() async {
     _wake?.cancel();
+    final repo = await ref.read(meetingRepositoryProvider.future);
+    await _closeAbandonedRecordings(repo);
     final connectionStore = await ref.read(connectionStoreProvider.future);
     final connection = await connectionStore.load();
-    final token = await connectionStore.token();
-    if (connection == null || token == null) {
+    if (connection == null) {
       state = UploadState(tick: state.tick + 1);
       return;
     }
-    final repo = await ref.read(meetingRepositoryProvider.future);
-    await _closeAbandonedRecordings(repo);
+    final mainWorkspace = connection.personal
+        ? kWorkspacePrimary
+        : kWorkspaceOrg;
+    final primary = await connectionStore.workspaceCredential(
+      connection,
+      mainWorkspace,
+    );
+    final organization = connection.personal
+        ? await connectionStore.workspaceCredential(connection, kWorkspaceOrg)
+        : null;
     state = UploadState(running: true, connected: true, tick: state.tick);
-    final api = ApiClient(serverUrl: connection.serverUrl, token: token);
-    // Organization-only mode: the primary key is the organization's device
-    // key, so its meetings go out through it — there is no personal queue.
-    // Meetings kept as 'local' (switch off) are never picked by either queue.
-    final orgOnly = !connection.personal;
-    var outcome = orgOnly
-        ? await _runQueue(repo, api, kWorkspaceOrg, connection.accountId)
-        : await _runQueue(repo, api, kWorkspacePrimary, connection.accountId);
-    // A personal account may also be linked to an organization; the meetings
-    // chosen for it go out with the organization's own key.
-    final orgToken = orgOnly ? null : await connectionStore.orgToken();
-    var orgNeedsReconnect = false;
-    if (orgToken != null && await connectionStore.loadOrg() != null) {
-      final orgOutcome = await _runQueue(
-        repo,
-        ApiClient(serverUrl: connection.serverUrl, token: orgToken),
-        kWorkspaceOrg,
-        connection.accountId,
-      );
-      orgNeedsReconnect = orgOutcome.needsReconnect;
-      outcome = UploadOutcome(
-        nextWake: _earlier(outcome.nextWake, orgOutcome.nextWake),
-        needsReconnect: outcome.needsReconnect,
-        creditExhausted: outcome.creditExhausted || orgOutcome.creditExhausted,
-        lastError: outcome.lastError ?? orgOutcome.lastError,
-      );
-    }
+    final results = await Future.wait([
+      if (primary == null)
+        Future.value(const UploadOutcome(needsReconnect: true))
+      else
+        _runQueue(
+          repo,
+          ApiClient(serverUrl: connection.serverUrl, token: primary.token),
+          mainWorkspace,
+          connection.accountId,
+          primary.destination,
+          connection.serverUrl,
+          cancelPersonal: connection.personal,
+        ),
+      if (organization != null)
+        _runQueue(
+          repo,
+          ApiClient(serverUrl: connection.serverUrl, token: organization.token),
+          kWorkspaceOrg,
+          connection.accountId,
+          organization.destination,
+          connection.serverUrl,
+        ),
+    ]);
+    final outcome = results.first;
+    final orgOutcome = results.length == 2
+        ? results.last
+        : const UploadOutcome();
+    final orgNeedsReconnect =
+        orgOutcome.needsReconnect ||
+        (connection.personal &&
+            organization == null &&
+            await connectionStore.loadOrg() != null);
     state = UploadState(
       connected: true,
       needsReconnect: outcome.needsReconnect,
       orgNeedsReconnect: orgNeedsReconnect,
-      creditExhausted: outcome.creditExhausted,
-      lastError: outcome.lastError,
+      creditExhausted: outcome.creditExhausted || orgOutcome.creditExhausted,
+      lastError: outcome.lastError ?? orgOutcome.lastError,
       tick: state.tick + 1,
     );
     ref.invalidate(meetingsProvider);
-    final wake = outcome.nextWake;
-    if (wake != null && !outcome.needsReconnect && !orgNeedsReconnect) {
+    final wake = _earlier(
+      outcome.needsReconnect ? null : outcome.nextWake,
+      orgNeedsReconnect ? null : orgOutcome.nextWake,
+    );
+    if (wake != null) {
       _wake = Timer(wake + Duration(milliseconds: Random().nextInt(500)), kick);
     }
   }
