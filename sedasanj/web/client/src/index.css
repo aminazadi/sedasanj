@@ -102,6 +102,20 @@
   border-radius: 4px !important;
 }
 
+/* Keep diagrams and article images inside their rounded frames. */
+.marketing-site :is(.uc-core, .uc-node-dot, .uc-ring, .uc-node:focus-visible) {
+  border-radius: 8px !important;
+}
+
+.marketing-site .uc-node-progress rect {
+  rx: 9px;
+}
+
+:is(.public-site, .panel-help) .help-card {
+  overflow: hidden;
+  border-radius: 8px !important;
+}
+
 .marketing-site .solutions-pair,
 .marketing-site .solutions-flow {
   overflow: hidden;

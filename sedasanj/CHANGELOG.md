@@ -1,5 +1,7 @@
 ## 2026-12-08 — AMINAZADI
 
+- Rounded the use-case diagram and clipped article images to their card corners.
+
 - Fixed the trust badge frame background in dark mode.
 
 - Rounded the contact information panel and its icon frames.
