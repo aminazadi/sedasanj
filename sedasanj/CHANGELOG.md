@@ -1,5 +1,7 @@
 ## 2026-12-08 — AMINAZADI
 
+- Added subtle rounding to public-page cards, forms, and buttons.
+
 - Rounded call analysis cards and action links, including back buttons, and refined panel tabs and connected button groups.
 
 - Fixed primary document display for older meetings without a saved output selection or minutes.

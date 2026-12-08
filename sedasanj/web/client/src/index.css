@@ -44,6 +44,44 @@
   box-shadow: none !important;
 }
 
+/* Shared corner treatment for the public site and sign-in pages. */
+.marketing-site :is(
+  .auth-card,
+  .contact-form-card,
+  .help-card,
+  .help-category,
+  .help-hero,
+  .solutions-role-card,
+  .site-plan,
+  .site-assistant-demo,
+  .site-dl-dialog,
+  .site-status
+) {
+  border-radius: 8px !important;
+}
+
+.marketing-site :is(
+  button,
+  .site-button,
+  .site-login-button,
+  .auth-aside-button,
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea
+) {
+  border-radius: 4px !important;
+}
+
+.marketing-site .help-hero form input {
+  border-start-end-radius: 0 !important;
+  border-end-end-radius: 0 !important;
+}
+
+.marketing-site .help-hero form button {
+  border-start-start-radius: 0 !important;
+  border-end-start-radius: 0 !important;
+}
+
 body {
   font-family: YekanBakh, Tahoma, system-ui, sans-serif;
   @apply bg-slate-50 text-slate-900 antialiased;
