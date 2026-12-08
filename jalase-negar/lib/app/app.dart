@@ -6,6 +6,8 @@ import '../core/platform/distribution.dart';
 import '../core/providers.dart';
 import '../features/account/application/account_providers.dart';
 import '../features/app_lock/application/app_lock_providers.dart';
+import '../features/meetings/application/meeting_providers.dart';
+import '../features/meetings/application/meeting_sync.dart';
 import '../features/push/push_host.dart';
 import '../features/plans/store_purchase.dart';
 import '../features/plans/store_purchase_store.dart';
@@ -138,6 +140,10 @@ class _RouterAppState extends ConsumerState<_RouterApp>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      ref.invalidate(meetingsProvider);
+      ref.invalidate(meetingSyncProvider);
+    }
     // `paused` is true backgrounding; `inactive` also fires for transient
     // system overlays (camera/file-picker/share-sheet dialogs, and the
     // biometric prompt itself), which would otherwise re-lock the app out
@@ -150,6 +156,9 @@ class _RouterAppState extends ConsumerState<_RouterApp>
 
   @override
   Widget build(BuildContext context) {
+    for (final scope in ref.watch(meetingSyncScopesProvider)) {
+      ref.listen(meetingSyncProvider(scope), (_, _) {});
+    }
     final themeMode = ref.watch(themeModeProvider).value ?? ThemeMode.system;
     // Lock immediately once the saved preference resolves after a cold
     // start, so the real screen is never shown even for a single frame.

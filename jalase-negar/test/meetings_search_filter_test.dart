@@ -1,11 +1,17 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/legacy.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:jalase_negar/app/shell_screen.dart';
 import 'package:jalase_negar/app/theme.dart';
 import 'package:jalase_negar/core/models/model_catalog.dart';
+import 'package:jalase_negar/core/platform/api_client.dart';
+import 'package:jalase_negar/core/platform/platform_config.dart';
 import 'package:jalase_negar/features/meetings/application/meeting_providers.dart';
+import 'package:jalase_negar/features/meetings/application/meeting_sync.dart';
 import 'package:jalase_negar/features/meetings/data/meeting.dart';
 import 'package:jalase_negar/features/meetings/presentation/meetings_screen.dart';
 import 'package:jalase_negar/features/models/application/models_controller.dart';
@@ -14,6 +20,21 @@ import 'package:jalase_negar/features/upload/upload_controller.dart';
 
 // The search box and status filter live in the app shell's header (not on
 // the meetings screen itself), so these tests drive ShellScreen as a whole.
+
+const _scope = (
+  connection: PlatformConnection(
+    serverUrl: 'https://example.test',
+    userName: '',
+    tenantName: '',
+    tokenPrefix: '',
+    accountId: 'owner',
+    personal: true,
+  ),
+  workspace: kWorkspacePrimary,
+  linkId: null as String?,
+  linkDestination: null as String?,
+);
+final _signedIn = StateProvider<bool>((ref) => false);
 
 Meeting _meeting(
   String id,
@@ -42,7 +63,10 @@ void main() {
         'پردازش جلسه در صداسنج ناموفق بود؛ در پنل صداسنج «تلاش مجدد» را بزنید.',
   );
 
-  Future<void> pump(WidgetTester tester) async {
+  Future<void> pump(
+    WidgetTester tester, {
+    Future<List<SyncedMeeting>> Function()? sync,
+  }) async {
     tester.view.physicalSize = const Size(400, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -63,6 +87,12 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          if (sync != null) ...[
+            meetingSyncScopesProvider.overrideWith(
+              (ref) => ref.watch(_signedIn) ? [_scope] : [],
+            ),
+            meetingSyncProvider(_scope).overrideWith((ref) => sync()),
+          ],
           meetingsProvider.overrideWith((ref) async => [a, b]),
           meetingPreviewProvider('a').overrideWith((ref) async => ''),
           meetingPreviewProvider('b').overrideWith((ref) async => ''),
@@ -84,6 +114,53 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
   }
+
+  testWidgets('shows sync progress and adds meetings without restarting', (
+    tester,
+  ) async {
+    var request = Completer<List<SyncedMeeting>>();
+    await pump(tester, sync: () => request.future);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(MeetingsScreen)),
+    );
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+
+    container.read(_signedIn.notifier).state = true;
+    await tester.pump();
+    expect(find.text('در حال همگام‌سازی جلسات حساب شخصی…'), findsOneWidget);
+    expect(find.text('جلسهٔ الف'), findsOneWidget);
+
+    request.completeError(StateError('Incomplete remote page'));
+    await tester.pump();
+    expect(find.textContaining(meetingSyncErrorCode), findsOneWidget);
+    expect(find.text('جلسهٔ الف'), findsOneWidget);
+
+    request = Completer<List<SyncedMeeting>>();
+    await tester.tap(find.text('تلاش مجدد'));
+    await tester.pump();
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    request.complete([
+      SyncedMeeting(
+        CloudMeeting.fromJson({
+          'id': 'remote',
+          'client_meeting_id': 'other-device',
+          'title': 'جلسهٔ ابری',
+          'started_at': '2026-12-08T10:00:00Z',
+          'status': 'complete',
+        }),
+        _scope,
+        'personal',
+      ),
+    ]);
+    await tester.pump();
+    expect(find.text('جلسهٔ ابری'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+
+    container.read(_signedIn.notifier).state = false;
+    await tester.pump();
+    expect(find.text('جلسهٔ ابری'), findsNothing);
+    expect(find.text('جلسهٔ الف'), findsOneWidget);
+  });
 
   testWidgets('meeting cards group metadata and show actionable failure text', (
     tester,

@@ -650,6 +650,25 @@ List<OutputTypeInfo> parseOutputTypes(
   return types;
 }
 
+class CloudMeeting {
+  CloudMeeting.fromJson(Map<String, dynamic> json)
+    : id = json['id'] as String,
+      clientId = json['client_meeting_id'] as String,
+      title = json['title'] as String?,
+      startedAt = DateTime.parse(json['started_at'] as String).toLocal(),
+      duration = Duration(milliseconds: json['duration_ms'] as int? ?? 0),
+      status = json['status'] as String,
+      outputTypeCode = json['output_type_code'] as String?;
+
+  final String id;
+  final String clientId;
+  final String? title;
+  final DateTime startedAt;
+  final Duration duration;
+  final String status;
+  final String? outputTypeCode;
+}
+
 class ApiClient implements MeetingUploadApi, SpeakerSyncApi {
   ApiClient({required String serverUrl, String? token, Dio? dio})
     : _dio =
@@ -1456,6 +1475,43 @@ class ApiClient implements MeetingUploadApi, SpeakerSyncApi {
         for (final d in (res.data!['items'] as List))
           parseDocumentInfo(d as Map<String, dynamic>),
       ];
+    } on DioException catch (e) {
+      throw mapMessageError(e);
+    }
+  }
+
+  Future<({int total, List<CloudMeeting> items})> meetingsPage(
+    int page, {
+    CancelToken? cancelToken,
+  }) async {
+    try {
+      final result = await _dio.get<Map<String, dynamic>>(
+        '/v1/jalase-negar/meetings',
+        queryParameters: {'page': page, 'page_size': 100},
+        cancelToken: cancelToken,
+      );
+      return (
+        total: result.data!['total'] as int,
+        items: [
+          for (final item in result.data!['items'] as List)
+            CloudMeeting.fromJson(item as Map<String, dynamic>),
+        ],
+      );
+    } on DioException catch (e) {
+      throw mapMessageError(e);
+    }
+  }
+
+  Future<String> meetingTranscript(
+    String meetingId, {
+    CancelToken? cancelToken,
+  }) async {
+    try {
+      final result = await _dio.get<Map<String, dynamic>>(
+        '/v1/jalase-negar/meetings/$meetingId/transcript',
+        cancelToken: cancelToken,
+      );
+      return result.data!['text'] as String;
     } on DioException catch (e) {
       throw mapMessageError(e);
     }

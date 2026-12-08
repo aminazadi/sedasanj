@@ -12,6 +12,7 @@ import '../../../core/platform/api_client.dart';
 import '../../settings/application/connection_controller.dart';
 import 'minutes_tab.dart';
 import '../application/meeting_providers.dart';
+import '../application/meeting_sync.dart';
 import '../data/attendee.dart';
 import '../data/meeting.dart';
 import '../data/transcript_edit.dart';
@@ -48,6 +49,9 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (meetingId.startsWith('cloud-')) {
+      return _CloudMeetingDetail(id: meetingId);
+    }
     final detail = ref.watch(meetingDetailProvider(meetingId));
 
     // An autosave reloads the meeting; keep the editor on screen meanwhile.
@@ -334,6 +338,99 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
     }
     return 'این متن پیش‌تر برای صداسنج ارسال شده است؛ با توقف ویرایش یا خروج از '
         'صفحه، متن پنل به‌روز و صورت‌جلسه دوباره ساخته می‌شود.';
+  }
+}
+
+class _CloudMeetingDetail extends ConsumerWidget {
+  const _CloudMeetingDetail({required this.id});
+
+  final String id;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final entry = ref.watch(cloudMeetingProvider(id));
+    if (entry == null) {
+      final loading = ref
+          .watch(meetingSyncScopesProvider)
+          .any((scope) => ref.watch(meetingSyncProvider(scope)).isLoading);
+      return Scaffold(
+        appBar: SsAppBar(title: const Text('جلسه')),
+        body: Center(
+          child: loading
+              ? const SsProcessingMark(size: 30)
+              : const Text(
+                  'جلسه در اتصال فعلی در دسترس نیست. فهرست را تازه کنید.',
+                ),
+        ),
+      );
+    }
+    final meeting = entry.toMeeting();
+    final transcript = cloudTranscriptProvider((entry.scope, entry.remote.id));
+    final uri = GoRouterState.of(context).uri;
+    final output = uri.queryParameters['tab'] == 'output';
+    return DefaultTabController(
+      key: ValueKey(output),
+      initialIndex: output ? 1 : 0,
+      length: 2,
+      child: Scaffold(
+        appBar: SsAppBar(
+          title: Text(meeting.title),
+          bottom: TabBar(
+            onTap: (index) {
+              if ((index == 1) == output) return;
+              context.replace(
+                uri
+                    .replace(
+                      queryParameters: {
+                        ...uri.queryParameters,
+                        'tab': index == 1 ? 'output' : 'transcript',
+                      },
+                    )
+                    .toString(),
+              );
+            },
+            tabs: const [
+              Tab(text: 'گفت‌وگو'),
+              Tab(text: 'خروجی جلسه'),
+            ],
+          ),
+        ),
+        body: output
+            ? MeetingOutputTab(
+                remoteMeetingId: meeting.remoteMeetingId,
+                workspace: meeting.workspace,
+                accountId: meeting.accountId,
+                destination: meeting.destination,
+                outputTypeCode: meeting.outputTypeCode,
+              )
+            : ref
+                  .watch(transcript)
+                  .when(
+                    loading: () =>
+                        const Center(child: SsProcessingMark(size: 30)),
+                    error: (_, _) => SsEmptyState(
+                      title: 'دریافت گفت‌وگو کامل نشد',
+                      hint:
+                          'اتصال را بررسی کنید و دوباره تلاش کنید. ($meetingSyncErrorCode)',
+                      action: TextButton(
+                        onPressed: () => ref.invalidate(transcript),
+                        child: const Text('تلاش مجدد'),
+                      ),
+                    ),
+                    data: (text) => ListView(
+                      padding: const EdgeInsets.all(16),
+                      children: [
+                        if (text.isEmpty)
+                          const Text(
+                            'متن این جلسه هنوز در صداسنج آماده نیست. پس از پردازش دوباره بررسی کنید.',
+                          )
+                        else
+                          SelectableText(text),
+                      ],
+                    ),
+                  ),
+      ),
+    );
   }
 }
 

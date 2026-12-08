@@ -376,18 +376,16 @@ async def list_my_meetings(
     page: Annotated[int, Query(ge=1, le=100000)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 25,
 ) -> dict[str, object]:
-    assert principal.tenant_id is not None and principal.user_id is not None
-    stmt = select(Meeting).where(
-        Meeting.tenant_id == principal.tenant_id, Meeting.owner_user_id == principal.user_id
-    )
-    async with session_scope(principal.tenant_id) as session:
+    tenant_id, user_id = _meeting_owner(principal)
+    stmt = select(Meeting).where(Meeting.tenant_id == tenant_id, Meeting.owner_user_id == user_id)
+    async with session_scope(tenant_id) as session:
         total = int(
             (await session.execute(select(func.count()).select_from(stmt.subquery()))).scalar_one()
         )
         rows = (
             (
                 await session.execute(
-                    stmt.order_by(Meeting.started_at.desc())
+                    stmt.order_by(Meeting.started_at.desc(), Meeting.id.desc())
                     .limit(page_size)
                     .offset((page - 1) * page_size)
                 )
@@ -402,6 +400,7 @@ async def list_my_meetings(
                 {
                     "id": str(m.id),
                     "client_meeting_id": str(m.client_meeting_id),
+                    "output_type_code": m.output_type_code,
                     "title": m.title,
                     "status": m.status,
                     "started_at": m.started_at,
@@ -412,6 +411,21 @@ async def list_my_meetings(
                 for m in rows
             ],
         }
+
+
+@router.get("/meetings/{meeting_id}/transcript")
+async def read_meeting_transcript(meeting_id: UUID, principal: MeetingsKeyDep) -> dict[str, str]:
+    tenant_id, user_id = _meeting_owner(principal)
+    async with session_scope(tenant_id) as session:
+        await _owned_meeting(session, tenant_id, user_id, meeting_id)
+        lines = (
+            await session.scalars(
+                select(MeetingSegment.text)
+                .where(MeetingSegment.meeting_id == meeting_id)
+                .order_by(MeetingSegment.t_start_ms, MeetingSegment.id)
+            )
+        ).all()
+    return {"text": "\n".join(lines)}
 
 
 @router.delete("/meetings/{meeting_id}", status_code=status.HTTP_204_NO_CONTENT)

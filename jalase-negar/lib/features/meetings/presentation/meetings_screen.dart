@@ -18,6 +18,7 @@ import '../../recording/application/recorder_controller.dart';
 import '../../settings/application/connection_controller.dart';
 import '../../upload/upload_controller.dart';
 import '../application/meeting_providers.dart';
+import '../application/meeting_sync.dart';
 import '../application/meetings_search_controller.dart';
 import '../data/meeting.dart';
 import '../data/meeting_repository.dart' show foldPersianLetters;
@@ -77,8 +78,25 @@ class _MeetingsScreenState extends ConsumerState<MeetingsScreen> {
     ref.read(meetingsSearchProvider.notifier).setDate(picked);
   }
 
+  Future<void> _refresh() async {
+    final scopes = ref.read(meetingSyncScopesProvider);
+    await Future.wait<void>([
+      ref
+          .refresh(meetingsProvider.future)
+          .then<void>((_) {}, onError: (Object _) {}),
+      for (final scope in scopes) _refreshScope(ref, scope),
+    ]);
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Column(
+    children: [
+      const _MeetingSyncStatus(),
+      Expanded(child: _buildList(context)),
+    ],
+  );
+
+  Widget _buildList(BuildContext context) {
     final hidden = ref.watch(pendingDeletesProvider);
     // The search box lives in the shell's header, not on this screen.
     final search = ref.watch(meetingsSearchProvider);
@@ -100,7 +118,7 @@ class _MeetingsScreenState extends ConsumerState<MeetingsScreen> {
         ref.watch(transcriptMatchesProvider(_textQuery)).value ??
         const <String>{};
     final idsKey = ref.watch(
-      meetingsProvider.select(
+      visibleMeetingsProvider.select(
         (a) => a.value
             ?.where(
               (m) =>
@@ -114,12 +132,12 @@ class _MeetingsScreenState extends ConsumerState<MeetingsScreen> {
       ),
     );
     final total = ref.watch(
-      meetingsProvider.select(
+      visibleMeetingsProvider.select(
         (a) => a.value?.where((m) => !hidden.contains(m.id)).length,
       ),
     );
     final failed = ref.watch(
-      meetingsProvider.select((a) => a.hasError && !a.hasValue),
+      visibleMeetingsProvider.select((a) => a.hasError && !a.hasValue),
     );
     if (failed) {
       return SsEmptyState(
@@ -143,30 +161,34 @@ class _MeetingsScreenState extends ConsumerState<MeetingsScreen> {
       // the models page instead of the record screen.
       final modelsState = ref.watch(modelsControllerProvider);
       final canRecord = modelsState.ready;
+      final syncing = ref
+          .watch(meetingSyncScopesProvider)
+          .any((scope) => ref.watch(meetingSyncProvider(scope)).isLoading);
       return RefreshIndicator(
-        onRefresh: () => ref.refresh(meetingsProvider.future),
+        onRefresh: _refresh,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
           children: [
             const _Header(),
             const SizedBox(height: 24),
-            SsEmptyState(
-              title: 'هنوز جلسه‌ای ضبط نشده است',
-              hint: canRecord
-                  ? 'اولین جلسهٔ خود را ضبط کنید تا متن آن اینجا ظاهر شود'
-                  : 'برای رونویسی فارسی روی گوشی، ابتدا مدل‌های رونویسی را نصب کنید.',
-              action: canRecord
-                  ? FilledButton.icon(
-                      onPressed: () => context.push('/record'),
-                      icon: const Icon(Icons.mic_none, size: 18),
-                      label: const Text('ضبط اولین جلسه'),
-                    )
-                  : FilledButton.icon(
-                      onPressed: () => context.push('/models'),
-                      icon: const Icon(Icons.download_outlined, size: 18),
-                      label: const Text('نصب مدل‌های رونویسی'),
-                    ),
-            ),
+            if (!syncing)
+              SsEmptyState(
+                title: 'هنوز جلسه‌ای ضبط نشده است',
+                hint: canRecord
+                    ? 'اولین جلسهٔ خود را ضبط کنید تا متن آن اینجا ظاهر شود'
+                    : 'برای رونویسی فارسی روی گوشی، ابتدا مدل‌های رونویسی را نصب کنید.',
+                action: canRecord
+                    ? FilledButton.icon(
+                        onPressed: () => context.push('/record'),
+                        icon: const Icon(Icons.mic_none, size: 18),
+                        label: const Text('ضبط اولین جلسه'),
+                      )
+                    : FilledButton.icon(
+                        onPressed: () => context.push('/models'),
+                        icon: const Icon(Icons.download_outlined, size: 18),
+                        label: const Text('نصب مدل‌های رونویسی'),
+                      ),
+              ),
           ],
         ),
       );
@@ -174,7 +196,8 @@ class _MeetingsScreenState extends ConsumerState<MeetingsScreen> {
 
     final ids = idsKey.isEmpty ? const <String>[] : idsKey.split(',');
     final byId = {
-      for (final m in ref.read(meetingsProvider).value ?? const <Meeting>[])
+      for (final m
+          in ref.read(visibleMeetingsProvider).value ?? const <Meeting>[])
         m.id: m,
     };
     final now = DateTime.now();
@@ -191,7 +214,7 @@ class _MeetingsScreenState extends ConsumerState<MeetingsScreen> {
     }
 
     return RefreshIndicator(
-      onRefresh: () => ref.refresh(meetingsProvider.future),
+      onRefresh: _refresh,
       child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
@@ -208,6 +231,7 @@ class _MeetingsScreenState extends ConsumerState<MeetingsScreen> {
           else
             for (final (index, (label, groupIds)) in groups.indexed)
               SliverMainAxisGroup(
+                key: ValueKey(label),
                 slivers: [
                   // The first group's date is obvious from context, so its
                   // header is skipped; later groups still show one.
@@ -250,6 +274,77 @@ class _MeetingsScreenState extends ConsumerState<MeetingsScreen> {
           // the last card clear of the bar.
           SliverToBoxAdapter(
             child: SizedBox(height: MediaQuery.paddingOf(context).bottom + 12),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+Future<void> _refreshScope(WidgetRef ref, MeetingSyncScope scope) async {
+  final provider = meetingSyncProvider(scope);
+  try {
+    if (!ref.read(provider).isLoading) ref.invalidate(provider);
+    await ref.read(provider.future);
+  } catch (_) {
+    // The status banner handles errors without hiding the available meetings.
+  }
+}
+
+class _MeetingSyncStatus extends ConsumerWidget {
+  const _MeetingSyncStatus();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final scopes = ref.watch(meetingSyncScopesProvider);
+    return Column(
+      children: [for (final scope in scopes) _WorkspaceSyncStatus(scope)],
+    );
+  }
+}
+
+class _WorkspaceSyncStatus extends ConsumerWidget {
+  const _WorkspaceSyncStatus(this.scope);
+
+  final MeetingSyncScope scope;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final sync = ref.watch(meetingSyncProvider(scope));
+    final name = scope.workspace == kWorkspaceOrg ? 'سازمان' : 'حساب شخصی';
+    if (sync.isLoading) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+        child: Semantics(
+          liveRegion: true,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('در حال همگام‌سازی جلسات $name…'),
+              const SizedBox(height: 4),
+              const LinearProgressIndicator(),
+            ],
+          ),
+        ),
+      );
+    }
+    if (!sync.hasError) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Row(
+        children: [
+          Expanded(
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                'همگام‌سازی جلسات $name کامل نشد. اینترنت و اتصال حساب را بررسی کنید. '
+                '($meetingSyncErrorCode)',
+              ),
+            ),
+          ),
+          TextButton(
+            onPressed: () => _refreshScope(ref, scope),
+            child: const Text('تلاش مجدد'),
           ),
         ],
       ),
@@ -834,7 +929,7 @@ class _MeetingTile extends ConsumerWidget {
     final theme = Theme.of(context);
     // Rebuilds only when this meeting itself changed (Meeting has value ==).
     final stored = ref.watch(
-      meetingsProvider.select(
+      visibleMeetingsProvider.select(
         (a) => a.value?.where((m) => m.id == id).firstOrNull,
       ),
     );
@@ -845,8 +940,10 @@ class _MeetingTile extends ConsumerWidget {
       recorderControllerProvider.select((s) => s.status != RecorderStatus.idle),
     );
     final meeting = capturing ? stored : stored.asClosedRecording();
-    final preview =
-        ref.watch(meetingPreviewProvider(id).select((a) => a.value)) ?? '';
+    final cloud = id.startsWith('cloud-');
+    final preview = cloud
+        ? ''
+        : ref.watch(meetingPreviewProvider(id).select((a) => a.value)) ?? '';
     final canSwipe =
         meeting.status != MeetingStatus.recording &&
         meeting.status != MeetingStatus.transcribing;
@@ -878,7 +975,18 @@ class _MeetingTile extends ConsumerWidget {
                     ),
                   ),
                 ),
-                _menu(context, ref, meeting, preview),
+                if (cloud)
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(end: 12),
+                    child: Tooltip(
+                      message: meeting.workspace == kWorkspaceOrg
+                          ? 'جلسهٔ سازمان در صداسنج'
+                          : 'جلسهٔ حساب شخصی در صداسنج',
+                      child: const Icon(Icons.cloud_outlined, size: 18),
+                    ),
+                  )
+                else
+                  _menu(context, ref, meeting, preview),
               ],
             ),
             Padding(
@@ -923,7 +1031,9 @@ class _MeetingTile extends ConsumerWidget {
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
-      child: canSwipe
+      child: cloud
+          ? card
+          : canSwipe
           ? Dismissible(
               key: ValueKey('dismiss-${meeting.id}'),
               // Swipe one way to rename (the card stays), the other to delete.

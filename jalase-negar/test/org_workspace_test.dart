@@ -40,6 +40,7 @@ Meeting _meeting(String id, String workspace) => Meeting(
   status: MeetingStatus.transcribed,
   asrIdentity: 'live-model',
   workspace: workspace,
+  destination: workspace == kWorkspaceOrg ? 'confirmed-org' : null,
 );
 
 void main() {
@@ -62,6 +63,7 @@ void main() {
       store: store,
       api: orgApi,
       workspace: kWorkspaceOrg,
+      destination: 'confirmed-org',
       random: Random(1),
     ).processOnce();
     expect(orgApi.sentSegments!.map((s) => s.text), ['ب']);
@@ -385,7 +387,7 @@ void main() {
           serverUrl: 'https://example.test',
           userName: 'کاربر شخصی',
           tenantName: 'حساب شخصی',
-          tokenPrefix: 'jn_me',
+          tokenPrefix: 'jn_personal',
           personal: true,
           accountId: 'personal-1',
         ),

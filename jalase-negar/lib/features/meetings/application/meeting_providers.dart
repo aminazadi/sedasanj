@@ -24,6 +24,7 @@ import '../../upload/upload_queue.dart';
 import '../data/meeting_repository.dart';
 import '../data/attendee.dart';
 import '../data/meeting.dart';
+import 'meeting_sync.dart';
 import '../data/speaker_discovery.dart' as discovery;
 import '../data/speaker_edit.dart';
 import '../../people/data/person.dart';
@@ -511,8 +512,11 @@ class MeetingActions {
           'JN-SPEAKER: server audio bytes=$bytes elapsed_ms=${elapsed.elapsedMilliseconds}',
         );
       }
-    } catch (_) {
-      // Busy, offline, unauthorized, or failed: diarize on the phone instead.
+    } catch (error) {
+      // Do not log request details or credentials.
+      debugPrint(
+        'JN-SPEAKER: server diarization failed; using local fallback (${error.runtimeType})',
+      );
       return const [];
     }
   }
@@ -754,6 +758,26 @@ class MeetingActions {
           paths.channelWavPath(meetingId, ch),
       ],
     );
+    if (cancelOrigin != null && connection != null) {
+      final scope = ref
+          .read(meetingSyncScopesProvider)
+          .where(
+            (scope) =>
+                scope.workspace == kWorkspacePrimary &&
+                scope.connection.accountId == meeting.accountId &&
+                scope.connection.serverUrl == cancelOrigin,
+          )
+          .firstOrNull;
+      if (scope != null) {
+        for (final entry
+            in ref.read(meetingSyncProvider(scope)).value ??
+                const <SyncedMeeting>[]) {
+          if (entry.matchesLocal(meeting)) {
+            ref.read(removedCloudMeetingsProvider.notifier).hide(entry.id);
+          }
+        }
+      }
+    }
     ref.invalidate(meetingsProvider);
     ref.invalidate(meetingDetailProvider(meetingId));
     ref.read(uploadQueueProvider.notifier).kick();
@@ -776,6 +800,38 @@ final meetingAttendeesProvider = FutureProvider.family<List<Attendee>, String>((
 final meetingsProvider = FutureProvider<List<Meeting>>((ref) async {
   final repo = await ref.watch(meetingRepositoryProvider.future);
   return repo.all();
+});
+
+/// The local copy takes precedence so its recording and edits stay available.
+final visibleMeetingsProvider = Provider<AsyncValue<List<Meeting>>>((ref) {
+  final local = ref.watch(meetingsProvider);
+  final suppressed = ref.watch(removedCloudMeetingsProvider);
+  final cloud = [
+    for (final scope in ref.watch(meetingSyncScopesProvider))
+      ...ref.watch(meetingSyncProvider(scope)).value ?? const <SyncedMeeting>[],
+  ];
+  if (cloud.isEmpty) return local;
+  return local.whenData((meetings) {
+    final byId = {for (final meeting in meetings) meeting.id: meeting};
+    final byRemoteId = <String, List<Meeting>>{};
+    for (final meeting in meetings) {
+      final id = meeting.remoteMeetingId;
+      if (id != null) byRemoteId.putIfAbsent(id, () => []).add(meeting);
+    }
+    return [
+      ...meetings,
+      for (final entry in cloud)
+        if (!suppressed.contains(entry.id) &&
+            ![
+              if (byId[entry.remote.clientId] case final meeting?) meeting,
+              ...byRemoteId[entry.remote.id] ?? const <Meeting>[],
+            ].any(entry.matchesLocal))
+          entry.toMeeting(),
+    ]..sort((a, b) {
+      final time = b.createdAt.compareTo(a.createdAt);
+      return time != 0 ? time : a.id.compareTo(b.id);
+    });
+  });
 });
 
 /// One-line transcript preview of a meeting for the list; reloads when the
@@ -889,7 +945,7 @@ class SpeakerAnalysisController extends Notifier<SpeakerAnalysisState> {
           }
           final outcome = await ref
               .read(meetingActionsProvider(meeting.id))
-              .runPreciseProcessing(allowServer: false);
+              .runPreciseProcessing();
           if (outcome.status == PreciseStatus.busy && _paused) break;
         }
       } while (_again &&

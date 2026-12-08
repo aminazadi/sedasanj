@@ -11,6 +11,7 @@ import '../../../core/platform/connection_store.dart';
 import '../../../core/platform/platform_config.dart';
 import '../../../core/providers.dart';
 import '../../meetings/application/meeting_providers.dart';
+import '../../meetings/application/meeting_sync.dart';
 import '../../meetings/data/meeting.dart';
 import '../../people/application/people_providers.dart';
 import '../../people/data/people_repository.dart';
@@ -412,6 +413,11 @@ class ConnectionController extends AsyncNotifier<ConnectionState> {
         serverUrl: connection.serverUrl,
         token: token,
       ).importToOrganization(link.linkId, remoteMeetingIds);
+      for (final scope in ref.read(meetingSyncScopesProvider)) {
+        if (scope.workspace == kWorkspaceOrg) {
+          ref.invalidate(meetingSyncProvider(scope));
+        }
+      }
       return '${result.imported} جلسه به سازمان کپی شد'
           '${result.existing > 0 ? ' (${result.existing} جلسه از قبل آنجا بود)' : ''}.';
     } on ApiException catch (e) {

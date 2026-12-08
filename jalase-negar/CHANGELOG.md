@@ -1,5 +1,8 @@
 ## 2026-12-08 — AMINAZADI
 
+- Synchronized the personal and organization meeting lists on sign-in, pairing, foreground resume, and pull-to-refresh, with separate progress and retry feedback for each workspace.
+- Added read-only access to the transcript and outputs of cloud meetings while keeping local recordings and edits intact.
+
 - Fixed the speaker-analysis test double to match the current processing API.
 - Fixed meeting category refresh and kept the last valid catalogue when the server response could not be read.
 - Fixed local account deletion to remove pending meeting cancellation records.

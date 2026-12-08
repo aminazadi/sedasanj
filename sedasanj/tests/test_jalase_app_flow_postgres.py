@@ -21,6 +21,7 @@ from app.models import (
     Meeting,
     MeetingDocument,
     MeetingMinutes,
+    MeetingSegment,
     Subscription,
     Tenant,
     TokenGrant,
@@ -134,6 +135,52 @@ async def test_an_organization_key_cannot_use_the_personal_endpoints(
         with pytest.raises(ApiError) as refused:
             await call(org_principal)  # type: ignore[arg-type]
         assert refused.value.code == "forbidden"
+
+
+async def test_meeting_catalog_and_transcript_are_scoped_to_the_owner(
+    created: list[UUID],
+) -> None:
+    tenant_id, user_id = await personal(created)
+    other_tenant, other_user = await personal(created)
+    same_time = datetime.now(UTC)
+    async with db.session_scope(tenant_id) as session:
+        meetings = [
+            Meeting(
+                tenant_id=tenant_id,
+                owner_user_id=user_id,
+                client_meeting_id=uuid4(),
+                status="complete",
+                started_at=same_time,
+            )
+            for _ in range(2)
+        ]
+        session.add_all(meetings)
+        await session.flush()
+        ids = sorted((meeting.id for meeting in meetings), reverse=True)
+        session.add_all(
+            MeetingSegment(
+                tenant_id=tenant_id,
+                meeting_id=ids[0],
+                t_start_ms=start,
+                t_end_ms=start + 100,
+                text=line,
+            )
+            for start, line in [(100, "دوم"), (0, "اول")]
+        )
+
+    owner = principal(tenant_id, user_id)
+    for page, expected in enumerate(ids, start=1):
+        result = await jalase_negar_app.list_my_meetings(owner, page, 1)  # type: ignore[arg-type]
+        assert result["total"] == 2
+        items = result["items"]
+        assert isinstance(items, list)
+        assert [row["id"] for row in items] == [str(expected)]
+    transcript = await jalase_negar_app.read_meeting_transcript(ids[0], owner)  # type: ignore[arg-type]
+    assert transcript["text"] == "اول\nدوم"
+    for stranger in (principal(tenant_id, other_user), principal(other_tenant, other_user)):
+        with pytest.raises(ApiError) as refused:
+            await jalase_negar_app.read_meeting_transcript(ids[0], stranger)  # type: ignore[arg-type]
+        assert refused.value.code == "meeting_not_found"
 
 
 async def test_the_minutes_route_says_whether_the_meeting_is_still_processing(
