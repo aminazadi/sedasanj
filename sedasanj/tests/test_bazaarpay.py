@@ -1,0 +1,73 @@
+import json
+
+import httpx
+import pytest
+
+from app.services.gateways.base import GatewayError
+from app.services.gateways.bazaarpay import BazaarPayClient
+
+
+def client(handler: httpx.MockTransport) -> BazaarPayClient:
+    return BazaarPayClient(destination="demo", merchant_token="test-token", transport=handler)
+
+
+async def test_checkout_trace_commit_and_refund() -> None:
+    seen = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        path = request.url.path.removeprefix("/badje/v1/")
+        seen.append(path)
+        assert request.url.host == "api.bazaar-pay.ir"
+        assert request.headers["Authorization"] == "Token test-token"
+        body = json.loads(request.content)
+        if path == "checkout/init/":
+            assert body == {"destination": "demo", "amount": 50000, "service_name": "Credit"}
+            return httpx.Response(
+                200,
+                json={
+                    "checkout_token": "123",
+                    "payment_url": "https://app.bazaar-pay.ir/payment?token=123",
+                },
+            )
+        assert body == {"checkout_token": "123"}
+        if path == "trace/":
+            return httpx.Response(200, json={"status": "paid_not_committed"})
+        return httpx.Response(204)
+
+    gateway = client(httpx.MockTransport(handle))
+    callback = "https://example.test/return?order=1&attempt=2"
+    checkout = await gateway.create_checkout(
+        provider_amount=50000, service_name="Credit", redirect_url=callback
+    )
+    assert httpx.URL(checkout.payment_url).params["redirect_url"] == callback
+    assert await gateway.trace(checkout.token) == "paid_not_committed"
+    await gateway.commit(checkout.token)
+    await gateway.refund(checkout.token)
+    assert seen == ["checkout/init/", "trace/", "commit/", "refund/"]
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://app.bazaar-pay.ir.evil.test/payment?token=123",
+        "http://app.bazaar-pay.ir/payment?token=123",
+        "https://app.bazaar-pay.ir/payment?token=123&token=456",
+    ],
+)
+async def test_rejects_untrusted_checkout_url(url: str) -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"checkout_token": "123", "payment_url": url})
+
+    with pytest.raises(GatewayError, match="invalid BazaarPay checkout URL"):
+        await client(httpx.MockTransport(handle)).create_checkout(
+            provider_amount=50000, service_name="Credit", redirect_url="https://example.test/return"
+        )
+
+
+async def test_unavailable_commit_does_not_expose_provider_response() -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503, text="provider-sensitive-response")
+
+    with pytest.raises(GatewayError, match="did not accept the request") as exc:
+        await client(httpx.MockTransport(handle)).commit("123")
+    assert exc.value.retryable

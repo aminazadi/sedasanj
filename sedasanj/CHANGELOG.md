@@ -1,5 +1,7 @@
 ## 2026-12-08 — AMINAZADI
 
+- Added a server-side BazaarPay checkout client for initiation, tracing, commit, and wallet refunds.
+
 - Fixed selected credit top-up button text contrast in dark mode.
 
 - Fixed the sidebar storage progress bar to display used capacity.
