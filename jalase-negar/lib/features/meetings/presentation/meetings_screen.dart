@@ -947,125 +947,131 @@ class _MeetingTile extends ConsumerWidget {
     final canSwipe =
         meeting.status != MeetingStatus.recording &&
         meeting.status != MeetingStatus.transcribing;
-    final card = SsCard(
-      ripple: true,
-      padding: EdgeInsets.zero,
-      onTap: () => context.push('/meeting/${meeting.id}'),
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: Align(
-              alignment: AlignmentDirectional.bottomEnd,
-              child: _MeetingWatermark(
-                cloud: cloud,
-                recording: meeting.status == MeetingStatus.recording,
+    final colors = SsColors.of(context);
+    final card = Material(
+      color: colors.canvas,
+      shape: Border(bottom: BorderSide(color: colors.line)),
+      child: InkWell(
+        onTap: () => context.push('/meeting/${meeting.id}'),
+        splashFactory: InkRipple.splashFactory,
+        splashColor: colors.primary.withValues(alpha: 0.08),
+        highlightColor: colors.primary.withValues(alpha: 0.04),
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: Align(
+                alignment: AlignmentDirectional.bottomEnd,
+                child: _MeetingWatermark(
+                  cloud: cloud,
+                  recording: meeting.status == MeetingStatus.recording,
+                ),
               ),
             ),
-          ),
-          Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(16, 10, 4, 12),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Hero(
-                          tag: 'meeting-title-${meeting.id}',
-                          child: Material(
-                            type: MaterialType.transparency,
-                            child: Text(
-                              displayMeetingTitle(meeting.title),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.titleMedium?.copyWith(
-                                fontWeight: FontWeight.w700,
+            Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(16, 10, 4, 12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Hero(
+                            tag: 'meeting-title-${meeting.id}',
+                            child: Material(
+                              type: MaterialType.transparency,
+                              child: Text(
+                                displayMeetingTitle(meeting.title),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                        const SizedBox(height: 4),
-                        Row(
-                          children: [
-                            Flexible(
-                              child: _Meta(
-                                Icons.calendar_today_outlined,
-                                '${formatJalaliDay(meeting.createdAt)}  ·  '
-                                '${formatClock(meeting.createdAt)}',
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Flexible(
-                              child: _Meta(
-                                Icons.timer_outlined,
-                                formatDuration(meeting.duration),
-                              ),
-                            ),
+                          if (preview.isNotEmpty) ...[
+                            const SizedBox(height: 4),
+                            _MeetingTranscriptPreview(preview),
                           ],
-                        ),
-                        if (preview.isNotEmpty) ...[
-                          const SizedBox(height: 8),
-                          _MeetingTranscriptPreview(preview),
+                          const SizedBox(height: 7),
+                          Row(
+                            children: [
+                              Flexible(
+                                child: _Meta(
+                                  Icons.calendar_today_outlined,
+                                  '${formatJalaliDay(meeting.createdAt)}  ·  '
+                                  '${formatClock(meeting.createdAt)}',
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Flexible(
+                                child: _Meta(
+                                  Icons.timer_outlined,
+                                  formatDuration(meeting.duration),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (meeting.status != MeetingStatus.complete) ...[
+                            const SizedBox(height: 10),
+                            _StatusArea(meeting: meeting),
+                          ],
                         ],
-                        if (meeting.status != MeetingStatus.complete) ...[
-                          const SizedBox(height: 10),
-                          _StatusArea(meeting: meeting),
-                        ],
-                      ],
+                      ),
                     ),
                   ),
-                ),
-                SizedBox.square(
-                  dimension: 48,
-                  child: cloud
-                      ? Tooltip(
-                          message: meeting.workspace == kWorkspaceOrg
-                              ? 'جلسهٔ سازمان در صداسنج'
-                              : 'جلسهٔ حساب شخصی در صداسنج',
-                          child: const Icon(Icons.arrow_forward_ios, size: 13),
-                        )
-                      : _menu(context, ref, meeting, preview),
-                ),
-              ],
+                  SizedBox.square(
+                    dimension: 48,
+                    child: cloud
+                        ? Tooltip(
+                            message: meeting.workspace == kWorkspaceOrg
+                                ? 'جلسهٔ سازمان در صداسنج'
+                                : 'جلسهٔ حساب شخصی در صداسنج',
+                            child: const Icon(
+                              Icons.arrow_forward_ios,
+                              size: 13,
+                            ),
+                          )
+                        : _menu(context, ref, meeting, preview),
+                  ),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: cloud
-          ? card
-          : canSwipe
-          ? Dismissible(
-              key: ValueKey('dismiss-${meeting.id}'),
-              // Swipe one way to rename (the card stays), the other to delete.
-              direction: DismissDirection.horizontal,
-              background: const _SwipeBackground.rename(),
-              secondaryBackground: const _SwipeBackground.delete(),
-              confirmDismiss: (direction) async {
-                if (direction != DismissDirection.startToEnd) return true;
-                await _rename(context, ref, meeting);
-                return false;
-              },
-              onDismissed: (_) => _deleteWithUndo(context, meeting),
-              child: card,
-            )
-          : Dismissible(
-              key: ValueKey('rename-${meeting.id}'),
-              direction: DismissDirection.startToEnd,
-              background: const _SwipeBackground.rename(),
-              confirmDismiss: (_) async {
-                await _rename(context, ref, meeting);
-                return false;
-              },
-              child: card,
-            ),
-    );
+    return cloud
+        ? card
+        : canSwipe
+        ? Dismissible(
+            key: ValueKey('dismiss-${meeting.id}'),
+            // Swipe one way to rename (the card stays), the other to delete.
+            direction: DismissDirection.horizontal,
+            background: const _SwipeBackground.rename(),
+            secondaryBackground: const _SwipeBackground.delete(),
+            confirmDismiss: (direction) async {
+              if (direction != DismissDirection.startToEnd) return true;
+              await _rename(context, ref, meeting);
+              return false;
+            },
+            onDismissed: (_) => _deleteWithUndo(context, meeting),
+            child: card,
+          )
+        : Dismissible(
+            key: ValueKey('rename-${meeting.id}'),
+            direction: DismissDirection.startToEnd,
+            background: const _SwipeBackground.rename(),
+            confirmDismiss: (_) async {
+              await _rename(context, ref, meeting);
+              return false;
+            },
+            child: card,
+          );
   }
 
   /// Hides the tile now and deletes for real once the undo toast closes
@@ -1481,18 +1487,14 @@ class _MeetingWatermarkPainter extends CustomPainter {
     }
 
     final fade = LinearGradient(
-      begin: Alignment.bottomLeft,
-      end: Alignment.topRight,
-      colors: [accent.withValues(alpha: 0.21), accent.withValues(alpha: 0)],
-      stops: const [0, 0.9],
-    ).createShader(const Rect.fromLTWH(0, 0, 128, 62));
-    final corner = Path()
-      ..moveTo(0, 17)
-      ..lineTo(21, 17)
-      ..lineTo(89, 62)
-      ..lineTo(0, 62)
-      ..close();
-    canvas.drawPath(corner, Paint()..shader = fade);
+      colors: [accent.withValues(alpha: 0.30), accent.withValues(alpha: 0)],
+    ).createShader(const Rect.fromLTWH(0, 0, 104, 62));
+    final rule = Paint()
+      ..shader = fade
+      ..strokeWidth = 1;
+    canvas.drawLine(const Offset(0, 46), const Offset(86, 46), rule);
+    canvas.drawLine(const Offset(0, 51), const Offset(104, 51), rule);
+    canvas.drawLine(const Offset(0, 56), const Offset(70, 56), rule);
 
     final line = Paint()
       ..color = ink.withValues(alpha: 0.17)
@@ -1515,13 +1517,8 @@ class _MeetingWatermarkPainter extends CustomPainter {
             ..lineTo(37, 33)
             ..lineTo(42, 44)
             ..lineTo(52, 44));
+    canvas.translate(0, -15);
     canvas.drawPath(motif, line);
-
-    final seam = Path()
-      ..moveTo(0, 10)
-      ..lineTo(23, 10)
-      ..lineTo(99, 62);
-    canvas.drawPath(seam, line..shader = fade);
     canvas.restore();
   }
 
