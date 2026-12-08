@@ -846,7 +846,6 @@ class _MeetingTile extends ConsumerWidget {
 
     final card = SsCard(
       ripple: true,
-      elevated: true,
       padding: EdgeInsets.zero,
       onTap: () => context.push('/meeting/${meeting.id}'),
       child: Padding(
@@ -879,14 +878,15 @@ class _MeetingTile extends ConsumerWidget {
               padding: const EdgeInsetsDirectional.only(end: 12),
               child: Row(
                 children: [
-                  Expanded(
+                  Flexible(
                     child: _Meta(
                       Icons.calendar_today_outlined,
                       '${formatJalaliDay(meeting.createdAt)}  ·  '
                       '${formatClock(meeting.createdAt)}',
                     ),
                   ),
-                  _DurationChip(formatDuration(meeting.duration)),
+                  const SizedBox(width: 14),
+                  _Meta(Icons.timer_outlined, formatDuration(meeting.duration)),
                 ],
               ),
             ),
@@ -1258,33 +1258,43 @@ class _FailedPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final error = meeting.error;
     // Stored errors may be raw exceptions; only show human (Persian) text.
+    const heading = 'پردازش ناموفق بود';
     final message = error != null && RegExp(r'[؀-ۿ]').hasMatch(error)
         ? error
-        : 'پردازش این جلسه ناموفق بود. برای بررسی، جزئیات جلسه را باز کنید.';
-    return Container(
-      padding: const EdgeInsetsDirectional.fromSTEB(12, 8, 6, 8),
+        : 'برای بررسی، جزئیات جلسه را باز کنید.';
+    final theme = Theme.of(context);
+    final colors = SsColors.of(context);
+    return DecoratedBox(
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.errorContainer,
+        border: BorderDirectional(
+          top: BorderSide(color: colors.line),
+          start: BorderSide(color: colors.danger),
+        ),
       ),
-      child: Row(
-        children: [
-          Icon(
-            Icons.error_outline,
-            size: 18,
-            color: SsColors.of(context).danger,
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              message,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                color: SsColors.of(context).danger,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 0, 0),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(Icons.error_outline, size: 16, color: colors.danger),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    heading,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: colors.danger,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(message, style: theme.textTheme.bodySmall),
+                ],
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -1312,38 +1322,6 @@ class _Meta extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _DurationChip extends StatelessWidget {
-  const _DurationChip(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
-      decoration: BoxDecoration(color: SsColors.of(context).selected),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            Icons.timer_outlined,
-            size: 13,
-            color: SsColors.of(context).primary,
-          ),
-          const SizedBox(width: 4),
-          Text(
-            text,
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              color: SsColors.of(context).primaryDark,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

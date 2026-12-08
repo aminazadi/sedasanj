@@ -73,6 +73,34 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
   }
 
+  testWidgets('meeting cards group metadata and show actionable failure text', (
+    tester,
+  ) async {
+    await pump(tester);
+
+    final completeTile = find.byKey(const ValueKey('dismiss-a'));
+    final failedTile = find.byKey(const ValueKey('dismiss-b'));
+    final calendar = find.descendant(
+      of: completeTile,
+      matching: find.byIcon(Icons.calendar_today_outlined),
+    );
+    final timer = find.descendant(
+      of: completeTile,
+      matching: find.byIcon(Icons.timer_outlined),
+    );
+    expect(tester.getCenter(timer).dy, tester.getCenter(calendar).dy);
+    expect(tester.getCenter(timer).dx, lessThan(tester.getCenter(calendar).dx));
+
+    final failureHeading = find.text('پردازش ناموفق بود');
+    expect(failureHeading, findsOneWidget);
+    expect(
+      find.descendant(of: failedTile, matching: failureHeading),
+      findsOneWidget,
+    );
+    expect(find.text('برای بررسی، جزئیات جلسه را باز کنید.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('search finds a meeting by its transcript text', (tester) async {
     await pump(tester);
     expect(find.text('جلسهٔ الف'), findsOneWidget);

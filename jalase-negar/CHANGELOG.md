@@ -1,5 +1,6 @@
 ## 2026-12-08 — AMINAZADI
 
+- Refined meeting cards with grouped date and duration, a flat square surface, and a compact processing-error footer.
 - Added recording-folder preferences on Android, iOS, and Windows, with a separate system-selected backup destination.
 - Added portable binary meeting backups and verified, duplicate-safe restore with local audio, transcripts, attendees, and pending recording uploads.
 
