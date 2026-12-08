@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — AMINAZADI
+
+- Kept recordings queued during a cloud storage quota pause and showed the cause in diagnostics.
+
 ## 1.5.12 — 2026-12-08 — AMINAZADI
 
 - Fixed internal recording recovery deriving the required end time from WAV duration when the sidecar is incomplete.

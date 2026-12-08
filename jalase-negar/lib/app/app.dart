@@ -113,7 +113,11 @@ class _RouterAppState extends ConsumerState<_RouterApp>
         api: client,
         sdk: sdk,
         store: kStoreChannel,
-        skus: {...skus.skuToPlan.keys, ...skus.skuToPack.keys},
+        skus: {
+          ...skus.skuToPlan.keys,
+          ...skus.skuToPack.keys,
+          ...skus.recoverableStorageSkus,
+        },
       );
       if (recovered > 0) activated = true;
     } on Object {

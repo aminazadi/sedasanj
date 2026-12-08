@@ -26,7 +26,7 @@ from app.models import (
     TenantBackup,
     TenantDatabaseRegistry,
 )
-from app.services import storage_gifts
+from app.services import storage_admission, storage_gifts, storage_plans
 from app.services.storage import get_storage
 
 logger = logging.getLogger(__name__)
@@ -65,7 +65,7 @@ class StaffStorageUsage(StorageUsage):
 
 
 class StorageObservation(BaseModel):
-    mode: Literal["observe"] = "observe"
+    mode: Literal["observe", "enforce"] = "observe"
     product: Literal["sedasanj", "jalase_negar"]
     policy_revision: int
     measured_at: datetime
@@ -74,6 +74,14 @@ class StorageObservation(BaseModel):
     pending_audio_cleanup_bytes: int
     available_gift_bytes: int
     over_gift_bytes: int
+    paid_bytes: int = 0
+    reserved_bytes: int = 0
+    remaining_bytes: int = 0
+    over_capacity_bytes: int = 0
+    paid_until: datetime | None = None
+    gift_effective_at: datetime | None = None
+    pending_gift_bytes: int | None = None
+    checkout_available: bool = False
 
 
 def _live_audio_by_key(tenant_id: UUID) -> Subquery:
@@ -93,6 +101,12 @@ def _live_audio_by_key(tenant_id: UUID) -> Subquery:
 
 
 async def storage_observation(tenant_id: UUID) -> StorageObservation:
+    now = datetime.now(UTC)
+    mode: Literal["observe", "enforce"] = "observe"
+    paid = reserved = 0
+    checkout_available = False
+    paid_until = gift_effective_at = None
+    pending_gift_bytes = None
     try:
         async with control_session_scope() as session:
             tenant = await session.get(Tenant, tenant_id)
@@ -102,6 +116,8 @@ async def storage_observation(tenant_id: UUID) -> StorageObservation:
                 "jalase_negar" if tenant.product == "jalase_negar" else "sedasanj"
             )
             gifts = await storage_gifts.load(session)
+        gift_bytes = gifts.bytes_for(product)
+        revision = gifts.revision
 
         live_audio = _live_audio_by_key(tenant_id)
         live_bytes = select(func.coalesce(func.sum(live_audio.c.size), 0)).scalar_subquery()
@@ -122,7 +138,27 @@ async def storage_observation(tenant_id: UUID) -> StorageObservation:
         )
         async with session_scope(tenant_id) as session:
             await session.execute(text("SET LOCAL statement_timeout = '4s'"))
-            live, pending = (await session.execute(select(live_bytes, pending_bytes))).one()
+            policy = await storage_admission.rollout(session, tenant_id)
+            if policy is None:
+                live, pending = (await session.execute(select(live_bytes, pending_bytes))).one()
+            else:
+                live, pending, reserved = await storage_admission.usage_bytes(session, tenant_id)
+                gift_bytes = storage_admission.effective_gift(policy, now)
+                paid = await storage_admission.effective_capacity(session, policy, now) - gift_bytes
+                term = await storage_plans.active_term(session, tenant_id, now)
+                paid_until = term.ends_at if term else None
+                gift_effective_at = policy.gift_effective_at
+                if gift_effective_at and gift_effective_at > now:
+                    pending_gift_bytes = policy.pending_gift_bytes
+                revision = (
+                    policy.pending_gift_revision
+                    if gift_effective_at
+                    and gift_effective_at <= now
+                    and policy.pending_gift_revision is not None
+                    else policy.gift_revision
+                )
+                mode = "enforce" if policy.enforce else "observe"
+                checkout_available = policy.checkout
     except (TenantDatabaseUnavailable, SQLAlchemyError, OSError) as exc:
         logger.warning(
             "Storage observation could not read the database",
@@ -142,18 +178,26 @@ async def storage_observation(tenant_id: UUID) -> StorageObservation:
             retry_after=30,
         ) from None
 
-    gift_gib = gifts.jalase_negar_gib if product == "jalase_negar" else gifts.sedasanj_gib
-    gift_bytes = gift_gib * storage_gifts.GIB
     remaining = gift_bytes - int(live) - int(pending)
+    total_remaining = remaining + paid - reserved
     return StorageObservation(
+        mode=mode,
         product=product,
-        policy_revision=gifts.revision,
-        measured_at=datetime.now(UTC),
+        policy_revision=revision,
+        measured_at=now,
         gift_bytes=gift_bytes,
         live_audio_bytes=int(live),
         pending_audio_cleanup_bytes=int(pending),
         available_gift_bytes=max(remaining, 0),
         over_gift_bytes=max(-remaining, 0),
+        paid_bytes=paid,
+        reserved_bytes=reserved,
+        remaining_bytes=max(total_remaining, 0),
+        over_capacity_bytes=max(-total_remaining, 0),
+        paid_until=paid_until,
+        gift_effective_at=gift_effective_at,
+        pending_gift_bytes=pending_gift_bytes,
+        checkout_available=checkout_available,
     )
 
 

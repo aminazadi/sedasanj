@@ -27,6 +27,7 @@ file_put_contents(dirname(__FILE__) . '/hits.log', json_encode([
 ]) . "\n", FILE_APPEND);
 http_response_code($status);
 if ($status === 401) { echo json_encode(['error' => ['code' => 'unauthorized', 'message' => 'bad key', 'retryable' => false]]); }
+elseif ($status === 402) { echo json_encode(['error' => ['code' => 'storage_quota_exceeded', 'retryable' => true]]); }
 elseif (($parts[1] ?? '') === 'missed') { echo json_encode(['call_id' => 'c1', 'status' => 'missed']); }
 else { echo json_encode(['call_id' => 'c1']); }
 PHP);
@@ -219,6 +220,27 @@ if ($job === null || $job['status'] !== 'blocked_config') { $fail('C: job not pa
 if (!is_file($job['filepath'])) { $fail('C: paused job lost its audio'); }
 if (strpos(file_get_contents("$root/log/uploader.log"), 'SS-UPL-0401') === false) { $fail('C: 401 not logged with SS-UPL-0401'); }
 if (strpos(file_get_contents("$root/log/uploader.log"), 'sk_live_testkey123456') !== false) { $fail('C: api key leaked into the log'); }
+
+// Cloud capacity pauses both the initial send and the worker without consuming attempts.
+$ini = writeConfig($root, $port, '402/storage_quota_exceeded');
+[$code, $out] = run($root, $ini, '1730000000.31', false);
+if ($code !== 2) { $fail("C2: expected spooled exit 2, got $code: $out"); }
+$cfg = Engine\Config::load($ini);
+$jobs = Engine\Queue::create($cfg);
+$id = Engine\Queue::jobId('', ['uniqueid' => '1730000000.31']);
+$job = $jobs->get($id);
+if ($job === null || $job['status'] !== 'blocked_storage' || $job['last_error_code'] !== 'SS-UPL-1006') {
+    $fail('C2: quota pause was not recorded');
+}
+if (!is_file($job['filepath']) || $job['attempts'] !== 0 || $job['next_attempt_epoch'] <= microtime(true)) {
+    $fail('C2: quota pause must keep audio and defer retry without consuming attempts');
+}
+$outcome = Engine\QueueWorker::processJob($cfg, $job, $jobs, new Engine\Logger($cfg));
+$retried = $jobs->get($id);
+if ($outcome !== 'blocked' || $retried === null || $retried['attempts'] !== 0
+    || $retried['status'] !== 'blocked_storage' || !is_file($retried['filepath'])) {
+    $fail('C2: repeated quota rejection must keep the original queued audio');
+}
 
 // D. local archive cannot be produced (unknown archive format) -> still delivered, warning logged.
 $ini = writeConfig($root, $port, '200/-', 'zzz');

@@ -1,5 +1,6 @@
 import SiteScriptsSettings from "../components/SiteScriptsSettings";
 import StorageGiftSettings from "../components/StorageGiftSettings";
+import StoragePlanSettings from "../components/StoragePlanSettings";
 import { ErrorToast, useToast } from "../components/Toast";
 import TwoFactorSettings from "../components/TwoFactorSettings";
 import QuickDemoSettings from "../components/QuickDemoSettings";
@@ -718,6 +719,7 @@ export default function Settings() {
     {activeTab === "site-contact" ? <SiteContactSettings /> : null}
     {activeTab === "site-scripts" ? <SiteScriptsSettings /> : null}
     {activeTab === "storage-gifts" ? <StorageGiftSettings /> : null}
+    {activeTab === "storage-plans" ? <StoragePlanSettings /> : null}
     <form aria-label={sectionLabel} className={hasSettingsForm(activeTab) ? "card space-y-5" : "hidden"}
       noValidate onSubmit={save}>
 

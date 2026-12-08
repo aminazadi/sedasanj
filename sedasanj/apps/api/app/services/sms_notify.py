@@ -15,6 +15,7 @@ from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import control_session_scope, session_scope
 from app.errors import ApiError
@@ -52,10 +53,52 @@ EVENTS: dict[str, SmsEvent] = {
         SmsEvent("tokens_80", "مصرف ۸۰٪ توکن هوش مصنوعی", ("ORG", "PERCENT", "REMAINING")),
         SmsEvent("tokens_95", "مصرف ۹۵٪ توکن هوش مصنوعی", ("ORG", "PERCENT", "REMAINING")),
         SmsEvent("tokens_exhausted", "اتمام توکن هوش مصنوعی", ("ORG",)),
+        SmsEvent(
+            "storage_capacity_warning", "نزدیک‌شدن به سقف فضای ابری", ("ORG", "PERCENT", "REMAINING")
+        ),
+        SmsEvent("storage_term_ending", "نزدیک‌شدن پایان پلن فضای ابری", ("ORG", "DAYS", "DATE")),
+        SmsEvent(
+            "storage_gift_decreasing", "کاهش زمان‌بندی‌شدهٔ فضای هدیه", ("ORG", "DAYS", "DATE", "GIFT")
+        ),
         SmsEvent("jalase_welcome", "خوش‌آمدگویی پس از ثبت‌نام جلسه‌نگار", ("NAME",)),
         SmsEvent("jalase_broadcast", "پیام گروهی به کاربران جلسه‌نگار", ("NAME", "MESSAGE")),
     )
 }
+
+
+async def enqueue_delivery(
+    session: AsyncSession,
+    event_key: str,
+    mobile: str,
+    params: dict[str, Any],
+    dedupe_key: str,
+    tenant_id: UUID | None,
+) -> bool:
+    """Insert a delivery in the caller's transaction."""
+    if event_key not in EVENTS:
+        raise ValueError(f"unknown sms event {event_key}")
+    number = normalize_mobile(mobile)
+    if event_key == REPORT_READY:
+        if tenant_id is None:
+            raise ValueError("report SMS requires a tenant")
+        clean = {"RUN_ID": str(UUID(str(params.get("RUN_ID"))))}
+    else:
+        clean = {
+            key: str(value) for key, value in params.items() if key in EVENTS[event_key].values
+        }
+    result = await session.execute(
+        insert(SmsDelivery)
+        .values(
+            event_key=event_key,
+            tenant_id=tenant_id,
+            mobile=number,
+            params=clean,
+            dedupe_key=dedupe_key,
+        )
+        .on_conflict_do_nothing(index_elements=["dedupe_key"])
+        .returning(SmsDelivery.id)
+    )
+    return result.first() is not None
 
 
 async def enqueue(
@@ -68,36 +111,24 @@ async def enqueue(
 ) -> bool:
     """Queue one SMS; True when a new delivery was created.  Never raises."""
     try:
-        if event_key not in EVENTS:
-            raise ValueError(f"unknown sms event {event_key}")
-        number = normalize_mobile(mobile)
-        if event_key == REPORT_READY:
-            if tenant_id is None:
-                raise ValueError("report SMS requires a tenant")
-            clean = {"RUN_ID": str(UUID(str(params.get("RUN_ID"))))}
-        else:
-            clean = {
-                key: str(value) for key, value in params.items() if key in EVENTS[event_key].values
-            }
         async with control_session_scope() as session:
-            result = await session.execute(
-                insert(SmsDelivery)
-                .values(
-                    event_key=event_key,
-                    tenant_id=tenant_id,
-                    mobile=number,
-                    params=clean,
-                    dedupe_key=dedupe_key,
-                )
-                .on_conflict_do_nothing(index_elements=["dedupe_key"])
-                .returning(SmsDelivery.id)
-            )
-            return result.first() is not None
+            return await enqueue_delivery(session, event_key, mobile, params, dedupe_key, tenant_id)
     except (ApiError, ValueError):
         logger.warning("sms not queued", extra={"extra_fields": {"event": event_key}})
     except Exception:  # noqa: BLE001 - a notification must never break the business action
         logger.exception("sms enqueue failed", extra={"extra_fields": {"event": event_key}})
     return False
+
+
+async def org_admin_mobiles(session: AsyncSession, tenant_id: UUID) -> set[str]:
+    mobiles = await session.scalars(
+        select(User.mobile_number).where(
+            User.tenant_id == tenant_id,
+            User.role == "org_admin",
+            User.mobile_number.is_not(None),
+        )
+    )
+    return {value for value in mobiles if value}
 
 
 async def enqueue_for_org_admins(
@@ -106,24 +137,12 @@ async def enqueue_for_org_admins(
     """Queue the SMS for every organization admin that has a mobile number."""
     try:
         async with session_scope(tenant_id) as session:
-            mobiles = (
-                (
-                    await session.execute(
-                        select(User.mobile_number).where(
-                            User.tenant_id == tenant_id,
-                            User.role == "org_admin",
-                            User.mobile_number.is_not(None),
-                        )
-                    )
-                )
-                .scalars()
-                .all()
-            )
+            mobiles = await org_admin_mobiles(session, tenant_id)
     except Exception:  # noqa: BLE001
         logger.exception("sms recipients lookup failed")
         return 0
     created = 0
-    for mobile in sorted({str(value) for value in mobiles if value}):
+    for mobile in sorted(mobiles):
         if await enqueue(event_key, mobile, params, f"{dedupe_key}:{mobile}", tenant_id=tenant_id):
             created += 1
     return created

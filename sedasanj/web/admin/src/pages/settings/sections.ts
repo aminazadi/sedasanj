@@ -21,6 +21,7 @@ export const SETTINGS_GROUPS = [
     ["security", "امنیت"], ["quick-demo", "تست سریع و پیامک"], ["sms-templates", "قالب‌های پیامک"],
     ["site-contact", "محتوای سایت"], ["site-scripts", "اسکریپت‌های سایت"], ["appearance", "ظاهر برنامه"],
     ["storage-gifts", "فضای هدیه"],
+    ["storage-plans", "پلن‌های ذخیره‌سازی"],
   ] },
 ] as const;
 

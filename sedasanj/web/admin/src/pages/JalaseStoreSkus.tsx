@@ -9,7 +9,9 @@ const BASE = "/v1/admin/jalase/store-skus";
 
 type Store = "bazaar" | "myket";
 type Item = { id: string; store: Store; sku: string; kind: "plan" | "pack"; plan_code: string | null; package_id: string | null; active: boolean };
-type Listing = { items: Item[]; plans: { code: string; name: string }[]; packs: { id: string; name: string; tokens: number }[] };
+type StorageBinding = { store: Store; sku: string; version_id: string; active: boolean };
+type Listing = { items: Item[]; plans: { code: string; name: string }[]; packs: { id: string; name: string; tokens: number }[];
+  storage_items?: StorageBinding[]; storage_versions?: { id: string; name: string; revision: number }[] };
 
 const STORES: Record<Store, string> = { bazaar: "کافه‌بازار", myket: "مایکت" };
 
@@ -45,7 +47,9 @@ export default function JalaseStoreSkus() {
     event.preventDefault();
     const [kind, value] = target.split(":");
     void run(async () => {
-      await request(BASE, { method: "POST", retry: false, body: { store, sku: sku.trim(), ...(kind === "plan" ? { plan_code: value } : { package_id: value }) } });
+      const selected = kind === "storage" ? { storage_version_id: value }
+        : kind === "plan" ? { plan_code: value } : { package_id: value };
+      await request(BASE, { method: "POST", retry: false, body: { store, sku: sku.trim(), ...selected } });
       setSku(""); setCreateOpen(false);
     }, "محصول ثبت شد.");
   };
@@ -69,6 +73,7 @@ export default function JalaseStoreSkus() {
         <option value="">انتخاب کنید</option>
         {data.plans.map((plan) => <option key={plan.code} value={`plan:${plan.code}`}>پلن {plan.name}</option>)}
         {data.packs.map((pack) => <option key={pack.id} value={`pack:${pack.id}`}>بستهٔ {pack.name}</option>)}
+        {data.storage_versions?.map((plan) => <option key={plan.id} value={`storage:${plan.id}`}>فضای {plan.name} · نسخهٔ {plan.revision.toLocaleString("fa-IR")}</option>)}
       </select></label>
       <div className="flex items-end"><button className="btn" disabled={busy || !target}>افزودن محصول</button></div>
     </form>
@@ -81,8 +86,15 @@ export default function JalaseStoreSkus() {
           <td>{label(item)}</td>
           <td>{item.active ? <span className="badge bg-emerald-50 text-emerald-700">فعال</span> : <span className="badge bg-slate-100 text-slate-500">غیرفعال</span>}</td>
           <td><button className="btn-ghost text-xs" disabled={busy} onClick={() => void run(() => request(`${BASE}/${item.id}`, { method: "PATCH", body: { active: !item.active } }), item.active ? "محصول غیرفعال شد." : "محصول فعال شد.")}>{item.active ? "غیرفعال‌سازی" : "فعال‌سازی"}</button></td>
+        </tr>)}{data.storage_items?.map((item) => <tr key={`${item.store}:${item.sku}`}>
+          <td>{STORES[item.store]}</td><td dir="ltr">{item.sku}</td>
+          <td>فضای {data.storage_versions?.find((plan) => plan.id === item.version_id)?.name ?? "نسخهٔ ثبت‌شده"}</td>
+          <td>{item.active ? "فعال" : "غیرفعال"}</td>
+          <td><button className="btn-ghost text-xs" disabled={busy} onClick={() => void run(() => request(`${BASE}/storage`, {
+            method: "PUT", body: { ...item, active: !item.active },
+          }), "وضعیت شناسهٔ فضای ذخیره‌سازی ثبت شد.")}>{item.active ? "غیرفعال‌سازی" : "فعال‌سازی"}</button></td>
         </tr>)}</tbody></table>
-      {data.items.length === 0 ? <p className="p-4 text-sm text-slate-500">هنوز محصولی ثبت نشده است.</p> : null}
+      {data.items.length === 0 && !data.storage_items?.length ? <p className="p-4 text-sm text-slate-500">هنوز محصولی ثبت نشده است.</p> : null}
     </div>
   </div>;
 }

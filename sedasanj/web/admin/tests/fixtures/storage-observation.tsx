@@ -1,6 +1,7 @@
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import { ToastProvider } from "../../src/components/Toast";
+import { AuthProvider } from "../../src/auth";
 import TenantDatabases from "../../src/pages/TenantDatabases";
 import OrganizationData from "../../../client/src/pages/OrganizationData";
 import "../../src/index.css";
@@ -74,7 +75,7 @@ async function run() {
   const url = new URL(location.href);
   url.searchParams.set("storage", first);
   history.replaceState(null, "", url);
-  root.render(<BrowserRouter key="staff"><ToastProvider><TenantDatabases /></ToastProvider></BrowserRouter>);
+  root.render(<BrowserRouter key="staff"><AuthProvider><ToastProvider><TenantDatabases /></ToastProvider></AuthProvider></BrowserRouter>);
   await tick();
   check(summary()?.includes("۱۰ گیبی‌بایت"), "The admin report opens from the URL");
   const secondRow = Array.from(document.querySelectorAll("tbody tr")).find(row => row.textContent?.includes("سازمان 2"))!;

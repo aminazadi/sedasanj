@@ -825,3 +825,68 @@ class InviteInfo {
   final double rewardHours;
   final bool enabled;
 }
+
+typedef StoreCatalogue = ({
+  Map<String, String> skuToPlan,
+  Map<String, String> skuToPack,
+  List<StorageOffer> storage,
+  Set<String> recoverableStorageSkus,
+  String payload,
+});
+
+class StorageOffer {
+  const StorageOffer({
+    required this.id,
+    required this.name,
+    required this.capacityGib,
+    required this.priceToman,
+    required this.termDays,
+    this.sku,
+  });
+
+  factory StorageOffer.fromJson(Map<String, dynamic> json, {String? sku}) =>
+      StorageOffer(
+        id: json['id'] as String,
+        name: json['name'] as String,
+        capacityGib: (json['capacity_gib'] as num).toInt(),
+        priceToman: (json['price_toman'] as num).toInt(),
+        termDays: (json['term_days'] as num).toInt(),
+        sku: sku,
+      );
+
+  final String id;
+  final String name;
+  final int capacityGib;
+  final int priceToman;
+  final int termDays;
+  final String? sku;
+}
+
+class StorageUsageInfo {
+  const StorageUsageInfo({
+    required this.giftBytes,
+    required this.remainingBytes,
+    this.paidUntil,
+    this.pendingGiftBytes,
+    this.giftEffectiveAt,
+  });
+
+  factory StorageUsageInfo.fromJson(Map<String, dynamic> json) =>
+      StorageUsageInfo(
+        giftBytes: (json['gift_bytes'] as num).toInt(),
+        remainingBytes:
+            ((json['remaining_bytes'] ?? json['available_gift_bytes']) as num)
+                .toInt(),
+        paidUntil: DateTime.tryParse((json['paid_until'] as String?) ?? ''),
+        pendingGiftBytes: (json['pending_gift_bytes'] as num?)?.toInt(),
+        giftEffectiveAt: DateTime.tryParse(
+          (json['gift_effective_at'] as String?) ?? '',
+        ),
+      );
+
+  final int giftBytes;
+  final int remainingBytes;
+  final DateTime? paidUntil;
+  final int? pendingGiftBytes;
+  final DateTime? giftEffectiveAt;
+}

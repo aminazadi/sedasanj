@@ -90,7 +90,7 @@ from app.services import (
     token_quota,
 )
 from app.services.asr_revisions import activate_existing
-from app.services.audio_lifecycle import has_audio_reference, retire_audio
+from app.services.audio_lifecycle import has_audio_reference, retire_audio, stream_audio
 from app.services.ingest import accept_upload
 from app.services.platform import (
     capability_model,
@@ -1414,7 +1414,7 @@ async def get_call_audio_content(
     if window is not None:
         headers["Content-Range"] = f"bytes {window[0]}-{window[1]}/{length}"
     return StreamingResponse(
-        storage.iter_chunks(audio.object_key, byte_range=window),
+        stream_audio(storage, audio, byte_range=window),
         status_code=206 if window is not None else 200,
         media_type="audio/wav",
         headers=headers,

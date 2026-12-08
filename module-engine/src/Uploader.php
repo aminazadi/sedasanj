@@ -16,6 +16,7 @@ class UploadError extends \RuntimeException
     public bool $creditBlocked;
     /** Account/endpoint/key problem: keep the recording and pause until the admin fixes it. */
     public bool $configBlocked;
+    public bool $storageBlocked;
     public string $errorCode;
     /** @var array<string,mixed> structured details for the log (never secrets) */
     public array $context;
@@ -27,15 +28,38 @@ class UploadError extends \RuntimeException
         bool $creditBlocked = false,
         string $errorCode = 'SS-UPL-2001',
         array $context = [],
-        bool $configBlocked = false
+        bool $configBlocked = false,
+        bool $storageBlocked = false
     ) {
         parent::__construct($message);
         $this->statusCode = $statusCode;
-        $this->retryable = $retryable || $configBlocked;
+        $this->retryable = $retryable || $configBlocked || $storageBlocked;
         $this->creditBlocked = $creditBlocked;
         $this->configBlocked = $configBlocked;
+        $this->storageBlocked = $storageBlocked;
         $this->errorCode = $errorCode;
         $this->context = $context;
+    }
+
+    public function pauseStatus(): ?string
+    {
+        if ($this->storageBlocked) {
+            return 'blocked_storage';
+        }
+        if ($this->creditBlocked) {
+            return 'blocked_credit';
+        }
+        return $this->configBlocked ? 'blocked_config' : null;
+    }
+
+    public function pauseSeconds(array $queueConfig): int
+    {
+        if ($this->storageBlocked) {
+            return max(60, min(3600, (int) ($this->context['retry_after'] ?? 900)));
+        }
+        return $this->creditBlocked
+            ? (int) ($queueConfig['credit_retry_seconds'] ?? 3600)
+            : (int) ($queueConfig['config_retry_seconds'] ?? 3600);
     }
 }
 
@@ -229,6 +253,12 @@ class Uploader
         $secrets = array_filter([$cfg['general']['api_key'] ?? '', $cfg['general']['archive_password'] ?? '']);
         $snippet = Logger::redact(substr($body, 0, 500), $secrets);
         $info += ['http_status' => $status, 'server_code' => $serverCode];
+        if ($status === 402 && $serverCode === 'storage_quota_exceeded') {
+            return new UploadError(
+                'Cloud audio storage is full. Free space or buy capacity; the recording will be retried.',
+                $status, true, false, 'SS-UPL-1006', $info, false, true
+            );
+        }
         return new UploadError(
             "{$what} returned {$status}: {$snippet}",
             $status,
@@ -420,7 +450,7 @@ class Uploader
             } catch (UploadError $exc) {
                 $lastExc = $exc;
                 $log(sprintf('Upload attempt %d/%d failed: %s [%s]', $i + 1, $attempts, $exc->getMessage(), $exc->errorCode));
-                if (!$exc->retryable || $exc->creditBlocked || $exc->configBlocked) {
+                if (!$exc->retryable || $exc->pauseStatus() !== null) {
                     break;
                 }
                 if ($i < $attempts - 1) {

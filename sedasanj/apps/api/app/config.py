@@ -66,6 +66,8 @@ class Settings(BaseSettings):
     tenant_backup_max_bytes: int = Field(default=32 * 1024**3, ge=1024, le=32 * 1024**3)
     tenant_backup_interval_hours: int = Field(default=24, ge=1, le=168)
     tenant_backup_retention_days: int = Field(default=30, ge=1, le=3650)
+    storage_pilot_enabled: bool = False
+    storage_automatic_delete_enabled: bool = False
     redis_url: str = "redis://127.0.0.1:6379/0"
     assistant_export_ttl_minutes: int = Field(default=60, ge=1, le=1440)
     assistant_event_retention_days: int = Field(default=7, ge=1, le=90)

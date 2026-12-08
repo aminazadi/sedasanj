@@ -1,3 +1,11 @@
+## 2026-12-08 — AMINAZADI
+
+- Added versioned storage plans, direct checkout, per-account pilot controls, upload capacity reservations, and a separate scheduled media cleanup queue.
+- Added storage checkout through Cafe Bazaar and Myket with immutable purchase recovery.
+- Added per-product gift retention, scheduled gift changes, and storage usage and renewal notices.
+- Resumed abandoned Jalase-Negar uploads without discarding local audio and queued audio cleanup for closed personal accounts.
+- Protected paid storage history from stale tenant database restores.
+
 ## 2026-12-07 — AMINAZADI
 
 - Preserved completed transcription and voice sentiment when automatic correction requires provider configuration.

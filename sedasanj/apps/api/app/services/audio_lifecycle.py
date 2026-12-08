@@ -4,19 +4,28 @@ from __future__ import annotations
 
 import logging
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, literal, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
+from app.config import get_settings
 from app.db import control_session_scope, routable_tenant_ids, session_scope
 from app.metrics import audio_cleanup_total
-from app.models import AudioDeletion, AudioObject, Call, Meeting, MeetingChunk
-from app.services.storage import get_storage
+from app.models import (
+    AudioDeletion,
+    AudioObject,
+    Call,
+    Meeting,
+    MeetingChunk,
+    StorageReservation,
+    Tenant,
+)
+from app.services.storage import Storage, get_storage
 
 logger = logging.getLogger(__name__)
 BATCH_SIZE = 25
@@ -43,6 +52,19 @@ async def try_media_cleanup(tenant_id: UUID) -> AsyncIterator[bool]:
         yield bool(acquired)
 
 
+async def stream_audio(
+    storage: Storage, audio: AudioObject, *, byte_range: tuple[int, int] | None = None
+) -> AsyncIterator[bytes]:
+    guard = (
+        protect_tenant_media(audio.tenant_id)
+        if get_settings().storage_pilot_enabled and audio.expires_at is None
+        else nullcontext()
+    )
+    async with guard:
+        async for block in storage.iter_chunks(audio.object_key, byte_range=byte_range):
+            yield block
+
+
 async def queue_delete(
     session: AsyncSession, tenant_id: UUID, bucket: str, key: str, size: int
 ) -> None:
@@ -63,10 +85,95 @@ async def keep_uploaded(session: AsyncSession, tenant_id: UUID, bucket: str, key
     )
 
 
-async def retire_audio(session: AsyncSession, audio: AudioObject) -> None:
+async def retire_audio(
+    session: AsyncSession, audio: AudioObject, *, charge_pending: bool = True
+) -> None:
     if audio.deleted_at is None:
         audio.deleted_at = datetime.now(UTC)
-        await queue_delete(session, audio.tenant_id, audio.bucket, audio.object_key, audio.bytes)
+        await queue_delete(
+            session,
+            audio.tenant_id,
+            audio.bucket,
+            audio.object_key,
+            audio.bytes if charge_pending else 0,
+        )
+
+
+async def stage_account_audio(session: AsyncSession, tenant_id: UUID, now: datetime) -> None:
+    # Keep retired references and outstanding upload leases in the durable purge queue.
+    safe_at = now + timedelta(seconds=get_settings().audio_presign_ttl_seconds + 60)
+    rows = (
+        select(
+            AudioObject.bucket,
+            AudioObject.object_key,
+            AudioObject.bytes,
+            literal(safe_at).label("safe_at"),
+        )
+        .where(AudioObject.tenant_id == tenant_id)
+        .union_all(
+            select(
+                StorageReservation.bucket,
+                StorageReservation.object_key,
+                StorageReservation.bytes,
+                func.greatest(StorageReservation.expires_at, safe_at),
+            ).where(StorageReservation.tenant_id == tenant_id)
+        )
+        .subquery()
+    )
+    query = insert(AudioDeletion).from_select(
+        ("tenant_id", "bucket", "object_key", "bytes", "due_at"),
+        select(
+            literal(tenant_id),
+            rows.c.bucket,
+            rows.c.object_key,
+            func.max(rows.c.bytes),
+            func.max(rows.c.safe_at),
+        ).group_by(rows.c.bucket, rows.c.object_key),
+    )
+    await session.execute(
+        query.on_conflict_do_update(
+            index_elements=[
+                AudioDeletion.tenant_id,
+                AudioDeletion.bucket,
+                AudioDeletion.object_key,
+            ],
+            set_={"due_at": func.greatest(AudioDeletion.due_at, query.excluded.due_at)},
+        )
+    )
+    await session.execute(
+        update(AudioObject)
+        .where(AudioObject.tenant_id == tenant_id, AudioObject.deleted_at.is_(None))
+        .values(deleted_at=now)
+    )
+    await session.execute(
+        delete(StorageReservation).where(StorageReservation.tenant_id == tenant_id)
+    )
+
+
+async def purge_closed_account_audio(tenant_id: UUID) -> tuple[int, bool]:
+    async with try_media_cleanup(tenant_id) as acquired:
+        if not acquired:
+            return 0, False
+        async with session_scope(tenant_id, closed_personal_media=True) as session:
+            removed = await _purge_batch(session, tenant_id)
+            pending = await session.scalar(
+                select(
+                    select(AudioDeletion.tenant_id)
+                    .where(AudioDeletion.tenant_id == tenant_id)
+                    .exists()
+                )
+            )
+        # A routed account may still have queued objects in the former shared database.
+        async with control_session_scope() as control:
+            removed += await _purge_batch(control, tenant_id)
+            pending_shared = await control.scalar(
+                select(
+                    select(AudioDeletion.tenant_id)
+                    .where(AudioDeletion.tenant_id == tenant_id)
+                    .exists()
+                )
+            )
+        return removed, not (pending or pending_shared)
 
 
 def has_audio_reference(
@@ -94,6 +201,9 @@ async def purge_tenant(tenant_id: UUID) -> int:
         if not acquired:
             return 0
         async with session_scope(tenant_id) as session:
+            state = await session.scalar(select(Tenant.status).where(Tenant.id == tenant_id))
+            if state == "deleted":
+                return 0
             return await _purge_batch(session, tenant_id)
 
 

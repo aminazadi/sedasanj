@@ -113,12 +113,14 @@ async def tenant_operation(tenant_id: UUID) -> AsyncIterator[bool]:
         yield await try_tenant_lock(session, tenant_id, operation=True)
 
 
-async def _tenant_engine(control: AsyncSession, tenant_id: UUID) -> AsyncEngine | None:
+async def _tenant_engine(
+    control: AsyncSession, tenant_id: UUID, *, closed_personal_media: bool = False
+) -> AsyncEngine | None:
     row = (
         await control.execute(
             text(
                 "SELECT r.encrypted_dsn, r.schema_revision, r.activated_at, r.updated_at, "
-                "r.status, t.status FROM tenants t LEFT JOIN tenant_database_registry r "
+                "r.status, t.status, t.product FROM tenants t LEFT JOIN tenant_database_registry r "
                 "ON r.tenant_id = t.id WHERE t.id = :tenant_id"
             ),
             {"tenant_id": tenant_id},
@@ -126,15 +128,19 @@ async def _tenant_engine(control: AsyncSession, tenant_id: UUID) -> AsyncEngine 
     ).one_or_none()
     if row is None:
         raise TenantDatabaseUnavailable(tenant_id, "not_ready")
-    encrypted_dsn, revision, activated, updated, registry, tenant_status = row
+    encrypted_dsn, revision, activated, updated, registry, tenant_status, product = row
+    if closed_personal_media and (tenant_status != "deleted" or product != "jalase_negar"):
+        raise TenantDatabaseUnavailable(tenant_id, "not_ready")
     if tenant_status == "maintenance_readonly":
         raise TenantDatabaseUnavailable(tenant_id, "maintenance")
-    if tenant_status in {"deleted", "pending", "provisioning", "migration_failed"}:
+    if tenant_status in {"pending", "provisioning", "migration_failed"} or (
+        tenant_status == "deleted" and not closed_personal_media
+    ):
         raise TenantDatabaseUnavailable(tenant_id, "not_ready")
     legacy = registry in {None, "quarantined"} or (
         registry == "provisioning"
         and activated is None
-        and tenant_status in {"active", "suspended"}
+        and (tenant_status in {"active", "suspended"} or closed_personal_media)
     )
     if legacy:
         await invalidate_tenant_engine(tenant_id)
@@ -294,7 +300,11 @@ async def _transaction(
 
 @asynccontextmanager
 async def session_scope(
-    tenant_id: UUID | None = None, *, staff: bool = False, repeatable_read: bool = False
+    tenant_id: UUID | None = None,
+    *,
+    staff: bool = False,
+    repeatable_read: bool = False,
+    closed_personal_media: bool = False,
 ) -> AsyncIterator[AsyncSession]:
     """Route and fence tenant transactions through the control database."""
     global _tenant_connection_slots
@@ -302,6 +312,16 @@ async def session_scope(
     maker = get_sessionmaker()
     if tenant_id is None or staff or not settings.tenant_databases_enabled:
         async with _transaction(maker, tenant_id, staff, repeatable_read) as session:
+            if closed_personal_media:
+                closed = await session.scalar(
+                    text(
+                        "SELECT 1 FROM tenants WHERE id = :id AND status = 'deleted' "
+                        "AND product = 'jalase_negar'"
+                    ),
+                    {"id": tenant_id},
+                )
+                if not closed:
+                    raise TenantDatabaseUnavailable(tenant_id, "not_ready")
             yield session
         return
 
@@ -318,7 +338,9 @@ async def session_scope(
                 await control.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"))
             if not await try_tenant_lock(control, tenant_id, shared=True):
                 raise TenantDatabaseUnavailable(tenant_id, "maintenance")
-            engine = await _tenant_engine(control, tenant_id)
+            engine = await _tenant_engine(
+                control, tenant_id, closed_personal_media=closed_personal_media
+            )
             if engine is None:
                 await apply_rls_context(control, tenant_id)
                 yield control

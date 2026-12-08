@@ -8,7 +8,47 @@ type Gifts = {
   revision: number;
   sedasanj_gib: number;
   jalase_negar_gib: number;
+  sedasanj_retention?: Retention | null;
+  jalase_negar_retention?: Retention | null;
 };
+
+type Retention = { days: number; minute: number };
+type RetentionInput = { days: string; time: string };
+const EMPTY_RETENTION: RetentionInput = { days: "", time: "03:00" };
+
+function retentionInput(value?: Retention | null): RetentionInput {
+  if (!value) return EMPTY_RETENTION;
+  const [hours, minutes] = [Math.floor(value.minute / 60), value.minute % 60];
+  return { days: String(value.days), time: `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}` };
+}
+
+function retentionValue(value: RetentionInput): Retention | null {
+  if (!value.days) return null;
+  const [hours, minutes] = value.time.split(":").map(Number);
+  return { days: Number(value.days), minute: hours * 60 + minutes };
+}
+
+function retentionChanged(input: RetentionInput, saved?: Retention | null) {
+  const value = retentionValue(input);
+  return value?.days !== saved?.days || value?.minute !== saved?.minute;
+}
+
+function RetentionFields({ product, value, setValue }: {
+  product: string;
+  value: RetentionInput;
+  setValue: (value: RetentionInput) => void;
+}) {
+  return <div className="space-y-2">
+    <label className="block"><span className="label">نگهداشت صوت هدیهٔ {product} (روز)</span>
+      <input className="input rounded-none" type="number" min="1" max="3650" dir="ltr"
+        value={value.days} onChange={(event) => setValue({ ...value, days: event.target.value })} />
+    </label>
+    <label className="block"><span className="label">ساعت محلی حذف صوت هدیهٔ {product}</span>
+      <input className="input rounded-none" type="time" required={Boolean(value.days)} disabled={!value.days}
+        value={value.time} onChange={(event) => setValue({ ...value, time: event.target.value })} />
+    </label>
+  </div>;
+}
 
 const ENDPOINT = "/v1/admin/settings/storage-gifts";
 const MAX_GIFT_GIB = Math.floor(Number.MAX_SAFE_INTEGER / 1024 ** 3);
@@ -25,6 +65,8 @@ export default function StorageGiftSettings() {
   const [saved, setSaved] = useState<Gifts | null>(null);
   const [sedasanj, setSedasanj] = useState("");
   const [jalase, setJalase] = useState("");
+  const [sedasanjRetention, setSedasanjRetention] = useState(EMPTY_RETENTION);
+  const [jalaseRetention, setJalaseRetention] = useState(EMPTY_RETENTION);
   const [reason, setReason] = useState("");
   const [password, setPassword] = useState("");
   const [totp, setTotp] = useState("");
@@ -38,6 +80,8 @@ export default function StorageGiftSettings() {
     setSaved(settings);
     setSedasanj(String(settings.sedasanj_gib));
     setJalase(String(settings.jalase_negar_gib));
+    setSedasanjRetention(retentionInput(settings.sedasanj_retention));
+    setJalaseRetention(retentionInput(settings.jalase_negar_retention));
   }
 
   useEffect(() => {
@@ -56,7 +100,9 @@ export default function StorageGiftSettings() {
 
   const sedasanjGib = parseGift(sedasanj);
   const jalaseGib = parseGift(jalase);
-  const dirty = saved && (sedasanjGib !== saved.sedasanj_gib || jalaseGib !== saved.jalase_negar_gib);
+  const dirty = saved && (sedasanjGib !== saved.sedasanj_gib || jalaseGib !== saved.jalase_negar_gib
+    || retentionChanged(sedasanjRetention, saved.sedasanj_retention)
+    || retentionChanged(jalaseRetention, saved.jalase_negar_retention));
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -68,7 +114,8 @@ export default function StorageGiftSettings() {
         method: "PUT",
         retry: false,
         body: {
-          settings: { revision: saved.revision, sedasanj_gib: sedasanjGib, jalase_negar_gib: jalaseGib },
+          settings: { revision: saved.revision, sedasanj_gib: sedasanjGib, jalase_negar_gib: jalaseGib,
+            sedasanj_retention: retentionValue(sedasanjRetention), jalase_negar_retention: retentionValue(jalaseRetention) },
           reason: reason.trim(),
           current_password: password,
           totp_code: totp || null,
@@ -97,7 +144,7 @@ export default function StorageGiftSettings() {
     <section className="card space-y-4 rounded-none" aria-labelledby="storage-gifts-heading">
       <div>
         <h2 id="storage-gifts-heading" className="font-bold">فضای هدیه</h2>
-        <p className="mt-1 text-sm text-slate-500">این مقدار در گزارش مصرف نمایش داده می‌شود. سهمیه و حذف خودکار در مرحلهٔ مشاهده‌ای اعمال نمی‌شوند.</p>
+        <p className="mt-1 text-sm text-slate-500">با خالی‌گذاشتن روز، روال جاری نگهداشت هر حساب ادامه می‌یابد. تغییر نگهداشت روی صوت تازه در پایلوت اعمال می‌شود.</p>
       </div>
       <ErrorBox message={error} />
       {((!saved && error) || conflict) && (
@@ -124,6 +171,10 @@ export default function StorageGiftSettings() {
             {(sedasanjGib === null || jalaseGib === null) && (
               <p className="field-hint">حجم را به‌صورت عدد صحیح از صفر تا {fmt.int(MAX_GIFT_GIB)} وارد کنید.</p>
             )}
+            <div className="grid gap-3 md:grid-cols-2">
+              <RetentionFields product="صداسنج" value={sedasanjRetention} setValue={setSedasanjRetention} />
+              <RetentionFields product="جلسه‌نگار" value={jalaseRetention} setValue={setJalaseRetention} />
+            </div>
             <label className="block">
               <span className="label">دلیل تغییر</span>
               <input required className="input rounded-none" value={reason} maxLength={240}

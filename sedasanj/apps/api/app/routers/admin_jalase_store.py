@@ -2,18 +2,20 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Request, status
 from pydantic import BaseModel, Field, model_validator
-from sqlalchemy import select
+from sqlalchemy import Row, select
 from sqlalchemy.exc import IntegrityError
 
+from app.config import get_settings
 from app.deps import StaffDep, StaffSession, SuperAdminDep, client_ip
 from app.errors import ApiError
-from app.models import Plan, StoreSku, TokenPackage
-from app.services import audit
+from app.models import Plan, StoragePlanVersion, StoreSku, TokenPackage
+from app.services import audit, storage_plans, storage_store
 
 router = APIRouter(prefix="/v1/admin/jalase/store-skus", tags=["admin"])
 
@@ -24,11 +26,18 @@ class StoreSkuCreate(BaseModel):
     sku: str = Field(pattern=r"^[A-Za-z0-9_.\-]{1,64}$")
     plan_code: str | None = Field(default=None, pattern=r"^[a-z0-9_]{2,32}$")
     package_id: UUID | None = None
+    storage_version_id: UUID | None = None
 
     @model_validator(mode="after")
     def one_target(self) -> StoreSkuCreate:
-        if (self.plan_code is None) == (self.package_id is None):
-            raise ValueError("exactly one of plan_code and package_id is required")
+        if (
+            sum(
+                value is not None
+                for value in (self.plan_code, self.package_id, self.storage_version_id)
+            )
+            != 1
+        ):
+            raise ValueError("exactly one store purchase target is required")
         return self
 
 
@@ -68,10 +77,33 @@ async def list_store_skus(_: StaffDep, session: StaffSession) -> dict[str, Any]:
             .order_by(TokenPackage.tokens)
         )
     ).all()
+    storage_versions: Sequence[Row[tuple[UUID, str, int]]] = ()
+    if get_settings().storage_pilot_enabled:
+        storage_versions = (
+            await session.execute(
+                select(
+                    StoragePlanVersion.id,
+                    StoragePlanVersion.name,
+                    StoragePlanVersion.revision,
+                )
+                .where(
+                    StoragePlanVersion.product == "jalase_negar",
+                    StoragePlanVersion.status == "published",
+                )
+                .order_by(StoragePlanVersion.name, StoragePlanVersion.revision)
+            )
+        ).all()
     return {
         "items": [_out(row) for row in rows],
         "plans": [{"code": code, "name": name} for code, name in plans],
         "packs": [{"id": str(pid), "name": name, "tokens": tokens} for pid, name, tokens in packs],
+        "storage_items": [
+            row.model_dump(mode="json") for row in await storage_store.bindings(session)
+        ],
+        "storage_versions": [
+            {"id": str(vid), "name": name, "revision": revision}
+            for vid, name, revision in storage_versions
+        ],
     }
 
 
@@ -79,6 +111,20 @@ async def list_store_skus(_: StaffDep, session: StaffSession) -> dict[str, Any]:
 async def create_store_sku(
     payload: StoreSkuCreate, request: Request, staff: SuperAdminDep, session: StaffSession
 ) -> dict[str, Any]:
+    if payload.storage_version_id is not None:
+        return await _save_storage_binding(
+            storage_store.Binding(
+                store=payload.store,
+                sku=payload.sku,
+                version_id=payload.storage_version_id,
+            ),
+            request,
+            staff,
+            session,
+        )
+    await storage_plans.lock(session, storage_store.key(payload.store, payload.sku))
+    if await storage_store.get(session, payload.store, payload.sku) is not None:
+        raise ApiError("storage_plan_conflict", "شناسهٔ فروشگاه قبلاً به فضای ذخیره‌سازی وصل شده است.")
     if payload.plan_code is not None:
         plan = (
             await session.execute(
@@ -113,6 +159,35 @@ async def create_store_sku(
         ip=client_ip(request),
     )
     return _out(row)
+
+
+@router.put("/storage")
+async def update_storage_binding(
+    payload: storage_store.Binding,
+    request: Request,
+    staff: SuperAdminDep,
+    session: StaffSession,
+) -> dict[str, Any]:
+    return await _save_storage_binding(payload, request, staff, session)
+
+
+async def _save_storage_binding(
+    payload: storage_store.Binding,
+    request: Request,
+    staff: SuperAdminDep,
+    session: StaffSession,
+) -> dict[str, Any]:
+    row = await storage_store.set_binding(session, payload)
+    view = row.model_dump(mode="json")
+    await audit.record(
+        session,
+        actor_type="staff",
+        actor_id=staff.id,
+        action="storage.store_binding_saved",
+        payload=view,
+        ip=client_ip(request),
+    )
+    return view
 
 
 @router.patch("/{sku_id}")

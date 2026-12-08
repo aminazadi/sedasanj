@@ -7,7 +7,7 @@ namespace Engine;
 
 class QueueWorker
 {
-    /** Outcomes: 'done', 'dropped', 'retry', 'down' (endpoint unreachable/5xx), 'blocked' (credit/config), 'failed'. */
+    /** Outcomes: 'done', 'dropped', 'retry', 'down', 'blocked' (credit, configuration or storage), 'failed'. */
     public static function processJob(array $cfg, array $job, QueueInterface $queue, Logger $log): string
     {
         $jobId = $job['job_id'];
@@ -49,16 +49,17 @@ class QueueWorker
             }
         } catch (UploadError $exc) {
             $ctx = ['uniqueid' => $uniqueid, 'job_id' => $jobId, 'attempt' => ($job['attempts'] ?? 0) + 1] + $exc->context;
-            if ($exc->creditBlocked || $exc->configBlocked) {
-                $delay = $exc->creditBlocked
-                    ? (int) ($cfg['queue']['credit_retry_seconds'] ?? 3600)
-                    : (int) ($cfg['queue']['config_retry_seconds'] ?? 3600);
-                $job['status'] = $exc->creditBlocked ? 'blocked_credit' : 'blocked_config';
+            $paused = $exc->pauseStatus();
+            if ($paused !== null) {
+                $delay = $exc->pauseSeconds($cfg['queue']);
+                $job['status'] = $paused;
                 $job['last_error'] = $exc->getMessage() . ' [' . $exc->errorCode . ']';
                 $job['last_error_code'] = $exc->errorCode;
                 $job['next_attempt_epoch'] = microtime(true) + $delay;
                 $queue->save($job);
-                $log->coded($exc->creditBlocked ? 'SS-QUE-1005' : 'SS-QUE-1006', "Job {$jobId} is paused ({$exc->getMessage()}); retrying in {$delay}s without consuming an attempt", ['cause' => $exc->errorCode] + $ctx);
+                $code = $exc->storageBlocked ? $exc->errorCode
+                    : ($exc->creditBlocked ? 'SS-QUE-1005' : 'SS-QUE-1006');
+                $log->coded($code, "Job {$jobId} is paused ({$exc->getMessage()}); retrying in {$delay}s without consuming an attempt", ['cause' => $exc->errorCode] + $ctx);
                 StateStore::record($cfg, $stateKey, $job['status'], [
                     'source' => 'queue_worker', 'job_id' => $jobId, 'last_error' => $exc->getMessage(),
                 ]);

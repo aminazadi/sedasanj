@@ -12,7 +12,12 @@ from sqlalchemy import event, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import create_async_engine as _create_async_engine
 
-from app.services import tenant_backup_format, tenant_backup_restore, tenant_backups
+from app.services import (
+    tenant_backup_format,
+    tenant_backup_restore,
+    tenant_backups,
+    tenant_restores,
+)
 from app.services.apache_age import AGE_GRAPH_REPAIR_SQL
 from app.services.tenant_backups import BACKUP_ERRORS, backup_error_info, classify_backup_error
 
@@ -143,6 +148,53 @@ async def _build_source(servers: Any, tenant: uuid.UUID) -> str:
     finally:
         await source.dispose()
     return name
+
+
+@needs_postgres
+async def test_storage_ledger_rejects_restore_that_drops_a_purchase(
+    servers: Any, monkeypatch
+) -> None:
+    tenant, order, item = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    names = [f"cbi_backup_src_{uuid.uuid4().hex[:12]}" for _ in range(2)]
+    for name in names:
+        async with servers.engine.connect() as control:
+            await control.execute(text(f"CREATE DATABASE {name} TEMPLATE template0"))
+        servers.created.append(name)
+        engine = create_async_engine(servers.admin_url(name))
+        try:
+            async with engine.begin() as conn:
+                for sql in (
+                    "CREATE TABLE orders (id uuid, tenant_id uuid, status text, "
+                    "amount_toman bigint, paid_at timestamptz)",
+                    "CREATE TABLE order_items (id uuid, tenant_id uuid, order_id uuid, "
+                    "kind text, metadata_json jsonb)",
+                    "CREATE TABLE storage_terms (order_item_id uuid, tenant_id uuid, "
+                    "plan_version_id uuid, capacity_bytes bigint, retention_days int, "
+                    "delete_minute int, starts_at timestamptz, ends_at timestamptz, "
+                    "revoked_at timestamptz)",
+                ):
+                    await conn.execute(text(sql))
+                if name == names[0]:
+                    await conn.execute(
+                        text("INSERT INTO orders VALUES (:order, :tenant, 'paid', 10000, now())"),
+                        {"order": order, "tenant": tenant},
+                    )
+                    await conn.execute(
+                        text(
+                            "INSERT INTO order_items VALUES (:item, :tenant, :order, "
+                            "'storage_capacity', '{}')"
+                        ),
+                        {"item": item, "tenant": tenant, "order": order},
+                    )
+        finally:
+            await engine.dispose()
+    monkeypatch.setattr(
+        tenant_restores, "_engine", lambda name: create_async_engine(servers.admin_url(name))
+    )
+    await tenant_restores._verify_storage_ledger(names[0], names[0], tenant)
+    with pytest.raises(tenant_restores.TenantRestoreError) as rejected:
+        await tenant_restores._verify_storage_ledger(*names, tenant)
+    assert rejected.value.code == "TENANT_RESTORE_STORAGE_CONFLICT"
 
 
 async def _graph_names(servers: Any, database: str) -> list[str]:

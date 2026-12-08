@@ -58,7 +58,9 @@ Future<StorePurchaseResult> buyFromStore({
     }
   }
   if (sku == null ||
-      (!skus.skuToPlan.containsKey(sku) && !skus.skuToPack.containsKey(sku))) {
+      (!skus.skuToPlan.containsKey(sku) &&
+          !skus.skuToPack.containsKey(sku) &&
+          !skus.storage.any((offer) => offer.sku == sku))) {
     throw StateError('این محصول در مارکت برای فروش فعال نیست.');
   }
   final token = await sdk.purchase(sku, skus.payload);

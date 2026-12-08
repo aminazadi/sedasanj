@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jalase_negar/core/platform/api_client.dart';
+import 'package:jalase_negar/features/plans/data/billing_models.dart';
 import 'package:jalase_negar/features/plans/store_purchase.dart';
 import 'package:jalase_negar/features/plans/store_purchase_store.dart';
 
@@ -11,16 +12,20 @@ class _Api extends ApiClient {
   final verified = <String>[];
 
   @override
-  Future<
-    ({
-      Map<String, String> skuToPlan,
-      Map<String, String> skuToPack,
-      String payload,
-    })
-  >
-  storeSkus(String store) async => (
+  Future<StoreCatalogue> storeSkus(String store) async => (
     skuToPlan: {'jn_plus_month': 'jn_plus'},
     skuToPack: <String, String>{},
+    storage: const [
+      StorageOffer(
+        id: 'version',
+        name: 'Cloud',
+        capacityGib: 2,
+        priceToman: 10000,
+        termDays: 30,
+        sku: 'jn_cloud',
+      ),
+    ],
+    recoverableStorageSkus: const <String>{'jn_cloud', 'jn_retired_cloud'},
     payload: 'tenant-1',
   );
 
@@ -123,6 +128,44 @@ void main() {
     expect(api.verified, isEmpty);
     expect(sdk.consumed, isEmpty);
   });
+
+  test(
+    'a storage SKU is bought and retired storage can still be recovered',
+    () async {
+      final api = _Api();
+      final sdk = _Sdk(
+        'new-token',
+        owned: const [
+          StoreOwnedProduct(sku: 'jn_retired_cloud', token: 'old-token'),
+        ],
+      );
+      await buyFromStore(api: api, sdk: sdk, store: 'bazaar', sku: 'jn_cloud');
+      final catalogue = await api.storeSkus('bazaar');
+      expect(
+        await recoverStorePurchases(
+          api: api,
+          sdk: sdk,
+          store: 'bazaar',
+          skus: catalogue.recoverableStorageSkus,
+        ),
+        1,
+      );
+      expect(api.verified, [
+        'bazaar:jn_cloud:new-token',
+        'bazaar:jn_retired_cloud:old-token',
+      ]);
+      expect(sdk.consumed, ['new-token', 'old-token']);
+      await expectLater(
+        buyFromStore(
+          api: api,
+          sdk: sdk,
+          store: 'bazaar',
+          sku: 'jn_retired_cloud',
+        ),
+        throwsStateError,
+      );
+    },
+  );
 
   test(
     'a rejected verification keeps the purchase unconsumed for a retry',
@@ -228,22 +271,25 @@ void main() {
     expect(sdk.consumed, ['good']);
   });
 
-  test('a SKU the app no longer sells is left for support, not retried', () async {
-    final api = _Api();
-    final sdk = _Sdk(
-      null,
-      owned: const [StoreOwnedProduct(sku: 'jn_gone', token: 'old')],
-    );
-    final recovered = await recoverStorePurchases(
-      api: api,
-      sdk: sdk,
-      store: 'bazaar',
-      skus: {'jn_plus_month'},
-    );
-    expect(recovered, 0);
-    expect(api.verified, isEmpty);
-    expect(sdk.consumed, isEmpty);
-  });
+  test(
+    'a SKU the app no longer sells is left for support, not retried',
+    () async {
+      final api = _Api();
+      final sdk = _Sdk(
+        null,
+        owned: const [StoreOwnedProduct(sku: 'jn_gone', token: 'old')],
+      );
+      final recovered = await recoverStorePurchases(
+        api: api,
+        sdk: sdk,
+        store: 'bazaar',
+        skus: {'jn_plus_month'},
+      );
+      expect(recovered, 0);
+      expect(api.verified, isEmpty);
+      expect(sdk.consumed, isEmpty);
+    },
+  );
 
   test('a store that cannot read its inventory changes nothing', () async {
     final sdk = _OfflineSdk();

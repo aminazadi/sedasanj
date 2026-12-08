@@ -9,16 +9,17 @@ from typing import Any
 from uuid import UUID, uuid5
 from zipfile import ZipFile
 
-from sqlalchemy import Table, bindparam, func, or_, select, text
+from sqlalchemy import Table, bindparam, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import session_scope
 from app.errors import ApiError
-from app.models import Base, Tenant, User
+from app.models import AudioObject, Base, StorageManagedAudio, Tenant, User
 from app.services.assistant_export_renderers import MEDIA_TYPES
 from app.services.organization_data import archive as binary
 from app.services.storage import Storage, get_storage
+from app.services.storage_admission import Admission
 
 # Parent tables precede children. The memory chain is ordered by revision within its table.
 TABLE_NAMES = (
@@ -619,6 +620,7 @@ async def restore_zip(
     preview: bool,
     expected: dict[str, Any] | None = None,
     expected_version: int = 1,
+    admitted: Admission | None = None,
 ) -> dict[str, Any]:
     manifest, media, entries = _entries(archive, expanded_limit, expected_version=expected_version)
     source = _uuid(manifest.get("tenant_id"))
@@ -780,6 +782,9 @@ async def restore_zip(
         raise binary.invalid_archive()
     result = {
         "counts": counts,
+        "new_audio_bytes": sum(
+            media[member][0] for member in new_audio.values() if member in publish
+        ),
         "fingerprint": fingerprint.hexdigest(),
         "owners": [
             {
@@ -796,10 +801,36 @@ async def restore_zip(
             for uid, label in declared_owners.items()
         ],
     }
-    if expected is not None and result != expected:
+    comparable = (
+        result
+        if expected is None or "new_audio_bytes" in expected
+        else {name: value for name, value in result.items() if name != "new_audio_bytes"}
+    )
+    if expected is not None and comparable != expected:
         raise ApiError(
             "org_archive_review_changed", "داده‌های مقصد تغییر کرده‌اند. پیش‌نمایش تازه را بررسی کنید."
         )
+    if not preview and admitted is not None and (
+        admitted.plan_version_id is not None or admitted.gift_revision is not None
+    ):
+        audio_ids = [audio_id for audio_id, member in new_audio.items() if member in publish]
+        for offset in range(0, len(audio_ids), 500):
+            audio_batch = audio_ids[offset : offset + 500]
+            await session.execute(
+                update(AudioObject)
+                .where(AudioObject.tenant_id == tenant, AudioObject.id.in_(audio_batch))
+                .values(expires_at=None)
+            )
+            session.add_all(
+                StorageManagedAudio(
+                    audio_id=audio_id,
+                    tenant_id=tenant,
+                    plan_version_id=admitted.plan_version_id,
+                    gift_revision=admitted.gift_revision,
+                    due_at=admitted.due_at,
+                )
+                for audio_id in audio_batch
+            )
     for member_path, info in media.items():
         if preview or member_path in publish:
             target = workspace / "media"

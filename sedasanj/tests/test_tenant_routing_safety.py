@@ -17,8 +17,8 @@ async def test_cached_tenant_route_still_checks_current_maintenance_state(
     monkeypatch.setitem(db._tenant_engines, tenant, (object(), (None, None, None, None)))
 
     class Result:
-        def one_or_none(self) -> tuple[None, None, None, None, str, str]:
-            return (None, None, None, None, "maintenance", "maintenance_readonly")
+        def one_or_none(self) -> tuple[None, None, None, None, str, str, str]:
+            return (None, None, None, None, "maintenance", "maintenance_readonly", "sedasanj")
 
     class Control:
         async def execute(self, *_: Any) -> Result:

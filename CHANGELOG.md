@@ -1,5 +1,7 @@
 ## 2026-12-08 — AMINAZADI
 
+- Preserved queued PBX recordings when the cloud storage quota is exhausted and exposed the storage-specific pause and help code.
+
 - Prepared FreePBX module 1.5.12 for manual installation.
 
 - Fixed internal recording recovery deriving the required end time from WAV duration when the sidecar is incomplete.

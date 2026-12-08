@@ -8,7 +8,6 @@ import math
 import re
 import secrets
 import tempfile
-from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Any, cast
@@ -99,7 +98,12 @@ from app.services import (
     token_quota,
 )
 from app.services.api_scopes import MOBILE_KEY_SCOPES
-from app.services.audio_lifecycle import has_audio_reference, retire_audio
+from app.services.audio_lifecycle import (
+    has_audio_reference,
+    protect_tenant_media,
+    retire_audio,
+    stream_audio,
+)
 from app.services.call_export import to_jalali
 from app.services.meeting_audio import diarization_upload_name
 from app.services.meeting_scope import (
@@ -149,6 +153,32 @@ async def _tenant_active_check(session: AsyncSession, tenant_id: UUID) -> Tenant
     if tenant.status != "active":
         raise ApiError("tenant_suspended", f"tenant is {tenant.status}")
     return tenant
+
+
+async def _require_session_upload(
+    session: AsyncSession, tenant: Tenant
+) -> entitlements.Entitlements:
+    now = datetime.now(UTC)
+    plan_term = await plan_credit.current_plan_term(tenant.id, now)
+    if plan_term is not None:
+        await plan_credit.ensure_term_credit(session, tenant.id, plan_term, now)
+    plan_price = plan_term.price_per_minute_toman if plan_term is not None else 0
+    entitlement = await entitlements.effective(session, tenant.id)
+    entitlement = await entitlements.require_upload_consumption(
+        session,
+        tenant.id,
+        price_per_minute_toman=plan_price if plan_price > 0 else entitlement.price_per_minute_toman,
+    )
+    try:
+        await token_quota.require_budget(session, tenant.id)
+    except ApiError as exc:
+        if exc.code != "token_quota_exceeded" or tenant.product != jalase_accounts.PRODUCT:
+            raise
+        raise ApiError(
+            "token_quota_exceeded",
+            "ساعت پلن شما تمام شده است؛ از «پلن و مصرف» پلن بگیرید یا ساعت شارژ کنید.",
+        ) from exc
+    return entitlement
 
 
 # --------------------------------------------------------------------------- pairing and devices
@@ -454,26 +484,7 @@ async def create_session(
         )
 
     tenant = await _tenant_active_check(session, tenant_id)
-    now = datetime.now(UTC)
-    plan_term = await plan_credit.current_plan_term(tenant_id, now)
-    if plan_term is not None:
-        await plan_credit.ensure_term_credit(session, tenant_id, plan_term, now)
-    plan_price = plan_term.price_per_minute_toman if plan_term is not None else 0
-    entitlement = await entitlements.effective(session, tenant_id)
-    entitlement = await entitlements.require_upload_consumption(
-        session,
-        tenant_id,
-        price_per_minute_toman=plan_price if plan_price > 0 else entitlement.price_per_minute_toman,
-    )
-    try:
-        await token_quota.require_budget(session, tenant_id)
-    except ApiError as exc:
-        if exc.code != "token_quota_exceeded" or tenant.product != jalase_accounts.PRODUCT:
-            raise
-        raise ApiError(
-            "token_quota_exceeded",
-            "ساعت پلن شما تمام شده است؛ از «پلن و مصرف» پلن بگیرید یا ساعت شارژ کنید.",
-        ) from exc
+    entitlement = await _require_session_upload(session, tenant)
     # A personal Jalase-Negar account is metered by LLM tokens only; the minute ledger is for
     # organizations.  Keeping both meters made the app show hours that could not be used.
     personal = tenant.product == jalase_accounts.PRODUCT
@@ -567,6 +578,42 @@ async def create_session(
         chunk_max_bytes=settings.meeting_chunk_max_bytes,
         input_kind=meeting.input_kind,
     )
+
+
+@router.post("/{meeting_id}/resume-upload", response_model=MeetingSessionOut)
+async def resume_upload(
+    meeting_id: UUID, request: Request, principal: MeetingsKeyDep
+) -> MeetingSessionOut:
+    assert principal.tenant_id is not None and principal.user_id is not None
+    tenant_id = principal.tenant_id
+    async with protect_tenant_media(tenant_id), session_scope(tenant_id) as session:
+        meeting = await _owned_meeting(session, meeting_id, principal.user_id, tenant_id, lock=True)
+        if meeting.input_kind != "text" or meeting.finish_requested_at is not None:
+            raise ApiError("meeting_closed", "ارسال این جلسه بسته است؛ وضعیت جلسه را بررسی کنید")
+        if meeting.status == "canceled" and meeting.error_code == "ingest_abandoned":
+            tenant = await _tenant_active_check(session, tenant_id)
+            await _require_session_upload(session, tenant)
+            await meeting_ingest.reopen_abandoned(session, meeting, tenant)
+            meeting_progress.set_stage(meeting, "receiving", progress_pct=0)
+            await audit.record(
+                session,
+                actor_type="api_key",
+                actor_id=principal.id,
+                tenant_id=tenant_id,
+                action="meeting.upload.resume",
+                payload={"meeting_id": str(meeting.id), "received_chunks": meeting.received_chunks},
+                ip=client_ip(request),
+            )
+        if meeting.status != "receiving":
+            raise ApiError("meeting_closed", "ارسال این جلسه بسته است؛ وضعیت جلسه را بررسی کنید")
+        return MeetingSessionOut(
+            meeting_id=meeting.id,
+            status=meeting.status,
+            received_seqs=await meeting_ingest.received_seqs(session, meeting.id),
+            chunk_max_bytes=get_settings().meeting_chunk_max_bytes,
+            input_kind=meeting.input_kind,
+            transcript_received=meeting.transcript_sha256 is not None,
+        )
 
 
 async def _spool_upload(upload: UploadFile, target: Path, max_bytes: int) -> int:
@@ -848,12 +895,13 @@ async def cancel_meeting(
         meeting = await _owned_meeting(
             session, meeting_id, principal.user_id, principal.tenant_id, lock=True
         )
-        if meeting.status == "canceled":
+        if meeting.status == "canceled" and meeting.error_code != "ingest_abandoned":
             return MeetingFinishOut(meeting_id=meeting.id, status=meeting.status)
         if meeting.status == "complete":
             raise ApiError("meeting_closed", "جلسه‌ی کامل‌شده را نمی‌توان لغو کرد؛ آن را حذف کنید")
         await meeting_ingest.release_meeting(session, meeting)
         meeting.status = "canceled"
+        meeting.error_code = None
         meeting.updated_at = datetime.now(UTC)
         meeting_progress.set_stage(meeting, "canceled")
         await meeting_progress.record_event(
@@ -1263,19 +1311,17 @@ async def get_meeting_audio(
     storage = get_storage()
     length = int(audio.bytes)
 
-    async def stream() -> AsyncIterator[bytes]:
-        async for block in storage.iter_chunks(audio.object_key, byte_range=window):
-            yield block
-
     headers = {"Accept-Ranges": "bytes"}
     if window is None:
         headers["Content-Length"] = str(length)
-        return StreamingResponse(stream(), media_type="audio/wav", headers=headers)
+        return StreamingResponse(
+            stream_audio(storage, audio), media_type="audio/wav", headers=headers
+        )
     first, last = window
     headers["Content-Range"] = f"bytes {first}-{last}/{length}"
     headers["Content-Length"] = str(last - first + 1)
     return StreamingResponse(
-        stream(),
+        stream_audio(storage, audio, byte_range=window),
         status_code=status.HTTP_206_PARTIAL_CONTENT,
         media_type="audio/wav",
         headers=headers,

@@ -48,6 +48,7 @@ _CONTROL_ONLY = {
     "staff_users",
     "staff_refresh_tokens",
     "platform_settings",
+    "storage_plan_versions",
     "tenant_database_registry",
     "tenant_provisioning_jobs",
     "tenant_data_migrations",

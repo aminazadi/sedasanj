@@ -82,7 +82,7 @@ class _PlansScreenState extends ConsumerState<PlansScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     Future<void>.microtask(_retryPending);
-    Future<void>.microtask(_loadStoreCatalogue);
+    Future<void>.microtask(_loadStorage);
   }
 
   /// A purchase paid earlier may have failed confirmation; finish it before
@@ -102,7 +102,7 @@ class _PlansScreenState extends ConsumerState<PlansScreen>
       if (mounted) {
         await SsToastHost.show(
           context,
-          'خرید قبلی تأیید شد؛ ساعت‌ها اضافه شد.',
+          'خرید قبلی تأیید شد. جزئیات را در پلن و مصرف ببینید.',
         );
       }
     } on Object {
@@ -116,6 +116,25 @@ class _PlansScreenState extends ConsumerState<PlansScreen>
   final _skuToPlan = <String, String>{};
   final _skuToPack = <String, String>{};
   final _storePrices = <String, String>{};
+  StorageUsageInfo? _storageUsage;
+  List<StorageOffer> _storageOffers = const [];
+
+  Future<void> _loadStorage() async {
+    unawaited(_loadStoreCatalogue());
+    try {
+      final client = await ref.read(personalClientProvider.future);
+      final usage = await client.storageUsage();
+      if (!mounted) return;
+      setState(() => _storageUsage = usage);
+      if (widget.storeSdk == null &&
+          !isStoreChannel(widget.storeChannel ?? kStoreChannel)) {
+        final offers = await client.storageOffers();
+        if (mounted) setState(() => _storageOffers = offers);
+      }
+    } on Object {
+      // Older servers can keep serving every existing plan and token screen.
+    }
+  }
 
   String? _priceOfSku(String? sku) => sku == null ? null : _storePrices[sku];
 
@@ -148,8 +167,14 @@ class _PlansScreenState extends ConsumerState<PlansScreen>
         _skuToPack
           ..clear()
           ..addAll(skus.skuToPack);
+        _storageOffers = skus.storage;
       });
-      for (final sku in [...skus.skuToPlan.keys, ...skus.skuToPack.keys]) {
+      for (final sku in [
+        ...skus.skuToPlan.keys,
+        ...skus.skuToPack.keys,
+        for (final offer in skus.storage)
+          if (offer.sku != null) offer.sku!,
+      ]) {
         final price = await sdk.priceFor(sku);
         if (price != null && mounted) setState(() => _storePrices[sku] = price);
       }
@@ -176,6 +201,7 @@ class _PlansScreenState extends ConsumerState<PlansScreen>
       ..invalidate(usageProvider)
       ..invalidate(personalProfileProvider)
       ..invalidate(subscriptionProvider);
+    unawaited(_loadStorage());
   }
 
   Future<void> _stopRenewal() async {
@@ -297,6 +323,7 @@ class _PlansScreenState extends ConsumerState<PlansScreen>
   Future<void> _buy({
     String? planCode,
     String? packageId,
+    StorageOffer? storageOffer,
     required String title,
     required int basePriceToman,
   }) async {
@@ -324,21 +351,32 @@ class _PlansScreenState extends ConsumerState<PlansScreen>
           pending: widget.pending,
           planCode: planCode,
           packageId: packageId,
+          sku: storageOffer?.sku,
         );
         if (result.activated) {
           _paidDone();
           if (mounted) {
-            await SsToastHost.show(context, 'خرید تأیید شد؛ ساعت‌ها اضافه شد.');
+            await SsToastHost.show(
+              context,
+              storageOffer == null
+                  ? 'خرید تأیید شد؛ ساعت‌ها اضافه شد.'
+                  : 'خرید فضای ذخیره‌سازی تأیید شد.',
+            );
           }
         }
         return;
       }
       final key = 'jn-${DateTime.now().microsecondsSinceEpoch}';
-      final created = await client.createPurchaseOrder(
-        planCode: planCode,
-        packageId: packageId,
-        idempotencyKey: key,
-      );
+      final created = storageOffer != null
+          ? await client.createStorageOrder(
+              versionId: storageOffer.id,
+              idempotencyKey: key,
+            )
+          : await client.createPurchaseOrder(
+              planCode: planCode,
+              packageId: packageId,
+              idempotencyKey: key,
+            );
       if (!mounted) return;
       final methods = (await client.paymentMethods(
         amountToman: created.amountToman,
@@ -446,6 +484,53 @@ class _PlansScreenState extends ConsumerState<PlansScreen>
                 )
           else
             const _SignedOutCard(),
+          if (personal && _storageUsage != null) ...[
+            const SizedBox(height: 12),
+            SsCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('فضای صوت ابری'),
+                  Text(
+                    'هدیه ${formatBytes(_storageUsage!.giftBytes)} · مانده ${formatBytes(_storageUsage!.remainingBytes)}',
+                  ),
+                  if (_storageUsage!.paidUntil case final expiry?)
+                    Text('پایان پلن فضا ${formatJalaliDate(expiry.toLocal())}'),
+                  if (_storageUsage!.giftEffectiveAt case final effective?)
+                    if (_storageUsage!.pendingGiftBytes case final gift?)
+                      Text(
+                        'هدیه از ${formatJalaliDate(effective.toLocal())} به ${formatBytes(gift)} می‌رسد.',
+                      ),
+                  for (final offer in _storageOffers)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(offer.name),
+                      subtitle: Text(
+                        '${formatCount(offer.capacityGib)} گیبی‌بایت · ${formatCount(offer.termDays)} روز',
+                      ),
+                      trailing: canBuy
+                          ? TextButton(
+                              onPressed:
+                                  _busy ||
+                                      (storeBuild &&
+                                          _priceOfSku(offer.sku) == null)
+                                  ? null
+                                  : () => _buy(
+                                      storageOffer: offer,
+                                      title: offer.name,
+                                      basePriceToman: offer.priceToman,
+                                    ),
+                              child: Text(
+                                _priceOfSku(offer.sku) ??
+                                    formatToman(offer.priceToman),
+                              ),
+                            )
+                          : null,
+                    ),
+                ],
+              ),
+            ),
+          ],
           if (personal)
             subscription.when(
               loading: () => const SizedBox.shrink(),
