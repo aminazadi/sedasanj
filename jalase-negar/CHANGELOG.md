@@ -1,5 +1,6 @@
 ## 2026-12-08 — AMINAZADI
 
+- Fixed the meeting list renewal warning for perpetual plans and calculated expiry messaging from the actual subscription end date.
 - Removed the background from the meeting audio player play and pause button.
 - Simplified meeting card errors to one inline message with retry guidance.
 - Refined meeting cards with grouped date and duration, a flat square surface, and a compact processing-error footer.

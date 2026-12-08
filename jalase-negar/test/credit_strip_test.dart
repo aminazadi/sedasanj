@@ -19,94 +19,110 @@ import 'package:jalase_negar/features/upload/upload_controller.dart';
 /// The signed-in personal account shows how much processing time is left on
 /// the sessions list, not only after it runs out.
 void main() {
-  testWidgets('a personal account sees its remaining hours above the list', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(400, 800);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    final router = GoRouter(
-      routes: [
-        ShellRoute(
-          builder: (context, state, child) => ShellScreen(child: child),
-          routes: [
-            GoRoute(
-              path: '/',
-              builder: (context, state) => const MeetingsScreen(),
-            ),
-          ],
-        ),
-        GoRoute(
-          path: '/plans',
-          builder: (context, state) => const Scaffold(body: Text('پلن‌ها')),
-        ),
-      ],
-    );
-    addTearDown(router.dispose);
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          meetingsProvider.overrideWith((ref) async => []),
-          uploadQueueProvider.overrideWith(_Idle.new),
-          speakerAnalysisProvider.overrideWith(_IdleAnalysis.new),
-          speakerSyncProvider.overrideWith(_IdleSpeakerSync.new),
-          modelsControllerProvider.overrideWith(_ReadyModels.new),
-          conn.connectionControllerProvider.overrideWith(
-            _PersonalConnection.new,
-          ),
-          conn.usageProvider.overrideWithValue(
-            const AsyncValue.data(
-              UsageInfo(unlimited: false, planHours: 10, remainingHours: 2.5),
-            ),
-          ),
-          subscriptionProvider.overrideWithValue(
-            const AsyncValue.data(
-              SubscriptionInfo(
-                status: 'active',
-                daysLeft: 3,
-                planName: 'نقره‌ای',
+  for (final perpetual in [false, true]) {
+    testWidgets('a personal account sees its remaining hours above the list', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(400, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final router = GoRouter(
+        routes: [
+          ShellRoute(
+            builder: (context, state, child) => ShellScreen(child: child),
+            routes: [
+              GoRoute(
+                path: '/',
+                builder: (context, state) => const MeetingsScreen(),
               ),
-            ),
+            ],
+          ),
+          GoRoute(
+            path: '/plans',
+            builder: (context, state) => const Scaffold(body: Text('پلن‌ها')),
           ),
         ],
-        child: MaterialApp.router(
-          theme: buildAppTheme(),
-          builder: (context, child) =>
-              Directionality(textDirection: TextDirection.rtl, child: child!),
-          routerConfig: router,
-        ),
-      ),
-    );
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
-
-    expect(find.text('۲٫۵ ساعت اعتبار'), findsOneWidget);
-    expect(find.textContaining('۳ روز دیگر'), findsOneWidget);
-
-    // The "forward" chevron is chevron_right, which mirrors to point left in
-    // RTL; chevron_left would mirror the other way and point back at the text.
-    expect(find.byIcon(Icons.chevron_right), findsNWidgets(2));
-    expect(find.byIcon(Icons.chevron_left), findsNothing);
-
-    // Both strips share one padding/gap rhythm so they line up above the list.
-    for (final strip in tester.widgetList<Ink>(
-      find.descendant(of: find.byType(InkWell), matching: find.byType(Ink)),
-    )) {
-      expect(
-        strip.padding,
-        const EdgeInsetsDirectional.only(
-          start: 12,
-          end: 8,
-          top: 9,
-          bottom: 9,
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            meetingsProvider.overrideWith((ref) async => []),
+            uploadQueueProvider.overrideWith(_Idle.new),
+            speakerAnalysisProvider.overrideWith(_IdleAnalysis.new),
+            speakerSyncProvider.overrideWith(_IdleSpeakerSync.new),
+            modelsControllerProvider.overrideWith(_ReadyModels.new),
+            conn.connectionControllerProvider.overrideWith(
+              _PersonalConnection.new,
+            ),
+            conn.usageProvider.overrideWithValue(
+              const AsyncValue.data(
+                UsageInfo(unlimited: false, planHours: 10, remainingHours: 2.5),
+              ),
+            ),
+            subscriptionProvider.overrideWithValue(
+              AsyncValue.data(
+                SubscriptionInfo(
+                  status: 'active',
+                  daysLeft: perpetual ? 0 : 3,
+                  perpetual: perpetual,
+                  periodEnd: perpetual
+                      ? null
+                      : DateTime.now().add(const Duration(days: 2, hours: 12)),
+                  planName: 'نقره‌ای',
+                ),
+              ),
+            ),
+          ],
+          child: MaterialApp.router(
+            theme: buildAppTheme(),
+            builder: (context, child) =>
+                Directionality(textDirection: TextDirection.rtl, child: child!),
+            routerConfig: router,
+          ),
         ),
       );
-    }
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
 
-    await tester.tap(find.text('مدیریت'));
-    await tester.pumpAndSettle();
-    expect(find.text('پلن‌ها'), findsOneWidget);
-  });
+      expect(find.text('۲٫۵ ساعت اعتبار'), findsOneWidget);
+      expect(
+        find.textContaining('۳ روز دیگر'),
+        perpetual ? findsNothing : findsOneWidget,
+      );
+      expect(
+        find.textContaining('دورهٔ پلن'),
+        perpetual ? findsNothing : findsOneWidget,
+      );
+
+      // The "forward" chevron is chevron_right, which mirrors to point left in
+      // RTL; chevron_left would mirror the other way and point back at the text.
+      expect(
+        find.byIcon(Icons.chevron_right),
+        findsNWidgets(perpetual ? 1 : 2),
+      );
+      expect(find.byIcon(Icons.chevron_left), findsNothing);
+
+      // Both strips share one padding/gap rhythm so they line up above the list.
+      for (final strip in tester.widgetList<Ink>(
+        find.descendant(of: find.byType(InkWell), matching: find.byType(Ink)),
+      )) {
+        expect(
+          strip.padding,
+          const EdgeInsetsDirectional.only(
+            start: 12,
+            end: 8,
+            top: 9,
+            bottom: 9,
+          ),
+        );
+      }
+
+      await tester.tap(find.text('مدیریت'));
+      await tester.pumpAndSettle();
+      expect(find.text('پلن‌ها'), findsOneWidget);
+    });
+  }
 }
 
 class _PersonalConnection extends conn.ConnectionController {

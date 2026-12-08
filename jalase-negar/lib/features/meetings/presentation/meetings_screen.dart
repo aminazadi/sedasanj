@@ -447,8 +447,12 @@ class _Header extends ConsumerWidget {
     final renewSoon =
         subscription != null &&
         !subscription.missing &&
+        !subscription.perpetual &&
         !subscription.cancelAtPeriodEnd &&
-        (subscription.inGrace || (subscription.daysLeft ?? 99) <= 5);
+        (subscription.inGrace ||
+            (subscription.periodEnd != null &&
+                subscription.periodEnd!.difference(DateTime.now()) <=
+                    const Duration(days: 5)));
     String? notice;
     String? actionLabel;
     String? actionRoute;
@@ -531,11 +535,14 @@ class _RenewalNotice extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = SsColors.of(context);
-    final days = subscription.daysLeft ?? 0;
+    final remaining = subscription.periodEnd?.difference(DateTime.now());
+    final days = remaining == null ? 0 : (remaining.inSeconds / 86400).ceil();
     final text = subscription.inGrace
-        ? 'مهلت تمدید تمام شده است؛ برای ادامهٔ پردازش، دوره را تمدید کنید.'
+        ? 'دورهٔ پلن تمام شده است؛ برای ادامه، آن را تمدید کنید.'
         : days <= 0
-        ? 'دورهٔ پلن امروز تمام می‌شود؛ تمدید خودکار ندارد.'
+        ? 'دورهٔ پلن تمام شده است؛ برای ادامه، آن را تمدید کنید.'
+        : days == 1
+        ? 'کمتر از یک روز تا پایان دورهٔ پلن مانده است؛ تمدید خودکار ندارد.'
         : 'دورهٔ پلن تا ${toPersianDigits('$days')} روز دیگر تمام می‌شود؛ تمدید خودکار ندارد.';
     return Material(
       color: Colors.transparent,
