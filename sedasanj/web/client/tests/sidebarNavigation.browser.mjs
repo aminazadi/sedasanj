@@ -97,6 +97,7 @@ try {
   await nav.locator('a[href="/contacts"]').click();
   await page.waitForFunction(() => location.pathname === "/contacts");
   assert.equal(await tooltip.count(), 0, "Expanded menu must not open tooltips");
+  await nav.getByRole("button", { name: "حساب و تنظیمات", expanded: false }).click();
   await nav.getByRole("link", { name: "مقالات و آموزش‌ها", exact: true }).click();
   await page.waitForFunction(() => location.pathname === "/help");
   await route.filter({ hasText: "/help" }).waitFor();
@@ -107,6 +108,8 @@ try {
   await page.getByRole("button", { name: "نمایش منو", exact: true }).click();
   const mobile = page.locator("#client-mobile-menu");
   await mobile.getByText("فضای ابری پر است", { exact: true }).waitFor();
+  const accountGroup = mobile.getByRole("button", { name: "حساب و تنظیمات" });
+  if (await accountGroup.getAttribute("aria-expanded") === "false") await accountGroup.click();
   await mobile.getByRole("link", { name: "مقالات و آموزش‌ها", exact: true }).tap();
   await page.waitForFunction(() => location.pathname === "/help");
   await route.filter({ hasText: "/help" }).waitFor();
