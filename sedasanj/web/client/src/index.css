@@ -1092,7 +1092,16 @@ select:not([multiple], [size]) {
   border-color: var(--line-strong);
 }
 
-.panel-shell :is(.card, [role="dialog"]) {
+.panel-shell :is(
+  .card,
+  dialog,
+  [role="dialog"],
+  div.border,
+  section.border,
+  article.border,
+  form.border,
+  fieldset.border
+) {
   border-radius: 8px !important;
 }
 

@@ -1,5 +1,7 @@
 ## 2026-12-08 — AMINAZADI
 
+- Rounded bordered content boxes and native dialogs across both web panels.
+
 - Added subtle corner rounding to common controls and cards in both web panels.
 
 - Fixed meeting details to show the selected output as the primary document and keep other documents in accordions.
