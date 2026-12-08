@@ -1,5 +1,7 @@
 ## 2026-12-08 — AMINAZADI
 
+- Fixed Jalase-Negar theme buttons in release builds by avoiding a debug-only rendering property during theme transitions.
+
 - Fixed Jalase-Negar server diarization uploads by streaming the WAV with a valid multipart header and retrying temporary result retrieval failures.
 - Fixed speaker analysis to preserve failure states, avoid duplicate processing, and require simultaneous speech before marking transcript tracks as overlapping.
 - Added chronological speaker tracks with individual playback and editing, and kept the selected tab, speaker filter and page in the route.

@@ -99,7 +99,12 @@ class _ThemeRevealHostState extends State<ThemeRevealHost>
     final boundary =
         _boundaryKey.currentContext?.findRenderObject()
             as RenderRepaintBoundary?;
-    if (boundary == null || boundary.debugNeedsPaint) {
+    var needsPaint = false;
+    assert(() {
+      needsPaint = boundary?.debugNeedsPaint ?? false;
+      return true;
+    }());
+    if (boundary == null || needsPaint) {
       changeTheme();
       return;
     }

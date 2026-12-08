@@ -54,6 +54,35 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a tap through the reveal host applies the selected theme', (
+    tester,
+  ) async {
+    final notifier = _Fixed(ThemeMode.light);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [themeModeProvider.overrideWith(() => notifier)],
+        child: Consumer(
+          builder: (context, ref, _) => MaterialApp(
+            theme: buildAppTheme(),
+            darkTheme: buildAppTheme(Brightness.dark),
+            themeMode: ref.watch(themeModeProvider).value ?? ThemeMode.system,
+            builder: (context, child) => ThemeRevealHost(child: child!),
+            home: const Scaffold(body: ThemeModeCard()),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('تاریک'));
+    await tester.pumpAndSettle();
+    expect(notifier.chosen, ThemeMode.dark);
+    expect(
+      Theme.of(tester.element(find.byType(ThemeModeCard))).brightness,
+      Brightness.dark,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('the three segments pick light, dark and system', (tester) async {
     final notifier = _Fixed(ThemeMode.system);
     await tester.pumpWidget(
