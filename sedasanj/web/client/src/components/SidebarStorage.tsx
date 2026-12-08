@@ -1,4 +1,6 @@
 import { Link } from "react-router-dom";
+import { Icon } from "@iconify/react";
+import arrowLeftIcon from "@iconify-icons/lucide/arrow-left";
 import { formatStorageBytes, type StorageObservation } from "@cbi/web-shared/components/StorageGiftBreakdown";
 
 export default function SidebarStorage({ usage, unavailable, collapsed, manage }: {
@@ -29,10 +31,15 @@ export default function SidebarStorage({ usage, unavailable, collapsed, manage }
     <div role="progressbar" aria-label="ظرفیت باقی‌مانده" aria-valuemin={0} aria-valuemax={100} aria-valuenow={availablePct} aria-valuetext={amount} className="relative mt-2 h-1.5 overflow-hidden bg-white/25">
       <div className={`absolute inset-y-0 right-0 ${low ? "bg-amber-300" : "bg-white"}`} style={{ width: `${availablePct}%` }} />
     </div>
-    {!collapsed && <p className="mt-1.5 text-xs text-white/85">{amount}</p>}
+    {!collapsed && <div className="mt-1.5 flex items-center justify-between gap-2">
+      <p className="text-xs text-white/85">{amount}</p>
+      {manage && <Link to="/account-settings?tab=data" aria-label="مدیریت فضا" title="مدیریت فضا"
+        className="flex h-7 w-7 shrink-0 items-center justify-center text-white/85 transition hover:bg-white/15 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">
+        <Icon icon={arrowLeftIcon} className="h-4 w-4" aria-hidden="true" />
+      </Link>}
+    </div>}
     {full && !collapsed && <p className="mt-1 text-xs text-amber-200">
       {warning}
     </p>}
-    {manage && !collapsed && <Link to="/account-settings?tab=data" className="mt-1.5 inline-block text-xs text-white underline underline-offset-2">مدیریت فضا</Link>}
   </section>;
 }

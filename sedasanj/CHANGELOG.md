@@ -1,5 +1,6 @@
 ## 2026-12-08 — AMINAZADI
 
+- Replaced the sidebar storage management link text with an accessible arrow icon.
 - Replaced technical binary storage unit labels with familiar Persian labels across storage screens.
 - Added password visibility controls across the client and admin panels.
 
