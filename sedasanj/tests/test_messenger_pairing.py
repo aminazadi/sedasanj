@@ -20,6 +20,8 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
+from sqlalchemy.engine import IteratorResult
+from sqlalchemy.engine.result import SimpleResultMetaData
 
 from app.errors import ApiError
 from app.services.messenger import bots as bot_service
@@ -348,7 +350,10 @@ async def test_list_links_includes_tenant_user_names_and_chat_titles(monkeypatch
             )
         assert parameters["control_link_id_1"] == [row.id for row in rows]
         assert parameters["status_1"] == "linked"
-        return _Rows([(rows[0].id, "گفتگوی گزارش روزانه"), (rows[2].id, "علی")])
+        return IteratorResult(
+            SimpleResultMetaData(["control_link_id", "title"]),
+            iter([(rows[0].id, "گفتگوی گزارش روزانه"), (rows[2].id, "علی")]),
+        )
 
     tenant = SimpleNamespace(execute=execute)
 

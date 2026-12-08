@@ -1,5 +1,6 @@
 ## 2026-12-08 — AMINAZADI
 
+- Fixed loading connected messenger chats when chat titles are present.
 - Added storage plan purchases and labeled storage orders on the organization billing page.
 - Linked the entire sidebar storage indicator to storage management for authorized users.
 - Replaced the sidebar storage management link text with an accessible arrow icon.

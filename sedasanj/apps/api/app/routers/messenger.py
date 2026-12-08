@@ -378,7 +378,7 @@ async def list_links(principal: OrgAdminDep) -> list[dict[str, Any]]:
                 MessengerChatLink.status == "linked",
             )
         )
-        titles = dict(title_rows.tuples())
+        titles = dict(title_rows.tuples().all())
         user_rows = await tenant.execute(
             select(User.id, User.display_name).where(
                 User.tenant_id == tenant_id,
