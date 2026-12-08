@@ -15,6 +15,7 @@ import '../../meetings/data/meeting.dart';
 import '../application/connection_controller.dart';
 import '../application/org_access.dart';
 import 'qr_scan_screen.dart';
+import 'server_endpoint_card.dart';
 
 /// A label/value line of the organization cards.
 class OrgRow extends StatelessWidget {
@@ -352,24 +353,31 @@ class OrgTabBody extends ConsumerWidget {
           16,
           16 + MediaQuery.paddingOf(context).bottom,
         ),
-        children: switch (state.kind) {
-          OrgAccessKind.none => [
-            _ConnectMethodsCard(mode: _ConnectMode.orgOnly),
-            const SizedBox(height: 12),
-            const _OfflineNote(),
-          ],
-          // No personal-account card here: the account tab already shows who is
-          // signed in, and repeating it buries the organization work below it.
-          OrgAccessKind.personalOnly => [
-            _ConnectMethodsCard(mode: _ConnectMode.link),
-            const SizedBox(height: 12),
-            const _OfflineNote(),
-          ],
-          OrgAccessKind.personalLinked => [const OrgLinkCard()],
-          OrgAccessKind.orgOnly => [
-            OrgOnlyCard(name: state.orgName ?? '', sendToOrg: state.sendToOrg),
-          ],
-        },
+        children: [
+          const ServerEndpointCard(),
+          const SizedBox(height: 12),
+          ...switch (state.kind) {
+            OrgAccessKind.none => [
+              _ConnectMethodsCard(mode: _ConnectMode.orgOnly),
+              const SizedBox(height: 12),
+              const _OfflineNote(),
+            ],
+            // No personal-account card here: the account tab already shows who is
+            // signed in, and repeating it buries the organization work below it.
+            OrgAccessKind.personalOnly => [
+              _ConnectMethodsCard(mode: _ConnectMode.link),
+              const SizedBox(height: 12),
+              const _OfflineNote(),
+            ],
+            OrgAccessKind.personalLinked => [const OrgLinkCard()],
+            OrgAccessKind.orgOnly => [
+              OrgOnlyCard(
+                name: state.orgName ?? '',
+                sendToOrg: state.sendToOrg,
+              ),
+            ],
+          },
+        ],
       ),
     );
   }

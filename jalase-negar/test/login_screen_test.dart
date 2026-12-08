@@ -39,7 +39,10 @@ void main() {
             locale: const Locale('fa'),
             supportedLocales: const [Locale('fa')],
             localizationsDelegates: GlobalMaterialLocalizations.delegates,
-            home: LoginScreen(apiClient: _api(social: social)),
+            home: LoginScreen(
+              serverUrl: 'https://example.test',
+              apiClient: _api(social: social),
+            ),
           ),
         ),
       );
@@ -112,7 +115,8 @@ void main() {
       routes: [
         GoRoute(
           path: '/login',
-          builder: (context, state) => LoginScreen(apiClient: _api()),
+          builder: (context, state) =>
+              LoginScreen(serverUrl: 'https://example.test', apiClient: _api()),
         ),
         GoRoute(
           path: '/',

@@ -1,5 +1,7 @@
 ## 2026-12-08 — AMINAZADI
 
+- Added a configurable server address for sign-in, organization pairing, public help and catalogs, with server-specific catalog caches.
+
 - Added a dedicated storage tab with the database location and backup controls, and aligned recording switches with the app design.
 
 - Serialized transcript uploads so overlapping edits preserve the newest pending text.

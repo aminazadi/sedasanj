@@ -9,9 +9,9 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../app/theme.dart';
 import '../../../app/widgets/ss_widgets.dart';
 import '../../../core/platform/api_client.dart';
-import '../../../core/platform/distribution.dart';
 import '../../../core/utils/format.dart';
 import '../../settings/application/connection_controller.dart';
+import '../../settings/application/server_endpoint.dart';
 import 'social_sign_in.dart';
 
 enum _Step { mobile, code, name }
@@ -22,13 +22,13 @@ const _otpLength = 6;
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({
     super.key,
-    this.serverUrl = kDefaultServerUrl,
+    this.serverUrl,
     this.popOnSuccess = false,
     this.returnTo,
     this.apiClient,
   });
 
-  final String serverUrl;
+  final String? serverUrl;
   final ApiClient? apiClient;
 
   /// Set when another screen pushed this one (for example the plans screen asking the user to
@@ -47,8 +47,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _mobile = TextEditingController();
   final _code = TextEditingController();
   final _name = TextEditingController();
-  late final ApiClient _api =
-      widget.apiClient ?? ApiClient(serverUrl: widget.serverUrl);
+  late ApiClient _api;
+  String? _serverUrl;
   _Step _step = _Step.mobile;
   bool _busy = false;
   String? _error;
@@ -205,7 +205,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       }
     }
     try {
-      await controller.savePersonal(serverUrl: widget.serverUrl, login: login);
+      await controller.savePersonal(serverUrl: _serverUrl!, login: login);
     } on Object catch (e, st) {
       // The server already accepted the sign-in, so this is a failure of this device (keychain,
       // local database), not of the code the user typed: say so and name the next step.
@@ -286,6 +286,25 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final endpoint = ref.watch(serverEndpointProvider);
+    final url = widget.serverUrl ?? endpoint.value;
+    if (url == null) {
+      if (endpoint.hasError) {
+        return Scaffold(
+          body: Center(
+            child: TextButton(
+              onPressed: () => ref.invalidate(serverEndpointProvider),
+              child: const Text('خواندن نشانی سرور ناموفق بود؛ تلاش دوباره'),
+            ),
+          ),
+        );
+      }
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    if (_serverUrl == null) {
+      _serverUrl = url;
+      _api = widget.apiClient ?? ApiClient(serverUrl: url);
+    }
     final theme = Theme.of(context);
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => _matchButtonToFieldHeight(),

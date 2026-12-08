@@ -1,11 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/platform/api_client.dart';
-import '../../../core/platform/distribution.dart';
 import '../../../core/providers.dart';
 import '../../meetings/data/meeting.dart';
 import '../../plans/data/billing_models.dart';
 import '../../settings/application/connection_controller.dart';
+import '../../settings/application/server_endpoint.dart';
 import '../data/catalog_repository.dart';
 
 /// The catalogue repository, pointed at the connected server or the default one. It is
@@ -14,11 +14,12 @@ final catalogRepositoryProvider = FutureProvider<CatalogRepository>((
   ref,
 ) async {
   final db = await ref.watch(appDatabaseProvider.future);
+  final configuredServer = await ref.watch(serverEndpointProvider.future);
   final server =
       (await ref.watch(
         connectionControllerProvider.future,
       )).connection?.serverUrl ??
-      kDefaultServerUrl;
+      configuredServer;
   return CatalogRepository(db: db, serverUrl: server);
 });
 

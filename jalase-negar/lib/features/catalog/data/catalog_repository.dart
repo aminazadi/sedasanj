@@ -72,7 +72,7 @@ class CatalogRepository {
     String path,
     T Function(Map<String, dynamic> body) parse,
   ) async* {
-    final key = 'catalog:$name';
+    final key = 'catalog:$_serverUrl:$name';
     final cached = await _readCache(key);
     if (cached != null) {
       yield CatalogValue(

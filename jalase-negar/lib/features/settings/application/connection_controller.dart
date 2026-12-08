@@ -8,7 +8,6 @@ import 'package:package_info_plus/package_info_plus.dart';
 import '../../../core/db/document_cache.dart';
 import '../../../core/platform/api_client.dart';
 import '../../../core/platform/connection_store.dart';
-import '../../../core/platform/distribution.dart';
 import '../../../core/platform/platform_config.dart';
 import '../../../core/providers.dart';
 import '../../meetings/application/meeting_providers.dart';
@@ -18,6 +17,7 @@ import '../../people/data/people_repository.dart';
 import '../../plans/data/billing_models.dart';
 import '../../plans/store_purchase_store.dart';
 import '../../upload/upload_controller.dart';
+import 'server_endpoint.dart';
 
 /// The running app's version name, read from the installed package so it can
 /// never drift from pubspec.yaml.
@@ -148,7 +148,8 @@ class ConnectionController extends AsyncNotifier<ConnectionState> {
     required String pairingCode,
     String? serverUrl,
   }) async {
-    final url = serverUrl ?? kDefaultServerUrl;
+    final configuredUrl = await ref.read(serverEndpointProvider.future);
+    final String url = serverUrl ?? configuredUrl;
     try {
       final paired = await ApiClient(serverUrl: url).pair(
         pairingCode: pairingCode.trim(),

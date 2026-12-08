@@ -1,8 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/platform/api_client.dart';
-import '../../../core/platform/distribution.dart';
 import '../../settings/application/connection_controller.dart';
+import '../../settings/application/server_endpoint.dart';
 import '../data/help_models.dart';
 
 /// Help is public: it uses the connected server when there is one and the
@@ -11,7 +11,10 @@ final helpClientProvider = FutureProvider<ApiClient>((ref) async {
   final connection = (await ref.watch(
     connectionControllerProvider.future,
   )).connection;
-  return ApiClient(serverUrl: connection?.serverUrl ?? kDefaultServerUrl);
+  return ApiClient(
+    serverUrl:
+        connection?.serverUrl ?? await ref.watch(serverEndpointProvider.future),
+  );
 });
 
 /// (search text, kind filter, offset) — records compare by value, so the
