@@ -57,7 +57,7 @@ async def stream_audio(
 ) -> AsyncIterator[bytes]:
     guard = (
         protect_tenant_media(audio.tenant_id)
-        if get_settings().storage_pilot_enabled and audio.expires_at is None
+        if get_settings().storage_pilot_enabled
         else nullcontext()
     )
     async with guard:

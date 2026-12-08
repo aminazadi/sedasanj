@@ -4,6 +4,7 @@ import asyncio
 import logging
 import os
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest.mock import AsyncMock
@@ -30,8 +31,10 @@ from app.models import (
     AudioObject,
     AuditEvent,
     Base,
+    Call,
     Invoice,
     Meeting,
+    MeetingChunk,
     Order,
     OrderItem,
     PlatformSetting,
@@ -172,7 +175,8 @@ async def test_retention_preview_detects_replacement_at_same_count_and_size(scra
 
 @requires_postgres
 async def test_cancel_pending_retention_restores_only_live_referenced_objects(
-    scratch, monkeypatch  # noqa: F811
+    scratch,  # noqa: F811
+    monkeypatch,
 ) -> None:
     tenant_id = uuid4()
     now = datetime.now(UTC)
@@ -231,7 +235,7 @@ async def test_cancel_pending_retention_restores_only_live_referenced_objects(
         await store.put(key, b"sample audio")
         await storage_retention.cancel_pending(session, tenant_id, audio.id)
         await session.flush()
-        assert audio.deleted_at is None and queued.due_at is None
+        assert audio.deleted_at is None and queued.due_at is None and queued.rotation_exempt
         assert await storage_retention.pending_deletions(session, tenant_id) == []
         assert await store.exists(key)
 
@@ -662,7 +666,11 @@ async def test_storage_order_term_and_concurrent_reservations(
             await storage_plans.transition(session, first.id, "publish")
             session.add(
                 StorageRollout(
-                    tenant_id=tenant_id, enforce=True, retention=True, gift_bytes=0, gift_revision=0
+                    tenant_id=tenant_id,
+                    rotation=True,
+                    retention=True,
+                    gift_bytes=0,
+                    gift_revision=0,
                 )
             )
             order = Order(
@@ -708,15 +716,134 @@ async def test_storage_order_term_and_concurrent_reservations(
                 )
 
         outcomes = await asyncio.gather(hold("first"), hold("second"), return_exceptions=True)
-        assert sum(isinstance(outcome, storage_admission.Admission) for outcome in outcomes) == 1
-        assert [outcome.code for outcome in outcomes if isinstance(outcome, ApiError)] == [
-            "storage_quota_exceeded"
-        ]
+        assert all(isinstance(outcome, storage_admission.Admission) for outcome in outcomes)
         report = await storage_inventory.storage_observation(tenant_id)
-        assert (report.mode, report.paid_bytes, report.reserved_bytes) == ("enforce", gib, gib)
+        assert (report.mode, report.paid_bytes, report.reserved_bytes) == ("observe", gib, 2 * gib)
+        assert report.over_capacity_bytes == gib
         assert report.remaining_bytes == 0
         async with storage_sessions.begin() as session:
             assert len(list(await session.scalars(select(StorageTerm)))) == 1
+    finally:
+        get_settings.cache_clear()
+
+
+@requires_postgres
+async def test_rotation_keeps_active_media_and_retires_oldest_finished_audio(
+    scratch,  # noqa: F811
+    monkeypatch,
+) -> None:
+    monkeypatch.setenv("STORAGE_PILOT_ENABLED", "true")
+    monkeypatch.setenv("STORAGE_AUTOMATIC_DELETE_ENABLED", "true")
+    get_settings.cache_clear()
+    tenant_id = uuid4()
+    now = datetime.now(UTC)
+    store = MemoryStorage()
+
+    @asynccontextmanager
+    async def lock(_):
+        yield True
+
+    try:
+        async with db.get_sessionmaker()() as session:
+
+            @asynccontextmanager
+            async def scope(_):
+                yield session
+
+            monkeypatch.setattr(storage_retention, "session_scope", scope)
+            monkeypatch.setattr(storage_retention.audio_lifecycle, "try_media_cleanup", lock)
+            monkeypatch.setattr(storage_retention, "get_storage", lambda: store)
+            await db.apply_rls_context(session, tenant_id, staff=True)
+            session.add(Tenant(id=tenant_id, name="Rotation", price_per_minute_toman=0))
+            await session.flush()
+            user = User(
+                tenant_id=tenant_id,
+                role="org_admin",
+                email="fixture@example.test",
+                password_hash="unused",
+            )
+            session.add(user)
+            policy = StorageRollout(
+                tenant_id=tenant_id,
+                rotation=True,
+                delete_enabled=True,
+                gift_bytes=40,
+                gift_revision=0,
+            )
+            session.add(policy)
+            rows = []
+            for index in range(5):
+                key = f"{tenant_id}/{index}.wav"
+                await store.put(key, b"1" * 10)
+                row = AudioObject(
+                    tenant_id=tenant_id,
+                    bucket=store.bucket,
+                    object_key=key,
+                    bytes=10,
+                    sha256="0" * 64,
+                    sample_rate=16000,
+                    channels=1,
+                    duration_ms=1000,
+                    created_at=now - timedelta(days=5 - index),
+                )
+                session.add(row)
+                rows.append(row)
+            await session.flush()
+            call = Call(
+                tenant_id=tenant_id,
+                audio_id=rows[0].id,
+                asterisk_uniqueid="active",
+                started_at=now,
+                ended_at=now,
+                duration_ms=1000,
+                status="received",
+            )
+            meeting = Meeting(
+                tenant_id=tenant_id,
+                owner_user_id=user.id,
+                client_meeting_id=uuid4(),
+                started_at=now,
+                status="complete",
+                input_kind="text",
+                total_chunks=1,
+            )
+            session.add_all((call, meeting))
+            await session.flush()
+            session.add(
+                MeetingChunk(
+                    tenant_id=tenant_id,
+                    meeting_id=meeting.id,
+                    seq=0,
+                    t_start_ms=0,
+                    t_end_ms=1000,
+                    audio_id=rows[1].id,
+                    sha256="0" * 64,
+                    bytes=10,
+                )
+            )
+            await session.flush()
+            preview = await storage_retention.preview_rotation(session, tenant_id, 40)
+            assert (preview["files"], preview["bytes"]) == (2, 20)
+            assert await storage_retention.sweep_account(tenant_id) == (2, 0)
+            assert [row.deleted_at is None for row in rows] == [True, True, False, False, True]
+            assert await storage_retention.sweep_account(tenant_id) == (0, 0)
+            assert all([await store.exists(row.object_key) for row in rows])
+            assert call.status == "received" and meeting.status == "complete"
+            for record in await session.scalars(
+                select(StorageManagedAudio).where(
+                    StorageManagedAudio.tenant_id == tenant_id,
+                )
+            ):
+                record.next_attempt_at = now - timedelta(seconds=1)
+            await session.flush()
+            assert await storage_retention.sweep_account(tenant_id) == (0, 2)
+            assert [await store.exists(row.object_key) for row in rows] == [
+                True,
+                True,
+                False,
+                False,
+                True,
+            ]
     finally:
         get_settings.cache_clear()
 

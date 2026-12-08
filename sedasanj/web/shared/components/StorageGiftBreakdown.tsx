@@ -14,12 +14,13 @@ export interface StorageObservation {
   gift_effective_at?: string | null;
   pending_gift_bytes?: number | null;
   checkout_available?: boolean;
+  rotation_enabled?: boolean;
 }
 
 const size = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 2 });
 const units = ["بایت", "کیبی‌بایت", "مبی‌بایت", "گیبی‌بایت", "تبی‌بایت"];
 
-function amount(bytes: number) {
+export function formatStorageBytes(bytes: number) {
   let unit = 0;
   while (bytes >= 1024 && unit < units.length - 1) {
     bytes /= 1024;
@@ -27,6 +28,8 @@ function amount(bytes: number) {
   }
   return `${size.format(bytes)} ${units[unit]}`;
 }
+
+const amount = formatStorageBytes;
 
 export function StorageGiftBreakdown({ usage, className, timezone }: {
   usage: StorageObservation;
@@ -51,7 +54,7 @@ export function StorageGiftBreakdown({ usage, className, timezone }: {
       هدیه از <time dateTime={usage.gift_effective_at}>{date(usage.gift_effective_at)}</time> به {amount(usage.pending_gift_bytes)} می‌رسد.
     </p>}
     <p className="text-sm text-slate-500">
-      {usage.mode === "enforce" ? "سهمیه فعال" : "گزارش مشاهده‌ای"} · <time dateTime={usage.measured_at}>{date(usage.measured_at)}</time>
+      {usage.rotation_enabled ? "روتیشن فعال" : "گزارش فضای ابری"} · <time dateTime={usage.measured_at}>{date(usage.measured_at)}</time>
     </p>
   </div>;
 }

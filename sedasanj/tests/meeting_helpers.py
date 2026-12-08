@@ -149,6 +149,8 @@ async def drop_workspace(workspace: Workspace) -> None:
             "meetings",
             "audio_deletions",
             "audio_objects",
+            "storage_reservations",
+            "storage_rollouts",
             *OWNED_TABLES,
             "credit_grants",
             "token_grants",

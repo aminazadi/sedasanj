@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import delete, func, or_, select, text
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
@@ -24,7 +23,6 @@ from app.models import (
 )
 from app.services import audio_lifecycle, storage_gifts, storage_plans
 
-logger = logging.getLogger(__name__)
 LEASE_TTL = timedelta(hours=4)
 
 
@@ -183,36 +181,9 @@ async def reserve(
     policy = await rollout(session, tenant_id)
     if policy is None:
         return None
-    await session.execute(text("SET LOCAL statement_timeout = '4s'"))
-    await storage_plans.lock(session, tenant_id)
-    await session.refresh(policy)
-    if not (policy.enforce or policy.retention):
+    if not (policy.rotation or policy.retention):
         return None
     now = datetime.now(UTC)
-    if policy.enforce:
-        capacity = await effective_capacity(session, policy, now)
-        used = sum(await usage_bytes(session, tenant_id))
-        if used + size > capacity:
-            logger.info(
-                "Storage admission paused at capacity",
-                extra={
-                    "extra_fields": {
-                        "event": "storage.reserve_rejected",
-                        "code": "storage_quota_exceeded",
-                        "tenant_id": str(tenant_id),
-                        "requested_bytes": size,
-                        "used_bytes": used,
-                        "capacity_bytes": capacity,
-                    }
-                },
-            )
-            raise ApiError(
-                "storage_quota_exceeded",
-                "فضای ابری برای این فایل کافی نیست. فایل را نگه دارید و "
-                "فضا آزاد کنید یا پلن بخرید.",
-                retryable=True,
-                extra={"requested_bytes": size, "remaining_bytes": max(capacity - used, 0)},
-            )
     term = await storage_plans.active_term(session, tenant_id, now) if policy.retention else None
     due_at, gift_revision = None, None
     if term is not None and term.retention_days is not None and term.delete_minute is not None:

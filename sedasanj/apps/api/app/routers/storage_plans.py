@@ -43,16 +43,18 @@ class RolloutUpdate(StaffSensitiveAction):
     revision: int = Field(ge=0)
     checkout: bool = False
     enforce: bool = False
+    rotation: bool = False
     retention: bool = False
     delete_enabled: bool = False
     preview_files: int | None = Field(default=None, ge=0)
     preview_fingerprint: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    rotation_fingerprint: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=240)]
 
     @model_validator(mode="after")
     def require_retention_for_deletion(self) -> RolloutUpdate:
-        if self.delete_enabled and not self.retention:
-            raise ValueError("retention must be enabled before physical deletion")
+        if self.delete_enabled and not (self.retention or self.rotation):
+            raise ValueError("enable timed retention or capacity rotation first")
         return self
 
 
@@ -146,6 +148,7 @@ def rollout_view(value: StorageRollout | None) -> dict[str, int | bool | str | N
         "revision": value.revision if value else 0,
         "checkout": value.checkout if value else False,
         "enforce": value.enforce if value else False,
+        "rotation": value.rotation if value else False,
         "retention": value.retention if value else False,
         "delete_enabled": value.delete_enabled if value else False,
         "gift_bytes": value.gift_bytes if value else None,
@@ -167,12 +170,34 @@ async def get_rollout(tenant_id: UUID, staff: SuperAdminDep) -> dict[str, int | 
 
 
 @router.get("/admin/storage/accounts/{tenant_id}/retention-preview")
-async def retention_preview(tenant_id: UUID, staff: SuperAdminDep) -> dict[str, int | str]:
+async def retention_preview(
+    tenant_id: UUID,
+    staff: SuperAdminDep,
+    control: StaffSession,
+    rotation: bool = False,
+) -> dict[str, int | str]:
     await ratelimit.enforce(f"storage-retention-preview:{staff.id}", 10)
     async with session_scope(tenant_id) as session:
-        if await session.get(Tenant, tenant_id) is None:
+        tenant = await session.get(Tenant, tenant_id)
+        if tenant is None or tenant.status == "deleted":
             raise ApiError("not_found", "حساب پیدا نشد. شناسهٔ حساب را بررسی کنید.")
-        return await storage_retention.preview(session, tenant_id)
+        result = await storage_retention.preview(session, tenant_id)
+        if rotation:
+            row = await session.get(StorageRollout, tenant_id)
+            capacity = (
+                await storage_admission.effective_capacity(session, row, datetime.now(UTC))
+                if row
+                else (await storage_gifts.load(control)).bytes_for(tenant.product)
+            )
+            result.update(
+                {
+                    f"rotation_{key}": value
+                    for key, value in (
+                        await storage_retention.preview_rotation(session, tenant_id, capacity)
+                    ).items()
+                }
+            )
+        return result
 
 
 @router.post("/admin/storage/accounts/{tenant_id}/reconciliation")
@@ -266,7 +291,11 @@ async def set_rollout(
             raise ApiError(
                 "storage_plan_conflict", "تنظیمات پایلوت تغییر کرده است. آخرین مقادیر را بخوانید."
             )
-        if payload.delete_enabled and not (row and row.delete_enabled):
+        if (
+            payload.delete_enabled
+            and payload.retention
+            and not (row and row.delete_enabled and row.retention)
+        ):
             impact = await storage_retention.preview(session, tenant_id)
             if (
                 impact["files"] != payload.preview_files
@@ -274,6 +303,21 @@ async def set_rollout(
             ):
                 raise ApiError(
                     "storage_plan_conflict", "پیش‌نمایش حذف تغییر کرده است. دوباره آن را بررسی کنید."
+                )
+        if (
+            payload.delete_enabled
+            and payload.rotation
+            and not (row and row.delete_enabled and row.rotation)
+        ):
+            capacity = (
+                await storage_admission.effective_capacity(session, row, datetime.now(UTC))
+                if row
+                else gifts.bytes_for(tenant.product)
+            )
+            impact = await storage_retention.preview_rotation(session, tenant_id, capacity)
+            if impact["fingerprint"] != payload.rotation_fingerprint:
+                raise ApiError(
+                    "storage_plan_conflict", "فهرست روتیشن تغییر کرده است. پیش‌نمایش تازه بگیرید."
                 )
         if row is None:
             row = StorageRollout(
@@ -285,7 +329,7 @@ async def set_rollout(
             session.add(row)
         else:
             storage_admission.reconcile_gift(row, gifts, tenant.product, datetime.now(UTC))
-        row.checkout, row.enforce = payload.checkout, payload.enforce
+        row.checkout, row.enforce, row.rotation = payload.checkout, False, payload.rotation
         row.retention, row.delete_enabled = payload.retention, payload.delete_enabled
         row.revision += 1
         after = rollout_view(row)

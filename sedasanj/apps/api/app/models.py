@@ -2316,6 +2316,7 @@ class StorageRollout(Base):
     )
     checkout: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     enforce: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    rotation: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     retention: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     delete_enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     gift_bytes: Mapped[int] = mapped_column(BigInteger)
@@ -2352,6 +2353,7 @@ class StorageManagedAudio(Base):
     next_attempt_at: Mapped[datetime | None] = mapped_column(TSTZ)
     purged_at: Mapped[datetime | None] = mapped_column(TSTZ)
     attempts: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    rotation_exempt: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
 
 
 class Subscription(Base):

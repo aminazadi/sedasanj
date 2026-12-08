@@ -82,6 +82,7 @@ class StorageObservation(BaseModel):
     gift_effective_at: datetime | None = None
     pending_gift_bytes: int | None = None
     checkout_available: bool = False
+    rotation_enabled: bool = False
 
 
 def _live_audio_by_key(tenant_id: UUID) -> Subquery:
@@ -102,9 +103,9 @@ def _live_audio_by_key(tenant_id: UUID) -> Subquery:
 
 async def storage_observation(tenant_id: UUID) -> StorageObservation:
     now = datetime.now(UTC)
-    mode: Literal["observe", "enforce"] = "observe"
     paid = reserved = 0
     checkout_available = False
+    rotation_enabled = False
     paid_until = gift_effective_at = None
     pending_gift_bytes = None
     try:
@@ -157,8 +158,12 @@ async def storage_observation(tenant_id: UUID) -> StorageObservation:
                     and policy.pending_gift_revision is not None
                     else policy.gift_revision
                 )
-                mode = "enforce" if policy.enforce else "observe"
                 checkout_available = policy.checkout
+                rotation_enabled = (
+                    policy.rotation
+                    and policy.delete_enabled
+                    and get_settings().storage_automatic_delete_enabled
+                )
     except (TenantDatabaseUnavailable, SQLAlchemyError, OSError) as exc:
         logger.warning(
             "Storage observation could not read the database",
@@ -181,7 +186,6 @@ async def storage_observation(tenant_id: UUID) -> StorageObservation:
     remaining = gift_bytes - int(live) - int(pending)
     total_remaining = remaining + paid - reserved
     return StorageObservation(
-        mode=mode,
         product=product,
         policy_revision=revision,
         measured_at=now,
@@ -198,6 +202,7 @@ async def storage_observation(tenant_id: UUID) -> StorageObservation:
         gift_effective_at=gift_effective_at,
         pending_gift_bytes=pending_gift_bytes,
         checkout_available=checkout_available,
+        rotation_enabled=rotation_enabled,
     )
 
 

@@ -96,7 +96,7 @@ async def queue_account(
                 )
         if not recipients:
             return 0
-        if policy.enforce and CAPACITY in enabled:
+        if CAPACITY in enabled:
             limit = await storage_admission.effective_capacity(session, policy, now)
             stored, pending, _ = await storage_admission.usage_bytes(session, tenant_id)
             band = capacity_band(stored + pending, limit)

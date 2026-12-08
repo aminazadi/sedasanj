@@ -4,17 +4,21 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from uuid import UUID
 
 from pydantic import BaseModel
-from sqlalchemy import Select, Text, func, literal, select
+from sqlalchemy import Select, Text, and_, func, literal, or_, select
 from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.config import get_settings
 from app.db import routable_tenant_ids, session_scope
 from app.errors import ApiError
 from app.models import (
+    AnalysisRun,
     AudioDeletion,
     AudioObject,
     Call,
@@ -23,7 +27,7 @@ from app.models import (
     MeetingChunk,
     StorageManagedAudio,
 )
-from app.services import audio_lifecycle, storage_admission
+from app.services import audio_lifecycle, storage_admission, storage_plans
 from app.services.storage import get_storage
 
 logger = logging.getLogger(__name__)
@@ -110,9 +114,10 @@ async def cancel_pending(session: AsyncSession, tenant_id: UUID, audio_id: UUID)
         raise ApiError("storage_plan_conflict", message)
     audio.deleted_at = record.queued_at = record.next_attempt_at = record.due_at = None
     record.attempts = 0
+    record.rotation_exempt = True
 
 
-def _due(tenant_id: UUID, now: datetime) -> Select[tuple[StorageManagedAudio, AudioObject]]:
+def _idle_audio(tenant_id: UUID) -> ColumnElement[bool]:
     busy_call = (
         select(Call.id)
         .where(
@@ -132,6 +137,16 @@ def _due(tenant_id: UUID, now: datetime) -> Select[tuple[StorageManagedAudio, Au
         )
         .exists()
     )
+    busy_analysis = (
+        select(AnalysisRun.id)
+        .join(Call, Call.id == AnalysisRun.call_id)
+        .where(
+            AnalysisRun.tenant_id == tenant_id,
+            Call.audio_id == AudioObject.id,
+            AnalysisRun.status.in_(("queued", "running")),
+        )
+        .exists()
+    )
     busy_meeting = (
         select(Meeting.id)
         .where(
@@ -147,10 +162,22 @@ def _due(tenant_id: UUID, now: datetime) -> Select[tuple[StorageManagedAudio, Au
         .where(
             MeetingChunk.tenant_id == tenant_id,
             MeetingChunk.audio_id == AudioObject.id,
-            Meeting.status.in_(("receiving", "processing", "failed_retryable")),
+            or_(
+                Meeting.status.in_(("receiving", "processing", "failed_retryable")),
+                and_(
+                    Meeting.status == "complete",
+                    Meeting.input_kind == "text",
+                    Meeting.audio_id.is_(None),
+                    MeetingChunk.seq < Meeting.total_chunks,
+                ),
+            ),
         )
         .exists()
     )
+    return and_(~busy_call, ~busy_job, ~busy_analysis, ~busy_meeting, ~busy_chunk)
+
+
+def _due(tenant_id: UUID, now: datetime) -> Select[tuple[StorageManagedAudio, AudioObject]]:
     return (
         select(StorageManagedAudio, AudioObject)
         .join(AudioObject, AudioObject.id == StorageManagedAudio.audio_id)
@@ -160,10 +187,7 @@ def _due(tenant_id: UUID, now: datetime) -> Select[tuple[StorageManagedAudio, Au
             StorageManagedAudio.due_at <= now,
             StorageManagedAudio.queued_at.is_(None),
             AudioObject.deleted_at.is_(None),
-            ~busy_call,
-            ~busy_job,
-            ~busy_meeting,
-            ~busy_chunk,
+            _idle_audio(tenant_id),
         )
     )
 
@@ -209,6 +233,81 @@ async def preview(session: AsyncSession, tenant_id: UUID) -> dict[str, int | str
     return {"files": int(count), "bytes": int(size), "fingerprint": str(fingerprint)}
 
 
+async def _rotation_candidates(
+    session: AsyncSession, tenant_id: UUID, capacity: int, *, lock: bool = False
+) -> list[tuple[AudioObject, StorageManagedAudio | None]]:
+    live, _, _ = await storage_admission.usage_bytes(session, tenant_id)
+    if live == 0 or live < capacity:
+        return []
+    needed = live - max(capacity - 1, 0)
+    peer = aliased(AudioObject)
+    shared = (
+        select(peer.id)
+        .where(
+            peer.tenant_id == tenant_id,
+            peer.bucket == AudioObject.bucket,
+            peer.object_key == AudioObject.object_key,
+            peer.id != AudioObject.id,
+            peer.deleted_at.is_(None),
+        )
+        .exists()
+    )
+    store = get_storage()
+    query = (
+        select(AudioObject, StorageManagedAudio)
+        .outerjoin(StorageManagedAudio, StorageManagedAudio.audio_id == AudioObject.id)
+        .where(
+            AudioObject.tenant_id == tenant_id,
+            AudioObject.deleted_at.is_(None),
+            AudioObject.bucket == store.bucket,
+            AudioObject.object_key.startswith(f"{tenant_id}/"),
+            AudioObject.bytes > 0,
+            ~shared,
+            _idle_audio(tenant_id),
+            or_(
+                StorageManagedAudio.audio_id.is_(None),
+                StorageManagedAudio.rotation_exempt.is_(False),
+            ),
+        )
+        .order_by(AudioObject.created_at, AudioObject.id)
+        .limit(BATCH_SIZE)
+    )
+    if lock:
+        query = query.with_for_update(of=AudioObject, skip_locked=True)
+    rows = (await session.execute(query)).all()
+    if lock and rows:
+        # A retry may have scheduled work while this selection was taking its audio locks.
+        idle_ids = set(
+            await session.scalars(
+                select(AudioObject.id).where(
+                    AudioObject.tenant_id == tenant_id,
+                    AudioObject.id.in_([audio.id for audio, _ in rows]),
+                    _idle_audio(tenant_id),
+                )
+            )
+        )
+        rows = [row for row in rows if row[0].id in idle_ids]
+    candidates: list[tuple[AudioObject, StorageManagedAudio | None]] = []
+    for audio, record in rows:
+        candidates.append((audio, record))
+        needed -= audio.bytes
+        if needed <= 0:
+            break
+    return candidates
+
+
+async def preview_rotation(
+    session: AsyncSession, tenant_id: UUID, capacity: int
+) -> dict[str, int | str]:
+    rows = await _rotation_candidates(session, tenant_id, capacity)
+    signature = sha256(";".join(f"{audio.id}:{audio.bytes}" for audio, _ in rows).encode())
+    return {
+        "files": len(rows),
+        "bytes": sum(audio.bytes for audio, _ in rows),
+        "fingerprint": signature.hexdigest(),
+    }
+
+
 async def sweep_account(tenant_id: UUID) -> tuple[int, int]:
     settings = get_settings()
     async with audio_lifecycle.try_media_cleanup(tenant_id) as acquired:
@@ -218,30 +317,64 @@ async def sweep_account(tenant_id: UUID) -> tuple[int, int]:
             policy = await storage_admission.rollout(session, tenant_id)
             if policy is None:
                 return 0, 0
+            await storage_plans.lock(session, tenant_id)
+            await session.refresh(policy)
             await storage_admission.release_expired(session, tenant_id)
-            if not (
-                settings.storage_automatic_delete_enabled
-                and policy.retention
-                and policy.delete_enabled
-            ):
+            if not (settings.storage_automatic_delete_enabled and policy.delete_enabled):
                 return 0, 0
             now = datetime.now(UTC)
             # Give already issued playback URLs their full lifetime before physical deletion.
             wait = timedelta(seconds=settings.audio_presign_ttl_seconds + 60)
-            rows = (
-                await session.execute(
-                    _due(tenant_id, now)
-                    .order_by(StorageManagedAudio.due_at, StorageManagedAudio.audio_id)
-                    .limit(BATCH_SIZE)
-                    .with_for_update(skip_locked=True)
-                )
-            ).all()
-            for record, audio in rows:
-                record.queued_at = audio.deleted_at = now
-                record.next_attempt_at = now + wait
+            rotated = 0
+            if policy.rotation:
+                capacity = await storage_admission.effective_capacity(session, policy, now)
+                for audio, record in await _rotation_candidates(
+                    session, tenant_id, capacity, lock=True
+                ):
+                    if record is None:
+                        record = StorageManagedAudio(
+                            audio_id=audio.id,
+                            tenant_id=tenant_id,
+                            gift_revision=policy.gift_revision,
+                        )
+                        session.add(record)
+                    audio.expires_at = None
+                    record.queued_at = audio.deleted_at = now
+                    record.next_attempt_at = now + wait
+                    rotated += 1
+                await session.flush()
+            staged = 0
+            if policy.retention and rotated < BATCH_SIZE:
+                rows = (
+                    await session.execute(
+                        _due(tenant_id, now)
+                        .order_by(StorageManagedAudio.due_at, StorageManagedAudio.audio_id)
+                        .limit(BATCH_SIZE - rotated)
+                        .with_for_update(skip_locked=True)
+                    )
+                ).all()
+                for record, audio in rows:
+                    record.queued_at = audio.deleted_at = now
+                    record.next_attempt_at = now + wait
+                staged = len(rows)
             await session.flush()
-            deleted = await _purge(session, tenant_id, now)
-            return len(rows), deleted
+        if rotated:
+            logger.info(
+                "Storage rotation queued oldest idle audio",
+                extra={
+                    "extra_fields": {
+                        "event": "storage.rotation_queued",
+                        "tenant_id": str(tenant_id),
+                        "files": rotated,
+                    }
+                },
+            )
+        async with session_scope(tenant_id) as session:
+            policy = await storage_admission.rollout(session, tenant_id)
+            deleted = (
+                await _purge(session, tenant_id, now) if policy and policy.delete_enabled else 0
+            )
+        return rotated + staged, deleted
 
 
 async def _purge(session: AsyncSession, tenant_id: UUID, now: datetime) -> int:
@@ -254,6 +387,7 @@ async def _purge(session: AsyncSession, tenant_id: UUID, now: datetime) -> int:
             StorageManagedAudio.next_attempt_at <= now,
             StorageManagedAudio.purged_at.is_(None),
             AudioObject.deleted_at.is_not(None),
+            _idle_audio(tenant_id),
         )
         .order_by(StorageManagedAudio.next_attempt_at, StorageManagedAudio.audio_id)
         .limit(BATCH_SIZE)

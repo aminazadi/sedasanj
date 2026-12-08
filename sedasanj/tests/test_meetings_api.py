@@ -889,12 +889,21 @@ async def test_audio_assembly_is_verified_and_retry_safe(world, monkeypatch) -> 
 
 
 @requires_postgres
-async def test_text_meeting_takes_a_transcript_and_queues_the_minutes(world) -> None:
+async def test_text_meeting_takes_a_transcript_and_queues_the_minutes(world, monkeypatch) -> None:
     from app import db
-    from app.models import MeetingSegment
+    from app.config import get_settings
+    from app.models import MeetingSegment, StorageRollout
     from app.services.queue import JOB_MEETING_DOCUMENT, JOB_MEETING_MINUTES
 
     client, workspace, queue, _storage = world
+    monkeypatch.setenv("STORAGE_PILOT_ENABLED", "true")
+    get_settings.cache_clear()
+    async with db.session_scope(workspace.tenant_id) as session:
+        session.add(
+            StorageRollout(
+                tenant_id=workspace.tenant_id, rotation=True, gift_bytes=0, gift_revision=0
+            )
+        )
     headers = await pair_token(client, workspace.admin)
     created = await client.post(
         "/v1/meetings/sessions", json=_session_body(input_kind="text"), headers=headers

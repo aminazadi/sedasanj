@@ -1,5 +1,6 @@
 ## 2026-12-08 — AMINAZADI
 
+- Kept call and meeting uploads running at capacity, added oldest-first audio rotation, and displayed remaining space in the organization menu.
 - Added audited storage inventory reconciliation and detected same-size replacements in retention previews.
 - Displayed pending storage deletions and allowed staff to restore a still-present recording before purge.
 - Added versioned storage plans, direct checkout, per-account pilot controls, upload capacity reservations, and a separate scheduled media cleanup queue.

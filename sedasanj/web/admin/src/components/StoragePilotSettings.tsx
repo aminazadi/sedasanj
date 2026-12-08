@@ -8,12 +8,12 @@ import { ErrorBox } from "./Widgets";
 import { formatBytes } from "../sanitize";
 
 const switches = [
-  ["checkout", "عرضهٔ پلن به این حساب"], ["enforce", "اعمال سهمیهٔ آپلود"],
+  ["checkout", "عرضهٔ پلن به این حساب"], ["rotation", "روتیشن صوت قدیمی هنگام پرشدن فضا"],
   ["retention", "ثبت زمان حذف برای صوت تازه"], ["delete_enabled", "اجرای حذف خودکار"],
 ] as const;
 type Flags = Record<typeof switches[number][0], boolean>;
 type Rollout = Flags & { revision: number; pilot_gate: boolean; deletion_gate: boolean; gift_effective_at: string | null };
-type Preview = { files: number; bytes: number; fingerprint: string };
+type Preview = { files: number; bytes: number; fingerprint: string; rotation_files?: number; rotation_bytes?: number; rotation_fingerprint?: string };
 type Reconciliation = {
   measured_at: string; complete: boolean; stable: boolean; expected: number;
   missing: number; wrong_size: number; unexpected: number; invalid_location: number;
@@ -49,10 +49,12 @@ function PilotForm({ tenantId }: { tenantId: string }) {
   const notify = useToast();
   const saved = rollout.data;
   const value = saved && { ...saved, ...draft };
+  const needsTimedPreview = value?.delete_enabled && value.retention && !(saved?.delete_enabled && saved.retention);
+  const needsRotationPreview = value?.delete_enabled && value.rotation && !(saved?.delete_enabled && saved.rotation);
 
   async function inspect() {
     setError(null); setBusy(true);
-    try { setPreview(await request<Preview>(`${endpoint}/retention-preview`)); }
+    try { setPreview(await request<Preview>(`${endpoint}/retention-preview?rotation=${Boolean(value?.rotation)}`)); }
     catch (failure) { setError((failure as Error).message); }
     finally { setBusy(false); }
   }
@@ -95,7 +97,8 @@ function PilotForm({ tenantId }: { tenantId: string }) {
       await request(`${endpoint}/rollout`, { method: "PUT", retry: false, body: {
         ...proof, revision: value.revision, reason: reason.trim(), preview_files: preview?.files ?? null,
         preview_fingerprint: preview?.fingerprint ?? null,
-        checkout: value.checkout, enforce: value.enforce, retention: value.retention, delete_enabled: value.delete_enabled,
+        rotation_fingerprint: preview?.rotation_fingerprint ?? null,
+        checkout: value.checkout, rotation: value.rotation, retention: value.retention, delete_enabled: value.delete_enabled,
       } });
       setDraft({}); setReason(""); setPreview(null); rollout.reload(); notify("تنظیمات پایلوت ثبت شد.");
     } catch (failure) { setError((failure as Error).message); }
@@ -109,12 +112,20 @@ function PilotForm({ tenantId }: { tenantId: string }) {
       {!value.pilot_gate && <p>پایلوت در تنظیمات استقرار خاموش است.</p>}
       <fieldset disabled={busy || rollout.loading} className="space-y-2">
         {switches.map(([key, label]) => <label className="flex items-center gap-2" key={key}>
-          <input type="checkbox" checked={value[key]} disabled={key === "delete_enabled" && !value.retention}
-            onChange={(e) => setDraft({ ...draft, [key]: e.target.checked, ...(key === "retention" && !e.target.checked ? { delete_enabled: false } : {}) })} />{label}
+          <input type="checkbox" checked={value[key] ?? false} disabled={key === "delete_enabled" && !value.retention && !value.rotation}
+            onChange={(e) => {
+              const next = { ...draft, [key]: e.target.checked };
+              if (!(next.retention ?? saved?.retention) && !(next.rotation ?? saved?.rotation)) next.delete_enabled = false;
+              setDraft(next);
+              setPreview(null);
+            }} />{label}
         </label>)}
         {!value.deletion_gate && <p>حذف فیزیکی در تنظیمات استقرار خاموش است.</p>}
         <button type="button" className="btn-ghost rounded-none" onClick={() => void inspect()}>پیش‌نمایش حذف</button>
-        {preview && <p role="status">{fmt.int(preview.files)} فایل · {formatBytes(preview.bytes)}</p>}
+        {preview && <div role="status">
+          <p>حذف زمان‌دار {fmt.int(preview.files)} فایل · {formatBytes(preview.bytes)}</p>
+          {preview.rotation_files != null && <p>نوبت اول روتیشن {fmt.int(preview.rotation_files)} فایل · {formatBytes(preview.rotation_bytes ?? 0)}</p>}
+        </div>}
         <button type="button" className="btn-ghost rounded-none" onClick={() => void reconcile()}>تطبیق انبار و دیتابیس</button>
         {comparison && <div role="status" className="space-y-1">
           <p>{new Date(comparison.measured_at).toLocaleString("fa-IR")}</p>
@@ -142,7 +153,7 @@ function PilotForm({ tenantId }: { tenantId: string }) {
               onClick={() => void cancelDeletion(row.audio_id)}>بازگرداندن فایل</button>
           </li>)}
         </ul> : <p role="status">فایلی در صف حذف خودکار نیست.</p>)}
-        <button type="submit" className="btn rounded-none" disabled={reason.trim().length < 3 || (value.delete_enabled && !saved?.delete_enabled && !preview)}>ذخیرهٔ پایلوت</button>
+        <button type="submit" className="btn rounded-none" disabled={reason.trim().length < 3 || (needsTimedPreview && !preview) || (needsRotationPreview && !preview?.rotation_fingerprint)}>ذخیرهٔ پایلوت</button>
       </fieldset>
     </form>}
     {dialog}
