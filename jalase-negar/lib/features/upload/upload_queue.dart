@@ -83,6 +83,40 @@ abstract class UploadStore {
   Future<void> clearServerDelete(String remoteMeetingId);
 }
 
+final _activeTranscriptSends = <String>{};
+
+/// The editor and the queue share one sender so an older upload cannot overtake
+/// its replacement. A skipped send leaves the durable edit for the next pass.
+Future<bool> syncMeetingTranscript({
+  required UploadStore store,
+  required MeetingUploadApi api,
+  required Meeting meeting,
+  required List<Segment> segments,
+  required int revision,
+}) async {
+  final remoteId = meeting.remoteMeetingId;
+  if (remoteId == null || !_activeTranscriptSends.add(meeting.id)) return false;
+  try {
+    final current = await store.meeting(meeting.id);
+    if (current?.textRevision != revision || current?.textSyncPending != true) {
+      return false;
+    }
+    await api.putTranscript(
+      meetingId: remoteId,
+      segments: [
+        for (final segment in segments)
+          if (segment.text.trim().isNotEmpty) segment,
+      ],
+      asrIdentity: meeting.asrIdentity,
+    );
+    await store.setTextSyncPending(meeting.id, false, revision: revision);
+    await store.setStatus(meeting.id, MeetingStatus.processing);
+    return true;
+  } finally {
+    _activeTranscriptSends.remove(meeting.id);
+  }
+}
+
 /// What a pass of the queue learned; the controller turns it into UI state
 /// and the next wake-up.
 class UploadOutcome {
@@ -262,24 +296,14 @@ class UploadQueue {
             if (s.text.trim().isNotEmpty) s,
         ];
         if (segments.isEmpty) continue;
-        final newest = await store.meeting(meeting.id);
-        if (newest?.textRevision != meeting.textRevision) {
-          wakeIn(const Duration(seconds: 1));
-          continue;
-        }
-        await api.putTranscript(
-          meetingId: remoteId,
+        final sent = await syncMeetingTranscript(
+          store: store,
+          api: api,
+          meeting: meeting,
           segments: segments,
-          asrIdentity: meeting.asrIdentity,
-        );
-        await store.setTextSyncPending(
-          meeting.id,
-          false,
           revision: meeting.textRevision,
         );
-        // The server rebuilds the minutes; the next passes follow that.
-        await store.setStatus(meeting.id, MeetingStatus.processing);
-        wakeIn(const Duration(seconds: 5));
+        wakeIn(Duration(seconds: sent ? 5 : 1));
       } on ApiException catch (e) {
         if (e.requiresReconnect) {
           return (needsReconnect: true, lastError: e.message);

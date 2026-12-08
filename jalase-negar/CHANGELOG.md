@@ -1,5 +1,6 @@
 ## 2026-12-08 — AMINAZADI
 
+- Serialized transcript uploads so overlapping edits preserve the newest pending text.
 - Bound meeting uploads and speaker analysis to the confirmed destination and made personal deletion resilient to interrupted session creation.
 - Preserved pending transcript edits through backups and enabled independent recovery of incomplete meeting audio.
 - Kept automatic speaker analysis on the device and added in-app retries for failed personal meetings.

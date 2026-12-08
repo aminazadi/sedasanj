@@ -20,6 +20,7 @@ import '../data/precise_processor.dart';
 import '../../settings/application/connection_controller.dart';
 import '../../settings/application/server_diarization_controller.dart';
 import '../../upload/upload_controller.dart';
+import '../../upload/upload_queue.dart';
 import '../data/meeting_repository.dart';
 import '../data/attendee.dart';
 import '../data/meeting.dart';
@@ -675,24 +676,19 @@ class MeetingActions {
       problem = 'اپ به صداسنج وصل نیست.';
     } else {
       try {
-        final current = await repo.byId(meeting.id);
-        if (current?.textRevision != revision) {
-          ref.read(uploadQueueProvider.notifier).kick();
-          return const TranscriptSave(TranscriptSaveResult.savedOnDevice);
-        }
-        await api.putTranscript(
-          meetingId: meeting.remoteMeetingId!,
-          segments: [
-            for (final s in segments)
-              if (s.text.trim().isNotEmpty) s,
-          ],
-          asrIdentity: meeting.asrIdentity,
+        final sent = await syncMeetingTranscript(
+          store: repo,
+          api: api,
+          meeting: meeting,
+          segments: segments,
+          revision: revision,
         );
-        // The server rebuilds the minutes; the queue follows that to the end.
-        await repo.setTextSyncPending(meeting.id, false, revision: revision);
-        await repo.setStatus(meeting.id, MeetingStatus.processing);
         ref.read(uploadQueueProvider.notifier).kick();
-        return const TranscriptSave(TranscriptSaveResult.synced);
+        return TranscriptSave(
+          sent
+              ? TranscriptSaveResult.synced
+              : TranscriptSaveResult.savedOnDevice,
+        );
       } on ApiException catch (e) {
         problem = e.message;
       }

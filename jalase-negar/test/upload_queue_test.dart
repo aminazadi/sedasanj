@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
@@ -171,6 +172,7 @@ class FakeApi implements MeetingUploadApi {
   final List<String> resumed = [];
   List<int> resumableSeqs = const [];
   ApiException? transcriptError;
+  Future<void>? waitForTranscript;
   ApiException? finishError;
   List<Segment>? sentSegments;
   String? sentIdentity;
@@ -238,6 +240,7 @@ class FakeApi implements MeetingUploadApi {
     String? asrIdentity,
   }) async {
     transcriptCalls += 1;
+    await waitForTranscript;
     if (transcriptError != null) throw transcriptError!;
     sentSegments = segments;
     sentIdentity = asrIdentity;
@@ -789,6 +792,58 @@ void main() {
       expect((await queue().processOnce()).needsReconnect, isTrue);
     });
   });
+
+  test(
+    'the older edit cannot acknowledge a new edit or overlap its send',
+    () async {
+      final first = Meeting.fromRow({
+        ...meeting(
+          status: MeetingStatus.complete,
+          remoteId: 'original',
+        ).toRow(),
+        'text_sync_pending': 1,
+        'text_revision': 1,
+      });
+      setUpStore(first);
+      final waiting = Completer<void>();
+      api.waitForTranscript = waiting.future;
+      final sending = syncMeetingTranscript(
+        store: store,
+        api: api,
+        meeting: first,
+        segments: lines,
+        revision: 1,
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(api.transcriptCalls, 1);
+      final second = Meeting.fromRow({...first.toRow(), 'text_revision': 2});
+      store.meetings[0] = second;
+      expect(
+        await syncMeetingTranscript(
+          store: store,
+          api: api,
+          meeting: second,
+          segments: lines,
+          revision: 2,
+        ),
+        isFalse,
+      );
+      waiting.complete();
+      expect(await sending, isTrue);
+      expect(store.meetings.single.textSyncPending, isTrue);
+      expect(
+        await syncMeetingTranscript(
+          store: store,
+          api: api,
+          meeting: second,
+          segments: lines,
+          revision: 2,
+        ),
+        isTrue,
+      );
+      expect(store.meetings.single.textSyncPending, isFalse);
+    },
+  );
 
   test('backoff grows and is capped', () {
     final r = Random(1);
