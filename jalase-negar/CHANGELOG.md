@@ -1,5 +1,6 @@
 ## 2026-12-08 — AMINAZADI
 
+- Changed the speaker picker to assign a name directly without voice enrollment.
 - Added person enrollment from the conversation speaker picker and assigned the selected line to the new person.
 - Removed the duplicate border below the conversation heading.
 - Fixed the meeting list renewal warning for perpetual plans and calculated expiry messaging from the actual subscription end date.

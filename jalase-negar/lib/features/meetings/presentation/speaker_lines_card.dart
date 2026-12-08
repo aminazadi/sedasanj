@@ -5,7 +5,6 @@ import 'package:go_router/go_router.dart';
 import '../../../app/theme.dart';
 import '../../../app/widgets/ss_toast.dart';
 import '../../../app/widgets/ss_widgets.dart';
-import '../../../core/providers.dart';
 import '../../../core/utils/format.dart';
 import '../../people/application/people_providers.dart';
 import '../application/meeting_providers.dart';
@@ -95,50 +94,6 @@ class SpeakerLinesCard extends ConsumerWidget {
     if (action == null || !context.mounted) return;
     final actions = ref.read(meetingActionsProvider(meetingId));
     switch (action) {
-      case _AddPerson():
-        final id = await context.push<String>('/people/new?return=1');
-        if (id == null || !context.mounted) return;
-        try {
-          final person = await (await ref.read(
-            peopleRepositoryProvider.future,
-          )).person(id);
-          if (!context.mounted) return;
-          if (person == null) throw StateError('Person not found');
-          final repo = await ref.read(meetingRepositoryProvider.future);
-          final latest = await repo.segments(meetingId);
-          final original = segments[index];
-          final matches = [
-            for (var i = 0; i < latest.length; i++)
-              if (latest[i].channel == original.channel &&
-                  latest[i].startMs == original.startMs &&
-                  latest[i].endMs == original.endMs &&
-                  latest[i].text == original.text)
-                i,
-          ];
-          if (matches.length != 1) throw StateError('Line changed');
-          final result = await actions.saveSegments(
-            assignSpeaker(
-              latest,
-              matches.single,
-              SpeakerChoice(name: person.name, personId: person.clientId),
-            ),
-          );
-          if (!result.stored) throw StateError('Line not saved');
-          if (result.result == TranscriptSaveResult.savedOnDevice &&
-              context.mounted) {
-            SsToastHost.show(
-              context,
-              'تغییر روی دستگاه ذخیره شد؛ اتصال را بررسی و همگام‌سازی را دوباره امتحان کنید.',
-            );
-          }
-        } catch (_) {
-          if (context.mounted) {
-            SsToastHost.show(
-              context,
-              'انتساب فرد انجام نشد (JN-SPK-0002)؛ دوباره گوینده را انتخاب کنید.',
-            );
-          }
-        }
       case _Assign(:final choice, :final all):
         await actions.saveSegments(
           assignSpeaker(segments, index, choice, allWithSameLabel: all),
@@ -192,10 +147,6 @@ Future<void> runPreciseWithToast(
 
 sealed class _EditAction {
   const _EditAction();
-}
-
-class _AddPerson extends _EditAction {
-  const _AddPerson();
 }
 
 class _Assign extends _EditAction {
@@ -286,7 +237,12 @@ class _PickerSheet extends StatelessWidget {
           ListTile(
             leading: const Icon(Icons.person_add_alt_1),
             title: const Text('افزودن فرد جدید'),
-            onTap: () => Navigator.pop(context, const _AddPerson()),
+            onTap: () async {
+              final name = await _askName(context);
+              if (name != null && context.mounted) {
+                Navigator.pop(context, _Assign(SpeakerChoice(name: name)));
+              }
+            },
           ),
           for (final c in choices)
             ListTile(
@@ -333,13 +289,13 @@ class _PickerSheet extends StatelessWidget {
   }
 
   Future<String?> _askName(BuildContext context) async {
-    final controller = TextEditingController();
+    var value = '';
     final name = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('نام این گوینده'),
         content: TextField(
-          controller: controller,
+          onChanged: (text) => value = text,
           autofocus: true,
           maxLength: 80,
         ),
@@ -349,13 +305,12 @@ class _PickerSheet extends StatelessWidget {
             child: const Text('انصراف'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, controller.text.trim()),
+            onPressed: () => Navigator.pop(context, value.trim()),
             child: const Text('ذخیره'),
           ),
         ],
       ),
     );
-    controller.dispose();
     return name == null || name.isEmpty ? null : name;
   }
 
