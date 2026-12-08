@@ -1,5 +1,7 @@
 ## 2026-12-08 — AMINAZADI
 
+- Removed the outer inset and heading padding from the speakers tab.
+
 - Removed the extra space above the speaker transcript header.
 
 - Removed the copy action from the speakers tab and moved reanalysis beside the transcript heading.

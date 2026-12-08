@@ -455,10 +455,16 @@ class _SsSkeletonState extends State<SsSkeleton>
 /// unreadable on long headings and showed up under every card title, so it is
 /// kept for the app bar and the onboarding surfaces only.
 class SsSectionTitle extends StatelessWidget {
-  const SsSectionTitle({super.key, required this.title, this.trailing});
+  const SsSectionTitle({
+    super.key,
+    required this.title,
+    this.trailing,
+    this.padding = const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+  });
 
   final String title;
   final Widget? trailing;
+  final EdgeInsetsGeometry padding;
 
   @override
   Widget build(BuildContext context) {
@@ -466,7 +472,7 @@ class SsSectionTitle extends StatelessWidget {
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: SsColors.of(context).line)),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      padding: padding,
       child: Row(
         children: [
           Expanded(
