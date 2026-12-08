@@ -1442,24 +1442,15 @@ class _MeetingWatermark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = SsColors.of(context);
-    final color = recording ? colors.danger : colors.primary;
-    final direction = Directionality.of(context);
     return IgnorePointer(
       child: ExcludeSemantics(
-        child: ShaderMask(
-          blendMode: BlendMode.dstIn,
-          shaderCallback: (bounds) => const LinearGradient(
-            begin: AlignmentDirectional.bottomEnd,
-            end: AlignmentDirectional.topStart,
-            colors: [Color(0x40FFFFFF), Color(0x0AFFFFFF), Colors.transparent],
-            stops: [0, 0.72, 1],
-          ).createShader(bounds, textDirection: direction),
-          child: SizedBox(
-            width: 100,
-            height: 66,
-            child: cloud
-                ? Icon(Icons.cloud_outlined, size: 62, color: color)
-                : CustomPaint(painter: _WaveformGlyph(color)),
+        child: CustomPaint(
+          size: Size(cloud ? 82 : 124, 48),
+          painter: _MeetingWatermarkPainter(
+            edgeColor: recording ? colors.danger : colors.accent,
+            innerColor: recording ? colors.danger : colors.primary,
+            cloud: cloud,
+            direction: Directionality.of(context),
           ),
         ),
       ),
@@ -1467,31 +1458,91 @@ class _MeetingWatermark extends StatelessWidget {
   }
 }
 
-class _WaveformGlyph extends CustomPainter {
-  const _WaveformGlyph(this.color);
+class _MeetingWatermarkPainter extends CustomPainter {
+  const _MeetingWatermarkPainter({
+    required this.edgeColor,
+    required this.innerColor,
+    required this.cloud,
+    required this.direction,
+  });
 
-  final Color color;
-  static const _heights = [4.0, 10.0, 17.0, 11.0, 6.0];
+  final Color edgeColor;
+  final Color innerColor;
+  final bool cloud;
+  final TextDirection direction;
+  static const _wave = [
+    5.0,
+    10.0,
+    18.0,
+    28.0,
+    16.0,
+    9.0,
+    14.0,
+    21.0,
+    12.0,
+    6.0,
+  ];
 
   @override
   void paint(Canvas canvas, Size size) {
-    final strokeWidth = size.width * 0.027;
-    final ink = Paint()..color = color;
-    final gap = size.width / (_heights.length + 1);
-    for (final (index, height) in _heights.indexed) {
-      canvas.drawRect(
-        Rect.fromCenter(
-          center: Offset(gap * (index + 1), size.height / 2),
-          width: strokeWidth,
-          height: height * size.height / 20,
-        ),
-        ink,
+    canvas.save();
+    canvas.scale(size.width / (cloud ? 82 : 124), size.height / 48);
+    if (direction == TextDirection.ltr) {
+      canvas.translate(cloud ? 82.0 : 124.0, 0);
+      canvas.scale(-1, 1);
+    }
+    final ink = Paint()
+      ..shader = LinearGradient(
+        colors: [
+          edgeColor.withValues(alpha: 0.30),
+          innerColor.withValues(alpha: 0.16),
+          innerColor.withValues(alpha: 0),
+        ],
+        stops: const [0, 0.44, 1],
+      ).createShader(Rect.fromLTWH(0, 0, cloud ? 74 : 116, 48))
+      ..strokeWidth = 1.5
+      ..strokeCap = StrokeCap.round
+      ..style = PaintingStyle.stroke;
+
+    if (cloud) {
+      final outline = Path()
+        ..moveTo(28, 38)
+        ..cubicTo(10, 38, 9, 17, 26, 16)
+        ..cubicTo(30, 2, 52, 4, 55, 19)
+        ..cubicTo(69, 19, 70, 38, 55, 38)
+        ..close();
+      canvas.drawPath(outline, ink);
+      _drawBars(canvas, ink, const [5, 10, 6], start: 34, gap: 5, center: 26);
+    } else {
+      _drawBars(canvas, ink, _wave, start: 10, gap: 9, center: 30);
+    }
+    canvas.restore();
+  }
+
+  static void _drawBars(
+    Canvas canvas,
+    Paint paint,
+    List<double> heights, {
+    required double start,
+    required double gap,
+    required double center,
+  }) {
+    for (final (index, height) in heights.indexed) {
+      final x = start + gap * index;
+      canvas.drawLine(
+        Offset(x, center - height / 2),
+        Offset(x, center + height / 2),
+        paint,
       );
     }
   }
 
   @override
-  bool shouldRepaint(_WaveformGlyph oldDelegate) => oldDelegate.color != color;
+  bool shouldRepaint(_MeetingWatermarkPainter oldDelegate) =>
+      oldDelegate.edgeColor != edgeColor ||
+      oldDelegate.innerColor != innerColor ||
+      oldDelegate.cloud != cloud ||
+      oldDelegate.direction != direction;
 }
 
 /// Small icon + text pair for a tile's date / time line.
