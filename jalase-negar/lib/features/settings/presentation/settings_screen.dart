@@ -11,8 +11,10 @@ import '../../push/push_host.dart';
 import '../../recording/application/live_engine_provider.dart';
 import '../../updates/presentation/update_check_card.dart';
 import '../application/org_access.dart';
+import '../application/speaker_diarization_controller.dart';
 import 'cpu_limit_card.dart';
 import 'server_diarization_card.dart';
+import 'speaker_diarization_card.dart';
 import 'meeting_upload_card.dart';
 import 'org_link_card.dart' show OrgTabBody;
 
@@ -100,14 +102,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         context.go(returnTo);
       }
     });
+    final speakerDiarization =
+        ref.watch(speakerDiarizationEnabledProvider).value ?? true;
     final recording = <Widget>[
       const _SendTranscriptCard(),
       const SizedBox(height: 12),
-      const _SpeakerNameCard(),
+      const SpeakerDiarizationCard(),
+      if (speakerDiarization) ...[
+        const SizedBox(height: 12),
+        const _SpeakerNameCard(),
+      ],
       const SizedBox(height: 12),
       const CpuLimitCard(),
-      const SizedBox(height: 12),
-      const ServerDiarizationCard(),
+      if (speakerDiarization) ...[
+        const SizedBox(height: 12),
+        const ServerDiarizationCard(),
+      ],
       const SizedBox(height: 12),
       const _SoundEventsCard(),
     ];

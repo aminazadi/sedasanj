@@ -1,5 +1,7 @@
 ## 2026-12-09 — AMINAZADI
 
+- Added a master speaker-detection switch in Settings that stops live speaker naming and post-recording diarization (server and on-device) and releases waiting meetings for upload.
+- Kept uploads and speaker analysis running in the background with a processing foreground service, and made server diarization resume its stored task after the app is closed instead of sending the audio again.
 - Prepared Jalase-Negar release 1.1.15+24.
 - Redesigned meeting list cards: removed the corner watermark gradient, added a status-coloured accent strip, elevated shadow, and cleaner spacing and metadata layout.
 

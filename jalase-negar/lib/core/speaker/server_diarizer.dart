@@ -192,6 +192,79 @@ class ServerDiarizationTask {
   bool get hasTurns => turns.isNotEmpty;
 }
 
+/// A diarization task already queued on the server for a meeting, stored on
+/// the phone so a closed app polls it instead of sending the audio again.
+class SavedDiarizationTask {
+  const SavedDiarizationTask({
+    required this.taskId,
+    required this.statusUrl,
+    required this.remoteMeetingId,
+    required this.savedAt,
+  });
+
+  final String taskId;
+
+  /// Absolute platform route to poll for the result.
+  final String statusUrl;
+
+  /// The server meeting the task was created for.
+  final String remoteMeetingId;
+
+  final DateTime savedAt;
+
+  /// Older tasks are assumed gone from the server queue.
+  static const maxAge = Duration(hours: 6);
+
+  bool isFresh(DateTime now) {
+    final age = now.difference(savedAt);
+    return !age.isNegative && age < maxAge;
+  }
+
+  /// A task is only polled for the same server meeting and server origin it
+  /// was created for, so a stored URL never carries a key to another server.
+  bool belongsTo({required String remoteMeetingId, required Uri serverUrl}) {
+    if (this.remoteMeetingId != remoteMeetingId) return false;
+    final url = Uri.tryParse(statusUrl);
+    return url != null &&
+        url.hasScheme &&
+        url.scheme == serverUrl.scheme &&
+        url.host == serverUrl.host &&
+        url.port == serverUrl.port;
+  }
+
+  ServerDiarizationTask toTask() =>
+      ServerDiarizationTask(taskId: taskId, statusUrl: Uri.parse(statusUrl));
+
+  Map<String, Object?> toJson() => {
+    'task_id': taskId,
+    'status_url': statusUrl,
+    'remote_meeting_id': remoteMeetingId,
+    'saved_at': savedAt.millisecondsSinceEpoch,
+  };
+
+  /// Null for missing or corrupt stored data; the caller then starts anew.
+  static SavedDiarizationTask? fromJson(String raw) {
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return null;
+      final statusUrl = _asString(decoded['status_url']);
+      final remoteMeetingId = _asString(decoded['remote_meeting_id']);
+      final savedAt = decoded['saved_at'];
+      if (statusUrl == null || remoteMeetingId == null || savedAt is! int) {
+        return null;
+      }
+      return SavedDiarizationTask(
+        taskId: _asString(decoded['task_id']) ?? '',
+        statusUrl: statusUrl,
+        remoteMeetingId: remoteMeetingId,
+        savedAt: DateTime.fromMillisecondsSinceEpoch(savedAt),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
 /// Client for the server-side diarization endpoint and its polling route.
 ///
 /// `submit` uploads the WAV once; `wait` polls until the task finishes and

@@ -185,6 +185,11 @@ class _SettingsDatabase implements AppDatabase {
   }
 
   @override
+  Future<void> deleteSetting(String key) async {
+    settings.remove(key);
+  }
+
+  @override
   Future<void> wipeUserData() async {
     // Only settings live in this fake; the tour test never deletes an account.
   }

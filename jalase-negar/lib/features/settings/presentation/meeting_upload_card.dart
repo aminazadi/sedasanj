@@ -30,7 +30,8 @@ class MeetingUploadCard extends StatelessWidget {
       ),
       child: Text(
         'انتخاب پیش‌فرض برای ارسال صدا و متن به صداسنج پس از ضبط. '
-        'می‌توانید تعیین کنید که بعد از هر ضبط از شما سؤال شود.',
+        'می‌توانید تعیین کنید که بعد از هر ضبط از شما سؤال شود. '
+        'بستن برنامه کارهای در انتظار را از بین نمی‌برد؛ در اجرای بعدی ادامه می‌یابند.',
         style: Theme.of(
           context,
         ).textTheme.bodySmall?.copyWith(color: SsColors.of(context).ink),

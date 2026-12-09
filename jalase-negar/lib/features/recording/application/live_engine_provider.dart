@@ -10,6 +10,7 @@ import '../../../core/platform/cpu_budget.dart';
 import '../../../core/providers.dart';
 import '../../models/application/models_controller.dart';
 import '../../people/application/people_providers.dart';
+import '../../settings/application/speaker_diarization_controller.dart';
 
 /// Retired settings key. Live transcription is always on; an old value of 0
 /// left by the removed switch is ignored (and cleared when a recording starts).
@@ -162,6 +163,9 @@ Future<_SpeakerSetup> _speakerSetup(
   Set<String> attendeeIds,
 ) async {
   try {
+    if (await db.getSetting(kSpeakerDiarizationSettingKey) == '0') {
+      return const _SpeakerSetup();
+    }
     if (await db.getSetting(kSpeakerIdSettingKey) == '0') {
       return const _SpeakerSetup();
     }

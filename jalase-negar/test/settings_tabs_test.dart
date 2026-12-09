@@ -67,6 +67,14 @@ void main() {
       ),
       findsOneWidget,
     );
+    // Speaker detection has a master switch; its sub-options sit under it.
+    expect(
+      find.ancestor(
+        of: find.text('تشخیص گویندگان'),
+        matching: find.byType(SsCard),
+      ),
+      findsOneWidget,
+    );
     // The account tab moved to the account hub; settings no longer carries it.
     expect(find.text('وضعیت اتصال'), findsNothing);
 

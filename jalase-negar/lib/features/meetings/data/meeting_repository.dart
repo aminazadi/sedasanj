@@ -7,6 +7,7 @@ import 'package:sqflite/sqflite.dart';
 import '../../../core/audio/chunk_writer.dart';
 import '../../../core/audio/wav.dart';
 import '../../../core/db/app_database.dart';
+import '../../../core/speaker/server_diarizer.dart';
 import '../../upload/upload_queue.dart';
 import 'attendee.dart';
 import 'meeting.dart';
@@ -93,6 +94,11 @@ class MeetingRepository implements UploadStore, TranscriptStore {
         );
       }
       await txn.delete('meetings', where: 'id = ?', whereArgs: [meeting.id]);
+      await txn.delete(
+        'settings',
+        where: 'key = ?',
+        whereArgs: ['${AppDatabase.diarizationTaskKeyPrefix}${meeting.id}'],
+      );
     });
     for (final path in [meeting.audioPath, ...extraFiles]) {
       final file = File(path);
@@ -417,7 +423,7 @@ class MeetingRepository implements UploadStore, TranscriptStore {
       'meetings',
       where:
           "(audio_retry > 0 OR (send_text = 1 AND recording_state = 'finished' "
-          "AND speakers_state IN ('done', 'failed') AND status IN "
+          "AND speakers_state IN ('done', 'failed', 'skipped') AND status IN "
           "('recorded', 'transcribed', 'uploading', 'processing')))"
           "$owned",
       orderBy: 'created_at ASC',
@@ -548,6 +554,27 @@ class MeetingRepository implements UploadStore, TranscriptStore {
     whereArgs: [id],
   );
 
+  /// The server diarization task this meeting is waiting for, if one was
+  /// stored before the app closed. Polling it again continues the analysis
+  /// instead of sending the audio a second time.
+  Future<SavedDiarizationTask?> diarizationTask(String meetingId) async {
+    final raw = await _db.getSetting(
+      '${AppDatabase.diarizationTaskKeyPrefix}$meetingId',
+    );
+    return raw == null ? null : SavedDiarizationTask.fromJson(raw);
+  }
+
+  Future<void> saveDiarizationTask(
+    String meetingId,
+    SavedDiarizationTask task,
+  ) => _db.setSetting(
+    '${AppDatabase.diarizationTaskKeyPrefix}$meetingId',
+    jsonEncode(task.toJson()),
+  );
+
+  Future<void> clearDiarizationTask(String meetingId) =>
+      _db.deleteSetting('${AppDatabase.diarizationTaskKeyPrefix}$meetingId');
+
   /// What still has to leave the phone: unsent audio chunks of meetings the
   /// queue will send, and transcript edits not yet pushed. The self-updater
   /// installs only when both are zero.
@@ -636,7 +663,7 @@ class MeetingRepository implements UploadStore, TranscriptStore {
     UPDATE meetings SET send_text = 1, error = NULL,
       workspace = ?, destination = ?, send_origin = ?, status = 'recorded'
     WHERE id = ? AND account_id = ? AND status IN ('recorded', 'transcribed', 'failed')
-      AND speakers_state IN ('done', 'failed')
+      AND speakers_state IN ('done', 'failed', 'skipped')
       AND (remote_meeting_id IS NULL OR
         (workspace = ? AND (destination IS ? OR (workspace = 'primary' AND destination IS NULL))))
   ''',
@@ -753,7 +780,7 @@ class MeetingRepository implements UploadStore, TranscriptStore {
         "UPDATE meetings SET status = 'uploading', destination = coalesce(destination, ?), "
         "send_origin = coalesce(send_origin, ?) "
         "WHERE id = ? AND send_text = 1 AND workspace = ? AND account_id = ? "
-        "AND destination IS ? AND speakers_state IN ('done', 'failed') "
+        "AND destination IS ? AND speakers_state IN ('done', 'failed', 'skipped') "
         "AND status IN ('recorded', 'transcribed', 'uploading')",
         [
           destination,

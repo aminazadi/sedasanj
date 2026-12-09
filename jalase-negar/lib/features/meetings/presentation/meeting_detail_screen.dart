@@ -10,6 +10,7 @@ import '../../../app/widgets/ss_widgets.dart';
 import '../../../core/utils/format.dart';
 import '../../../core/platform/api_client.dart';
 import '../../settings/application/connection_controller.dart';
+import '../../settings/application/speaker_diarization_controller.dart';
 import 'minutes_tab.dart';
 import '../application/meeting_providers.dart';
 import '../application/meeting_sync.dart';
@@ -241,6 +242,8 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
     bool hasSpeakers,
   ) {
     final locked = data.meeting.status == MeetingStatus.uploading;
+    final diarizationOn =
+        ref.watch(speakerDiarizationEnabledProvider).value ?? true;
     if (data.meeting.analyzingSpeakers) {
       return Consumer(
         builder: (context, ref, _) => MinutesProgress(
@@ -251,6 +254,13 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
       );
     }
     if (!hasSpeakers) {
+      if (!diarizationOn) {
+        return const SsEmptyState(
+          title: 'تشخیص گویندگان خاموش است',
+          hint:
+              'برای استخراج گوینده‌ها، آن را در تنظیمات › ضبط جلسات روشن کنید.',
+        );
+      }
       return SsEmptyState(
         title: 'گوینده‌ها هنوز استخراج نشده‌اند',
         hint: 'با تحلیل صدای جلسه، گوینده‌ی هر خط مشخص می‌شود.',
@@ -272,6 +282,14 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
               leading: Icon(Icons.info_outline),
               title: Text(
                 'تحلیل کامل نشد. برای تلاش مجدد «تحلیل دوباره» را بزنید.',
+              ),
+            )
+          : data.meeting.speakersState == 'skipped'
+          ? const ListTile(
+              leading: Icon(Icons.info_outline),
+              title: Text(
+                'تحلیل گویندگان انجام نشد چون در تنظیمات خاموش بود. برای تحلیل، '
+                'آن را روشن کنید و «تحلیل دوباره» را بزنید.',
               ),
             )
           : null,

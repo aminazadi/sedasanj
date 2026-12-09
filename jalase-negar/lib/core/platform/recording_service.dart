@@ -1,6 +1,7 @@
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 
 import 'distribution.dart';
+import 'processing_service.dart';
 
 /// No-op task handler: audio capture runs in the main isolate through the
 /// `record` plugin. The foreground service exists only to keep the process
@@ -26,10 +27,7 @@ class _KeepAliveHandler extends TaskHandler {
 class RecordingService {
   RecordingService._();
 
-  static bool _initialized = false;
-
   static void _init() {
-    if (_initialized) return;
     FlutterForegroundTask.init(
       androidNotificationOptions: AndroidNotificationOptions(
         channelId: 'jalase_negar_recording',
@@ -48,7 +46,6 @@ class RecordingService {
         stopWithTask: false,
       ),
     );
-    _initialized = true;
   }
 
   /// Returns a Persian warning when the notification permission is denied
@@ -67,6 +64,11 @@ class RecordingService {
             'اجازه‌ی اعلان داده نشد؛ برای ضبط پایدار با صفحه‌ی خاموش، اجازه‌ی اعلان را در تنظیمات گوشی فعال کنید.';
       }
     }
+    // Only one foreground service runs at a time: processing yields to the
+    // recording (its work resumes from the stored queue afterwards).
+    if (await FlutterForegroundTask.isRunningService) {
+      await FlutterForegroundTask.stopService();
+    }
     final result = await FlutterForegroundTask.startService(
       serviceId: 4201,
       serviceTypes: [ForegroundServiceTypes.microphone],
@@ -77,6 +79,11 @@ class RecordingService {
     if (result is ServiceRequestFailure) {
       warning ??=
           'سرویس ضبط پس‌زمینه شروع نشد؛ صفحه را روشن نگه دارید یا برنامه را دوباره باز کنید.';
+    } else {
+      await FlutterForegroundTask.saveData(
+        key: ProcessingService.purposeKey,
+        value: 'recording',
+      );
     }
     return warning;
   }

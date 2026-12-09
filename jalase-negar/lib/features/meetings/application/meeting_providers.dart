@@ -19,6 +19,7 @@ import '../data/precise_labels.dart';
 import '../data/precise_processor.dart';
 import '../../settings/application/connection_controller.dart';
 import '../../settings/application/server_diarization_controller.dart';
+import '../../settings/application/speaker_diarization_controller.dart';
 import '../../upload/upload_controller.dart';
 import '../../upload/upload_queue.dart';
 import '../data/meeting_repository.dart';
@@ -154,6 +155,9 @@ enum PreciseStatus {
 
   /// The recording is longer than the precise pass can hold in memory.
   tooLong,
+
+  /// Speaker detection is turned off in Settings.
+  disabled,
 
   /// The meeting cannot be processed right now (recording, uploading).
   busy,
@@ -318,6 +322,9 @@ class MeetingActions {
         meeting.status == MeetingStatus.uploading ||
         ref.read(speakerProgressProvider).containsKey(meetingId)) {
       return const PreciseOutcome(PreciseStatus.busy);
+    }
+    if (!await ref.read(speakerDiarizationEnabledProvider.future)) {
+      return const PreciseOutcome(PreciseStatus.disabled);
     }
     ref.read(speakerProgressProvider.notifier).set(meetingId, 0);
     await repo.setSpeakersState(meetingId, 'analyzing');
@@ -507,18 +514,65 @@ class MeetingActions {
       final timeout = Duration(
         minutes: (meeting.duration.inMinutes ~/ 4 + 15).clamp(20, 90),
       );
+      final client = ref.read(serverDiarizationClientProvider);
+      final repo = await ref.read(meetingRepositoryProvider.future);
+      // A task stored before the app closed is polled again: the server kept
+      // working, so the audio is not sent a second time.
+      final saved = await repo.diarizationTask(meeting.id);
+      if (saved != null) {
+        if (!saved.isFresh(DateTime.now()) ||
+            !saved.belongsTo(
+              remoteMeetingId: remoteId,
+              serverUrl: Uri.parse(connection.serverUrl),
+            )) {
+          await repo.clearDiarizationTask(meeting.id);
+        } else {
+          try {
+            final turns = await client
+                .wait(
+                  saved.toTask(),
+                  apiKey: credential.token,
+                  timeout: timeout,
+                )
+                .timeout(timeout + const Duration(minutes: 1));
+            await repo.clearDiarizationTask(meeting.id);
+            return turns;
+          } on TimeoutException {
+            // The server may still be working on it; keep the task for the
+            // next run instead of starting over.
+            return const [];
+          } on Object {
+            // Gone or failed on the server: start a fresh task below.
+            await repo.clearDiarizationTask(meeting.id);
+          }
+        }
+      }
       final bytes = await audio.length();
       final elapsed = Stopwatch()..start();
       try {
-        return await ref
-            .read(serverDiarizationClientProvider)
-            .diarize(
-              endpoint: endpoint,
-              apiKey: credential.token,
-              audioFile: audio,
-              timeout: timeout,
-            )
+        final task = await client.submit(
+          endpoint: endpoint,
+          apiKey: credential.token,
+          audioFile: audio,
+        );
+        if (task.hasTurns) return task.turns;
+        final statusUrl = task.statusUrl;
+        if (statusUrl != null) {
+          await repo.saveDiarizationTask(
+            meeting.id,
+            SavedDiarizationTask(
+              taskId: task.taskId,
+              statusUrl: statusUrl.toString(),
+              remoteMeetingId: remoteId,
+              savedAt: DateTime.now(),
+            ),
+          );
+        }
+        final turns = await client
+            .wait(task, apiKey: credential.token, timeout: timeout)
             .timeout(timeout + const Duration(minutes: 1));
+        await repo.clearDiarizationTask(meeting.id);
+        return turns;
       } finally {
         debugPrint(
           'JN-SPEAKER: server audio bytes=$bytes elapsed_ms=${elapsed.elapsedMilliseconds}',
@@ -925,6 +979,11 @@ class SpeakerAnalysisController extends Notifier<SpeakerAnalysisState> {
 
   @override
   SpeakerAnalysisState build() {
+    // Turning detection off releases waiting meetings right away instead of
+    // on the next recording or app start.
+    ref.listen(speakerDiarizationEnabledProvider, (previous, next) {
+      if (next.value == false) Future.microtask(kick);
+    });
     Future.microtask(kick);
     return const SpeakerAnalysisState();
   }
@@ -949,6 +1008,15 @@ class SpeakerAnalysisController extends Notifier<SpeakerAnalysisState> {
       do {
         _again = false;
         final repo = await ref.read(meetingRepositoryProvider.future);
+        if (!await ref.read(speakerDiarizationEnabledProvider.future)) {
+          // Detection is off: nothing waits for it, so meetings are released
+          // to the upload queue instead of staying "pending" forever.
+          for (final meeting in await repo.speakerAnalysisPending()) {
+            await repo.setSpeakersState(meeting.id, 'skipped');
+          }
+          ref.invalidate(meetingsProvider);
+          break;
+        }
         // Re-read every pass: meetings that finished meanwhile are included.
         for (final meeting in await repo.speakerAnalysisPending()) {
           if (_paused ||

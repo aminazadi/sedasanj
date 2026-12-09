@@ -28,8 +28,17 @@ class AppDatabase {
       ]) {
         await txn.delete(table);
       }
+      // Server diarization tasks belong to the meetings that are now gone.
+      await txn.delete(
+        'settings',
+        where: 'key LIKE ?',
+        whereArgs: ['$diarizationTaskKeyPrefix%'],
+      );
     });
   }
+
+  /// Key prefix of stored server diarization tasks in the settings table.
+  static const diarizationTaskKeyPrefix = 'diarization_task_';
 
   static AppDatabase? _instance;
 
@@ -450,4 +459,7 @@ class AppDatabase {
     'key': key,
     'value': value,
   }, conflictAlgorithm: ConflictAlgorithm.replace);
+
+  Future<void> deleteSetting(String key) =>
+      db.delete('settings', where: 'key = ?', whereArgs: [key]);
 }

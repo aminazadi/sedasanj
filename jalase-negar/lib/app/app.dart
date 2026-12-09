@@ -13,6 +13,8 @@ import '../features/plans/store_purchase.dart';
 import '../features/plans/store_purchase_store.dart';
 import '../features/plans/store_sdk.dart';
 import '../features/settings/application/connection_controller.dart';
+import '../features/upload/application/background_processing.dart';
+import '../features/upload/upload_controller.dart';
 import '../features/sedasanj_intro/sedasanj_intro_host.dart';
 import '../features/updates/application/update_controller.dart';
 import '../features/updates/presentation/update_prompt_host.dart';
@@ -143,6 +145,9 @@ class _RouterAppState extends ConsumerState<_RouterApp>
     if (state == AppLifecycleState.resumed) {
       ref.invalidate(meetingsProvider);
       ref.invalidate(meetingSyncProvider);
+      // Pick up work the system interrupted while the app was away.
+      ref.read(uploadQueueProvider.notifier).kick();
+      ref.read(speakerAnalysisProvider.notifier).kick();
     }
     // `paused` is true backgrounding; `inactive` also fires for transient
     // system overlays (camera/file-picker/share-sheet dialogs, and the
@@ -156,6 +161,8 @@ class _RouterAppState extends ConsumerState<_RouterApp>
 
   @override
   Widget build(BuildContext context) {
+    // Holds the OS keep-alive while queued work still has something to do.
+    ref.watch(backgroundProcessingProvider);
     for (final scope in ref.watch(meetingSyncScopesProvider)) {
       ref.listen(meetingSyncProvider(scope), (_, _) {});
     }

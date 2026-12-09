@@ -7,6 +7,7 @@ import '../../../app/widgets/ss_toast.dart';
 import '../../../app/widgets/ss_widgets.dart';
 import '../../../core/utils/format.dart';
 import '../../people/application/people_providers.dart';
+import '../../settings/application/speaker_diarization_controller.dart';
 import '../application/meeting_providers.dart';
 import '../data/attendee.dart';
 import '../data/meeting.dart';
@@ -37,7 +38,9 @@ class SpeakerLinesCard extends ConsumerWidget {
     ];
     final header = SsSectionTitle(
       title: 'متن گفت‌وگو',
-      trailing: editable
+      trailing:
+          editable &&
+              (ref.watch(speakerDiarizationEnabledProvider).value ?? true)
           ? TextButton.icon(
               onPressed: () => runPreciseWithToast(context, ref, meetingId),
               icon: const Icon(Icons.refresh, size: 18),
@@ -137,6 +140,7 @@ Future<void> runPreciseWithToast(
     PreciseStatus.tooLong =>
       'برای ضبط بیش از ۴۰ دقیقه، تشخیص گوینده روی سرور را روشن کنید، اتصال را بررسی کنید و دوباره تلاش کنید.',
     PreciseStatus.busy => 'تا پایان ضبط یا ارسال جلسه، پردازش دقیق ممکن نیست.',
+    PreciseStatus.disabled => 'تشخیص گویندگان در تنظیمات خاموش است.',
     PreciseStatus.failed =>
       'پردازش دقیق انجام نشد و چیزی تغییر نکرد؛ دوباره امتحان کنید.',
   });
