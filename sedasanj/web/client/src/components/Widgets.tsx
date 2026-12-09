@@ -6,6 +6,11 @@ import { SkeletonPanel } from "@cbi/web-shared/components/Skeleton";
 import { EMPTY_STATE_ART } from "./pageArt";
 import { Icon } from "@iconify/react";
 import alarmClockIcon from "@iconify-icons/lucide/alarm-clock";
+import checkCircleIcon from "@iconify-icons/lucide/circle-check";
+import xCircleIcon from "@iconify-icons/lucide/circle-x";
+import alertTriangleIcon from "@iconify-icons/lucide/alert-triangle";
+
+import circleIcon from "@iconify-icons/lucide/circle";
 import barChartIcon from "@iconify-icons/lucide/chart-no-axes-column";
 import bullseyeIcon from "@iconify-icons/lucide/target";
 import checkMarkButtonIcon from "@iconify-icons/lucide/circle-check";
@@ -126,9 +131,24 @@ export function statusTone(status: string): string {
   return Object.hasOwn(STATUS_TONES, status) ? STATUS_TONES[status] : "neutral";
 }
 
+export function statusIcon(tone: string) {
+  switch (tone) {
+    case "success":
+    case "info":
+      return checkCircleIcon;
+    case "danger":
+      return xCircleIcon;
+    case "warning":
+    case "orange":
+      return alertTriangleIcon;
+    default:
+      return circleIcon;
+  }
+}
+
 export function StatusBadge({ status }: { status: string }) {
   const tone = statusTone(status);
-  return <span className={`badge badge-${tone}`}><span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />{STATUS_LABELS[status] ?? status}</span>;
+  return <span className={`badge badge-${tone}`}><Icon icon={statusIcon(tone)} className="h-3 w-3" aria-hidden="true" />{STATUS_LABELS[status] ?? status}</span>;
 }
 
 export function ProcessingCard({
@@ -164,7 +184,7 @@ export function ProcessingCard({
         </div>
         <div className="flex items-center gap-3">
           <span
-            className={`rounded-full px-3 py-1 text-xs font-semibold ${
+            className={`!rounded-md px-3 py-1 text-xs font-semibold ${
               failed
                 ? "bg-rose-50 text-rose-700"
                 : complete
@@ -246,7 +266,8 @@ export function SentimentBadge({ sentiment }: { sentiment: string | null }) {
 
 export function OutcomeBadge({ outcome }: { outcome: string }) {
   const tones: Record<string, string> = { won: "success", lost: "danger", follow_up: "warning", interested: "info", not_qualified: "orange", unknown: "neutral" };
-  return <span className={`badge badge-${tones[outcome] ?? "neutral"}`}><span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />{SALES_OUTCOME_LABELS[outcome] ?? outcome}</span>;
+  const tone = tones[outcome] ?? "neutral";
+  return <span className={`badge badge-${tone}`}><Icon icon={statusIcon(tone)} className="h-3 w-3" aria-hidden="true" />{SALES_OUTCOME_LABELS[outcome] ?? outcome}</span>;
 }
 
 export function TrajectoryBadge({ trajectory }: { trajectory: string | null | undefined }) {

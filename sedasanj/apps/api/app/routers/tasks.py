@@ -138,7 +138,7 @@ def _buckets(today: date) -> dict[str, ColumnElement[bool]]:
     pending = FollowUpTask.status.in_(["open", "in_progress"])
     return {
         "overdue": pending & (FollowUpTask.due_date < today),
-        "today": pending & or_(FollowUpTask.due_date.is_(None), FollowUpTask.due_date <= today),
+        "today": pending & or_(FollowUpTask.due_date.is_(None), FollowUpTask.due_date == today),
         "upcoming": pending & (FollowUpTask.due_date > today),
         "done": FollowUpTask.status == "done",
     }

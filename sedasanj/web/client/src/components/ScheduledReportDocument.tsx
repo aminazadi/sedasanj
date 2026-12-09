@@ -22,7 +22,7 @@ export function RunStatusBadge({ run }: { run: { status: string; next_attempt_at
   const chart = useChartColors();
   const statusColors: Record<string, string> = { queued: chart.warning, running: chart.cyan, succeeded: chart.primary, failed: chart.danger };
   const color = statusColors[run.status] ?? chart.neutral;
-  return <span className="badge border bg-[var(--color-canvas)] font-semibold" style={{ borderColor: color, color }}><i className="inline-block h-1.5 w-1.5" style={{ background: color }} aria-hidden="true" />{runStatusLabel(run)}</span>;
+  return <span className="badge border bg-[var(--color-canvas)] font-semibold" style={{ borderColor: color, color }}><span className="inline-block h-2 w-2 rounded-full" style={{ background: color }} aria-hidden="true" />{runStatusLabel(run)}</span>;
 }
 
 export function TriggerBadge({ trigger }: { trigger: string }) {
@@ -57,7 +57,7 @@ export function ReportDocumentActions({ run, content, period, standalone }: { ru
   metadata.push(["منطقه زمانی", period.timezone]);
   return (
     <DocumentActions iconOnly contentKey={content + JSON.stringify([run.charts, run.coverage, metadata])} title={run.title || run.name} kind="گزارش زمان‌بندی‌شده" metadata={metadata}>
-      <MarkdownMessage content={content} standalone={standalone} />
+      <MarkdownMessage content={content} standalone={standalone} linkCallIds />
       <AssistantCharts charts={run.charts ?? []} print />
     </DocumentActions>
   );
@@ -93,7 +93,7 @@ export function ReportSections({ report, tab, onTabChange, timezone, sources, ed
   return <section className="card">
     <DocumentTabs align="start" value={tab} options={REPORT_TABS.map(value => ({ value, label: TAB_LABELS[value] }))} onChange={onTabChange} label="بخش‌های گزارش" />
     <div hidden={tab !== "report"} role="tabpanel" aria-label={TAB_LABELS.report}>
-      {report.content ? <div className="document-body">{editor ?? <MarkdownMessage content={report.content} standalone={standalone} />}</div>
+      {report.content ? <div className="document-body">{editor ?? <MarkdownMessage content={report.content} standalone={standalone} linkCallIds />}</div>
         : <Empty>{active ? "متن گزارش پس از پایان پردازش اینجا نمایش داده می‌شود." : "متنی برای این گزارش ثبت نشده است."}</Empty>}
       <AssistantCharts charts={report.charts ?? []} print />
     </div>

@@ -1,3 +1,13 @@
+## 2026-12-09 — AMINAZADI
+
+- Fixed task list views so overdue tasks no longer appear in the Today tab; Today now shows only tasks due today (plus undated tasks), while overdue tasks appear only under Overdue.
+- Fixed Jalase-Negar speaker analysis progress bar rewinding to 0 mid-run by ignoring out-of-order/zero progress messages and keeping a monotonic high-water mark.
+
+- Rounded switches in web panels and Jalase Negar app, with smooth sliding-thumb motion.
+
+- Made the tool-usage block in Hooshyar assistant messages compact instead of full width.
+
+- Rounded status badges across admin and client panels, applied status-based colors and replaced square dot markers with related icons.
 ## 2026-12-08 — AMINAZADI
 
 - Rounded sidebar highlights and floating menus in both web panels.
@@ -43,6 +53,18 @@
 - Positioned panel toast notifications at the bottom center of the screen.
 
 - Improved toast contrast, prominence, and stacking across both web panels.
+
+## 2026-12-09 — AMINAZADI
+
+- Aligned corner radii on the public shared report page with the rest of the app.
+
+- Added a login/dashboard button next to the logo on the public shared report page.
+
+- Turned call IDs mentioned in report text into links to the call detail page.
+
+- Fixed the dashboard/login button on the public report page to use a full-page navigation.
+
+- Made links clickable inside the report document editor.
 
 ## 2026-12-08 — AMINAZADI
 

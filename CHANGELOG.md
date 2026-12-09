@@ -1,3 +1,9 @@
+## 2026-12-09 — AMINAZADI
+
+- Fixed trust badge rendering in the public footer by injecting the badge HTML verbatim, without any wrapping or modification.
+
+- Rounded status badges across the web panels and FreePBX module, gave them status-based colors and replaced square dot markers with related icons.
+
 ## 2026-12-08 — AMINAZADI
 
 - Refined Jalase-Negar storage settings and replaced the recording folder name dialog with system folder selection where supported.

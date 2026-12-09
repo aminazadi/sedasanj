@@ -46,7 +46,9 @@ Future<void> _sendMeetingToSedasanj(
     return;
   }
   if (!context.mounted) return;
-  if (meeting == null || meeting.accountId != connection.accountId) {
+  if (meeting == null ||
+      (meeting.accountId.isNotEmpty &&
+          meeting.accountId != connection.accountId)) {
     SsToastHost.show(
       context,
       'این جلسه متعلق به حساب فعلی نیست؛ با حساب مربوط به جلسه وارد شوید.',

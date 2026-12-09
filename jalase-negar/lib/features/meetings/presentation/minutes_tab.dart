@@ -70,6 +70,7 @@ class _MinutesTabState extends ConsumerState<MinutesTab> {
     final minutes = ref.watch(_provider);
     minutes.whenData(_schedulePoll);
     return minutes.when(
+      skipLoadingOnReload: true,
       loading: () => const Center(child: SsProcessingMark(size: 30)),
       error: (error, _) => MinutesMessage(
         message: error is ApiException
@@ -251,7 +252,7 @@ class MinutesProgress extends StatelessWidget {
     final theme = Theme.of(context);
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.fromLTRB(24, 48, 24, 24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [

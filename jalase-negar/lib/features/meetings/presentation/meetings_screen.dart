@@ -301,6 +301,8 @@ class _WorkspaceSyncStatus extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final sync = ref.watch(meetingSyncProvider(scope));
+    final rawProgress = ref.watch(meetingSyncProgressProvider(scope));
+    final progress = (rawProgress != null && rawProgress < 1) ? rawProgress : null;
     final name = scope.workspace == kWorkspaceOrg ? 'سازمان' : 'حساب شخصی';
     if (sync.isLoading) {
       return Padding(
@@ -311,8 +313,8 @@ class _WorkspaceSyncStatus extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text('در حال همگام‌سازی جلسات $name…'),
-              const SizedBox(height: 4),
-              const LinearProgressIndicator(),
+              const SizedBox(height: 6),
+              SsSyncProgressBar(value: progress),
             ],
           ),
         ),
@@ -941,94 +943,104 @@ class _MeetingTile extends ConsumerWidget {
     final canSwipe =
         meeting.status != MeetingStatus.recording &&
         meeting.status != MeetingStatus.transcribing;
+    final colors = SsColors.of(context);
+    final statusColor = switch (meeting.status) {
+      MeetingStatus.recording => colors.danger,
+      MeetingStatus.failed => colors.danger,
+      MeetingStatus.uploading ||
+      MeetingStatus.transcribing ||
+      MeetingStatus.processing =>
+        colors.accent,
+      _ => colors.primary,
+    };
     final card = SsCard(
       ripple: true,
+      elevated: true,
       padding: EdgeInsets.zero,
       onTap: () => context.push('/meeting/${meeting.id}'),
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: Align(
-              alignment: AlignmentDirectional.bottomEnd,
-              child: _MeetingWatermark(
-                cloud: cloud,
-                recording: meeting.status == MeetingStatus.recording,
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(16, 10, 4, 10),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: Column(
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Status-coloured accent strip on the leading edge.
+            Container(width: 4, color: statusColor),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(16, 14, 8, 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Hero(
-                          tag: 'meeting-title-${meeting.id}',
-                          child: Material(
-                            type: MaterialType.transparency,
-                            child: Text(
-                              displayMeetingTitle(meeting.title),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.titleMedium?.copyWith(
-                                fontWeight: FontWeight.w700,
+                        Expanded(
+                          child: Hero(
+                            tag: 'meeting-title-${meeting.id}',
+                            child: Material(
+                              type: MaterialType.transparency,
+                              child: Text(
+                                displayMeetingTitle(meeting.title),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                             ),
                           ),
                         ),
-                        if (preview.isNotEmpty) ...[
-                          const SizedBox(height: 6),
-                          _MeetingTranscriptPreview(preview),
-                        ],
-                        const SizedBox(height: 8),
-                        Row(
-                          children: [
-                            Flexible(
-                              child: _Meta(
-                                Icons.calendar_today_outlined,
-                                '${formatJalaliDay(meeting.createdAt)}  ·  '
-                                '${formatClock(meeting.createdAt)}',
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Flexible(
-                              child: _Meta(
-                                Icons.timer_outlined,
-                                formatDuration(meeting.duration),
-                              ),
-                            ),
-                          ],
+                        SizedBox.square(
+                          dimension: 40,
+                          child: cloud
+                              ? Tooltip(
+                                  message: meeting.workspace == kWorkspaceOrg
+                                      ? 'جلسهٔ سازمان در صداسنج'
+                                      : 'جلسهٔ حساب شخصی در صداسنج',
+                                  child: const Icon(
+                                    Icons.arrow_forward_ios,
+                                    size: 13,
+                                  ),
+                                )
+                              : _menu(context, ref, meeting, preview),
                         ),
-                        if (meeting.status != MeetingStatus.complete) ...[
-                          const SizedBox(height: 8),
-                          _StatusArea(meeting: meeting),
-                        ],
                       ],
                     ),
-                  ),
+                    if (preview.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      _MeetingTranscriptPreview(preview),
+                    ],
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Flexible(
+                          child: _Meta(
+                            Icons.calendar_today_outlined,
+                            '${formatJalaliDay(meeting.createdAt)}  \u00b7  '
+                                '${formatClock(meeting.createdAt)}',
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Flexible(
+                          child: _Meta(
+                            Icons.timer_outlined,
+                            formatDuration(meeting.duration),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (meeting.status != MeetingStatus.complete) ...[
+                      const SizedBox(height: 10),
+                      _StatusArea(meeting: meeting),
+                    ],
+                  ],
                 ),
-                SizedBox.square(
-                  dimension: 48,
-                  child: cloud
-                      ? Tooltip(
-                          message: meeting.workspace == kWorkspaceOrg
-                              ? 'جلسهٔ سازمان در صداسنج'
-                              : 'جلسهٔ حساب شخصی در صداسنج',
-                          child: const Icon(Icons.arrow_forward_ios, size: 13),
-                        )
-                      : _menu(context, ref, meeting, preview),
-                ),
-              ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
+
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
@@ -1424,66 +1436,6 @@ class _MeetingTranscriptPreview extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _MeetingWatermark extends StatelessWidget {
-  const _MeetingWatermark({required this.cloud, required this.recording});
-
-  final bool cloud;
-  final bool recording;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = SsColors.of(context);
-    final accent = recording ? colors.danger : colors.accent;
-    final ink = recording ? colors.danger : colors.primary;
-    return IgnorePointer(
-      child: ExcludeSemantics(
-        child: SizedBox(
-          width: 138,
-          height: 62,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              FittedBox(
-                fit: BoxFit.fill,
-                child: SizedBox.square(
-                  dimension: 100,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: RadialGradient(
-                        center: const AlignmentDirectional(0.55, 0.48),
-                        radius: 0.72,
-                        colors: [
-                          accent.withValues(alpha: 0.23),
-                          Color.lerp(
-                            accent,
-                            ink,
-                            0.25,
-                          )!.withValues(alpha: 0.11),
-                          ink.withValues(alpha: 0.035),
-                          ink.withValues(alpha: 0),
-                        ],
-                        stops: const [0, 0.34, 0.68, 1],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Align(
-                alignment: const AlignmentDirectional(0.73, 0.48),
-                child: Icon(
-                  cloud ? Icons.cloud_outlined : Icons.graphic_eq_rounded,
-                  size: 26,
-                  color: ink.withValues(alpha: 0.20),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

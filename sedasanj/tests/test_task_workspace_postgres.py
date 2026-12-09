@@ -177,7 +177,7 @@ async def test_sql_pagination_counts_timezone_and_search(workspace):
     assert first.total == 9 and len(first.items) == 3
     assert {t.id for t in first.items}.isdisjoint(t.id for t in second.items)
     assert first.today == today
-    assert first.counts == {"all": 9, "today": 5, "overdue": 3, "upcoming": 4, "done": 0}
+    assert first.counts == {"all": 9, "today": 2, "overdue": 3, "upcoming": 4, "done": 0}
     filtered = await page(session, manager, view="upcoming", q="۰۹۱۲")
     assert filtered.total == 4 and filtered.counts == first.counts
     assert (await page(session, operator)).total == 9

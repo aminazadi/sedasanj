@@ -263,7 +263,7 @@ class _DocumentPanelState extends ConsumerState<_DocumentPanel> {
         note: 'سند پس از پایان ساخت خودکار نمایش داده می‌شود؛ منتظر بمانید.',
       );
     }
-    if (info.status != 'failed' && detail.isLoading) {
+    if (info.status != 'failed' && detail.isLoading && !detail.hasValue) {
       return const Center(child: SsProcessingMark(size: 30));
     }
     if (info.status != 'failed' &&

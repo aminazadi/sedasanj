@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import '../../../core/db/document_cache.dart';
+import '../../../core/db/minutes_cache.dart';
 import '../../../core/platform/api_client.dart';
 import '../../../core/platform/connection_store.dart';
 import '../../../core/platform/platform_config.dart';
@@ -564,21 +565,60 @@ String _serverPlatform() => Platform.isAndroid ? 'android' : 'ios';
 /// Minutes the server built for a meeting of a personal account.
 final meetingMinutesProvider = FutureProvider.autoDispose
     .family<MinutesResult, String>((ref, remoteMeetingId) async {
-      final connection = (await ref.watch(
-        connectionControllerProvider.future,
-      )).connection;
-      final store = await ref.watch(connectionStoreProvider.future);
-      final token = await store.token();
-      if (connection == null || !connection.personal || token == null) {
-        throw const ApiException(
-          message: 'ابتدا با شماره موبایل وارد شوید.',
-          requiresReconnect: true,
+      final db = MinutesCache(await ref.watch(appDatabaseProvider.future));
+      // Try the signed-in path first so a fresh copy is cached.
+      try {
+        final connection = (await ref.watch(
+          connectionControllerProvider.future,
+        )).connection;
+        final store = await ref.watch(connectionStoreProvider.future);
+        final token = await store.token();
+        if (connection == null) {
+          throw const ApiException(
+            message: 'ابتدا با شماره موبایل وارد شوید.',
+            requiresReconnect: true,
+          );
+        }
+        if (!connection.personal) {
+          throw const ApiException(
+            message: 'این جلسه به حساب شخصی نیاز دارد؛ با شماره موبایل وارد شوید.',
+            requiresReconnect: true,
+          );
+        }
+        if (token == null) {
+          throw const ApiException(
+            message: 'نشست حساب معتبر نیست؛ دوباره وارد حساب شوید.',
+            requiresReconnect: true,
+          );
+        }
+        final result = await ApiClient(
+          serverUrl: connection.serverUrl,
+          token: token,
+        ).minutes(remoteMeetingId);
+        await db.cacheMinutes(
+          remoteMeetingId: remoteMeetingId,
+          status: result.status,
+          processing: result.processing,
+          progressPct: result.progressPct,
+          progressDetail: result.progressDetail,
+          markdown: result.markdown,
+          errorCode: result.errorCode,
         );
+        return result;
+      } catch (e) {
+        final cached = await db.cachedMinutes(remoteMeetingId);
+        if (cached != null) {
+          return MinutesResult(
+            status: cached['status'] as String? ?? 'complete',
+            processing: (cached['processing'] as int? ?? 0) == 1,
+            progressPct: (cached['progress_pct'] as int?) ?? 0,
+            progressDetail: cached['progress_detail'] as String?,
+            markdown: cached['markdown'] as String?,
+            errorCode: cached['error_code'] as String?,
+          );
+        }
+        rethrow;
       }
-      return ApiClient(
-        serverUrl: connection.serverUrl,
-        token: token,
-      ).minutes(remoteMeetingId);
     });
 
 /// Plan and remaining minutes of the signed-in personal account.
@@ -613,9 +653,21 @@ final personalClientProvider = FutureProvider.autoDispose<ApiClient>((
     connectionControllerProvider.future,
   )).connection;
   final token = await (await ref.watch(connectionStoreProvider.future)).token();
-  if (connection == null || !connection.personal || token == null) {
+  if (connection == null) {
     throw const ApiException(
       message: 'ابتدا با شماره موبایل وارد شوید.',
+      requiresReconnect: true,
+    );
+  }
+  if (!connection.personal) {
+    throw const ApiException(
+      message: 'این جلسه به حساب شخصی نیاز دارد؛ با شماره موبایل وارد شوید.',
+      requiresReconnect: true,
+    );
+  }
+  if (token == null) {
+    throw const ApiException(
+      message: 'نشست حساب معتبر نیست؛ دوباره وارد حساب شوید.',
       requiresReconnect: true,
     );
   }
@@ -656,9 +708,35 @@ final workspaceClientProvider = FutureProvider.autoDispose
 
 final orgMeetingMinutesProvider = FutureProvider.autoDispose
     .family<MinutesResult, String>((ref, remoteMeetingId) async {
-      return (await ref.watch(
-        orgClientProvider.future,
-      )).minutes(remoteMeetingId);
+      final db = MinutesCache(await ref.watch(appDatabaseProvider.future));
+      try {
+        final result = await (await ref.watch(
+          orgClientProvider.future,
+        )).minutes(remoteMeetingId);
+        await db.cacheMinutes(
+          remoteMeetingId: remoteMeetingId,
+          status: result.status,
+          processing: result.processing,
+          progressPct: result.progressPct,
+          progressDetail: result.progressDetail,
+          markdown: result.markdown,
+          errorCode: result.errorCode,
+        );
+        return result;
+      } catch (e) {
+        final cached = await db.cachedMinutes(remoteMeetingId);
+        if (cached != null) {
+          return MinutesResult(
+            status: cached['status'] as String? ?? 'complete',
+            processing: (cached['processing'] as int? ?? 0) == 1,
+            progressPct: (cached['progress_pct'] as int?) ?? 0,
+            progressDetail: cached['progress_detail'] as String?,
+            markdown: cached['markdown'] as String?,
+            errorCode: cached['error_code'] as String?,
+          );
+        }
+        rethrow;
+      }
     });
 
 Future<List<DocumentInfo>> _documentsFor(

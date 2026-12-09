@@ -100,7 +100,7 @@ function ProxyCard({ route, onSaved }: { route: ProxyRoute; onSaved: (value: Pro
             برای {route.platforms.map((platform) => PLATFORM_NAMES[platform] ?? platform).join("، ")}
           </p>
         </div>
-        <span className={`rounded-full px-3 py-1 text-xs font-bold ${tone}`}>{status}</span>
+        <span className={`!rounded-md px-3 py-1 text-xs font-bold ${tone}`}>{status}</span>
       </header>
       <details><summary className="cursor-pointer font-bold">تنظیم پروکسی</summary><div className="mt-3 space-y-4">
       <div className="grid gap-3 md:grid-cols-2">

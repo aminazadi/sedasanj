@@ -444,7 +444,7 @@ export default function Logs() {
               key={level}
               type="button"
               onClick={() => toggleLevel(level)}
-              className={`rounded-full border px-3 py-1 text-xs font-bold ${levels.has(level) ? "border-brand-500 bg-primary-solid text-white" : "border-slate-200 bg-white text-slate-500"}`}
+              className={`!rounded-md border px-3 py-1 text-xs font-bold ${levels.has(level) ? "border-brand-500 bg-primary-solid text-white" : "border-slate-200 bg-white text-slate-500"}`}
             >
               {LEVEL_LABELS[level]}
             </button>

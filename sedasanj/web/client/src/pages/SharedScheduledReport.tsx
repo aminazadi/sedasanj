@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useResource } from "@cbi/web-shared/lib/useResource";
 import { fmt, request } from "../api";
+import { useAuth } from "../auth";
 import { BrandLogo } from "../components/BrandLogo";
 import { ReportDocumentActions, ReportHeader, ReportSections, RunStatusBadge, reportPeriod } from "../components/ScheduledReportDocument";
 import { ErrorBox, Loading } from "../components/Widgets";
@@ -16,6 +17,7 @@ export default function SharedScheduledReport() {
 }
 
 function SharedReportDocument({ shareToken }: { shareToken: string }) {
+  const { session, loading } = useAuth();
   const { pathname, hash } = useLocation();
   const navigate = useNavigate();
   const [params] = useSearchParams();
@@ -42,7 +44,10 @@ function SharedReportDocument({ shareToken }: { shareToken: string }) {
 
   const period = detail && reportPeriod(detail);
   return <main className="shared-report mx-auto flex max-w-6xl flex-col gap-4 px-3 py-4 text-ink sm:px-6 sm:py-6" dir="rtl" lang="fa">
-    <a href="/" className="inline-flex min-h-11 items-center self-start" aria-label="صداسنج"><BrandLogo className="w-28" /></a>
+    <header className="flex items-center justify-between gap-3">
+      <a href="/" className="inline-flex min-h-11 items-center" aria-label="صداسنج"><BrandLogo className="w-28" /></a>
+      {!loading ? (session ? <a href="/" className="btn h-9 whitespace-nowrap px-3 py-0 text-xs">داشبورد</a> : <a href="/login" className="btn h-9 whitespace-nowrap px-3 py-0 text-xs">ورود</a>) : null}
+    </header>
     <ErrorBox message={report.error} />
     {detail && period ? <>
       <ReportHeader report={detail} period={period}

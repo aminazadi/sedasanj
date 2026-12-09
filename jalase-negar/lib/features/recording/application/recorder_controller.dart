@@ -470,11 +470,7 @@ class RecorderController extends Notifier<RecorderState> {
           : null;
       String? recordingFolder;
       if (folderSetting != null && folderSetting.isNotEmpty) {
-        final directory = Platform.isWindows
-            ? Directory(folderSetting)
-            : await paths
-                  .privateRecordingDirectory(folderSetting)
-                  .create(recursive: true);
+        final directory = Directory(folderSetting);
         if (!await directory.exists()) {
           state = state.copyWith(
             error:

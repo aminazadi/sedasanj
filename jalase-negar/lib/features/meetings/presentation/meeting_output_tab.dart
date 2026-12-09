@@ -24,12 +24,17 @@ import 'send_meeting_action.dart';
 class MeetingOutputTab extends ConsumerWidget {
   const MeetingOutputTab({
     super.key,
+    this.meetingId,
     this.remoteMeetingId,
     this.workspace = kWorkspacePrimary,
     this.destination,
     this.accountId,
     this.outputTypeCode = kBuiltinOutputType,
   });
+
+  /// The local meeting id, used to send a not-yet-processed meeting to
+  /// SedaSanj. Null for cloud meetings that are already on the server.
+  final String? meetingId;
 
   /// Null while the meeting has not reached the server yet; the categories still show.
   final String? remoteMeetingId;
@@ -60,9 +65,11 @@ class MeetingOutputTab extends ConsumerWidget {
     final connection = connectionState.value?.connection;
     final loggedIn = connection != null && connection.personal;
     final remote = remoteMeetingId;
+    final meetingAccountId = accountId;
     if (connection != null &&
-        accountId != null &&
-        accountId != connection.accountId) {
+        meetingAccountId != null &&
+        meetingAccountId.isNotEmpty &&
+        meetingAccountId != connection.accountId) {
       return _OutputErrorState(
         message:
             'این جلسه متعلق به حساب فعلی نیست؛ با حساب مربوط به جلسه وارد شوید.',
@@ -86,8 +93,10 @@ class MeetingOutputTab extends ConsumerWidget {
       }
       if (credential.value == null) {
         return _OutputErrorState(
-          message: 'خروجی این جلسه به اتصال سازمان زمان ارسال نیاز دارد.',
-          actionLabel: 'بررسی اتصال',
+          message:
+              'برای دریافت متن این جلسه باید به حساب سازمان متصل شوید؛ '
+              'از «تنظیمات» اتصال سازمان را برقرار کنید.',
+          actionLabel: 'اتصال به سازمان',
           onRefresh: () => ref.invalidate(
             textSyncApiProvider((workspace, accountId ?? '', destination)),
           ),
@@ -135,10 +144,20 @@ class MeetingOutputTab extends ConsumerWidget {
                 if (prompt != null)
                   prompt
                 else ...[
-                  if (remote == null)
-                    const Text(pending, textAlign: TextAlign.center),
+                  const BrandIllustration(
+                    'assets/images/brand/meeting-recording.svg',
+                    width: 180,
+                  ),
                   const SizedBox(height: 16),
-                  const _CategoriesButton(),
+                  const Text(pending, textAlign: TextAlign.center),
+                  const SizedBox(height: 16),
+                  FilledButton.icon(
+                    icon: const Icon(Icons.cloud_upload_outlined, size: 18),
+                    label: const Text('پردازش جلسه'),
+                    onPressed: meetingId == null
+                        ? null
+                        : () => sendMeetingToSedasanj(context, ref, meetingId!),
+                  ),
                 ],
               ],
             ),

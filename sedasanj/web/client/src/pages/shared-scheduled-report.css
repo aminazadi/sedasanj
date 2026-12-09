@@ -2,6 +2,20 @@
   min-inline-size: 0;
   border-color: var(--line);
   background-color: var(--color-canvas);
+  border-radius: 8px !important;
+}
+
+/* Keep public report surfaces and controls aligned with the rest of the app. */
+.shared-report :is(.card, div.border, section.border, article.border, form.border, fieldset.border, .doc-tabs) {
+  border-radius: 8px !important;
+}
+
+.shared-report :is(button, .btn, .btn-ghost, input:not([type="checkbox"]):not([type="radio"]), select, textarea, .document-action, .call-action, .doc-tabs > [role="tab"]) {
+  border-radius: 4px !important;
+}
+
+.shared-report .document-header-icon {
+  border-radius: 8px !important;
 }
 
 @media (max-width: 639px) {

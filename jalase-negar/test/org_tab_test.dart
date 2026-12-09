@@ -123,7 +123,7 @@ void main() {
     expect(find.text('کاربر شخصی'), findsNothing);
     expect(find.text('کد اتصال'), findsWidgets);
     // No organization is linked yet, so there is nowhere to send to.
-    expect(find.byType(SsSwitchTile), findsNothing);
+    expect(find.byType(SsSwitch), findsNothing);
   });
 
   testWidgets('the tab re-renders when the stored workspace changes', (
@@ -280,7 +280,7 @@ void main() {
         workspace: kWorkspaceOrg,
       ),
     );
-    expect(find.byType(SsSwitchTile), findsOneWidget);
+    expect(find.byType(SsSwitch), findsOneWidget);
     final toggle = tester.widget<SsSwitch>(find.byType(SsSwitch));
     expect(toggle.value, isTrue);
     expect(find.text('کپی جلسه‌های شخصی به سازمان'), findsOneWidget);
@@ -301,7 +301,7 @@ void main() {
       controller: spy,
     );
     expect(find.text('سازمان نمونه'), findsOneWidget);
-    expect(find.byType(SsSwitchTile), findsOneWidget);
+    expect(find.byType(SsSwitch), findsOneWidget);
     expect(tester.widget<SsSwitch>(find.byType(SsSwitch)).value, isTrue);
     expect(find.text('قطع اتصال سازمان'), findsOneWidget);
 

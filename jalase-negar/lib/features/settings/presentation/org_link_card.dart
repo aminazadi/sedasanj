@@ -133,7 +133,6 @@ class OrgLinkCardState extends ConsumerState<OrgLinkCard> {
     final state = ref.watch(orgLinkProvider).value;
     final link = state?.link;
     final personalName = access?.personal?.userName ?? '';
-    final controller = ref.read(connectionControllerProvider.notifier);
     return SsCard(
       title: 'اتصال به سازمان صداسنج',
       child: link == null
@@ -163,22 +162,6 @@ class OrgLinkCardState extends ConsumerState<OrgLinkCard> {
               children: [
                 OrgRow('سازمان', link.organization),
                 if (personalName.isNotEmpty) OrgRow('حساب شخصی', personalName),
-                SsSwitchTile(
-                  title: const Text('ارسال جلسه‌ها به سازمان'),
-                  subtitle: const Text(
-                    'روشن: از اشتراک سازمان کم می‌شود و مدیر سازمان آن را در '
-                    'پنل می‌بیند. خاموش: جلسه‌های جدید در حساب شخصی شما '
-                    'می‌مانند و همان‌جا ارسال می‌شوند.',
-                  ),
-                  value: state?.workspace == kWorkspaceOrg,
-                  onChanged: _busy
-                      ? null
-                      : (value) async {
-                          setState(() => _busy = true);
-                          await controller.setOrgSendEnabled(value);
-                          if (mounted) setState(() => _busy = false);
-                        },
-                ),
                 const SizedBox(height: 8),
                 // An organization that was connected as a plain device pairing
                 // has no link row on the server, so there is nothing to copy.
@@ -202,7 +185,7 @@ class OrgLinkCardState extends ConsumerState<OrgLinkCard> {
 /// The organization-only card: who the device is connected as, the send
 /// switch ("ارسال به سازمان") and disconnecting.
 class OrgOnlyCard extends ConsumerStatefulWidget {
-  const OrgOnlyCard({super.key, required this.name, required this.sendToOrg});
+  const OrgOnlyCard({super.key, required this.name, this.sendToOrg = false});
 
   final String name;
   final bool sendToOrg;
@@ -213,15 +196,6 @@ class OrgOnlyCard extends ConsumerStatefulWidget {
 
 class _OrgOnlyCardState extends ConsumerState<OrgOnlyCard> {
   bool _busy = false;
-
-  Future<void> _toggle(bool enabled) async {
-    setState(() => _busy = true);
-    await ref
-        .read(connectionControllerProvider.notifier)
-        .setOrgSendEnabled(enabled);
-    if (!mounted) return;
-    setState(() => _busy = false);
-  }
 
   Future<void> _disconnect() async {
     final ok = await showDialog<bool>(
@@ -259,21 +233,65 @@ class _OrgOnlyCardState extends ConsumerState<OrgOnlyCard> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           OrgRow('سازمان', widget.name.isEmpty ? 'سازمان' : widget.name),
-          SsSwitchTile(
-            title: const Text('ارسال جلسه‌ها به سازمان'),
-            subtitle: const Text(
-              'روشن: جلسه‌های بعدی پس از پایان ضبط به سازمان ارسال می‌شوند. '
-              'خاموش: جلسه‌ها روی همین گوشی می‌مانند و ارسال نمی‌شوند.',
-            ),
-            value: widget.sendToOrg,
-            onChanged: _busy ? null : _toggle,
-          ),
           const SizedBox(height: 8),
           OutlinedButton(
             onPressed: _busy ? null : _disconnect,
             child: const Text('قطع اتصال سازمان'),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// A stand-alone card for choosing whether new meetings go to the
+/// organization, displayed separately from the connection card like the other
+/// settings cards.
+class OrgSendCard extends ConsumerStatefulWidget {
+  const OrgSendCard({super.key});
+
+  @override
+  ConsumerState<OrgSendCard> createState() => _OrgSendCardState();
+}
+
+class _OrgSendCardState extends ConsumerState<OrgSendCard> {
+  bool _busy = false;
+
+  Future<void> _toggle(bool enabled) async {
+    setState(() => _busy = true);
+    await ref.read(connectionControllerProvider.notifier).setOrgSendEnabled(enabled);
+    if (mounted) setState(() => _busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final access = ref.watch(orgAccessProvider).value;
+    if (access == null) return const SizedBox.shrink();
+    final linked = access.kind == OrgAccessKind.personalLinked;
+    final orgOnly = access.kind == OrgAccessKind.orgOnly;
+    if (!linked && !orgOnly) return const SizedBox.shrink();
+    const title = 'ارسال جلسه‌ها به سازمان';
+    final subtitle = linked
+        ? 'روشن: از اشتراک سازمان کم می‌شود و مدیر سازمان آن را در '
+              'پنل می‌بیند. خاموش: جلسه‌های جدید در حساب شخصی شما '
+              'می‌مانند و همان‌جا ارسال می‌شوند.'
+        : 'روشن: جلسه‌های بعدی پس از پایان ضبط به سازمان ارسال می‌شوند. '
+              'خاموش: جلسه‌ها روی همین گوشی می‌مانند و ارسال نمی‌شوند.';
+    return SsCard(
+      title: title,
+      trailing: Semantics(
+        label: title,
+        toggled: access.sendToOrg,
+        child: SsSwitch(
+          value: access.sendToOrg,
+          onChanged: _busy ? null : _toggle,
+        ),
+      ),
+      child: Text(
+        subtitle,
+        style: Theme.of(
+          context,
+        ).textTheme.bodySmall?.copyWith(color: SsColors.of(context).ink),
       ),
     );
   }
@@ -369,12 +387,15 @@ class OrgTabBody extends ConsumerWidget {
               const SizedBox(height: 12),
               const _OfflineNote(),
             ],
-            OrgAccessKind.personalLinked => [const OrgLinkCard()],
+            OrgAccessKind.personalLinked => [
+              const OrgLinkCard(),
+              const SizedBox(height: 12),
+              const OrgSendCard(),
+            ],
             OrgAccessKind.orgOnly => [
-              OrgOnlyCard(
-                name: state.orgName ?? '',
-                sendToOrg: state.sendToOrg,
-              ),
+              OrgOnlyCard(name: state.orgName ?? ''),
+              const SizedBox(height: 12),
+              const OrgSendCard(),
             ],
           },
         ],

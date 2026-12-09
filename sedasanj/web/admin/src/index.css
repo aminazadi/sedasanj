@@ -155,7 +155,7 @@ body {
 }
 
 .sidebar-scroll::-webkit-scrollbar-thumb {
-  border-radius: 9999px;
+  border-radius: 6px;
   background: rgb(113 102 113 / 0.7);
 }
 
@@ -212,7 +212,19 @@ body {
     background: var(--color-canvas);
   }
   .badge {
-    @apply rounded-full px-2 py-0.5 text-xs;
+    @apply rounded-md px-2 py-0.5 text-xs;
+    border-radius: 6px !important;
+  }
+  .badge > span,
+  .badge > i {
+    border-radius: 6px !important;
+  }
+  [class*="badge"] {
+    border-radius: 6px !important;
+  }
+  [class*="badge"] span,
+  [class*="badge"] i {
+    border-radius: 6px !important;
   }
 }
 @media (min-width: 768px) {
@@ -486,3 +498,6 @@ img { filter: var(--theme-image-filter); }
 .prose-help img, .rich-text-editor img, .content-original { filter: none; }
 .panel-sidebar img.invert { filter: invert(1) var(--theme-image-filter); }
 .admin-audio-wave-bar { border-radius: 999px !important; }
+
+/* Rounded switches (override global square rule) */
+.switch-track, .switch-thumb, .ph-switch, .ph-switch i { border-radius: 4px !important; }

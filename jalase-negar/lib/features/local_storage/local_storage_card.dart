@@ -104,13 +104,19 @@ class _LocalStorageCardState extends ConsumerState<LocalStorageCard> {
 
   Future<String?> _setRecordingFolder({bool reset = false}) async {
     final database = await ref.read(appDatabaseProvider.future);
-    final folder = reset
-        ? ''
-        : await StorageDestination.pickRecordingDirectory();
-    if (folder == null) return null;
+    String folder = '';
+    if (reset) {
+      folder = '';
+    } else {
+      final picked = await StorageDestination.pickRecordingDirectory();
+      if (picked == null) return null;
+      folder = picked;
+    }
     await database.setSetting(AppPaths.recordingDirectorySetting, folder);
     if (mounted) setState(() => _settings = _load());
-    return 'پوشه برای ضبط‌های جدید ذخیره شد.';
+    return folder.isEmpty
+        ? 'به پوشهٔ پیش‌فرض برنامه برگشت.'
+        : 'پوشه برای ضبط‌های جدید ذخیره شد.';
   }
 
   Future<String?> _backup(StorageDestination destination) async {
@@ -227,9 +233,7 @@ class _LocalStorageCardState extends ConsumerState<LocalStorageCard> {
                   recording == null || recording.isEmpty
                       ? 'پوشهٔ پیش‌فرض برنامه'
                       : recording,
-                  textDirection: recording == null || recording.isEmpty
-                      ? TextDirection.rtl
-                      : TextDirection.ltr,
+                  textDirection: TextDirection.rtl,
                 ),
                 const SizedBox(height: 8),
                 const Text('این تنظیم برای ضبط‌های جدید اعمال می‌شود.'),
@@ -238,14 +242,13 @@ class _LocalStorageCardState extends ConsumerState<LocalStorageCard> {
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    if (Platform.isWindows)
-                      OutlinedButton.icon(
-                        onPressed: _busy
-                            ? null
-                            : () => _run(_setRecordingFolder),
-                        icon: const Icon(Icons.folder_open_outlined),
-                        label: const Text('انتخاب پوشهٔ ضبط'),
-                      ),
+                    OutlinedButton.icon(
+                      onPressed: _busy
+                          ? null
+                          : () => _run(_setRecordingFolder),
+                      icon: const Icon(Icons.folder_open_outlined),
+                      label: const Text('انتخاب پوشهٔ ضبط'),
+                    ),
                     if (recording != null && recording.isNotEmpty)
                       TextButton(
                         onPressed: _busy

@@ -337,10 +337,10 @@ export default function CallsPlaylist({
             aria-describedby="playlist-auto-next-tooltip"
             disabled={!call || loading}
             onClick={() => setAutoNext((enabled) => !enabled)}
-            className={`relative h-6 w-11 shrink-0 border border-[color:var(--line)] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)] disabled:opacity-50 ${autoNext ? "bg-[var(--color-primary)]" : "bg-[var(--color-neutral)]"}`}
+            className={`switch-track relative h-6 w-11 shrink-0 border-0 p-0 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)] disabled:opacity-50 ${autoNext ? "bg-[var(--color-primary)]" : "bg-[var(--color-neutral)]"}`}
             dir="ltr"
           >
-            <span className={`absolute start-px top-px flex h-5 w-5 items-center justify-center bg-white text-[var(--color-primary)] transition-transform ${autoNext ? "translate-x-5" : "translate-x-0"}`} aria-hidden="true">
+            <span className={`switch-thumb absolute start-[2px] top-[2px] flex h-5 w-5 items-center justify-center bg-white text-[var(--color-primary)] shadow-sm transition-transform duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] ${autoNext ? "translate-x-5" : "translate-x-0"}`} aria-hidden="true">
               <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="currentColor"><path d="M5 5v14l9-7-9-7Zm11 0h3v14h-3z" />{!autoNext && <path d="M3 3 21 21" stroke="currentColor" strokeWidth="2" />}</svg>
             </span>
           </button>

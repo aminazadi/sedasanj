@@ -69,7 +69,7 @@ function CoachState({ kind, message, children }: { kind: CallStateKind; message:
 }
 
 function Chip({ className, children }: { className: string; children: string }) {
-  return <span className={`inline-flex h-6 items-center px-2 text-xs font-medium ${className}`}>{children}</span>;
+  return <span className={`inline-flex h-6 items-center !rounded-md px-2 text-xs font-medium ${className}`}>{children}</span>;
 }
 
 function DimensionBar({ item }: { item: CoachDimension }) {

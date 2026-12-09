@@ -164,7 +164,9 @@ $helpIcon = function ($title, $content) {
 	.sedasanj-panel .sj-update-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 	.sedasanj-panel .sj-update-sub { margin: 8px 0 0; color: var(--sj-label); font-size: 13px; }
 	.sedasanj-panel .sj-update-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
-	.sedasanj-panel .sj-badge { display: inline-block; padding: 2px 8px; border: 1px solid var(--sj-border); background: var(--sj-canvas); color: var(--sj-ink); font-size: 11px; font-weight: 700; line-height: 1.6; }
+	.sedasanj-panel .sj-badge { display: inline-block; padding: 2px 8px; border: 1px solid var(--sj-border); background: var(--sj-canvas); color: var(--sj-ink); font-size: 11px; font-weight: 700; line-height: 1.6; border-radius: 6px; }
+	.sedasanj-panel .label { border-radius: 6px !important; }
+	.sedasanj-panel [class*="badge"], .sedasanj-panel [class*="label"] { border-radius: 6px !important; }
 	.sedasanj-panel .sj-badge.sev-recommended { border-color: #e2d6a8; background: var(--sj-warning-bg); color: var(--sj-warning); }
 	.sedasanj-panel .sj-badge.sev-critical, .sedasanj-panel .sj-badge.sev-security { border-color: #efc9c9; background: var(--sj-danger-bg); color: var(--sj-danger); }
 	.sedasanj-panel .sj-badge.is-current { border-color: var(--sj-primary); background: var(--sj-success-bg); color: var(--sj-success); }

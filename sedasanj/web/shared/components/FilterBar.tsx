@@ -183,7 +183,7 @@ export function useFilterBar({ fields, hasActive, onClear, onApply, actions }: F
           >
             <FunnelPlusIcon />
             <span>فیلترها</span>
-            {selectedCount > 0 ? <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center bg-brand-500 px-1 text-xs text-canvas">{selectedCount.toLocaleString("fa-IR")}</span> : null}
+            {selectedCount > 0 ? <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center !rounded-md bg-brand-500 px-1 text-xs text-canvas">{selectedCount.toLocaleString("fa-IR")}</span> : null}
             <ChevronIcon open={menuOpen} />
           </button>
           {menuOpen ? createPortal(
@@ -207,8 +207,8 @@ export function useFilterBar({ fields, hasActive, onClear, onApply, actions }: F
                       onClick={() => (checked ? removeField(field) : addField(field.id))}
                     >
                       <span>{field.label}</span>
-                      <span dir="ltr" aria-hidden="true" className={`relative inline-block h-5 w-9 shrink-0 transition-colors ${checked ? "bg-brand-500" : "bg-[var(--color-accent)]"}`}>
-                        <span className="absolute top-0.5 h-4 w-4 bg-white shadow-sm transition-all" style={{ left: checked ? "1.125rem" : "0.125rem" }} />
+                      <span dir="ltr" aria-hidden="true" className={`switch-track relative inline-block h-5 w-9 shrink-0 transition-colors duration-200 ${checked ? "bg-brand-500" : "bg-[var(--color-accent)]"}`}>
+                        <span className="switch-thumb absolute top-0.5 h-4 w-4 bg-white shadow-sm transition-all duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)]" style={{ left: checked ? "1.125rem" : "0.125rem" }} />
                       </span>
                     </button>
                   </li>

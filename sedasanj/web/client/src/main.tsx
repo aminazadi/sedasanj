@@ -18,7 +18,7 @@ createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <ThemeProvider>
       <BrowserRouter>
-        {sharedReport ? <SharedScheduledReport /> : <AuthProvider>
+        {sharedReport ? <AuthProvider><SharedScheduledReport /></AuthProvider> : <AuthProvider>
           <RouteSeo />
           <SiteScripts />
           <ToastProvider>

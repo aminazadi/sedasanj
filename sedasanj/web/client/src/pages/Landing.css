@@ -152,7 +152,7 @@
 /* Restore the panel's own rounding/shadow/pill shapes for the reused chat bubble, table and badges, scoped to this card only. */
 .marketing-site .site-assistant-demo .rounded-2xl { border-radius: 1rem; }
 .marketing-site .site-assistant-demo .shadow-sm { box-shadow: 0 1px 2px 0 rgb(0 0 0 / .05); }
-.marketing-site .site-assistant-demo .badge { border-radius: 9999px; }
+.marketing-site .site-assistant-demo .badge { border-radius: 6px; }
 /* The shared blinking caret defaults to --site-primary; on the solid-green user bubble that's invisible, so force it white to match the bubble's own text color. */
 .marketing-site .site-assistant-demo .assistant-message-bubble-user .uc-caret { background: #fff; }
 /* Hooshyar avatar: same framed box as the user's avatar (border + canvas), mark inset inside it. */
@@ -937,10 +937,11 @@
 /* SsSwitch: a 40×22 track in a 3dp inset, square like every other control,
    with a 14dp square thumb. Off it is canvas with a neutral outline and a
    neutral thumb; on the track fills primary and the thumb turns canvas. */
-.ph-switch { position: relative; flex: none; box-sizing: border-box; width: calc(var(--dp) * 40); height: calc(var(--dp) * 22); padding: calc(var(--dp) * 3); border: 1px solid var(--site-muted); background: var(--site-canvas); }
-.ph-switch i { display: block; width: calc(var(--dp) * 14); height: calc(var(--dp) * 14); background: var(--site-muted); }
+.ph-switch { position: relative; flex: none; box-sizing: border-box; display: flex; align-items: center; width: calc(var(--dp) * 40); height: calc(var(--dp) * 22); padding: 0 calc(var(--dp) * 3); border: 1px solid var(--site-muted); background: var(--site-canvas); border-radius: 4px !important; transition: background-color 260ms cubic-bezier(0.34, 1.56, 0.64, 1), border-color 260ms ease; overflow: hidden; }
+.ph-switch i { display: block; width: calc(var(--dp) * 14); height: calc(var(--dp) * 14); background: var(--site-muted); border-radius: 4px !important; transition: all 320ms cubic-bezier(0.34, 1.56, 0.64, 1); box-shadow: 0 1px 3px rgba(0,0,0,0.2); }
 .ph-switch.is-on { border-color: var(--site-primary); background: var(--site-primary); }
-.ph-switch.is-on i { margin-inline-start: auto; background: var(--site-canvas); }
+.ph-switch.is-on { justify-content: flex-end; }
+.ph-switch.is-on i { background: var(--site-canvas); }
 .ph-switch-card p { margin: 0; padding: calc(var(--dp) * 12) calc(var(--dp) * 16); font-size: calc(var(--dp) * 12); line-height: 1.7; color: var(--site-text); }
 
 /* My Account: the identity card, the plan balance, then the link rows. */

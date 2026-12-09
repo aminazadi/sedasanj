@@ -87,7 +87,10 @@ class UploadController extends Notifier<UploadState> {
     final repo = await ref.read(meetingRepositoryProvider.future);
     final meeting = await repo.byId(meetingId);
     if (meeting == null) return null;
-    if (meeting.accountId != connection.accountId) return null;
+    if (meeting.accountId.isNotEmpty &&
+        meeting.accountId != connection.accountId) {
+      return null;
+    }
     final credential = await connectionStore.workspaceCredential(
       connection,
       meeting.workspace,

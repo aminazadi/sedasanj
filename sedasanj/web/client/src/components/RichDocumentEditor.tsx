@@ -87,7 +87,7 @@ export default function DocumentEditor({ content, expectedContent, path, onSaved
 
   return <div className="document-editor pb-20">
     <Editor initialValue={initialMount.current} disabled={busy} licenseKey="gpl"
-      onInit={(_, editor) => { editor.on("remove", syncEditorTheme(editor.getDoc())); editorRef.current = editor; baseline.current = editor.getContent(); setHtml(baseline.current); }}
+      onInit={(_, editor) => { editor.on("remove", syncEditorTheme(editor.getDoc())); editor.on("click", (event) => { const link = (event.target as Element)?.closest?.("a[href]"); if (link) { window.open((link as HTMLAnchorElement).href, "_blank", "noopener,noreferrer"); event.preventDefault(); event.stopPropagation(); } }); editorRef.current = editor; baseline.current = editor.getContent(); setHtml(baseline.current); }}
       onEditorChange={(value) => {
         if (syncing.current) return;
         setHtml(value);

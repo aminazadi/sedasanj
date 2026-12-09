@@ -200,7 +200,8 @@ class MeetingActions {
     final connection = await store.load();
     if (meeting == null ||
         connection == null ||
-        meeting.accountId != connection.accountId) {
+        (meeting.accountId.isNotEmpty &&
+            meeting.accountId != connection.accountId)) {
       return false;
     }
     final credential = await store.workspaceCredential(connection, workspace);
@@ -376,16 +377,24 @@ class MeetingActions {
     var real = 0;
     final clock = Stopwatch()..start();
     final audioSeconds = math.max(1, meeting.duration.inSeconds);
+    // Progress must only ever move forward: stray 0 / out-of-order messages
+    // from the isolate must never rewind the bar. Track the high-water mark.
+    int progressNow() => ref.read(speakerProgressProvider)[meetingId] ?? 0;
+    void advance(int value) {
+      final next = value > progressNow() ? value : progressNow();
+      if (next != progressNow()) notifier.set(meetingId, next);
+      if (value > real && value > 0) real = value;
+    }
     final estimator = Timer.periodic(const Duration(seconds: 1), (_) {
       final seconds = clock.elapsedMilliseconds / 1000;
       final guess = (40 * (1 - math.exp(-seconds / (audioSeconds * 0.15))))
           .floor();
-      if (real == 0 && guess > 0) notifier.set(meetingId, guess);
+      if (real == 0 && guess > progressNow()) notifier.set(meetingId, guess);
     });
     final subscription = progress.listen((value) {
       if (value is int) {
-        if (value > 0) real = value;
-        notifier.set(meetingId, value);
+        if (value <= 0) return; // never rewind to 0
+        advance(value);
       }
     });
     try {
@@ -472,7 +481,10 @@ class MeetingActions {
       final connectionStore = await ref.read(connectionStoreProvider.future);
       final connection = await connectionStore.load();
       if (connection == null) return const [];
-      if (meeting.accountId != connection.accountId) return const [];
+      if (meeting.accountId.isNotEmpty &&
+          meeting.accountId != connection.accountId) {
+        return const [];
+      }
       final organization = meeting.workspace == kWorkspaceOrg;
       final credential = await connectionStore.workspaceCredential(
         connection,

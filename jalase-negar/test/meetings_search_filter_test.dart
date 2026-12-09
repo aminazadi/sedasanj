@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/legacy.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:jalase_negar/app/shell_screen.dart';
+import 'package:jalase_negar/app/widgets/ss_widgets.dart';
 import 'package:jalase_negar/app/theme.dart';
 import 'package:jalase_negar/core/models/model_catalog.dart';
 import 'package:jalase_negar/core/platform/api_client.dart';
@@ -139,7 +140,7 @@ void main() {
     request = Completer<List<SyncedMeeting>>();
     await tester.tap(find.text('تلاش مجدد'));
     await tester.pump();
-    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(find.byType(SsSyncProgressBar), findsOneWidget);
     request.complete([
       SyncedMeeting(
         CloudMeeting.fromJson({

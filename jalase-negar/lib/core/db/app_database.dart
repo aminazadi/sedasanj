@@ -23,6 +23,7 @@ class AppDatabase {
         'voiceprints',
         'people',
         'document_cache',
+        'minutes_cache',
         'meetings',
       ]) {
         await txn.delete(table);
@@ -64,6 +65,7 @@ class AppDatabase {
         await _migrateToV16(db);
         await _migrateToV17(db);
         await _migrateToV18(db);
+        await _migrateToV19(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 4) await _migrateToV4(db);
@@ -81,6 +83,7 @@ class AppDatabase {
         if (oldVersion < 16) await _migrateToV16(db);
         if (oldVersion < 17) await _migrateToV17(db);
         if (oldVersion < 18) await _migrateToV18(db);
+        if (oldVersion < 19) await _migrateToV19(db);
       },
       onOpen: _ensureUploadChunksTable,
     );
@@ -97,7 +100,7 @@ class AppDatabase {
     return AppDatabase._(db);
   }
 
-  static const int schemaVersion = 18;
+  static const int schemaVersion = 19;
 
   static Future<void> _migrateToV18(Database db) async {
     await db.execute('ALTER TABLE meetings ADD COLUMN destination TEXT');
@@ -409,6 +412,21 @@ class AppDatabase {
 
   static Future<void> _migrateToV17(Database db) async {
     await db.execute('ALTER TABLE server_deletes ADD COLUMN account_id TEXT');
+  }
+
+  static Future<void> _migrateToV19(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS minutes_cache (
+        remote_meeting_id TEXT PRIMARY KEY,
+        status TEXT NOT NULL,
+        processing INTEGER NOT NULL DEFAULT 0,
+        progress_pct INTEGER NOT NULL DEFAULT 0,
+        progress_detail TEXT,
+        markdown TEXT,
+        error_code TEXT,
+        updated_at INTEGER NOT NULL
+      )
+    ''');
   }
 
   Future<String?> getSetting(String key) async {

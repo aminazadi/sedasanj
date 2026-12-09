@@ -65,7 +65,7 @@ function GatewayCard({ gateway, onSaved }: { gateway: Gateway; onSaved: (value: 
           <h2 className="font-bold">{gateway.name}</h2>
           <p className="text-xs text-slate-500">{gateway.description}</p>
         </div>
-        <span className={`rounded-full px-3 py-1 text-xs font-bold ${gateway.usable ? "bg-emerald-50 text-emerald-700" : gateway.configured ? "bg-amber-50 text-amber-700" : "bg-slate-100 text-slate-500"}`}>
+        <span className={`!rounded-md px-3 py-1 text-xs font-bold ${gateway.usable ? "bg-emerald-50 text-emerald-700" : gateway.configured ? "bg-amber-50 text-amber-700" : "bg-slate-100 text-slate-500"}`}>
           {gateway.usable ? "فعال و نمایش داده می‌شود" : gateway.configured ? "پیکربندی شده، غیرفعال" : "پیکربندی نشده"}
         </span>
       </header>

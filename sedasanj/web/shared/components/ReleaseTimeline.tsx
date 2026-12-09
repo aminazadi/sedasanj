@@ -36,7 +36,7 @@ function formatDate(iso: string | null): string {
 
 export function SeverityBadge({ severity }: { severity: ReleaseSeverity }) {
   const meta = SEVERITY_META[severity] ?? SEVERITY_META.normal;
-  return <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${meta.badge}`}>{meta.label}</span>;
+  return <span className={`!rounded-md px-2 py-0.5 text-xs font-medium ${meta.badge}`}>{meta.label}</span>;
 }
 
 export function ReleaseNotes({ html, sanitize }: { html: string; sanitize: (html: string) => string }) {
@@ -110,7 +110,7 @@ export default function ReleaseTimeline({
                   </a>
                   <SeverityBadge severity={entry.severity} />
                   {isCurrent ? (
-                    <span className="rounded-full bg-sky-50 px-2 py-0.5 text-xs font-medium text-sky-700">نسخهٔ فعلی شما</span>
+                    <span className="!rounded-md bg-sky-50 px-2 py-0.5 text-xs font-medium text-sky-700">نسخهٔ فعلی شما</span>
                   ) : null}
                   <span className="text-xs text-slate-500">{digits(formatDate(entry.published_at))}</span>
                 </div>

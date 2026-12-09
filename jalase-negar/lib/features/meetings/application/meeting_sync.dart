@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/legacy.dart';
 
 import '../../../core/platform/api_client.dart';
 import '../../../core/platform/platform_config.dart';
@@ -120,6 +121,7 @@ final meetingSyncProvider = FutureProvider.autoDispose
     .family<List<SyncedMeeting>, MeetingSyncScope>((ref, scope) async {
       final cancelToken = CancelToken();
       ref.onDispose(cancelToken.cancel);
+      final progress = ref.read(meetingSyncProgressProvider(scope).notifier);
       final credential = await ref.watch(meetingSyncApiProvider)(scope);
       final meetings = <String, CloudMeeting>{};
       int? total;
@@ -139,6 +141,9 @@ final meetingSyncProvider = FutureProvider.autoDispose
             meetings.length - previous != result.items.length) {
           throw StateError('Meeting catalog changed during sync');
         }
+        if (total > 0) {
+          progress.state = (meetings.length / total).clamp(0.0, 1.0);
+        }
         if (meetings.length == result.total) break;
         if (result.items.isEmpty ||
             meetings.length > result.total ||
@@ -146,12 +151,16 @@ final meetingSyncProvider = FutureProvider.autoDispose
           throw StateError('Incomplete meeting catalog');
         }
       }
+      progress.state = 1.0;
       return [
         for (final meeting in meetings.values)
           if (meeting.status != 'canceled')
             SyncedMeeting(meeting, scope, credential.destination),
       ];
     }, retry: (_, _) => null);
+
+final meetingSyncProgressProvider =
+    StateProvider.family<double?, MeetingSyncScope>((ref, scope) => null);
 
 final cloudMeetingProvider = Provider.autoDispose
     .family<SyncedMeeting?, String>((ref, id) {

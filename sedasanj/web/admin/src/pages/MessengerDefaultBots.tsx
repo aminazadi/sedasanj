@@ -296,7 +296,7 @@ function PlatformCard({
         <h2 className="font-bold">{bot.label}</h2>
         <div className="flex items-center gap-3">
           <span
-            className={`rounded-full px-2 py-0.5 text-xs ${
+            className={`!rounded-md px-2 py-0.5 text-xs ${
               bot.configured
                 ? "bg-emerald-50 text-emerald-700"
                 : "bg-slate-100 text-slate-600"
@@ -305,7 +305,7 @@ function PlatformCard({
             {bot.configured ? "ربات تنظیم شده" : "ربات تنظیم نشده"}
           </span>
           {bot.configured && bot.webhook_registered ? (
-            <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs text-emerald-700">
+            <span className="!rounded-md bg-emerald-50 px-2 py-0.5 text-xs text-emerald-700">
               وبهوک ثبت شده
             </span>
           ) : null}

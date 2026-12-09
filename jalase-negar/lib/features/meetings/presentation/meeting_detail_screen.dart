@@ -215,6 +215,7 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
                                 segments: data.segments,
                               ),
                             MeetingOutputTab(
+                              meetingId: meetingId,
                               remoteMeetingId: data.meeting.remoteMeetingId,
                               workspace: data.meeting.workspace,
                               accountId: data.meeting.accountId,

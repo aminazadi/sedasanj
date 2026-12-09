@@ -1324,7 +1324,7 @@ select:not([multiple], [size]) {
 }
 
 .sidebar-scroll::-webkit-scrollbar-thumb {
-  border-radius: 9999px;
+  border-radius: 6px;
   background: rgb(113 102 113 / 0.7);
 }
 
@@ -1445,7 +1445,19 @@ select:not([multiple], [size]) {
     @apply cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-brand-500;
   }
   .badge {
-    @apply inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium;
+    @apply inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium;
+    border-radius: 6px !important;
+  }
+  .badge > span,
+  .badge > i {
+    border-radius: 6px !important;
+  }
+  [class*="badge"] {
+    border-radius: 6px !important;
+  }
+  [class*="badge"] span,
+  [class*="badge"] i {
+    border-radius: 6px !important;
   }
   .badge-success {
     color: var(--badge-success-text);
@@ -2788,3 +2800,6 @@ img { filter: var(--theme-image-filter); }
 
 :root[data-theme="dark"] .quick-assistant-header,
 :root[data-theme="dark"] .quick-assistant-subtitle { color: #302337; }
+
+/* Rounded switches (override global square rule) */
+.switch-track, .switch-thumb, .ph-switch, .ph-switch i { border-radius: 4px !important; }

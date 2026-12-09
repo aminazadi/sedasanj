@@ -12,9 +12,17 @@ type MarkdownMessageProps = {
   print?: boolean;
   standalone?: boolean;
   files?: AssistantExportFile[];
+  linkCallIds?: boolean;
 };
 
-export default function MarkdownMessage({ content, print, standalone, files = [] }: MarkdownMessageProps) {
+const CALL_ID_RE = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
+
+function linkifyCallIds(content: string): string {
+  return content.replace(CALL_ID_RE, (id) => `[${id}](/calls/${id})`);
+}
+
+export default function MarkdownMessage({ content, print, standalone, files = [], linkCallIds = false }: MarkdownMessageProps) {
+  const rendered = linkCallIds ? linkifyCallIds(content) : content;
   return (
     <div className="markdown-message min-w-0">
       <ReactMarkdown
@@ -36,7 +44,7 @@ export default function MarkdownMessage({ content, print, standalone, files = []
           ),
         }}
       >
-        {content}
+        {rendered}
       </ReactMarkdown>
     </div>
   );

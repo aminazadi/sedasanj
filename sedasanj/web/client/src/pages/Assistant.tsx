@@ -200,8 +200,8 @@ export function ToolTimeline({ runs, active }: { runs: AssistantToolRun[]; activ
   useEffect(() => { if (active) setOpen(true); }, [active]);
   if (!runs.length) return null;
   const succeeded = runs.filter((run) => run.status === "succeeded").length;
-  return <div className="mb-3 border border-[color:var(--line)] bg-canvas/70 text-xs text-[var(--color-primary)]" aria-live="polite">
-    <button type="button" className="flex w-full items-center justify-between gap-3 px-3 py-2 text-right font-bold" onClick={() => setOpen((current) => !current)} aria-expanded={open}>
+  return <div className="mb-3 w-fit max-w-full border border-[color:var(--line)] bg-canvas/70 text-xs text-[var(--color-primary)]" aria-live="polite">
+    <button type="button" className="flex items-center gap-3 px-3 py-2 text-right font-bold" onClick={() => setOpen((current) => !current)} aria-expanded={open}>
       <span>{active ? "در حال استفاده از ابزارها" : `${fmt.int(succeeded)} ابزار استفاده شد`}</span>
       <span aria-hidden="true">{open ? "−" : "+"}</span>
     </button>

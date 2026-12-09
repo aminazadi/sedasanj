@@ -8,6 +8,13 @@ interface ToggleSwitchProps {
   dir?: "ltr" | "rtl";
 }
 
+/**
+ * Shared on/off switch.
+ *
+ * Geometry is fixed so every switch lines up the same way:
+ * track 44x24 with a 2px inset and a 20x20 thumb, so the thumb keeps an
+ * identical 2px gap on all four sides in both states (travel = 20px).
+ */
 export default function ToggleSwitch({
   checked,
   onChange,
@@ -29,7 +36,7 @@ export default function ToggleSwitch({
         aria-label={label}
         disabled={disabled}
         onClick={() => onChange(!checked)}
-        className="shrink-0 cursor-pointer appearance-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 disabled:cursor-not-allowed disabled:opacity-50"
+        className="switch-track shrink-0 cursor-pointer appearance-none border-0 p-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 disabled:cursor-not-allowed disabled:opacity-50"
         style={{
           position: "relative",
           display: "inline-block",
@@ -39,25 +46,25 @@ export default function ToggleSwitch({
           flex: "0 0 44px",
           overflow: "hidden",
           verticalAlign: "middle",
-          border: "1px solid transparent",
+          lineHeight: 0,
           backgroundColor: checked ? "var(--color-primary)" : "var(--color-neutral)",
-          padding: 0,
-          transition: "background-color 200ms ease",
+          transition: "background-color 260ms cubic-bezier(0.34, 1.56, 0.64, 1)",
         }}
       >
         <span
           aria-hidden="true"
-          className="pointer-events-none bg-white shadow-sm"
+          className="switch-thumb pointer-events-none block bg-white"
           style={{
             position: "absolute",
             display: "block",
-            left: "1px",
-            top: "50%",
+            left: "2px",
+            top: "2px",
             width: "20px",
             height: "20px",
             boxSizing: "border-box",
-            transform: `translate(${thumbOffset}px, -50%)`,
-            transition: "transform 200ms ease",
+            transform: `translateX(${thumbOffset}px)`,
+            transition: "transform 320ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 200ms ease",
+            boxShadow: "0 1px 2px rgba(0,0,0,0.25)",
           }}
         />
       </button>

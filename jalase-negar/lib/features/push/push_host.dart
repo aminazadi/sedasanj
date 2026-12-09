@@ -133,8 +133,7 @@ class PushSettingsCard extends ConsumerWidget {
       title: 'پوش جلسه‌نگار',
       child: Column(
         children: [
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
+          SsSwitchTile(
             title: const Text('دریافت پوش'),
             subtitle: const Text(
               'برای نمایش اعلان‌ها، مجوز اعلان جلسه‌نگار را در Android فعال کنید.',

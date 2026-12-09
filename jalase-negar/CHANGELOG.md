@@ -1,3 +1,14 @@
+## 2026-12-09 — AMINAZADI
+- Redesigned meeting list cards: removed the corner watermark gradient, added a status-coloured accent strip, elevated shadow, and cleaner spacing and metadata layout.
+
+- Replaced the full-width sync progress bar on the meetings page with a thin animated gradient bar and added page-level progress tracking for server sync.
+
+- Moved the "ارسال جلسه‌ها به سازمان" switch out of the organization connection card into its own settings card at the bottom of the organization tab, matching the other settings cards.
+
+- Rounded status badges throughout the app, kept status-based colors and added related icons instead of square markers.
+- Showed the related illustration at the top of the pending output state and replaced the output categories button with a "پردازش جلسه" button that sends the meeting to SedaSanj.
+- Added top spacing above the progress bar in the minutes waiting state and stopped the loading spinner from lingering after an output finishes loading.
+
 ## 2026-12-08 — AMINAZADI
 
 - Prepared Jalase-Negar release 1.1.14+23.

@@ -553,7 +553,7 @@ class SsEmptyState extends StatelessWidget {
   }
 }
 
-/// Square status badge replacing rounded pills / gradient chips.
+/// Rounded status badge with a status color and an optional leading icon.
 class SsBadge extends StatelessWidget {
   const SsBadge(this.label, {super.key, this.color, this.icon, this.leading});
 
@@ -568,12 +568,21 @@ class SsBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final resolved = color ?? SsColors.of(context).primary;
+    final colors = SsColors.of(context);
+    final resolved = color ?? colors.primary;
+    final autoIcon = icon ??
+        (resolved == colors.danger
+            ? Icons.cancel_outlined
+            : resolved == colors.success
+                ? Icons.check_circle_outline
+                : resolved == colors.warning
+                    ? Icons.warning_amber_rounded
+                    : null);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
         color: resolved.withValues(alpha: 0.1),
-        borderRadius: const BorderRadius.all(Radius.circular(4)),
+        borderRadius: const BorderRadius.all(Radius.circular(6)),
         border: Border.all(color: resolved.withValues(alpha: 0.25)),
       ),
       child: Row(
@@ -582,8 +591,8 @@ class SsBadge extends StatelessWidget {
           if (leading != null) ...[
             leading!,
             const SizedBox(width: 5),
-          ] else if (icon != null) ...[
-            Icon(icon, size: 13, color: resolved),
+          ] else if (autoIcon != null) ...[
+            Icon(autoIcon, size: 13, color: resolved),
             const SizedBox(width: 4),
           ],
           Text(
@@ -706,7 +715,7 @@ class _ProcessingMarkPainter extends CustomPainter {
   bool shouldRepaint(_ProcessingMarkPainter old) => false;
 }
 
-/// Square (no corner radius) on/off switch in the brand style.
+/// Rounded on/off switch in the brand style with a smooth sliding thumb.
 class SsSwitch extends StatelessWidget {
   const SsSwitch({super.key, required this.value, required this.onChanged});
 
@@ -731,21 +740,40 @@ class SsSwitch extends StatelessWidget {
           width: 48,
           height: 36,
           child: Center(
-            child: Ink(
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 260),
+              curve: Curves.easeOutBack,
               width: 40,
               height: 22,
-              padding: const EdgeInsets.all(3),
+              padding: const EdgeInsets.all(2),
               decoration: BoxDecoration(
-                color: value ? on : SsColors.of(context).canvas,
-                border: Border.all(color: value ? on : off),
+                color: value
+                    ? on
+                    : SsColors.of(context).neutral.withValues(alpha: 0.35),
+                borderRadius: BorderRadius.circular(4),
               ),
-              child: Align(
+              child: AnimatedAlign(
+                duration: const Duration(milliseconds: 320),
+                curve: Curves.easeOutBack,
                 alignment: value
                     ? AlignmentDirectional.centerEnd
                     : AlignmentDirectional.centerStart,
-                child: ColoredBox(
-                  color: value ? SsColors.of(context).canvas : off,
-                  child: const SizedBox.square(dimension: 14),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 260),
+                  curve: Curves.easeOutBack,
+                  width: 18,
+                  height: 18,
+                  decoration: BoxDecoration(
+                    color: value ? SsColors.of(context).canvas : off,
+                    borderRadius: BorderRadius.circular(4),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x40000000),
+                        blurRadius: 3,
+                        offset: Offset(0, 1),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -1087,6 +1115,95 @@ class _SsDiamondButtonState extends State<SsDiamondButton>
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Thin animated gradient progress bar used for sync status.
+class SsSyncProgressBar extends StatefulWidget {
+  const SsSyncProgressBar({super.key, this.value});
+
+  /// Determinate progress in [0, 1]. When null, an indeterminate shimmer
+  /// slides across the track.
+  final double? value;
+
+  @override
+  State<SsSyncProgressBar> createState() => _SsSyncProgressBarState();
+}
+
+class _SsSyncProgressBarState extends State<SsSyncProgressBar>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1200),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = SsColors.of(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        return ClipRRect(
+          borderRadius: const BorderRadius.all(Radius.circular(2)),
+          child: Container(
+            height: 3,
+            color: colors.selected.withValues(alpha: 0.6),
+            child: widget.value == null
+                ? AnimatedBuilder(
+                    animation: _c,
+                    builder: (context, _) {
+                      final indicator = (width * 0.32).clamp(24.0, width);
+                      final travel = width + indicator;
+                      final x = travel * _c.value - indicator;
+                      return Stack(
+                        children: [
+                          Positioned(
+                            left: x,
+                            top: 0,
+                            bottom: 0,
+                            width: indicator,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: [
+                                    colors.primary.withValues(alpha: 0.15),
+                                    colors.primary,
+                                    colors.primaryLight,
+                                    colors.primary.withValues(alpha: 0.15),
+                                  ],
+                                  stops: const [0, 0.3, 0.7, 1],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                  )
+                : Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 240),
+                      curve: Curves.easeOutCubic,
+                      width: (width * widget.value!.clamp(0.0, 1.0))
+                          .clamp(0.0, width),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [colors.primaryDark, colors.primary, colors.primaryLight],
+                        ),
+                      ),
+                    ),
+                  ),
+          ),
+        );
+      },
     );
   }
 }
