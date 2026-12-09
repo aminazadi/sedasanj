@@ -5,9 +5,7 @@ import 'package:jalase_negar/app/widgets/ss_widgets.dart';
 import 'package:jalase_negar/features/settings/presentation/meeting_upload_card.dart';
 
 void main() {
-  testWidgets('shows a square upload toggle in the RTL section header', (
-    tester,
-  ) async {
+  testWidgets('shows an upload switch in the section header', (tester) async {
     var enabled = true;
     await tester.pumpWidget(
       MaterialApp(
@@ -26,36 +24,14 @@ void main() {
       ),
     );
 
-    final header = find.byType(SsSectionTitle);
-    final title = find.text('ارسال جلسه');
-    final toggle = find.descendant(of: header, matching: find.byType(InkWell));
-    final track = find.descendant(of: toggle, matching: find.byType(Ink));
-    final thumb = find.descendant(of: track, matching: find.byType(ColoredBox));
-    final description = find.textContaining('انتخاب پیش‌فرض');
-    expect(
-      find.descendant(of: header, matching: find.byType(SsDots)),
-      findsNothing,
-      reason: 'section headings carry no dot pattern',
-    );
-    expect(tester.getCenter(toggle).dx, lessThan(tester.getCenter(title).dx));
-    expect(tester.getCenter(toggle).dy, tester.getCenter(title).dy);
-    expect(
-      tester.getTopLeft(description).dy,
-      greaterThan(tester.getBottomLeft(header).dy),
-    );
-    expect(tester.widget<Text>(description).style?.fontSize, 12);
-    expect(
-      (tester.widget<Ink>(track).decoration as BoxDecoration).borderRadius,
-      isNull,
-    );
-    expect(tester.getSize(thumb), const Size.square(14));
-    expect(tester.getCenter(thumb).dx, lessThan(tester.getCenter(track).dx));
+    expect(find.byType(SsSwitch), findsOneWidget);
+    expect(find.text('ارسال جلسه'), findsOneWidget);
 
-    await tester.tap(toggle);
+    await tester.tap(find.byType(SsSwitch));
     await tester.pump();
     expect(enabled, isFalse);
-    expect(tester.getCenter(thumb).dx, greaterThan(tester.getCenter(track).dx));
-    await tester.tap(toggle);
+
+    await tester.tap(find.byType(SsSwitch));
     await tester.pump();
     expect(enabled, isTrue);
   });

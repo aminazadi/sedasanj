@@ -103,16 +103,20 @@ class AppDatabase {
   static const int schemaVersion = 19;
 
   static Future<void> _migrateToV18(Database db) async {
-    await db.execute('ALTER TABLE meetings ADD COLUMN destination TEXT');
-    await db.execute('ALTER TABLE meetings ADD COLUMN send_origin TEXT');
-    await db.execute(
-      'ALTER TABLE meetings ADD COLUMN audio_retry INTEGER NOT NULL DEFAULT 0',
-    );
-    await db.execute(
-      'ALTER TABLE meetings ADD COLUMN text_revision INTEGER NOT NULL DEFAULT 0',
-    );
+    for (final stmt in const [
+      'ALTER TABLE meetings ADD COLUMN destination TEXT',
+      'ALTER TABLE meetings ADD COLUMN send_origin TEXT',
+      "ALTER TABLE meetings ADD COLUMN audio_retry INTEGER NOT NULL DEFAULT 0",
+      "ALTER TABLE meetings ADD COLUMN text_revision INTEGER NOT NULL DEFAULT 0",
+    ]) {
+      try {
+        await db.execute(stmt);
+      } on DatabaseException catch (e) {
+        if (!e.toString().contains('duplicate column name')) rethrow;
+      }
+    }
     await db.execute('''
-      CREATE TABLE meeting_send_cancellations (
+      CREATE TABLE IF NOT EXISTS meeting_send_cancellations (
         meeting_id TEXT PRIMARY KEY,
         account_id TEXT NOT NULL,
         origin TEXT NOT NULL
@@ -322,9 +326,13 @@ class AppDatabase {
   /// identifies the people of a new recording (the meeting is not sent until
   /// it is 'done'). Existing meetings count as done.
   static Future<void> _migrateToV10(Database db) async {
-    await db.execute(
-      "ALTER TABLE meetings ADD COLUMN speakers_state TEXT NOT NULL DEFAULT 'done'",
-    );
+    try {
+      await db.execute(
+        "ALTER TABLE meetings ADD COLUMN speakers_state TEXT NOT NULL DEFAULT 'done'",
+      );
+    } on DatabaseException catch (e) {
+      if (!e.toString().contains('duplicate column name')) rethrow;
+    }
   }
 
   /// v11 adds meeting_attendees: the people chosen as present before a
@@ -411,7 +419,11 @@ class AppDatabase {
   }
 
   static Future<void> _migrateToV17(Database db) async {
-    await db.execute('ALTER TABLE server_deletes ADD COLUMN account_id TEXT');
+    try {
+      await db.execute('ALTER TABLE server_deletes ADD COLUMN account_id TEXT');
+    } on DatabaseException catch (e) {
+      if (!e.toString().contains('duplicate column name')) rethrow;
+    }
   }
 
   static Future<void> _migrateToV19(Database db) async {

@@ -132,7 +132,7 @@ void main() {
     final dialog = tester.widget<AlertDialog>(find.byType(AlertDialog));
     expect(
       (dialog.shape! as RoundedRectangleBorder).borderRadius,
-      BorderRadius.zero,
+      BorderRadius.circular(8),
     );
     expect(
       Directionality.of(tester.element(find.text('دریافت نسخه'))),

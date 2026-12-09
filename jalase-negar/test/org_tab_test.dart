@@ -101,7 +101,7 @@ void main() {
     );
     expect(find.text('کد اتصال'), findsWidgets);
     expect(find.text('اتصال به سازمان'), findsWidgets);
-    expect(find.textContaining('بدون اتصال هم کار می‌کند'), findsOneWidget);
+    expect(find.textContaining('بدون وارد شدن به حساب شخصی'), findsOneWidget);
   });
 
   testWidgets('a personal account without an organization still offers the '
