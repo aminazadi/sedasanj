@@ -1,3 +1,7 @@
+## 2026-12-10 — AMINAZADI
+
+- Added the Shenava Rizeh v1.5 (TinyASR) model to the catalog and a `ctypes` binding to `libtinyasr` (`asr_service/services/tinyasr.py`): the engine decodes whole recordings into word-timed segments, shares the existing Silero VAD model, and runs through the same per-model lock, cache and `segmenter=silero_vad` path as Shenava/Whisper. The image builds the shared object from the pinned tinyasr commit (`bcf0eb1`, matching `engine/UPSTREAM_COMMIT.txt` of the model repository). The tinyasr engine and its model files are GPL-3.0-or-later. Tests: `tests/test_tinyasr.py`. ⚠ The native library was not built or run on this Mac (no Rust toolchain; the Docker image build was not run), and the model was not downloaded or benchmarked here.
+
 ## 2026-12-08 — AMINAZADI
 
 - Added visibility controls to the dashboard, log console, and 9Router API key fields.

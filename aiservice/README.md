@@ -59,6 +59,7 @@ x86_64/ARM64 wheel آماده دارد و روی mirror نیز موجود است
 - GTCRN denoiser (اختیاری)
 - Shenava Koochik CTC و RNNT
 - Shenava Rizeh و Rizeh-Pizeh CTC
+- Shenava Rizeh v1.5 روی موتور TinyASR (کتابخانهٔ native در ایمیج ساخته می‌شود)
 - Faster Whisper Large v3
 - Whisper Persian v4 (CTranslate2 INT8)
 - BuzzASR Persian با tokenizer اختصاصی (CTranslate2 INT8)

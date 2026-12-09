@@ -75,6 +75,12 @@ def _clear_models(mid=None):
 _load.cache_clear=_clear_models
 def _build(mid, device_index):
  spec=CATALOG[mid];root=MODEL_DIR/mid
+ if spec.architecture=="tinyasr":
+  from .tinyasr import TinyAsrError, TinyAsrModel
+  try:
+   return TinyAsrModel(root, MODEL_DIR/"silero-vad"/"silero_vad.onnx", threads=THREADS)
+  except TinyAsrError as exc:
+   raise AsrModelUnavailableError(str(exc)) from exc
  if spec.architecture in {"nemoCtc","transducer"} and device_index is not None:
   from .sherpa_gpu import SherpaGpuModel
   device=gpu_runtime.current_device() or {}
@@ -109,7 +115,8 @@ def _decode_whisper(engine, source, options):
 
 
 SILERO_SHERPA_ARCHITECTURES = frozenset({"nemoCtc", "transducer"})
-SILERO_ARCHITECTURES = SILERO_SHERPA_ARCHITECTURES | {"fasterWhisper"}
+SILERO_CPU_ARCHITECTURES = SILERO_SHERPA_ARCHITECTURES | {"tinyasr"}
+SILERO_ARCHITECTURES = SILERO_CPU_ARCHITECTURES | {"fasterWhisper"}
 
 
 def supports_silero(mid):
@@ -119,9 +126,9 @@ def supports_silero(mid):
 
 
 def silero_cpu_only(mid):
- """Sherpa models run Silero spans on the CPU; faster-whisper follows the normal device choice."""
+ """Sherpa and tinyasr spans run on the CPU; faster-whisper follows the device choice."""
  spec = CATALOG.get(mid)
- return spec is not None and spec.architecture in SILERO_SHERPA_ARCHITECTURES
+ return spec is not None and spec.architecture in SILERO_CPU_ARCHITECTURES
 
 
 def _whisper_span_decoder(engine, mid, spec, beam, prompt):
@@ -164,6 +171,10 @@ def _transcribe_vad_segments(path, mid, event, threshold, beam=2, prompt=None):
 
  if whisper:
   decode = _whisper_span_decoder(engine, mid, spec, beam, prompt)
+ elif spec.architecture == "tinyasr":
+  def decode(samples):
+   with _engine_lock(mid):
+    return engine.text(samples)
  else:
   def decode(samples):
    with _engine_lock(mid):
@@ -233,6 +244,17 @@ def _transcribe(path,mid,beam,vad,prompt,on_event=None,*,segmenter=None,silero_t
   if not seg:
    raise NoSpeechDetectedError("No speech segments were detected in the original audio, with or without VAD")
   return normalize(" ".join(x["text"] for x in seg)),seg,info.duration,getattr(info,"duration_after_vad",None)
+ if spec.architecture=="tinyasr":
+  from .tinyasr import read_audio_16k
+  event("Reading audio for tinyasr")
+  audio=read_audio_16k(path)
+  event("Decoding audio with tinyasr")
+  with _engine_lock(mid):
+   segments=engine.segments(audio)
+  text=normalize(" ".join(segment["text"] for segment in segments))
+  if not text:raise NoSpeechDetectedError("tinyasr found no speech in the audio")
+  duration=len(audio)/16000
+  return text,[{"id":index,"start":segment["start"],"end":segment["end"],"text":segment["text"]} for index,segment in enumerate(segments)],duration,duration
  event("Reading audio for sherpa-onnx")
  audio,sr=sf.read(path,dtype="float32",always_2d=True);audio=audio.mean(axis=1)
  event("Decoding audio with sherpa-onnx")

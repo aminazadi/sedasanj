@@ -37,6 +37,10 @@ BUZZASR_FILES = [
     ("normalizer.json",52666,False),("preprocessor_config.json",357,False),("special_tokens_map.json",2186,False),
     ("tokenizer_config.json",282873,False),("vocab.json",1653037,False),
 ]
+SHENAVA_RIZEH_V15_REVISION = "1ffa079afe0f093ce9074f1a5cebf8b7101d9813"
+SHENAVA_RIZEH_V15_FILES = [
+    ("shenava-rizeh-v1.5.tzf",34619127,False,"e04254685527e8d8a708d0cfd2e0dc18d1a589a002e9beb898057c6904dfd78a"),
+]
 
 CATALOG = {m.id:m for m in (
  ModelSpec("silero-vad","vad","Silero VAD","تشخیص گفتار و حذف سکوت (اجباری برای Shenava)","https://github.com/k2-fsa/sherpa-onnx",files=(ModelFile("silero_vad.onnx","https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx",643854),)),
@@ -46,6 +50,7 @@ CATALOG = {m.id:m for m in (
  ModelSpec("shenava-koochik-v1-5-rnnt","asr","شنوا کوچیک v1.5 RNNT","مدل سبک‌تر با معماری Transducer","https://huggingface.co/Reza2kn/Shenava-Koochik-v1.5-RNNT-sherpa-onnx","transducer",False,hf("Reza2kn/Shenava-Koochik-v1.5-RNNT-sherpa-onnx",[("encoder.int8.onnx",131000000,True),("decoder.int8.onnx",3960000,True),("joiner.int8.onnx",1410000,True),("encoder.onnx",457000000,True),("decoder.onnx",15800000,True),("joiner.onnx",5580000,True),("tokens.txt",12236,False)]),segment_timestamps=False),
  ModelSpec("shenava-rizeh","asr","شنوا ریزه","تعادل سرعت، حافظه و دقت","https://huggingface.co/Reza2kn/Shenava-Rizeh-v1.0-sherpa-onnx","nemoCtc",False,hf("Reza2kn/Shenava-Rizeh-v1.0-sherpa-onnx",[("model.onnx",116700660,False),("tokens.txt",12236,False)]),segment_timestamps=False),
  ModelSpec("shenava-rizeh-pizeh","asr","شنوا ریزه‌پیزه","سریع برای سرور ضعیف","https://huggingface.co/Reza2kn/Shenava-Rizeh-Pizeh-v1.0-sherpa-onnx","nemoCtc",False,hf("Reza2kn/Shenava-Rizeh-Pizeh-v1.0-sherpa-onnx",[("model.onnx",33201018,False),("tokens.txt",12236,False)]),segment_timestamps=False),
+ ModelSpec("shenava-rizeh-v1-5-tinyasr","asr","شنوا ریزه v1.5 (TinyASR)","مدل سبک فارسی روی موتور tinyasr با VAD داخلی","https://huggingface.co/Reza2kn/Shenava-Rizeh-v1.5","tinyasr",False,hf("Reza2kn/Shenava-Rizeh-v1.5",SHENAVA_RIZEH_V15_FILES,SHENAVA_RIZEH_V15_REVISION),SHENAVA_RIZEH_V15_REVISION,"GPL-3.0-or-later",language="fa",task="transcribe",segment_timestamps=True),
  ModelSpec("whisper-large-v3","asr","Whisper Large v3","نسخه CTranslate2 چندزبانه","https://huggingface.co/Systran/faster-whisper-large-v3","fasterWhisper",False,hf("Systran/faster-whisper-large-v3",[(n,None,True) for n in ["config.json","model.bin","tokenizer.json","vocabulary.json","preprocessor_config.json"]]),language="fa",task="transcribe",segment_timestamps=True),
  ModelSpec("whisper-persian-v4","asr","Whisper Persian v4","مدل دقیق فارسی؛ تبدیل محلی و امن به CTranslate2 INT8","https://huggingface.co/nezamisafa/whisper-persian-v4","fasterWhisper",True,hf("nezamisafa/whisper-persian-v4",PERSIAN_V4_FILES,PERSIAN_V4_REVISION),PERSIAN_V4_REVISION,"apache-2.0","whisper_ct2_int8","fa","transcribe",segment_timestamps=True),
  ModelSpec("buzzasr-persian","asr","BuzzASR Persian","مدل تک‌زبانه فارسی با tokenizer اختصاصی؛ CTranslate2 INT8","https://huggingface.co/BuzzASR/persian","fasterWhisper",False,hf("BuzzASR/persian",BUZZASR_FILES,BUZZASR_REVISION),BUZZASR_REVISION,"mit","whisper_ct2_int8","fa","transcribe",{"repetition_penalty":1.2,"no_repeat_ngram_size":3},segment_timestamps=True),

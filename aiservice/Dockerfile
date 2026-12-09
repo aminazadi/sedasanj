@@ -53,6 +53,20 @@ RUN --mount=type=cache,target=/root/.cache/pip \
        --retries 15 --timeout "${PIP_DEFAULT_TIMEOUT}" \
        -r requirements-runtime.txt -r requirements-build.txt
 
+# tinyasr engine for the Shenava tinyasr models. The crate exports a staticlib, so its crate type
+# is patched to also produce a shared object. The commit matches engine/UPSTREAM_COMMIT.txt in
+# Reza2kn/Shenava-Rizeh-v1.5.
+FROM rust:1-slim-bookworm AS tinyasr
+ARG APT_DEBIAN_MIRRORS=
+ARG APT_DEBIAN_SECURITY_MIRRORS=
+ARG TINYASR_COMMIT=bcf0eb100590d737f07952736d9391fa18d88c49
+COPY docker/apt-debian-mirrors.sh /usr/local/bin/apt-debian-mirrors
+RUN /usr/local/bin/apt-debian-mirrors git ca-certificates \
+ && git clone https://github.com/dkaraush/tinyasr /src \
+ && cd /src && git checkout "$TINYASR_COMMIT" \
+ && sed -i 's/crate-type = \["rlib", "staticlib"\]/crate-type = ["rlib", "staticlib", "cdylib"]/' Cargo.toml \
+ && cargo build --release --features c-api
+
 FROM python:3.11-slim-bookworm AS runtime
 ARG APT_DEBIAN_MIRRORS=
 ARG APT_DEBIAN_SECURITY_MIRRORS=
@@ -66,6 +80,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 COPY docker/apt-debian-mirrors.sh /usr/local/bin/apt-debian-mirrors
 RUN /usr/local/bin/apt-debian-mirrors ffmpeg curl libgomp1
 COPY --from=python-builder /opt/venv /opt/venv
+COPY --from=tinyasr /src/target/release/libtinyasr.so /usr/local/lib/libtinyasr.so
 WORKDIR /app
 COPY app.py ./
 COPY asr_service ./asr_service
