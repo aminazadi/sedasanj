@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../features/account/presentation/account_screen.dart';
 import '../features/account/presentation/badges_screen.dart';
+import '../features/account/presentation/signed_in_gate.dart';
 import '../features/account/presentation/devices_screen.dart';
 import '../features/account/presentation/credit_grants_screen.dart';
 import '../features/account/presentation/order_receipt_screen.dart';
@@ -154,6 +155,20 @@ final routerProvider = Provider<GoRouter>((ref) {
             path: '/people',
             builder: (context, state) => const PeopleScreen(),
           ),
+          GoRoute(
+            path: '/badges',
+            builder: (context, state) => const SignedInGate(
+              returnTo: '/badges',
+              child: BadgesScreen(embedded: true),
+            ),
+          ),
+          GoRoute(
+            path: '/documents',
+            builder: (context, state) => const SignedInGate(
+              returnTo: '/documents',
+              child: DocumentLibraryScreen(embedded: true),
+            ),
+          ),
         ],
       ),
       GoRoute(
@@ -173,10 +188,6 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => PlansScreen(
           openStorage: state.uri.queryParameters['section'] == 'storage',
         ),
-      ),
-      GoRoute(
-        path: '/documents',
-        builder: (context, state) => const DocumentLibraryScreen(),
       ),
       GoRoute(
         path: '/payment/result',

@@ -287,40 +287,64 @@ class _MeetingSyncStatus extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final scopes = ref.watch(meetingSyncScopesProvider);
+    if (scopes.isEmpty) return const SizedBox.shrink();
+
+    var loading = false;
+    var loaded = 0;
+    var total = 0;
+    final syncingNames = <String>[];
+    final failed = <MeetingSyncScope>[];
+    for (final scope in scopes) {
+      final sync = ref.watch(meetingSyncProvider(scope));
+      final progress = ref.watch(meetingSyncProgressProvider(scope));
+      final name = scope.workspace == kWorkspaceOrg ? 'سازمان' : 'حساب شخصی';
+      if (sync.isLoading) {
+        loading = true;
+        syncingNames.add(name);
+      }
+      if (sync.hasError) failed.add(scope);
+      if (progress != null) {
+        loaded += progress.loaded;
+        total += progress.total;
+      }
+    }
+    // One bar for every workspace syncing at once (personal account and
+    // organization), weighted by each workspace's meeting count.
+    final progress = total > 0 ? loaded / total : null;
     return Column(
-      children: [for (final scope in scopes) _WorkspaceSyncStatus(scope)],
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (loading)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+            child: Semantics(
+              liveRegion: true,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('در حال همگام‌سازی جلسات ${syncingNames.join(' و ')}…'),
+                  const SizedBox(height: 6),
+                  SsSyncProgressBar(
+                    value: progress != null && progress < 1 ? progress : null,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        for (final scope in failed) _WorkspaceSyncError(scope),
+      ],
     );
   }
 }
 
-class _WorkspaceSyncStatus extends ConsumerWidget {
-  const _WorkspaceSyncStatus(this.scope);
+class _WorkspaceSyncError extends ConsumerWidget {
+  const _WorkspaceSyncError(this.scope);
 
   final MeetingSyncScope scope;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final sync = ref.watch(meetingSyncProvider(scope));
-    final rawProgress = ref.watch(meetingSyncProgressProvider(scope));
-    final progress = (rawProgress != null && rawProgress < 1) ? rawProgress : null;
     final name = scope.workspace == kWorkspaceOrg ? 'سازمان' : 'حساب شخصی';
-    if (sync.isLoading) {
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-        child: Semantics(
-          liveRegion: true,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text('در حال همگام‌سازی جلسات $name…'),
-              const SizedBox(height: 6),
-              SsSyncProgressBar(value: progress),
-            ],
-          ),
-        ),
-      );
-    }
-    if (!sync.hasError) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12),
       child: Row(
@@ -949,8 +973,7 @@ class _MeetingTile extends ConsumerWidget {
       MeetingStatus.failed => colors.danger,
       MeetingStatus.uploading ||
       MeetingStatus.transcribing ||
-      MeetingStatus.processing =>
-        colors.accent,
+      MeetingStatus.processing => colors.accent,
       _ => colors.primary,
     };
     final card = SsCard(
@@ -1016,7 +1039,7 @@ class _MeetingTile extends ConsumerWidget {
                           child: _Meta(
                             Icons.calendar_today_outlined,
                             '${formatJalaliDay(meeting.createdAt)}  \u00b7  '
-                                '${formatClock(meeting.createdAt)}',
+                            '${formatClock(meeting.createdAt)}',
                           ),
                         ),
                         const SizedBox(width: 12),
@@ -1040,7 +1063,6 @@ class _MeetingTile extends ConsumerWidget {
         ),
       ),
     );
-
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),

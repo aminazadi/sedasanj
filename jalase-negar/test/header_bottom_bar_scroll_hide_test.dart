@@ -29,41 +29,122 @@ void main() {
     );
   }
 
-  testWidgets('navigation stays visible while scrolling settings', (tester) async {
+  GoRouter shellRouter() => GoRouter(
+    routes: [
+      ShellRoute(
+        builder: (context, state, child) => ShellScreen(child: child),
+        routes: [
+          GoRoute(
+            path: '/',
+            builder: (context, state) => ListView.builder(
+              itemCount: 60,
+              itemBuilder: (context, i) =>
+                  SizedBox(height: 48, child: Text('Row $i')),
+            ),
+          ),
+          GoRoute(
+            path: '/people',
+            builder: (context, state) => ListView.builder(
+              itemCount: 60,
+              itemBuilder: (context, i) =>
+                  SizedBox(height: 48, child: Text('Person $i')),
+            ),
+          ),
+        ],
+      ),
+    ],
+  );
+
+  void sizeScreen(WidgetTester tester) {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final router = GoRouter(
-      initialLocation: '/settings',
-      routes: [
-        ShellRoute(
-          builder: (context, state, child) => ShellScreen(child: child),
-          routes: [
-            GoRoute(
-              path: '/settings',
-              builder: (context, state) => ListView.builder(
-                itemCount: 60,
-                itemBuilder: (context, i) =>
-                    SizedBox(height: 48, child: Text('Row $i')),
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
+  }
+
+  testWidgets('a short scroll down hides the bars and scrolling back up '
+      'restores them', (tester) async {
+    sizeScreen(tester);
+    final router = shellRouter();
     addTearDown(router.dispose);
     await pump(tester, router);
     await tester.pump();
-    final headerY = tester.getCenter(find.byType(DrawerButton)).dy;
-    final recordY = tester.getCenter(find.bySemanticsLabel('ضبط جلسه')).dy;
-    await tester.fling(find.byType(ListView), const Offset(0, -300), 1000);
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(tester.getCenter(find.byType(DrawerButton)).dy, headerY);
-    expect(tester.getCenter(find.bySemanticsLabel('ضبط جلسه')).dy, recordY);
-    expect(find.text('تنظیمات').hitTestable(), findsWidgets);
+
+    final restY = tester.getCenter(find.byType(DrawerButton)).dy;
+
+    await tester.drag(find.byType(ListView), const Offset(0, -20));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    // Fully hidden: the header's own controls are clipped away.
+    expect(
+      tester.getRect(find.byType(DrawerButton)).bottom,
+      lessThanOrEqualTo(0.5),
+    );
+
+    await tester.drag(find.byType(ListView), const Offset(0, 20));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(tester.getCenter(find.byType(DrawerButton)).dy, restY);
+
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('a fling still hides and shows the bars, even though most of '
+      'its distance plays out as momentum after the finger lifts', (
+    tester,
+  ) async {
+    sizeScreen(tester);
+    final router = shellRouter();
+    addTearDown(router.dispose);
+    await pump(tester, router);
+    await tester.pump();
+
+    final restY = tester.getCenter(find.byType(DrawerButton)).dy;
+
+    await tester.fling(find.byType(ListView), const Offset(0, -300), 1000);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(
+      tester.getRect(find.byType(DrawerButton)).bottom,
+      lessThanOrEqualTo(0.5),
+    );
+
+    await tester.fling(find.byType(ListView), const Offset(0, 300), 1000);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(tester.getCenter(find.byType(DrawerButton)).dy, restY);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('switching tabs while the bars are hidden brings them back', (
+    tester,
+  ) async {
+    sizeScreen(tester);
+    final router = shellRouter();
+    addTearDown(router.dispose);
+    await pump(tester, router);
+    await tester.pump();
+
+    final restY = tester.getCenter(find.byType(DrawerButton)).dy;
+
+    await tester.drag(find.byType(ListView), const Offset(0, -20));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(
+      tester.getRect(find.byType(DrawerButton)).bottom,
+      lessThanOrEqualTo(0.5),
+    );
+
+    // The regression that got the reaction removed: the hidden state used to
+    // survive the tab change, leaving the next page without its bars.
+    router.go('/people');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(tester.getCenter(find.byType(DrawerButton)).dy, restY);
+
+    await tester.pumpWidget(const SizedBox());
+  });
 }
 
 class _IdleAnalysis extends SpeakerAnalysisController {

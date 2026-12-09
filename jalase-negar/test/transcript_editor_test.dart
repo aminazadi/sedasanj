@@ -14,8 +14,7 @@ GlobalKey<TranscriptEditorState> _editorKey =
 
 Widget _host({
   required String text,
-  required Future<TranscriptSave> Function(String, {required bool settle})
-  onSave,
+  required Future<TranscriptSave> Function(String) onSave,
   bool readOnly = false,
   String? notice,
   String? noticeActionLabel,
@@ -105,92 +104,67 @@ bool _enabled(WidgetTester tester, String label) =>
 void main() {
   testWidgets('shows the saved text and starts clean', (tester) async {
     await tester.pumpWidget(
-      _host(text: 'یک\nدو', onSave: (_, {required settle}) async => _ok),
+      _host(text: 'یک\nدو', onSave: (_) async => _ok),
     );
     expect(_value, 'یک\nدو');
     expect(find.text('ذخیره شد'), findsOneWidget);
     expect(find.text('ذخیره ویرایش'), findsNothing);
   });
 
-  testWidgets('typing is saved by itself with the cleaned text', (
+  testWidgets('typing is not saved until the save button is pressed', (
     tester,
   ) async {
-    final saves = <(String, bool)>[];
+    final saves = <String>[];
     await tester.pumpWidget(
       _host(
         text: 'یک\nدو',
-        onSave: (text, {required settle}) async {
-          saves.add((text, settle));
+        onSave: (text) async {
+          saves.add(text);
           return _ok;
         },
       ),
     );
     await _type(tester, '  یک  \n\n\nدوم \n');
-    expect(find.text('در حال ذخیره…'), findsOneWidget);
-    await tester.pump(const Duration(milliseconds: 1000));
-    expect(saves, isEmpty);
+    expect(find.text('ذخیره ویرایش'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    expect(saves, isEmpty, reason: 'no timer saves the text behind the user');
 
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(saves, [('یک\nدوم', false)]);
+    await tester.tap(find.text('ذخیره ویرایش'));
+    await tester.pump();
+    expect(saves, ['یک\nدوم']);
     expect(find.text('ذخیره شد'), findsOneWidget);
+    expect(find.text('ذخیره ویرایش'), findsNothing);
     // The field keeps what was typed, e.g. the new line after the last one.
     expect(_value, '  یک  \n\n\nدوم \n');
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('every pause in typing restarts the wait', (tester) async {
+  testWidgets('a pause in typing does not save by itself', (tester) async {
     var saves = 0;
     await tester.pumpWidget(
       _host(
         text: 'یک',
-        onSave: (_, {required settle}) async {
+        onSave: (_) async {
           saves++;
           return _ok;
         },
       ),
     );
     await _type(tester, 'یک ا');
-    await tester.pump(const Duration(milliseconds: 1000));
-    await _type(tester, 'یک اب');
-    await tester.pump(const Duration(milliseconds: 1000));
-    expect(saves, 0);
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(saves, 1);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
-
-  testWidgets('a long pause also settles the edit with the server', (
-    tester,
-  ) async {
-    final settles = <bool>[];
-    await tester.pumpWidget(
-      _host(
-        text: 'یک',
-        onSave: (_, {required settle}) async {
-          settles.add(settle);
-          return settle
-              ? const TranscriptSave(TranscriptSaveResult.synced)
-              : _ok;
-        },
-      ),
-    );
-    await _type(tester, 'یکی');
     await tester.pump(const Duration(seconds: 2));
-    expect(settles, [false]);
-    await tester.pump(const Duration(seconds: 60));
-    await tester.pump();
-    expect(settles, [false, true]);
-    expect(find.text('ویرایش برای صداسنج ارسال شد'), findsOneWidget);
+    await _type(tester, 'یک اب');
+    await tester.pump(const Duration(seconds: 70));
+    expect(saves, 0);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('going to the background settles pending edits', (tester) async {
-    final settles = <bool>[];
+  testWidgets('going to the background saves pending edits', (tester) async {
+    final saves = <String>[];
     await tester.pumpWidget(
       _host(
         text: 'یک',
-        onSave: (_, {required settle}) async {
-          settles.add(settle);
+        onSave: (text) async {
+          saves.add(text);
           return _ok;
         },
       ),
@@ -198,7 +172,7 @@ void main() {
     await _type(tester, 'یکی');
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     await tester.pump();
-    expect(settles, [true]);
+    expect(saves, ['یکی']);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -209,22 +183,24 @@ void main() {
     await tester.pumpWidget(
       _host(
         text: 'یک',
-        onSave: (text, {required settle}) {
+        onSave: (text) {
           texts.add(text);
           return texts.length == 1 ? first.future : Future.value(_ok);
         },
       ),
     );
     await _type(tester, 'یکی');
-    await tester.pump(const Duration(milliseconds: 1300));
+    await tester.tap(find.text('ذخیره ویرایش'));
+    await tester.pump();
     expect(texts, ['یکی']);
 
     await _type(tester, 'یکیم');
     first.complete(_ok);
     await tester.pump();
     expect(_value, 'یکیم');
-    expect(find.text('در حال ذخیره…'), findsOneWidget);
-    await tester.pump(const Duration(milliseconds: 1300));
+    expect(find.text('ذخیره ویرایش'), findsOneWidget);
+    await tester.tap(find.text('ذخیره ویرایش'));
+    await tester.pump();
     expect(texts, ['یکی', 'یکیم']);
     expect(find.text('ذخیره شد'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
@@ -241,14 +217,10 @@ void main() {
       tester,
     ) async {
       await tester.pumpWidget(
-        _host(
-          text: 'یک',
-          onSave: (_, {required settle}) async =>
-              settle ? TranscriptSave(result) : _ok,
-        ),
+        _host(text: 'یک', onSave: (_) async => TranscriptSave(result)),
       );
       await _type(tester, 'یکی');
-      await tester.pump(const Duration(seconds: 62));
+      await tester.tap(find.text('ذخیره ویرایش'));
       await tester.pump();
 
       expect(find.text(message), findsOneWidget);
@@ -266,7 +238,7 @@ void main() {
         notice: 'هنوز نرسیده',
         noticeActionLabel: 'ارسال دوباره',
         onNoticeAction: () => taps++,
-        onSave: (_, {required settle}) async => _ok,
+        onSave: (_) async => _ok,
       ),
     );
     await tester.tap(find.text('ارسال دوباره'));
@@ -277,36 +249,37 @@ void main() {
     tester,
   ) async {
     var fail = true;
-    final settles = <bool>[];
+    var saves = 0;
     await tester.pumpWidget(
       _host(
         text: 'یک',
-        onSave: (_, {required settle}) async {
-          settles.add(settle);
+        onSave: (_) async {
+          saves++;
           return fail ? _failed : _ok;
         },
       ),
     );
     await _type(tester, 'یکی');
-    await tester.pump(const Duration(milliseconds: 1300));
+    await tester.tap(find.text('ذخیره ویرایش'));
+    await tester.pump();
 
     expect(_value, 'یکی');
     expect(find.text('ذخیره نشد؛ دوباره امتحان کنید'), findsOneWidget);
     expect(find.text('ذخیره نشد؛ تلاش دوباره'), findsOneWidget);
     await tester.pump(const Duration(seconds: 10));
-    expect(settles, [false], reason: 'a failure is not retried in a loop');
+    expect(saves, 1, reason: 'a failure is not retried in a loop');
 
     fail = false;
     await tester.tap(find.text('ذخیره نشد؛ تلاش دوباره'));
     await tester.pump();
-    expect(settles, [false, true]);
+    expect(saves, 2);
     expect(find.text('ذخیره شد'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
   testWidgets('undo and redo follow edits', (tester) async {
     await tester.pumpWidget(
-      _host(text: 'یک', onSave: (_, {required settle}) async => _ok),
+      _host(text: 'یک', onSave: (_) async => _ok),
     );
     expect(_enabled(tester, 'واگرد'), isFalse);
     await _type(tester, 'یکی');
@@ -326,7 +299,7 @@ void main() {
     await tester.pumpWidget(
       _host(
         text: 'سلام دنیا\nسلام جلسه\nخداحافظ',
-        onSave: (_, {required settle}) async => _ok,
+        onSave: (_) async => _ok,
       ),
     );
     await _tap(tester, 'جستجو و جایگزینی');
@@ -346,13 +319,13 @@ void main() {
 
     expect(_value, 'درود دنیا\nدرود جلسه\nخداحافظ');
     expect(find.text('۲ مورد جایگزین شد'), findsOneWidget);
-    expect(find.text('در حال ذخیره…'), findsOneWidget);
+    expect(find.text('ذخیره ویرایش'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
   testWidgets('find without matches disables replacing', (tester) async {
     await tester.pumpWidget(
-      _host(text: 'یک', onSave: (_, {required settle}) async => _ok),
+      _host(text: 'یک', onSave: (_) async => _ok),
     );
     await _tap(tester, 'جستجو و جایگزینی');
     await tester.enterText(find.byType(TextField).at(0), 'نیست');
@@ -376,7 +349,7 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      _host(text: 'يك', onSave: (_, {required settle}) async => _ok),
+      _host(text: 'يك', onSave: (_) async => _ok),
     );
     await _type(tester, '  كتاب   جلسه \n\n  يك  ');
     await _tap(tester, 'یکدست‌سازی نویسه‌ها و فاصله‌ها');
@@ -388,7 +361,7 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      _host(text: 'یک\nدو\nسه', onSave: (_, {required settle}) async => _ok),
+      _host(text: 'یک\nدو\nسه', onSave: (_) async => _ok),
     );
     final field = tester.widget<TextField>(_field);
 
@@ -407,7 +380,7 @@ void main() {
 
   testWidgets('deleting the last line removes its line break', (tester) async {
     await tester.pumpWidget(
-      _host(text: 'یک\nدو', onSave: (_, {required settle}) async => _ok),
+      _host(text: 'یک\nدو', onSave: (_) async => _ok),
     );
     final field = tester.widget<TextField>(_field);
     field.controller!.selection = const TextSelection.collapsed(offset: 5);
@@ -424,7 +397,7 @@ void main() {
         text: 'یک\nدو',
         readOnly: true,
         notice: 'در حال ارسال',
-        onSave: (_, {required settle}) async => _ok,
+        onSave: (_) async => _ok,
       ),
     );
     expect(find.text('در حال ارسال'), findsOneWidget);
@@ -441,7 +414,7 @@ void main() {
 
   Future<NavigatorState> openEditor(
     WidgetTester tester,
-    Future<TranscriptSave> Function(String, {required bool settle}) onSave,
+    Future<TranscriptSave> Function(String) onSave,
   ) async {
     await tester.pumpWidget(
       _host(text: 'یک', onOpenEditor: () {}, onSave: onSave),
@@ -454,9 +427,9 @@ void main() {
   testWidgets('leaving with pending edits saves and sends them first', (
     tester,
   ) async {
-    final saves = <(String, bool)>[];
-    final navigator = await openEditor(tester, (text, {required settle}) async {
-      saves.add((text, settle));
+    final saves = <String>[];
+    final navigator = await openEditor(tester, (text) async {
+      saves.add(text);
       return _ok;
     });
     await _type(tester, 'یکی');
@@ -464,15 +437,12 @@ void main() {
     await navigator.maybePop();
     await tester.pumpAndSettle();
 
-    expect(saves, [('یکی', true)]);
+    expect(saves, ['یکی']);
     expect(find.text('open'), findsOneWidget);
   });
 
   testWidgets('leaving stays on the page when the save fails', (tester) async {
-    final navigator = await openEditor(
-      tester,
-      (_, {required settle}) async => _failed,
-    );
+    final navigator = await openEditor(tester, (_) async => _failed);
     await _type(tester, 'یکی');
 
     await navigator.maybePop();
@@ -486,31 +456,13 @@ void main() {
 
   testWidgets('a clean editor leaves at once without saving', (tester) async {
     var saves = 0;
-    final navigator = await openEditor(tester, (_, {required settle}) async {
+    final navigator = await openEditor(tester, (_) async {
       saves++;
       return _ok;
     });
     await navigator.maybePop();
     await tester.pumpAndSettle();
     expect(saves, 0);
-    expect(find.text('open'), findsOneWidget);
-  });
-
-  testWidgets('an edit saved without a settle is settled when leaving', (
-    tester,
-  ) async {
-    final settles = <bool>[];
-    final navigator = await openEditor(tester, (_, {required settle}) async {
-      settles.add(settle);
-      return _ok;
-    });
-    await _type(tester, 'یکی');
-    await tester.pump(const Duration(milliseconds: 1300));
-    expect(settles, [false]);
-
-    await navigator.maybePop();
-    await tester.pumpAndSettle();
-    expect(settles, [false, true]);
     expect(find.text('open'), findsOneWidget);
   });
 
@@ -528,7 +480,7 @@ void main() {
                 Expanded(
                   child: TranscriptEditor(
                     savedText: text,
-                    onSave: (_, {required settle}) async => _ok,
+                    onSave: (_) async => _ok,
                   ),
                 ),
               ],
@@ -546,7 +498,7 @@ void main() {
     stored.value = 'یک\nدو\nسه';
     await tester.pump();
     expect(_value, 'نوشتهٔ من');
-    expect(find.text('در حال ذخیره…'), findsOneWidget);
+    expect(find.text('ذخیره ویرایش'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 }

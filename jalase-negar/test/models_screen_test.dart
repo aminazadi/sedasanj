@@ -59,7 +59,7 @@ void main() {
     tester,
   ) async {
     await _open(tester, ready: true);
-    expect(find.text('نصب و فعال است'), findsOneWidget);
+    expect(find.text('تمامی مدل‌ها نصب شده‌اند'), findsOneWidget);
     expect(find.text('شروع'), findsNothing);
   });
 }

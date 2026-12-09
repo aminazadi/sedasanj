@@ -248,18 +248,53 @@ class _OutputTabs extends ConsumerWidget {
         if (type.code == outputTypeCode) categoryTitle = type.title;
       }
     }
+    final colors = SsColors.of(context);
     return DefaultTabController(
       length: 2,
       child: Column(
         children: [
           ?banner,
-          TabBar(
-            tabs: [
-              Tab(
-                text: builtin ? 'صورت‌جلسه' : (categoryTitle ?? 'خروجی اصلی'),
+          // A second-level switch, drawn as a button group so it reads as a
+          // filter inside the output tab rather than another row of page tabs.
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+            child: Container(
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(
+                color: colors.canvas,
+                border: Border.all(color: colors.lineStrong),
+                borderRadius: BorderRadius.circular(8),
               ),
-              const Tab(text: 'سایر اسناد'),
-            ],
+              child: TabBar(
+                tabs: [
+                  Tab(
+                    height: 36,
+                    text: builtin
+                        ? 'صورت‌جلسه'
+                        : (categoryTitle ?? 'خروجی اصلی'),
+                  ),
+                  const Tab(height: 36, text: 'سایر اسناد'),
+                ],
+                indicatorSize: TabBarIndicatorSize.tab,
+                indicator: BoxDecoration(
+                  color: colors.selected,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                dividerColor: Colors.transparent,
+                labelColor: colors.primaryDark,
+                unselectedLabelColor: colors.neutral,
+                labelStyle: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+                unselectedLabelStyle: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w400,
+                ),
+                overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+                splashFactory: NoSplash.splashFactory,
+              ),
+            ),
           ),
           Expanded(
             child: TabBarView(

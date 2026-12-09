@@ -11,14 +11,11 @@ import '../features/meetings/application/meeting_providers.dart';
 import '../features/meetings/application/meetings_search_controller.dart';
 import '../features/meetings/presentation/meetings_header.dart';
 
-import '../features/settings/application/connection_controller.dart';
 import '../features/upload/upload_controller.dart';
 import 'theme.dart';
-import 'theme_mode_controller.dart';
 import 'widgets/app_menu_drawer.dart';
 import 'widgets/brand_logo.dart';
 import 'widgets/ss_widgets.dart';
-import 'widgets/theme_reveal.dart';
 
 class ShellScreen extends ConsumerStatefulWidget {
   const ShellScreen({super.key, required this.child});
@@ -29,7 +26,29 @@ class ShellScreen extends ConsumerStatefulWidget {
   ConsumerState<ShellScreen> createState() => _ShellScreenState();
 }
 
-class _ShellScreenState extends ConsumerState<ShellScreen> {
+class _ShellScreenState extends ConsumerState<ShellScreen>
+    with SingleTickerProviderStateMixin {
+  // 0 → header and bottom bar fully shown; 1 → fully hidden. A short scroll
+  // in either direction commits to the opposite end, eased in smoothly —
+  // it does not track the finger 1:1, so even a brief scroll plays the
+  // whole transition.
+  late final AnimationController _hidden = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 260),
+  )..addListener(() => setState(() {}));
+
+  /// Continuous scroll (logical pixels, same direction) that commits to
+  /// fully hiding or showing the bars.
+  static const _commitThreshold = 8.0;
+
+  /// Scroll since the last commit (or direction reversal); not yet acted on.
+  double _dragAccum = 0;
+
+  /// Last route seen, so a tab switch can put the bars back: the hidden
+  /// state must never leak from one tab to the next (the old bug where the
+  /// navigation bars stayed gone after scrolling on a previous tab).
+  String? _lastLocation;
+
   /// Whether the hamburger drawer is open (or more than halfway through an
   /// edge-swipe open). The record button lives in a Stack entry painted
   /// above the whole Scaffold — including its native drawer, which is
@@ -37,17 +56,72 @@ class _ShellScreenState extends ConsumerState<ShellScreen> {
   /// itself for the menu to read as on top of it.
   bool _drawerOpen = false;
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final location = GoRouterState.of(context).uri.path;
+    if (_lastLocation != null && _lastLocation != location) {
+      _dragAccum = 0;
+      // After the frame: setting the controller's value notifies its
+      // listener, and setState is not allowed while this element builds.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _hidden.value = 0;
+      });
+    }
+    _lastLocation = location;
+  }
+
+  @override
+  void dispose() {
+    _hidden.dispose();
+    super.dispose();
+  }
+
+  bool _onScroll(ScrollNotification notification) {
+    if (notification.metrics.axis != Axis.vertical) return false;
+    if (notification is ScrollUpdateNotification) {
+      final delta = notification.scrollDelta;
+      if (delta == null || delta == 0) return false;
+      // Excludes only a list snapping itself back from an overscroll once
+      // the finger has already lifted. Overscroll itself stays in while a
+      // finger is still dragging, which is what lets a page with little or
+      // no real scroll range show the bars again.
+      if (notification.dragDetails == null && notification.metrics.outOfRange) {
+        return false;
+      }
+      if (_dragAccum != 0 && delta.sign != _dragAccum.sign) _dragAccum = 0;
+      _dragAccum += delta;
+      if (_dragAccum.abs() >= _commitThreshold) {
+        _hidden.animateTo(
+          _dragAccum > 0 ? 1 : 0,
+          duration: const Duration(milliseconds: 260),
+          curve: Curves.easeOutCubic,
+        );
+        _dragAccum = 0;
+      }
+    } else if (notification is ScrollEndNotification) {
+      _dragAccum = 0;
+    }
+    return false;
+  }
+
+  /// Selected bottom-bar tab, or -1 on shell pages that no longer have a tab
+  /// of their own: settings, account and the guide now live outside the bar
+  /// (settings and account are header actions).
   int _currentIndex(BuildContext context) {
     final location = GoRouterState.of(context).uri.path;
     if (location == '/people') return 1;
-    if (location.startsWith('/settings')) return 2;
-    if (location.startsWith('/account') || location == '/guide') return 3;
-    return 0;
+    if (location == '/badges') return 2;
+    if (location == '/documents') return 3;
+    if (location == '/') return 0;
+    return -1;
   }
 
   String? _pageTitle(BuildContext context) {
     final location = GoRouterState.of(context).uri.path;
     if (location == '/people') return 'افراد و صدا';
+    if (location == '/badges') return 'نشان‌های من';
+    if (location == '/documents') return 'کتابخانهٔ اسناد';
     if (location.startsWith('/settings')) return 'تنظیمات';
     if (location == '/guide') return 'راهنما';
     if (location.startsWith('/account')) return 'حساب من';
@@ -70,7 +144,6 @@ class _ShellScreenState extends ConsumerState<ShellScreen> {
     final accountSubpage = GoRouterState.of(
       context,
     ).uri.path.startsWith('/account/');
-    final themeMode = ref.watch(themeModeProvider).value ?? ThemeMode.system;
     // The meetings tab's search box lives in this header, not its body, so
     // it can take over the whole bar while active.
     final searching =
@@ -80,7 +153,7 @@ class _ShellScreenState extends ConsumerState<ShellScreen> {
     final pageTitle = _pageTitle(context);
 
     final bottomInset = MediaQuery.paddingOf(context).bottom;
-    const progress = 0.0;
+    final progress = _hidden.value;
 
     final scaffold = Scaffold(
       // Every tab scrolls behind the bar so it stays visible through the notch
@@ -110,7 +183,24 @@ class _ShellScreenState extends ConsumerState<ShellScreen> {
                     ? const MeetingsSearchField()
                     : pageTitle != null
                     ? Text(pageTitle)
-                    : SsBrandLogo(width: 104, color: ssBrandLogoColor(context)),
+                    : LayoutBuilder(
+                        builder: (context, constraints) {
+                          // On narrow phones the actions can leave the logo
+                          // less room than its natural width; scale it down
+                          // rather than let it overflow the header.
+                          return Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: AlignmentDirectional.centerStart,
+                              child: SsBrandLogo(
+                                width: 104,
+                                color: ssBrandLogoColor(context),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
                 actions: [
                   if (searching) const MeetingsSearchCloseButton(),
                   if (index == 0 && !searching) ...[
@@ -123,29 +213,15 @@ class _ShellScreenState extends ConsumerState<ShellScreen> {
                       label: 'افزودن فرد',
                       onPressed: () => context.push('/people/new'),
                     ),
-                  if (index == 3) ...[
-                    Builder(
-                      builder: (buttonContext) => IconButton(
-                        icon: Icon(switch (themeMode) {
-                          ThemeMode.light => Icons.light_mode_outlined,
-                          ThemeMode.dark => Icons.dark_mode_outlined,
-                          _ => Icons.brightness_auto_outlined,
-                        }),
-                        tooltip: 'ظاهر برنامه',
-                        onPressed: () {
-                          final next = switch (themeMode) {
-                            ThemeMode.light => ThemeMode.dark,
-                            ThemeMode.dark => ThemeMode.system,
-                            ThemeMode.system => ThemeMode.light,
-                          };
-                          ThemeReveal.revealFrom(
-                            buttonContext,
-                            () => ref
-                                .read(themeModeProvider.notifier)
-                                .setMode(next),
-                          );
-                        },
-                      ),
+                  // Settings and account used to be bottom-bar tabs. They now
+                  // sit in the header on every shell page (hidden while the
+                  // search field takes over the bar), and the bar carries the
+                  // badges and documents destinations instead.
+                  if (!searching) ...[
+                    IconButton(
+                      icon: const Icon(Icons.account_circle_outlined),
+                      tooltip: 'حساب من',
+                      onPressed: () => context.go('/account'),
                     ),
                     IconButton(
                       icon: const Icon(Icons.settings_outlined),
@@ -156,43 +232,28 @@ class _ShellScreenState extends ConsumerState<ShellScreen> {
                 ],
               ),
             ),
-      body: Padding(
-        padding: const EdgeInsets.only(bottom: 16),
-        child: widget.child,
+      body: NotificationListener<ScrollNotification>(
+        onNotification: _onScroll,
+        // The same `widget.child` instance every time, so this listener
+        // (rebuilt each time the bars move) never forces the tab's own page
+        // to rebuild along with it. A fixed bottom gap keeps every tab's
+        // content from sitting under the special bottom bar.
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 16),
+          child: widget.child,
+        ),
       ),
       bottomNavigationBar: _HidingBottomBar(
         progress: progress,
         height: _SsBottomBar._bar + _SsBottomBar._lift + bottomInset,
         child: _SsBottomBar(
           selectedIndex: index,
-          // Async, because the first read of the connection state may find it
-          // still loading (the home tab usually builds it first, but not on a
-          // cold start straight to another tab). `read` there yields a null
-          // value, which used to send a signed-in user to sign-in on the very
-          // first tap. The router is resolved before the await so no
-          // BuildContext is used across the async gap.
-          onSelected: (i) async {
-            final router = GoRouter.of(context);
-            if (i == 3) {
-              final state = ref.read(connectionControllerProvider);
-              final hasConnection =
-                  (state.hasValue
-                          ? state.value
-                          : await ref.read(connectionControllerProvider.future))
-                      ?.connection !=
-                  null;
-              if (!hasConnection) {
-                router.go('/login?return=/account');
-                return;
-              }
-            }
-            router.go(switch (i) {
-              0 => '/',
-              1 => '/people',
-              2 => '/settings',
-              _ => '/account',
-            });
-          },
+          onSelected: (i) => context.go(switch (i) {
+            0 => '/',
+            1 => '/people',
+            2 => '/badges',
+            _ => '/documents',
+          }),
         ),
       ),
     );
@@ -330,9 +391,8 @@ class _FloatingRecordButton extends StatelessWidget {
     // vertical slack to work with, so only a direct translate actually
     // moves it down.
     final screenWidth = MediaQuery.sizeOf(context).width;
-    // Docked in the right-hand notch at rest; keep horizontal position
-    // fixed (mirroring the old behaviour from the right side) and only
-    // drop on scroll.
+    // Docked in the right-hand notch at rest, mirroring the bar's own V; the
+    // horizontal position stays fixed and only the drop on scroll moves it.
     final baseX = screenWidth / 2 - 12 - slotWidth / 2;
     final dy = _floatDrop * progress;
 
@@ -377,7 +437,7 @@ class _FloatingRecordButton extends StatelessWidget {
   }
 }
 
-enum _Glyph { sessions, people, guide, settings, account }
+enum _Glyph { sessions, people, guide, settings, account, badges, documents }
 
 /// Hand-drawn 24-grid line icons so the bar does not depend on stock Material
 /// glyphs (the old mic tab duplicated the record button). [progress] (0-1)
@@ -470,6 +530,36 @@ class _GlyphPainter extends CustomPainter {
             ..lineTo(20, y);
           strokes.addOval(Rect.fromCircle(center: Offset(kx, y), radius: 2.2));
         }
+      case _Glyph.badges:
+        // A medallion: ring and check above two ribbon tails.
+        strokes.addOval(
+          Rect.fromCircle(center: const Offset(12, 9.4), radius: 5.6),
+        );
+        strokes
+          ..moveTo(10.4, 9.5)
+          ..lineTo(11.7, 10.8)
+          ..lineTo(13.8, 8.3)
+          ..moveTo(8.7, 13.8)
+          ..lineTo(7.4, 21)
+          ..lineTo(12, 18.6)
+          ..lineTo(16.6, 21)
+          ..lineTo(15.3, 13.8);
+      case _Glyph.documents:
+        // A page with a folded corner and two lines of text.
+        strokes
+          ..moveTo(6, 3.5)
+          ..lineTo(14.5, 3.5)
+          ..lineTo(18.5, 7.5)
+          ..lineTo(18.5, 20.5)
+          ..lineTo(6, 20.5)
+          ..close()
+          ..moveTo(14.5, 3.5)
+          ..lineTo(14.5, 7.5)
+          ..lineTo(18.5, 7.5)
+          ..moveTo(9, 11.5)
+          ..lineTo(15.5, 11.5)
+          ..moveTo(9, 15)
+          ..lineTo(13.5, 15);
     }
 
     _drawPartial(
@@ -657,6 +747,8 @@ class _SsBottomBar extends StatelessWidget {
               padding: const EdgeInsets.only(left: 4, right: 12),
               child: Row(
                 children: [
+                  // Empty slot where the floating record diamond docks into
+                  // the bar's V notch (RTL: first child, so on the right).
                   const SizedBox(width: _slotWidth),
                   Expanded(
                     child: TourTarget(
@@ -679,16 +771,16 @@ class _SsBottomBar extends StatelessWidget {
                   ),
                   Expanded(
                     child: _NavTab(
-                      glyph: _Glyph.settings,
-                      label: 'تنظیمات',
+                      glyph: _Glyph.badges,
+                      label: 'نشان‌ها',
                       selected: selectedIndex == 2,
                       onTap: () => onSelected(2),
                     ),
                   ),
                   Expanded(
                     child: _NavTab(
-                      glyph: _Glyph.account,
-                      label: 'حساب',
+                      glyph: _Glyph.documents,
+                      label: 'اسناد',
                       selected: selectedIndex == 3,
                       onTap: () => onSelected(3),
                     ),

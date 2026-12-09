@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../../app/theme.dart';
 import '../../../app/widgets/ss_toast.dart';
 import '../../../app/widgets/ss_widgets.dart';
+import '../../../core/providers.dart';
 import '../../../core/utils/format.dart';
 import '../../../core/platform/api_client.dart';
 import '../../settings/application/connection_controller.dart';
@@ -40,6 +41,35 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
   final _playerKey = GlobalKey();
   final _transcriptStatus = ValueNotifier<Widget?>(null);
 
+  static const _noticeDismissedKey = 'transcript_edit_notice_dismissed';
+  bool _noticeDismissed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadNoticeDismissed();
+  }
+
+  Future<void> _loadNoticeDismissed() async {
+    try {
+      final db = await ref.read(appDatabaseProvider.future);
+      final dismissed = await db.getSetting(_noticeDismissedKey) == '1';
+      if (mounted && dismissed) setState(() => _noticeDismissed = true);
+    } catch (_) {
+      // A courtesy hint: if settings cannot be read, keep showing it.
+    }
+  }
+
+  Future<void> _dismissNotice() async {
+    setState(() => _noticeDismissed = true);
+    try {
+      final db = await ref.read(appDatabaseProvider.future);
+      await db.setSetting(_noticeDismissedKey, '1');
+    } catch (_) {
+      // It stays hidden on this screen even if the choice cannot be stored.
+    }
+  }
+
   @override
   void dispose() {
     _transcriptStatus.dispose();
@@ -48,6 +78,19 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
 
   String get meetingId => widget.meetingId;
 
+  /// The tab order is decided once per opened meeting: a meeting that finishes
+  /// processing while it is open must not move the tab under the user.
+  String? _tabOrderMeetingId;
+  bool _outputFirst = false;
+
+  bool _outputFirstFor(Meeting meeting) {
+    if (_tabOrderMeetingId != meeting.id) {
+      _tabOrderMeetingId = meeting.id;
+      _outputFirst = meeting.status == MeetingStatus.complete;
+    }
+    return _outputFirst;
+  }
+
   @override
   Widget build(BuildContext context) {
     if (meetingId.startsWith('cloud-')) {
@@ -55,7 +98,7 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
     }
     final detail = ref.watch(meetingDetailProvider(meetingId));
 
-    // An autosave reloads the meeting; keep the editor on screen meanwhile.
+    // A save reloads the meeting; keep the editor on screen meanwhile.
     return detail.when(
       skipLoadingOnReload: true,
       loading: () =>
@@ -81,17 +124,33 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
           data.meeting,
           hasText: transcript.isNotEmpty,
         );
+        final editNotice = _editNotice(data.meeting);
+        final noticeAction = data.meeting.textSyncPending
+            ? 'ارسال دوباره به صداسنج'
+            : null;
 
         final uri = GoRouterState.of(context).uri;
+        // A processed meeting opens on its result: «خروجی» first and selected
+        // by default. Until then «متن جلسه» stays first, but the output still
+        // comes before speakers and attendees so those stay at the end.
+        final outputFirst = _outputFirstFor(data.meeting);
         final tabIds = [
+          if (outputFirst) 'output',
           'transcript',
+          if (!outputFirst) 'output',
           if (showSpeakers) 'speakers',
           if (showAttendees) 'attendees',
-          'output',
         ];
+        final outputTab = MeetingOutputTab(
+          meetingId: meetingId,
+          remoteMeetingId: data.meeting.remoteMeetingId,
+          workspace: data.meeting.workspace,
+          accountId: data.meeting.accountId,
+          destination: data.meeting.destination,
+          outputTypeCode: data.meeting.outputTypeCode,
+        );
         final tabIndex = tabIds.indexOf(uri.queryParameters['tab'] ?? '');
         return DefaultTabController(
-          key: ValueKey(tabIndex),
           initialIndex: tabIndex < 0 ? 0 : tabIndex,
           length: tabCount,
           child: Scaffold(
@@ -123,7 +182,17 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
                         );
                       },
                       tabs: [
+                        if (outputFirst)
+                          const Tab(
+                            icon: Icon(Icons.auto_awesome_outlined),
+                            text: 'خروجی',
+                          ),
                         const Tab(icon: Icon(Icons.notes), text: 'متن جلسه'),
+                        if (!outputFirst)
+                          const Tab(
+                            icon: Icon(Icons.auto_awesome_outlined),
+                            text: 'خروجی',
+                          ),
                         if (showSpeakers)
                           const Tab(
                             icon: Icon(Icons.record_voice_over_outlined),
@@ -134,10 +203,6 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
                             icon: Icon(Icons.groups_outlined),
                             text: 'حاضران',
                           ),
-                        const Tab(
-                          icon: Icon(Icons.auto_awesome_outlined),
-                          text: 'خروجی',
-                        ),
                       ],
                     )
                   : null,
@@ -153,13 +218,21 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
                   builder: (context, _) => Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      if (tabCount > 1 &&
-                          DefaultTabController.of(context).index == 0)
+                      if (tabIds[DefaultTabController.of(context).index] ==
+                          'transcript') ...[
+                        if (editNotice != null && !_noticeDismissed)
+                          _FloatingNotice(
+                            message: editNotice,
+                            actionLabel: noticeAction,
+                            onAction: () => _retrySync(context, ref),
+                            onClose: _dismissNotice,
+                          ),
                         ValueListenableBuilder<Widget?>(
                           valueListenable: _transcriptStatus,
                           builder: (context, status, _) =>
                               status ?? const SizedBox.shrink(),
                         ),
+                      ],
                       AudioWaveformPlayer(
                         key: _playerKey,
                         path: data.meeting.audioPath,
@@ -207,7 +280,9 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
                       ? TabBarView(
                           physics: const NeverScrollableScrollPhysics(),
                           children: [
+                            if (outputFirst) outputTab,
                             _transcriptTab(context, ref, data, transcript),
+                            if (!outputFirst) outputTab,
                             if (showSpeakers)
                               _speakersTab(context, ref, data, hasSpeakers),
                             if (showAttendees)
@@ -215,14 +290,6 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
                                 attendees: attendees,
                                 segments: data.segments,
                               ),
-                            MeetingOutputTab(
-                              meetingId: meetingId,
-                              remoteMeetingId: data.meeting.remoteMeetingId,
-                              workspace: data.meeting.workspace,
-                              accountId: data.meeting.accountId,
-                              destination: data.meeting.destination,
-                              outputTypeCode: data.meeting.outputTypeCode,
-                            ),
                           ],
                         )
                       : _transcriptTab(context, ref, data, transcript),
@@ -256,6 +323,7 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
     if (!hasSpeakers) {
       if (!diarizationOn) {
         return const SsEmptyState(
+          image: 'assets/images/brand/speaker-diarization-off.svg',
           title: 'تشخیص گویندگان خاموش است',
           hint:
               'برای استخراج گوینده‌ها، آن را در تنظیمات › ضبط جلسات روشن کنید.',
@@ -318,14 +386,9 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
             statusDestination: _transcriptStatus,
             savedText: transcript,
             readOnly: data.meeting.status == MeetingStatus.uploading,
-            notice: _editNotice(data.meeting),
-            noticeActionLabel: data.meeting.textSyncPending
-                ? 'ارسال دوباره به صداسنج'
-                : null,
-            onNoticeAction: () => _retrySync(context, ref),
-            onSave: (text, {required settle}) => ref
+            onSave: (text) => ref
                 .read(meetingActionsProvider(meetingId))
-                .saveTranscript(text, settle: settle),
+                .saveTranscript(text),
           ),
         ),
       ],
@@ -355,8 +418,8 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
       return 'ویرایش‌های ذخیره‌شدهٔ این جلسه هنوز به صداسنج نرسیده‌اند؛ متن و '
           'صورت‌جلسهٔ پنل تا ارسال، همان نسخهٔ قبلی است.';
     }
-    return 'این متن پیش‌تر برای صداسنج ارسال شده است؛ با توقف ویرایش یا خروج از '
-        'صفحه، متن پنل به‌روز و صورت‌جلسه دوباره ساخته می‌شود.';
+    return 'این متن پیش‌تر برای صداسنج ارسال شده است؛ با زدن «ذخیره ویرایش» یا '
+        'خروج از صفحه، متن پنل به‌روز و صورت‌جلسه دوباره ساخته می‌شود.';
   }
 }
 
@@ -606,6 +669,71 @@ class _RenameDialogState extends State<_RenameDialog> {
           child: const Text('ذخیره'),
         ),
       ],
+    );
+  }
+}
+
+/// A dismissible hint floating just above the transcript save row.
+class _FloatingNotice extends StatelessWidget {
+  const _FloatingNotice({
+    required this.message,
+    required this.onClose,
+    this.actionLabel,
+    this.onAction,
+  });
+
+  final String message;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = SsColors.of(context);
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+      child: Material(
+        elevation: 4,
+        borderRadius: BorderRadius.circular(12),
+        color: colors.selected,
+        child: Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 4, 8),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Icon(
+                  Icons.info_outline,
+                  size: 18,
+                  color: colors.primary,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(message, style: theme.textTheme.bodySmall),
+                    if (actionLabel != null)
+                      TextButton(
+                        onPressed: onAction,
+                        child: Text(actionLabel!),
+                      ),
+                  ],
+                ),
+              ),
+              IconButton(
+                tooltip: 'بستن',
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.close, size: 18),
+                onPressed: onClose,
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

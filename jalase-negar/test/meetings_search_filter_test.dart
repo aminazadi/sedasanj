@@ -22,18 +22,25 @@ import 'package:jalase_negar/features/upload/upload_controller.dart';
 // The search box and status filter live in the app shell's header (not on
 // the meetings screen itself), so these tests drive ShellScreen as a whole.
 
+const _connection = PlatformConnection(
+  serverUrl: 'https://example.test',
+  userName: '',
+  tenantName: '',
+  tokenPrefix: '',
+  accountId: 'owner',
+  personal: true,
+);
 const _scope = (
-  connection: PlatformConnection(
-    serverUrl: 'https://example.test',
-    userName: '',
-    tenantName: '',
-    tokenPrefix: '',
-    accountId: 'owner',
-    personal: true,
-  ),
+  connection: _connection,
   workspace: kWorkspacePrimary,
   linkId: null as String?,
   linkDestination: null as String?,
+);
+const _orgScope = (
+  connection: _connection,
+  workspace: kWorkspaceOrg,
+  linkId: 'link-1' as String?,
+  linkDestination: 'org' as String?,
 );
 final _signedIn = StateProvider<bool>((ref) => false);
 
@@ -66,7 +73,8 @@ void main() {
 
   Future<void> pump(
     WidgetTester tester, {
-    Future<List<SyncedMeeting>> Function()? sync,
+    List<MeetingSyncScope> scopes = const [_scope],
+    Future<List<SyncedMeeting>> Function(MeetingSyncScope)? sync,
     Brightness brightness = Brightness.light,
   }) async {
     tester.view.physicalSize = const Size(400, 800);
@@ -91,9 +99,10 @@ void main() {
         overrides: [
           if (sync != null) ...[
             meetingSyncScopesProvider.overrideWith(
-              (ref) => ref.watch(_signedIn) ? [_scope] : [],
+              (ref) => ref.watch(_signedIn) ? scopes : [],
             ),
-            meetingSyncProvider(_scope).overrideWith((ref) => sync()),
+            for (final scope in scopes)
+              meetingSyncProvider(scope).overrideWith((ref) => sync(scope)),
           ],
           meetingsProvider.overrideWith((ref) async => [a, b]),
           meetingPreviewProvider('a').overrideWith((ref) async => ''),
@@ -121,7 +130,11 @@ void main() {
     tester,
   ) async {
     var request = Completer<List<SyncedMeeting>>();
-    await pump(tester, sync: () => request.future, brightness: Brightness.dark);
+    await pump(
+      tester,
+      sync: (_) => request.future,
+      brightness: Brightness.dark,
+    );
     final container = ProviderScope.containerOf(
       tester.element(find.byType(MeetingsScreen)),
     );
@@ -171,6 +184,39 @@ void main() {
     expect(find.text('جلسهٔ ابری'), findsNothing);
     expect(find.text('جلسهٔ الف'), findsOneWidget);
   });
+
+  testWidgets(
+    'shows one sync progress bar for personal account and organization',
+    (tester) async {
+      final personal = Completer<List<SyncedMeeting>>();
+      final org = Completer<List<SyncedMeeting>>();
+      await pump(
+        tester,
+        scopes: const [_scope, _orgScope],
+        sync: (scope) =>
+            scope.workspace == kWorkspaceOrg ? org.future : personal.future,
+      );
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(MeetingsScreen)),
+      );
+
+      container.read(_signedIn.notifier).state = true;
+      await tester.pump();
+      expect(
+        find.text('در حال همگام‌سازی جلسات حساب شخصی و سازمان…'),
+        findsOneWidget,
+      );
+      expect(find.byType(SsSyncProgressBar), findsOneWidget);
+
+      personal.complete([]);
+      await tester.pump();
+      expect(find.byType(SsSyncProgressBar), findsOneWidget);
+
+      org.complete([]);
+      await tester.pump();
+      expect(find.byType(SsSyncProgressBar), findsNothing);
+    },
+  );
 
   testWidgets('meeting cards group metadata and show actionable failure text', (
     tester,

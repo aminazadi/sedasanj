@@ -25,152 +25,158 @@ IconData badgeIcon(String code) => switch (code) {
 
 /// The badge wall: every badge, what earns it, and how far along the person is.
 class BadgesScreen extends ConsumerWidget {
-  const BadgesScreen({super.key});
+  const BadgesScreen({super.key, this.embedded = false});
+
+  /// When true the page is a shell tab: the shell draws the header, so the
+  /// screen returns only its body.
+  final bool embedded;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final progress = ref.watch(progressProvider);
     final colors = SsColors.of(context);
     final theme = Theme.of(context);
-    return Scaffold(
-      appBar: SsAppBar(title: const Text('نشان‌های من')),
-      body: RefreshIndicator(
-        onRefresh: () async => ref.invalidate(progressProvider),
-        child: progress.when(
-          loading: () => ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
+    final body = RefreshIndicator(
+      onRefresh: () async => ref.invalidate(progressProvider),
+      child: progress.when(
+        loading: () => ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            SsSkeleton(
+              child: SsCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SsSkeletonBar(width: 120, height: 14),
+                    const SizedBox(height: 10),
+                    SsSkeletonBar(width: double.infinity, height: 6),
+                    const SizedBox(height: 8),
+                    SsSkeletonBar(width: 160, height: 10),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            const SsSectionTitle(title: 'همهٔ نشان‌ها'),
+            for (var i = 0; i < 5; i++) ...[
               SsSkeleton(
                 child: SsCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  child: Row(
                     children: [
-                      SsSkeletonBar(width: 120, height: 14),
-                      const SizedBox(height: 10),
-                      SsSkeletonBar(width: double.infinity, height: 6),
-                      const SizedBox(height: 8),
-                      SsSkeletonBar(width: 160, height: 10),
+                      SsSkeletonBar(width: 40, height: 40),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            SsSkeletonBar(width: 140, height: 14),
+                            const SizedBox(height: 6),
+                            SsSkeletonBar(width: double.infinity, height: 10),
+                          ],
+                        ),
+                      ),
                     ],
                   ),
                 ),
               ),
-              const SizedBox(height: 16),
-              const SsSectionTitle(title: 'همهٔ نشان‌ها'),
-              for (var i = 0; i < 5; i++) ...[
-                SsSkeleton(
-                  child: SsCard(
-                    child: Row(
-                      children: [
-                        SsSkeletonBar(width: 40, height: 40),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              SsSkeletonBar(width: 140, height: 14),
-                              const SizedBox(height: 6),
-                              SsSkeletonBar(width: double.infinity, height: 10),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 8),
-              ],
+              const SizedBox(height: 8),
             ],
-          ),
-          error: (error, _) => ListView(
-            padding: const EdgeInsets.all(16),
+          ],
+        ),
+        error: (error, _) => ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            SsCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(_errorText(error)),
+                  const SizedBox(height: 10),
+                  OutlinedButton(
+                    onPressed: () => ref.invalidate(progressProvider),
+                    child: const Text('تلاش دوباره'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        data: (p) {
+          final earned = p.badges.where((b) => b.earned).length;
+          final total = p.badges.length;
+          return ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: EdgeInsets.fromLTRB(
+              16,
+              16,
+              16,
+              24 + MediaQuery.paddingOf(context).bottom,
+            ),
             children: [
               SsCard(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(_errorText(error)),
-                    const SizedBox(height: 10),
-                    OutlinedButton(
-                      onPressed: () => ref.invalidate(progressProvider),
-                      child: const Text('تلاش دوباره'),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          data: (p) {
-            final earned = p.badges.where((b) => b.earned).length;
-            final total = p.badges.length;
-            return ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: EdgeInsets.fromLTRB(
-                16,
-                16,
-                16,
-                24 + MediaQuery.paddingOf(context).bottom,
-              ),
-              children: [
-                SsCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              'سطح ${toPersianDigits('${p.level}')}',
-                              style: theme.textTheme.titleMedium,
-                            ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'سطح ${toPersianDigits('${p.level}')}',
+                            style: theme.textTheme.titleMedium,
                           ),
-                          Text(
-                            '$earned از $total نشان',
-                            style: theme.textTheme.bodySmall,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      ClipRect(
-                        child: LinearProgressIndicator(
-                          value: p.levelFraction,
-                          minHeight: 6,
-                          backgroundColor: colors.line,
-                          valueColor: AlwaysStoppedAnimation(colors.primary),
                         ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        '${toPersianDigits('${p.xp}')} امتیاز از '
-                        '${toPersianDigits('${p.nextLevelXp}')} برای سطح بعد',
-                        style: theme.textTheme.bodySmall,
-                      ),
-                      if (p.streakWeeks > 0) ...[
-                        const SizedBox(height: 2),
                         Text(
-                          '${toPersianDigits('${p.streakWeeks}')} هفتهٔ پیاپی '
-                          'دارای جلسه',
+                          '$earned از $total نشان',
                           style: theme.textTheme.bodySmall,
                         ),
                       ],
+                    ),
+                    const SizedBox(height: 10),
+                    ClipRect(
+                      child: LinearProgressIndicator(
+                        value: p.levelFraction,
+                        minHeight: 6,
+                        backgroundColor: colors.line,
+                        valueColor: AlwaysStoppedAnimation(colors.primary),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      '${toPersianDigits('${p.xp}')} امتیاز از '
+                      '${toPersianDigits('${p.nextLevelXp}')} برای سطح بعد',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                    if (p.streakWeeks > 0) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        '${toPersianDigits('${p.streakWeeks}')} هفتهٔ پیاپی '
+                        'دارای جلسه',
+                        style: theme.textTheme.bodySmall,
+                      ),
                     ],
-                  ),
+                  ],
                 ),
-                const SizedBox(height: 16),
-                const SsSectionTitle(title: 'همهٔ نشان‌ها'),
-                for (final badge in p.badges) ...[
-                  _BadgeRow(badge: badge),
-                  const SizedBox(height: 8),
-                ],
-                TextButton.icon(
-                  onPressed: () => context.push('/progress'),
-                  icon: const Icon(Icons.card_giftcard_outlined, size: 18),
-                  label: const Text('هدیهٔ نشان‌ها و دعوت دوستان'),
-                ),
+              ),
+              const SizedBox(height: 16),
+              const SsSectionTitle(title: 'همهٔ نشان‌ها'),
+              for (final badge in p.badges) ...[
+                _BadgeRow(badge: badge),
+                const SizedBox(height: 8),
               ],
-            );
-          },
-        ),
+              TextButton.icon(
+                onPressed: () => context.push('/progress'),
+                icon: const Icon(Icons.card_giftcard_outlined, size: 18),
+                label: const Text('هدیهٔ نشان‌ها و دعوت دوستان'),
+              ),
+            ],
+          );
+        },
       ),
+    );
+    if (embedded) return body;
+    return Scaffold(
+      appBar: SsAppBar(title: const Text('نشان‌های من')),
+      body: body,
     );
   }
 }

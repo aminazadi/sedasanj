@@ -50,13 +50,17 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
   Timer? _countdownTimer;
   int? _secondsRemaining;
   bool _openingMicrophone = false;
+  // Whether the live caption is shown; it starts hidden so the stage stays
+  // calm. Hiding it is display-only, the transcript is still recognized and
+  // saved.
+  bool _showLiveText = false;
   // Attendees chosen before recording, kept after the pending provider is
   // cleared so the speaker picker can group them at the top.
   Set<String> _attendeeIds = const {};
   final _tourSetupKey = GlobalKey();
   final _tourStartKey = GlobalKey();
   final _tourOrbKey = GlobalKey();
-  final _tourCaptionKey = GlobalKey();
+  final _tourLiveTextKey = GlobalKey();
   final _tourSpeakerKey = GlobalKey();
   final _tourMuteKey = GlobalKey();
   final _tourPauseKey = GlobalKey();
@@ -126,6 +130,8 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
     }
   }
 
+  void _toggleLiveText() => setState(() => _showLiveText = !_showLiveText);
+
   void _startTour() {
     setState(() {
       _tourPrompted = true;
@@ -180,10 +186,13 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
                 'صحبت کنید، بلندتر و پرشتاب‌تر می‌شوند.',
           ),
           RecordingTourStep(
-            target: _tourCaptionKey,
+            target: _tourLiveTextKey,
             icon: Icons.subtitles_rounded,
             title: 'متن زنده',
-            body: 'آخرین جمله همین‌جا نوشته می‌شود و متن کامل در جلسه می‌ماند.',
+            body:
+                'متن زنده به‌طور پیش‌فرض پنهان است؛ با این دکمه نمایش داده '
+                'می‌شود و با زدن دوباره پنهان می‌شود. متن کامل در جلسه '
+                'می‌ماند، حتی وقتی پنهان است.',
           ),
           RecordingTourStep(
             target: _tourSpeakerKey,
@@ -210,7 +219,7 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
           RecordingTourStep(
             target: _tourStopKey,
             icon: Icons.stop_rounded,
-            title: 'پایان و ذخیره',
+            title: 'پایان',
             body: 'ضبط را تمام و جلسه را ذخیره می‌کند.',
           ),
         ]
@@ -479,9 +488,9 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
                               interrupted: state.interrupted,
                               live: controller.live,
                               waveform: controller.waveform,
+                              showCaption: _showLiveText,
                               captionOverride: widget.liveTranscript,
                               orbKey: _tourOrbKey,
-                              captionKey: _tourCaptionKey,
                             )
                           : const SizedBox.expand(),
                     ),
@@ -609,6 +618,23 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
                                 ),
                                 Expanded(
                                   child: KeyedSubtree(
+                                    key: _tourLiveTextKey,
+                                    child: _ControlColumn(
+                                      label: 'متن زنده',
+                                      compact: true,
+                                      child: SsDiamondButton(
+                                        half: 27,
+                                        icon: _showLiveText
+                                            ? Icons.subtitles_rounded
+                                            : Icons.subtitles_off_rounded,
+                                        outlined: true,
+                                        onTap: _toggleLiveText,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                Expanded(
+                                  child: KeyedSubtree(
                                     key: _tourPauseKey,
                                     child: _ControlColumn(
                                       label: isRecording
@@ -632,7 +658,7 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
                                   child: KeyedSubtree(
                                     key: _tourStopKey,
                                     child: _ControlColumn(
-                                      label: 'پایان و ذخیره',
+                                      label: 'پایان',
                                       compact: true,
                                       child: SsDiamondButton(
                                         half: 27,

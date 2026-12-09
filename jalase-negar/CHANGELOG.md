@@ -1,9 +1,31 @@
+## 2026-12-10 — AMINAZADI
+
+- Brought back the header/bottom-bar hide-on-scroll reaction and fixed the bug that got it removed: the hidden state no longer survives a tab or route change, so the next page always shows its bars.
+- Opening a document from the document library now takes over the whole window: the reader is pushed over the shell instead of into the shell's own nested navigator, so the shell header and bottom bar no longer stay around the document's header (the double-header in the library). Test: `test/document_reader_full_screen_test.dart` drives the real router and asserts the shell chrome is no longer tappable and the reader starts at the top once a document opens.
+
 ## 2026-12-09 — AMINAZADI
 
+- Moved the account and settings shortcuts from the bottom bar into the header on every shell page, and replaced them in the bar with نشان‌ها and اسناد; a visitor opening those tabs gets a sign-in card.
+
+- Stopped autosaving transcript edits: typing no longer stores or sends anything, and a «ذخیره ویرایش» button appears while there are unsaved changes, so the text and minutes are updated on the server only on an explicit save (or when leaving the editor).
+- Fixed the transcript save status (and its «ذخیره ویرایش» button) showing on the «خروجی» tab of a processed meeting; it now appears only while the transcript tab is active, and unsaved edits survive switching tabs.
+- Moved the transcript edit notice out of the text area into a floating, dismissible card above the save row; once closed it stays hidden.
+
+- Tidied the send-recording dialog: rounded the decorative diamonds, clipped the header to the dialog's rounded corners, tightened the padding, and dropped the checkbox's wrapper box and secondary note.
+- Added a dedicated speaker-diarization-off illustration to the speakers empty state instead of the generic empty-state image.
+- Restyled the minutes/documents sub-tabs in the meeting output as a padded, rounded button group instead of a second underlined tab row.
+- Redesigned the «سهم پردازنده» settings card: a large Persian core readout with the maximum, a brand-gradient slider track with division dots and a ringed thumb, «کم‌مصرف»/«سریع‌تر» scale labels, and quiet note strips for the single-core and apply-later messages.
+- Merged the per-workspace sync progress bars on the meetings page into one bar for the personal account and the organization together, weighted by each workspace's meeting count; a failed workspace keeps its own error row and retry button.
+
+- Added a «متن زنده» button on the recording screen that shows or hides the live caption; the caption now starts hidden, and hiding it is display-only, so transcription and the saved transcript continue.
+- Renamed the recording stop control from «پایان و ذخیره» to «پایان», and updated the recording tour (it now spotlights the «متن زنده» button) and onboarding copy to match.
+- Added an always-visible quiet status line under the orb on the recording stage with short state messages («دارم گوش می‌دهم…»، «می‌شنوم…»، «کمی عقبم…»، «آماده‌سازی…»، «متن زنده در دسترس نیست»، «ضبط متوقف است»، «ذخیره می‌کنم…» و…) that cross-fade and stay on screen when the live text is hidden.
 - Added a master speaker-detection switch in Settings that stops live speaker naming and post-recording diarization (server and on-device) and releases waiting meetings for upload.
 - Kept uploads and speaker analysis running in the background with a processing foreground service, and made server diarization resume its stored task after the app is closed instead of sending the audio again.
 - Prepared Jalase-Negar release 1.1.15+24.
 - Redesigned meeting list cards: removed the corner watermark gradient, added a status-coloured accent strip, elevated shadow, and cleaner spacing and metadata layout.
+- Reordered the meeting detail tabs: a processed meeting now opens on «خروجی» (first tab and default), with «گوینده‌ها» third and «حاضران» last; an unprocessed meeting keeps «متن جلسه» first but still places «خروجی» before speakers and attendees, so those two stay at the end in both states.
+- Documents tab: when the meeting has no document in another category, it now shows the shared empty state (illustration, title and hint) with a centered, content-width «ساخت سند در دستهٔ دیگر» button instead of a full-width button above a plain sentence.
 
 - Replaced the full-width sync progress bar on the meetings page with a thin animated gradient bar and added page-level progress tracking for server sync.
 

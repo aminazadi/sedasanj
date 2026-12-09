@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 240" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <ellipse cx="150" cy="212" rx="92" ry="8" fill="#a16b78" opacity=".12"/>
+
+  <!-- Speaker 1: a talking bubble with an avatar and a line of speech. -->
+  <g>
+    <rect x="34" y="38" width="122" height="80" rx="18" fill="#eee3ef" stroke="#a16b78" stroke-width="1.5"/>
+    <path d="M62 118l-6 20 24-13" fill="#eee3ef" stroke="#a16b78" stroke-width="1.5"/>
+    <circle cx="66" cy="66" r="9" stroke="#563d5c" stroke-width="1.8"/>
+    <path d="M52 91c1-8 6-13 14-13s13 5 14 13" stroke="#563d5c" stroke-width="1.8"/>
+    <g stroke="#716671" stroke-width="5">
+      <path d="M92 62h42M92 76h30"/>
+    </g>
+  </g>
+
+  <!-- Speaker 2: an outlined bubble answering back. -->
+  <g>
+    <rect x="152" y="90" width="114" height="72" rx="18" stroke="#563d5c" stroke-width="1.5"/>
+    <path d="M238 162l9 19-24-12" stroke="#563d5c" stroke-width="1.5"/>
+    <circle cx="184" cy="116" r="8" stroke="#a16b78" stroke-width="1.8"/>
+    <path d="M171 138c1-7 6-11 13-11s12 4 13 11" stroke="#a16b78" stroke-width="1.8"/>
+    <g stroke="#716671" stroke-width="5">
+      <path d="M208 112h36M208 126h25"/>
+    </g>
+  </g>
+
+  <!-- The diarization switch, in the off position. -->
+  <g>
+    <rect x="116" y="176" width="68" height="30" rx="15" fill="#f7f4f1" stroke="#716671" stroke-width="1.8"/>
+    <circle cx="132" cy="191" r="9.5" fill="#716671"/>
+    <path d="M152 191h16" stroke="#716671" stroke-width="1.8" opacity=".5"/>
+  </g>
+</svg>

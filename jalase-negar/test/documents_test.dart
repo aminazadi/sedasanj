@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jalase_negar/app/widgets/ss_widgets.dart';
 import 'package:jalase_negar/features/catalog/application/catalog_providers.dart';
 import 'package:jalase_negar/core/platform/api_client.dart';
 import 'package:jalase_negar/features/documents/presentation/documents_tab.dart';
@@ -163,6 +164,56 @@ void main() {
       isTrue,
     );
   });
+
+  testWidgets(
+    'no document in another category shows a centered empty state, not a full-width button',
+    (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            outputTypesProvider.overrideWith((ref) => Stream.value(const [])),
+            meetingDocumentsProvider(
+              'm1',
+            ).overrideWith((ref) async => const <DocumentInfo>[]),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(body: DocumentsTab(remoteMeetingId: 'm1')),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(find.byType(SsEmptyState), findsOneWidget);
+      expect(
+        find.text('هنوز سندی در دسته‌های دیگر ساخته نشده است'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('یک دسته را انتخاب کنید تا سند جدیدی برای این جلسه ساخته شود.'),
+        findsOneWidget,
+      );
+      // `FilledButton.icon` builds a private FilledButton subclass, so match
+      // by type predicate instead of the exact runtime type.
+      final button = find.byWidgetPredicate((w) => w is FilledButton);
+      expect(button, findsOneWidget);
+      expect(
+        find.descendant(
+          of: button,
+          matching: find.text('ساخت سند در دستهٔ دیگر'),
+        ),
+        findsOneWidget,
+      );
+      // The button keeps its own width and sits in the middle of the screen.
+      final screen = tester.getSize(find.byType(SsEmptyState));
+      final size = tester.getSize(button);
+      expect(size.width, lessThan(screen.width - 48));
+      expect(
+        tester.getCenter(button).dx,
+        moreOrLessEquals(screen.width / 2, epsilon: 1),
+      );
+    },
+  );
 
   testWidgets(
     'the picker hides nothing it was given, asks required fields, sends values',

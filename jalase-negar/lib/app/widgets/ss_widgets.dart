@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
+import 'brand_illustration.dart';
 
 class SsThemedImage extends StatelessWidget {
   const SsThemedImage({super.key, required this.child});
@@ -517,28 +518,37 @@ class SsSectionTitle extends StatelessWidget {
 
 /// Empty state using the shared SedaSanj illustration.
 class SsEmptyState extends StatelessWidget {
-  const SsEmptyState({super.key, required this.title, this.hint, this.action});
+  const SsEmptyState({
+    super.key,
+    required this.title,
+    this.hint,
+    this.action,
+    this.image,
+  });
 
   final String title;
   final String? hint;
   final Widget? action;
 
+  /// Illustration asset; defaults to the generic empty-state image.
+  final String? image;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final asset = image ?? 'assets/images/brand/empty-state.webp';
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            SsThemedImage(
-              child: Image.asset(
-                'assets/images/brand/empty-state.webp',
-                width: 180,
-                fit: BoxFit.contain,
+            if (asset.endsWith('.svg'))
+              BrandIllustration(asset, width: 180)
+            else
+              SsThemedImage(
+                child: Image.asset(asset, width: 180, fit: BoxFit.contain),
               ),
-            ),
             const SizedBox(height: 16),
             Text(title, style: theme.textTheme.titleMedium),
             if (hint != null) ...[

@@ -100,31 +100,37 @@ class _DocumentsTabState extends ConsumerState<DocumentsTab> {
         WidgetsBinding.instance.addPostFrameCallback(
           (_) => _schedulePoll(items.any((d) => d.inProgress)),
         );
+        Future<void> pickCategory() async {
+          final made = await showModalBottomSheet<bool>(
+            context: context,
+            isScrollControlled: true,
+            showDragHandle: true,
+            builder: (_) => CategoryPickerSheet(
+              remoteMeetingId: widget.remoteMeetingId,
+              workspace: widget.workspace,
+              existing: {for (final d in all) d.outputType},
+            ),
+          );
+          if (made == true) _refresh();
+        }
+
+        final addButton = FilledButton.icon(
+          icon: const Icon(Icons.add),
+          label: const Text('ساخت سند در دستهٔ دیگر'),
+          onPressed: pickCategory,
+        );
+        if (items.isEmpty) {
+          return SsEmptyState(
+            title: 'هنوز سندی در دسته‌های دیگر ساخته نشده است',
+            hint: 'یک دسته را انتخاب کنید تا سند جدیدی برای این جلسه ساخته شود.',
+            action: addButton,
+          );
+        }
         return ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            FilledButton.icon(
-              icon: const Icon(Icons.add),
-              label: const Text('ساخت سند در دستهٔ دیگر'),
-              onPressed: () async {
-                final made = await showModalBottomSheet<bool>(
-                  context: context,
-                  isScrollControlled: true,
-                  showDragHandle: true,
-                  builder: (_) => CategoryPickerSheet(
-                    remoteMeetingId: widget.remoteMeetingId,
-                    workspace: widget.workspace,
-                    existing: {for (final d in all) d.outputType},
-                  ),
-                );
-                if (made == true) _refresh();
-              },
-            ),
+            addButton,
             const SizedBox(height: 12),
-            if (items.isEmpty)
-              const Text(
-                'هنوز سندی در دسته‌های دیگر ساخته نشده است؛ «ساخت سند در دستهٔ دیگر» را بزنید و دسته‌ها را انتخاب کنید.',
-              ),
             for (final d in items)
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),

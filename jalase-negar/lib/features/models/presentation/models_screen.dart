@@ -87,7 +87,7 @@ class _InstallAllCard extends ConsumerWidget {
                       const SizedBox(height: 12),
                       Text(
                         state.ready
-                            ? 'نصب و فعال است'
+                            ? 'تمامی مدل‌ها نصب شده‌اند'
                             : 'دانلود، نصب و فعال‌سازی',
                         textAlign: TextAlign.center,
                         style: theme.textTheme.titleLarge,

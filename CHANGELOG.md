@@ -1,3 +1,7 @@
+## 2026-12-10 – AMINAZADI
+
+- Changed the Jalase-Negar models screen's ready label from «نصب و فعال است» to «تمامی مدل‌ها نصب شده‌اند». Incomplete downloads still resume from their `.part` files through the same «ادامه دانلود» button.
+
 ## 2026-12-09 — AMINAZADI
 
 - Fixed trust badge rendering in the public footer by injecting the badge HTML verbatim, without any wrapping or modification.

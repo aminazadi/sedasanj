@@ -16,10 +16,13 @@ import 'audio_waveform_player.dart';
 
 /// Editable meeting text.
 ///
-/// Edits are saved automatically. The text is plain: one line per transcript segment, exactly what the
-/// SedaSanj panel shows, so every tool here (find and replace, line delete and
-/// join, character clean-up, undo) produces text the panel can display. Rich
-/// formatting would be lost on the way to the panel, so there is none.
+/// Nothing is saved while typing: a save button appears once the text differs
+/// from what is stored, and the edit is stored and offered to SedaSanj only
+/// when it is pressed (or the editor is left). The text is plain: one line per
+/// transcript segment, exactly what the SedaSanj panel shows, so every tool
+/// here (find and replace, line delete and join, character clean-up, undo)
+/// produces text the panel can display. Rich formatting would be lost on the
+/// way to the panel, so there is none.
 class TranscriptEditor extends StatefulWidget {
   const TranscriptEditor({
     super.key,
@@ -36,11 +39,10 @@ class TranscriptEditor extends StatefulWidget {
   final String savedText;
 
   /// Stores [text] (already in saved form) and reports what happened.
-  /// [settle] is set once typing has paused for long, or the editor is being
-  /// left: only then does an edit go on to SedaSanj, which rebuilds the
-  /// minutes from it each time.
-  final Future<TranscriptSave> Function(String text, {required bool settle})
-  onSave;
+  /// Called from the save button, the retry row, or when the editor is being
+  /// left; an edit goes on to SedaSanj too, which rebuilds the minutes from
+  /// it each time.
+  final Future<TranscriptSave> Function(String text) onSave;
 
   /// Shows the text without allowing edits (e.g. while it is being uploaded).
   final bool readOnly;
@@ -58,7 +60,13 @@ class TranscriptEditor extends StatefulWidget {
 }
 
 class TranscriptEditorState extends State<TranscriptEditor>
-    with WidgetsBindingObserver {
+    with
+        WidgetsBindingObserver,
+        AutomaticKeepAliveClientMixin<TranscriptEditor> {
+  // Unsaved edits must survive switching to another tab and coming back.
+  @override
+  bool get wantKeepAlive => true;
+
   late final _TranscriptController _text;
   final _focus = FocusNode();
   final _fieldKey = GlobalKey();
@@ -76,10 +84,6 @@ class TranscriptEditorState extends State<TranscriptEditor>
   bool _grouping = false;
   Timer? _typingPause;
 
-  static const _autosaveAfter = Duration(milliseconds: 1200);
-  static const _settleAfter = Duration(seconds: 60);
-  Timer? _autosaveTimer;
-  Timer? _settleTimer;
   Future<void>? _inFlight;
 
   /// The editor text as last stored (raw, before cleaning).
@@ -87,9 +91,6 @@ class TranscriptEditorState extends State<TranscriptEditor>
   bool _dirty = false;
   bool _saving = false;
   bool _saveFailed = false;
-
-  /// Stored on the phone but not yet offered to SedaSanj.
-  bool _unsettled = false;
   bool _findOpen = false;
 
   @override
@@ -123,8 +124,6 @@ class TranscriptEditorState extends State<TranscriptEditor>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _autosaveTimer?.cancel();
-    _settleTimer?.cancel();
     _text.dispose();
     _focus.dispose();
     _typingPause?.cancel();
@@ -171,7 +170,7 @@ class TranscriptEditorState extends State<TranscriptEditor>
   String _lastSeen = '';
 
   void _onControllerChanged() {
-    // New typing ends a failed state; the next autosave tries again.
+    // New typing ends a failed state; the next save tries again.
     if (_text.text != _lastSeen) {
       _lastSeen = _text.text;
       if (!_replaying) _saveFailed = false;
@@ -187,7 +186,6 @@ class TranscriptEditorState extends State<TranscriptEditor>
     if (_text.current >= matches.length) _text.current = matches.length - 1;
     if (_text.current < 0 && matches.isNotEmpty) _text.current = 0;
     _dirty = _text.text != _baseline;
-    if (_dirty && !_locked && !_replaying && !_saveFailed) _scheduleSave();
     // Typing also updates the counters below the field, so always rebuild.
     if (mounted) setState(() {});
   }
@@ -210,29 +208,20 @@ class TranscriptEditorState extends State<TranscriptEditor>
 
   // ---- saving --------------------------------------------------------------
 
-  void _scheduleSave() {
-    _autosaveTimer?.cancel();
-    _autosaveTimer = Timer(_autosaveAfter, _save);
-    _settleTimer?.cancel();
-    _settleTimer = Timer(_settleAfter, () => _save(settle: true));
-  }
-
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) return;
-    if (_dirty || _unsettled) _save(settle: true);
+    if (_dirty) _save();
   }
 
-  /// Stores the text (and, when [settle], offers it to SedaSanj). Saves never
-  /// overlap, and typing goes on while one runs.
-  Future<bool> _save({bool settle = false}) async {
+  /// Stores the text and offers it to SedaSanj. Saves never overlap, and
+  /// typing goes on while one runs.
+  Future<bool> _save() async {
     while (_inFlight != null) {
       await _inFlight;
     }
     if (!mounted) return false;
-    _autosaveTimer?.cancel();
-    if (settle) _settleTimer?.cancel();
-    if (!_dirty && !(settle && _unsettled)) return true;
+    if (!_dirty) return true;
 
     final raw = _text.text;
     final canonical = canonicalTranscriptText(raw);
@@ -241,7 +230,7 @@ class TranscriptEditorState extends State<TranscriptEditor>
     setState(() => _saving = true);
     var save = const TranscriptSave(TranscriptSaveResult.failed);
     try {
-      save = await widget.onSave(canonical, settle: settle);
+      save = await widget.onSave(canonical);
     } catch (_) {
       // Reported below as a failed save.
     }
@@ -250,10 +239,7 @@ class TranscriptEditorState extends State<TranscriptEditor>
     if (!mounted) return save.stored;
     _saving = false;
     _saveFailed = !save.stored;
-    if (save.stored) {
-      _baseline = raw;
-      _unsettled = !settle;
-    }
+    if (save.stored) _baseline = raw;
     _onTextChanged();
     switch (save.result) {
       case TranscriptSaveResult.synced:
@@ -270,7 +256,7 @@ class TranscriptEditorState extends State<TranscriptEditor>
 
   /// Back gesture with edits still pending: store and send them, then leave.
   Future<void> _flushAndLeave() async {
-    if (await _save(settle: true) && mounted) {
+    if (await _save() && mounted) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) Navigator.of(context).maybePop();
       });
@@ -433,6 +419,7 @@ class TranscriptEditorState extends State<TranscriptEditor>
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final theme = Theme.of(context);
     final text = _text.text;
     final lineCount = canonicalTranscriptLines(text).length;
@@ -459,7 +446,7 @@ class TranscriptEditorState extends State<TranscriptEditor>
     }
 
     return PopScope(
-      canPop: !(_dirty || _unsettled || _saving),
+      canPop: !(_dirty || _saving),
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _flushAndLeave();
       },
@@ -567,7 +554,7 @@ class TranscriptEditorState extends State<TranscriptEditor>
   Widget _saveStatus(ThemeData theme) {
     if (_saveFailed) {
       return TextButton.icon(
-        onPressed: () => _save(settle: true),
+        onPressed: _save,
         icon: const Icon(Icons.refresh, size: 16),
         label: const Text('ذخیره نشد؛ تلاش دوباره'),
         style: TextButton.styleFrom(
@@ -575,15 +562,33 @@ class TranscriptEditorState extends State<TranscriptEditor>
         ),
       );
     }
-    final (icon, label) = _saving || _dirty
-        ? (Icons.sync, 'در حال ذخیره…')
-        : (Icons.check, 'ذخیره شد');
+    if (_saving) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.sync, size: 14, color: SsColors.of(context).neutral),
+          const SizedBox(width: 4),
+          Text('در حال ذخیره…', style: theme.textTheme.bodySmall),
+        ],
+      );
+    }
+    if (_dirty) {
+      return FilledButton.tonalIcon(
+        onPressed: _locked ? null : _save,
+        icon: const Icon(Icons.save_outlined, size: 16),
+        label: const Text('ذخیره ویرایش'),
+        style: FilledButton.styleFrom(
+          visualDensity: VisualDensity.compact,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+        ),
+      );
+    }
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 14, color: SsColors.of(context).neutral),
+        Icon(Icons.check, size: 14, color: SsColors.of(context).neutral),
         const SizedBox(width: 4),
-        Text(label, style: theme.textTheme.bodySmall),
+        Text('ذخیره شد', style: theme.textTheme.bodySmall),
       ],
     );
   }

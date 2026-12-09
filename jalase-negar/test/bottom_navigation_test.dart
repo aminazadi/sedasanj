@@ -12,6 +12,7 @@ import 'package:jalase_negar/app/widgets/brand_logo.dart';
 import 'package:jalase_negar/app/widgets/ss_widgets.dart';
 import 'package:jalase_negar/app/widgets/theme_reveal.dart';
 import 'package:jalase_negar/core/platform/platform_config.dart';
+import 'package:jalase_negar/features/account/presentation/signed_in_gate.dart';
 import 'package:jalase_negar/features/meetings/application/meeting_providers.dart';
 import 'package:jalase_negar/features/meetings/presentation/meetings_header.dart';
 import 'package:jalase_negar/features/people/application/people_providers.dart';
@@ -20,9 +21,8 @@ import 'package:jalase_negar/features/upload/upload_controller.dart';
 
 void main() {
   for (final width in [320.0, 390.0]) {
-    testWidgets('all bottom tabs navigate on a $width pixel RTL screen', (
-      tester,
-    ) async {
+    testWidgets('bottom bar and header shortcuts navigate on a $width pixel '
+        'RTL screen', (tester) async {
       tester.view.physicalSize = Size(width, 844);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -31,7 +31,14 @@ void main() {
           ShellRoute(
             builder: (context, state, child) => ShellScreen(child: child),
             routes: [
-              for (final path in ['/', '/people', '/settings', '/account'])
+              for (final path in [
+                '/',
+                '/people',
+                '/settings',
+                '/account',
+                '/badges',
+                '/documents',
+              ])
                 GoRoute(
                   path: path,
                   builder: (context, state) =>
@@ -101,10 +108,13 @@ void main() {
         tester.getRect(find.byType(DrawerButton)).right,
         menuButtonRect.right,
       );
+      // حساب and تنظیمات are no longer bottom destinations: they are header
+      // shortcuts, and the bar now carries نشان‌ها and اسناد next to the two
+      // original sections and the record action.
       for (final entry in {
         'افراد': '/people',
-        'حساب': '/account',
-        'تنظیمات': '/settings',
+        'نشان‌ها': '/badges',
+        'اسناد': '/documents',
         'جلسات': '/',
       }.entries) {
         expect(find.text(entry.key), findsOneWidget);
@@ -114,33 +124,29 @@ void main() {
         expect(router.routeInformationProvider.value.uri.path, entry.value);
         expect(find.text('Page ${entry.value}'), findsOneWidget);
         expect(tester.takeException(), isNull);
-        if (entry.value != '/') {
-          final title = switch (entry.value) {
-            '/people' => 'افراد و صدا',
-            '/settings' => 'تنظیمات',
-            _ => 'حساب من',
-          };
+        if (entry.value == '/people') {
           expect(
             tester
                 .getRect(
                   find.descendant(
                     of: find.byType(SsAppBar),
-                    matching: find.text(title),
+                    matching: find.text('افراد و صدا'),
                   ),
                 )
                 .right,
             menuButtonRect.left,
           );
-        }
-        if (entry.value == '/people') {
           expect(find.byType(SsAppBarAction), findsOneWidget);
-          final actionRect = tester.getRect(
-            find.byWidgetPredicate((widget) => widget is TextButton),
-          );
-          expect(actionRect.left, 16);
           // Same tap height as the standard (icon-only) AppBar button, not
           // a bespoke smaller one.
-          expect(actionRect.height, menuButtonRect.height);
+          expect(
+            tester
+                .getRect(
+                  find.byWidgetPredicate((widget) => widget is TextButton),
+                )
+                .height,
+            menuButtonRect.height,
+          );
           // Plain icon+label, no outline border or filled background.
           final buttonStyle = tester
               .widget<TextButton>(
@@ -160,6 +166,19 @@ void main() {
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 500));
         }
+      }
+      // Both moved items are header actions, reachable from every shell page
+      // (here: the meetings tab).
+      for (final entry in {
+        'حساب من': '/account',
+        'تنظیمات': '/settings',
+      }.entries) {
+        await tester.tap(find.byTooltip(entry.key));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(router.routeInformationProvider.value.uri.path, entry.value);
+        expect(find.text('Page ${entry.value}'), findsOneWidget);
+        expect(tester.takeException(), isNull);
       }
       await tester.tap(find.bySemanticsLabel('ضبط جلسه'));
       await tester.pump();
@@ -251,11 +270,71 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.byType(AppMenuDrawer), findsOneWidget);
   });
+
+  testWidgets('a visitor gets a sign-in card on the gated tabs instead of a '
+      'broken page', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final router = GoRouter(
+      routes: [
+        ShellRoute(
+          builder: (context, state, child) => ShellScreen(child: child),
+          routes: [
+            GoRoute(
+              path: '/',
+              builder: (context, state) => const Center(child: Text('Page /')),
+            ),
+            GoRoute(
+              path: '/badges',
+              builder: (context, state) => const SignedInGate(
+                returnTo: '/badges',
+                child: Center(child: Text('Badges content')),
+              ),
+            ),
+          ],
+        ),
+        GoRoute(
+          path: '/login',
+          builder: (context, state) =>
+              Text('Login ${state.uri.queryParameters['return']}'),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          uploadQueueProvider.overrideWith(_IdleUpload.new),
+          speakerSyncProvider.overrideWith(_IdleSpeakerSync.new),
+          speakerAnalysisProvider.overrideWith(_IdleAnalysis.new),
+          connectionControllerProvider.overrideWith(_SignedOut.new),
+        ],
+        child: MaterialApp.router(
+          routerConfig: router,
+          theme: buildAppTheme(),
+          locale: const Locale('fa'),
+          supportedLocales: const [Locale('fa')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        ),
+      ),
+    );
+    await tester.pump();
+    router.go('/badges');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Badges content'), findsNothing);
+    expect(find.text('حساب شخصی ندارید'), findsOneWidget);
+    await tester.tap(find.text('ورود یا ثبت‌نام'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Login /badges'), findsOneWidget);
+  });
 }
 
-/// The حساب tab only opens the account hub for a signed-in personal account;
-/// a visitor is sent to sign-in instead. These tests are about the tab bar, so
-/// they start from the signed-in case and cover the visitor path separately.
+/// These tests are about the tab bar and the header shortcuts, so they start
+/// from the signed-in case; the visitor path on the gated tabs is covered
+/// separately.
 class _SignedIn extends ConnectionController {
   @override
   Future<ConnectionState> build() async => const ConnectionState(
@@ -267,6 +346,12 @@ class _SignedIn extends ConnectionController {
       personal: true,
     ),
   );
+}
+
+class _SignedOut extends ConnectionController {
+  @override
+  Future<ConnectionState> build() async =>
+      const ConnectionState(connection: null);
 }
 
 class _IdleAnalysis extends SpeakerAnalysisController {

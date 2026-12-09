@@ -256,7 +256,7 @@ class MeetingActions {
   /// Saves the edited transcript text: one segment per line, keeping the
   /// timing of the lines that were kept. When the text was already sent to
   /// SedaSanj and [settle] is set, the edit is sent too, so the panel text and
-  /// minutes follow; autosaves in between only store it on the phone.
+  /// minutes follow; the editor calls this from its save button.
   Future<TranscriptSave> saveTranscript(
     String text, {
     bool settle = true,
@@ -392,6 +392,7 @@ class MeetingActions {
       if (next != progressNow()) notifier.set(meetingId, next);
       if (value > real && value > 0) real = value;
     }
+
     final estimator = Timer.periodic(const Duration(seconds: 1), (_) {
       final seconds = clock.elapsedMilliseconds / 1000;
       final guess = (40 * (1 - math.exp(-seconds / (audioSeconds * 0.15))))

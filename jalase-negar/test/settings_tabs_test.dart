@@ -86,6 +86,6 @@ void main() {
 
     await tester.tap(find.widgetWithText(Tab, 'مدل‌ها'));
     await tester.pumpAndSettle();
-    expect(find.text('نصب و فعال است'), findsOneWidget);
+    expect(find.text('تمامی مدل‌ها نصب شده‌اند'), findsOneWidget);
   });
 }

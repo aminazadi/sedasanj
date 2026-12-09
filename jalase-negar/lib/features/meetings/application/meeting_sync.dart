@@ -45,6 +45,10 @@ final meetingSyncScopesProvider = Provider<List<MeetingSyncScope>>((ref) {
 
 typedef MeetingSyncClient = ({ApiClient api, String destination});
 
+/// Meetings loaded so far out of the workspace total, so the screen can merge
+/// the progress of several workspaces into one bar.
+typedef MeetingSyncProgress = ({int loaded, int total});
+
 final meetingSyncApiProvider =
     Provider<Future<MeetingSyncClient> Function(MeetingSyncScope)>((ref) {
       return (scope) async {
@@ -142,7 +146,7 @@ final meetingSyncProvider = FutureProvider.autoDispose
           throw StateError('Meeting catalog changed during sync');
         }
         if (total > 0) {
-          progress.state = (meetings.length / total).clamp(0.0, 1.0);
+          progress.state = (loaded: meetings.length, total: total);
         }
         if (meetings.length == result.total) break;
         if (result.items.isEmpty ||
@@ -151,7 +155,7 @@ final meetingSyncProvider = FutureProvider.autoDispose
           throw StateError('Incomplete meeting catalog');
         }
       }
-      progress.state = 1.0;
+      progress.state = (loaded: total, total: total);
       return [
         for (final meeting in meetings.values)
           if (meeting.status != 'canceled')
@@ -160,7 +164,9 @@ final meetingSyncProvider = FutureProvider.autoDispose
     }, retry: (_, _) => null);
 
 final meetingSyncProgressProvider =
-    StateProvider.family<double?, MeetingSyncScope>((ref, scope) => null);
+    StateProvider.family<MeetingSyncProgress?, MeetingSyncScope>(
+      (ref, scope) => null,
+    );
 
 final cloudMeetingProvider = Provider.autoDispose
     .family<SyncedMeeting?, String>((ref, id) {

@@ -21,17 +21,20 @@ class LiveVoiceStage extends StatelessWidget {
     required this.interrupted,
     required this.live,
     required this.waveform,
+    this.showCaption = true,
     this.captionOverride,
     this.orbKey,
-    this.captionKey,
   });
 
   final RecorderStatus status;
   final bool interrupted;
   final ValueListenable<LiveTranscriptState> live;
   final LiveAudioWaveform waveform;
+
+  /// Whether the sentence being written is shown. Hiding it only hides the
+  /// text: the recording and the saved transcript keep going.
+  final bool showCaption;
   final Key? orbKey;
-  final Key? captionKey;
 
   /// Replaces the typing caption (previews and tests).
   final Widget? captionOverride;
@@ -63,7 +66,7 @@ class LiveVoiceStage extends StatelessWidget {
                       final orbSize = math
                           .min(
                             box.maxWidth * 0.86,
-                            (box.maxHeight - 118).clamp(120.0, 300.0),
+                            (box.maxHeight - 126).clamp(120.0, 300.0),
                           )
                           .clamp(120.0, 300.0);
                       return Align(
@@ -90,12 +93,24 @@ class LiveVoiceStage extends StatelessWidget {
                                 Transform.translate(
                                   offset: Offset(0, -orbSize * 0.10),
                                   child: SizedBox(
-                                    key: captionKey,
-                                    height: 88,
-                                    child: _LiveCaption(
-                                      live: live,
-                                      active: _active,
-                                      caption: captionOverride,
+                                    height: 96,
+                                    child: Column(
+                                      children: [
+                                        _LiveStatus(
+                                          status: status,
+                                          interrupted: interrupted,
+                                          live: live,
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Expanded(
+                                          child: showCaption
+                                              ? _LiveCaption(
+                                                  live: live,
+                                                  caption: captionOverride,
+                                                )
+                                              : const SizedBox.shrink(),
+                                        ),
+                                      ],
                                     ),
                                   ),
                                 ),
@@ -117,10 +132,9 @@ class LiveVoiceStage extends StatelessWidget {
 }
 
 class _LiveCaption extends StatelessWidget {
-  const _LiveCaption({required this.live, required this.active, this.caption});
+  const _LiveCaption({required this.live, this.caption});
 
   final ValueListenable<LiveTranscriptState> live;
-  final bool active;
   final Widget? caption;
 
   @override
@@ -145,10 +159,7 @@ class _LiveCaption extends StatelessWidget {
             ),
           ),
           child: line == null
-              ? _CaptionHint(
-                  key: const ValueKey('caption-hint'),
-                  active: active,
-                )
+              ? const SizedBox.shrink(key: ValueKey('caption-empty'))
               : _TypedCaption(
                   key: ValueKey('caption-${state.lines.length}-$line'),
                   text: line,
@@ -159,21 +170,96 @@ class _LiveCaption extends StatelessWidget {
   }
 }
 
-class _CaptionHint extends StatelessWidget {
-  const _CaptionHint({super.key, required this.active});
+/// The always-on status line of the stage. Unlike the caption it is never
+/// hidden by the «متن زنده» button: it says what the recognizer is doing
+/// («دارم گوش می‌دهم…»، «می‌شنوم…») even while no text is on screen.
+class _LiveStatus extends StatelessWidget {
+  const _LiveStatus({
+    required this.status,
+    required this.interrupted,
+    required this.live,
+  });
 
-  final bool active;
+  final RecorderStatus status;
+  final bool interrupted;
+  final ValueListenable<LiveTranscriptState> live;
 
   @override
   Widget build(BuildContext context) {
-    if (!active) return const SizedBox.shrink();
-    return Center(
-      child: Text(
-        'شروع به صحبت کنید؛\nهمین‌جا می‌نویسم.',
-        textAlign: TextAlign.center,
-        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-          color: SsColors.of(context).neutral,
-          height: 1.9,
+    return ValueListenableBuilder<LiveTranscriptState>(
+      valueListenable: live,
+      builder: (context, state, _) => _StatusLine(text: _describe(state)),
+    );
+  }
+
+  String _describe(LiveTranscriptState state) {
+    if (status == RecorderStatus.saving) {
+      return 'ذخیره می‌کنم…';
+    }
+    if (interrupted) {
+      return 'موقتاً متوقف شد…';
+    }
+    if (status == RecorderStatus.paused) {
+      return 'ضبط متوقف است';
+    }
+    if (status != RecorderStatus.recording) {
+      return 'آمادهٔ ضبط';
+    }
+    if (state.note != null) {
+      return 'فقط ضبط صدا';
+    }
+    return switch (state.phase) {
+      LivePhase.preparing => 'آماده‌سازی…',
+      LivePhase.failed => 'متن زنده در دسترس نیست',
+      LivePhase.lagging => 'کمی عقبم…',
+      LivePhase.listening when state.speaking => 'می‌شنوم…',
+      LivePhase.listening when state.lines.isEmpty => 'دارم گوش می‌دهم…',
+      LivePhase.listening => 'باز هم گوش می‌دهم…',
+      LivePhase.off => 'متن زنده خاموش است',
+    };
+  }
+}
+
+/// The always-on status line: one short, quiet sentence that cross-fades
+/// whenever the state changes. It never types itself out; only the caption
+/// does that.
+class _StatusLine extends StatelessWidget {
+  const _StatusLine({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = SsColors.of(context);
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    final style = Theme.of(context).textTheme.bodySmall?.copyWith(
+      color: colors.ink.withValues(alpha: 0.55),
+      height: 1.7,
+      fontWeight: FontWeight.w500,
+    );
+    return Semantics(
+      liveRegion: true,
+      label: text,
+      child: ExcludeSemantics(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: AnimatedSwitcher(
+            duration: reduce
+                ? Duration.zero
+                : const Duration(milliseconds: 260),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
+            transitionBuilder: (child, animation) =>
+                FadeTransition(opacity: animation, child: child),
+            child: Text(
+              text,
+              key: ValueKey(text),
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: style,
+            ),
+          ),
         ),
       ),
     );
@@ -299,7 +385,7 @@ class _TypedCaptionState extends State<_TypedCaption>
       child: Text.rich(
         TextSpan(style: base, children: spans),
         textAlign: TextAlign.center,
-        maxLines: 3,
+        maxLines: 2,
         overflow: TextOverflow.ellipsis,
       ),
     );

@@ -28,6 +28,13 @@ import 'package:jalase_negar/features/recording/presentation/recording_start_sou
 import 'package:jalase_negar/features/recording/presentation/voice_orb.dart';
 
 const _transcript = Key('transcript');
+const _listeningStatus = 'دارم گوش می‌دهم…';
+
+/// Matches the always-on status line by its accessibility label, which is the
+/// whole sentence even while the typing effect is still revealing it.
+Finder _statusText(String text) => find.byWidgetPredicate(
+  (widget) => widget is Semantics && widget.properties.label == text,
+);
 const _elapsed = Duration(seconds: 13);
 const _finalCueDuration = Duration(milliseconds: 800);
 
@@ -242,6 +249,13 @@ void main() {
 
     final timer = find.text(formatDuration(_elapsed));
     final orb = find.byType(VoiceOrb);
+    // Live text starts hidden; the «متن زنده» button reveals it.
+    expect(find.byKey(_transcript), findsNothing);
+    expect(find.byIcon(Icons.subtitles_off_rounded), findsOneWidget);
+    // The status line is separate from the caption and stays visible.
+    expect(_statusText(_listeningStatus), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.subtitles_off_rounded));
+    await tester.pump();
     final transcriptBounds = tester.getRect(find.byKey(_transcript));
     final orbBounds = tester.getRect(orb);
     final person = find.text('صاحب سخن');
@@ -265,13 +279,17 @@ void main() {
       findsOneWidget,
     );
     expect(tester.widget<Text>(timer).style?.fontSize, 12.5);
-    // The caption tucks under the lower edge of the orb box.
-    expect(transcriptBounds.top, greaterThan(orbBounds.center.dy));
-    expect(transcriptBounds.top, lessThan(orbBounds.bottom));
+    // The status line tucks under the lower edge of the orb box, and the
+    // caption sits under the status line.
+    final statusBounds = tester.getRect(_statusText(_listeningStatus));
+    expect(statusBounds.top, greaterThan(orbBounds.center.dy));
+    expect(statusBounds.top, lessThan(orbBounds.bottom));
+    expect(statusBounds.bottom, lessThanOrEqualTo(transcriptBounds.top));
     expect(person, findsOneWidget);
     expect(find.text('سکوت'), findsOneWidget);
+    expect(find.text('متن زنده'), findsOneWidget);
     expect(find.text('توقف موقت'), findsOneWidget);
-    expect(find.text('پایان و ذخیره'), findsOneWidget);
+    expect(find.text('پایان'), findsOneWidget);
     expect(tester.getRect(person).top, greaterThan(transcriptBounds.bottom));
     expect(find.byType(LiveTranscriptPanel), findsNothing);
     expect(tester.widget<VoiceOrb>(orb).active, isTrue);
@@ -286,6 +304,18 @@ void main() {
     await tester.pump();
     expect(recorder.mutedChannels.value, isEmpty);
     expect(find.byIcon(Icons.mic_none_rounded), findsOneWidget);
+
+    // The live-text button only hides the caption; the recording keeps going.
+    expect(find.byKey(_transcript), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.subtitles_rounded));
+    await tester.pump();
+    expect(find.byKey(_transcript), findsNothing);
+    expect(find.byIcon(Icons.subtitles_off_rounded), findsOneWidget);
+    expect(_statusText(_listeningStatus), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.subtitles_off_rounded));
+    await tester.pump();
+    expect(find.byKey(_transcript), findsOneWidget);
+    expect(find.byIcon(Icons.subtitles_rounded), findsOneWidget);
 
     recorder.update(interrupted: true);
     await tester.pump();
@@ -481,6 +511,7 @@ class _Recorder extends RecorderController {
 
   void update({bool interrupted = false}) {
     channelWaveforms.value = [waveform];
+    live.value = const LiveTranscriptState(phase: LivePhase.listening);
     state = RecorderState(
       status: RecorderStatus.recording,
       elapsed: _elapsed,

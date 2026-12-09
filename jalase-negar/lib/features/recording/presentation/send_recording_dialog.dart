@@ -30,6 +30,7 @@ class _SendRecordingDialogState extends State<SendRecordingDialog> {
     final colors = SsColors.of(context);
     final text = Theme.of(context).textTheme;
     return Dialog(
+      clipBehavior: Clip.antiAlias,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.all(Radius.circular(8)),
       ),
@@ -42,7 +43,7 @@ class _SendRecordingDialogState extends State<SendRecordingDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Container(
-                height: 110,
+                height: 96,
                 color: colors.selected,
                 child: Stack(
                   alignment: Alignment.center,
@@ -55,6 +56,7 @@ class _SendRecordingDialogState extends State<SendRecordingDialog> {
                           width: 56,
                           height: 56,
                           decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(10),
                             border: Border.all(color: colors.lineStrong),
                           ),
                         ),
@@ -68,6 +70,7 @@ class _SendRecordingDialogState extends State<SendRecordingDialog> {
                           width: 34,
                           height: 34,
                           decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(6),
                             border: Border.all(color: colors.accent),
                           ),
                         ),
@@ -78,7 +81,10 @@ class _SendRecordingDialogState extends State<SendRecordingDialog> {
                       child: Container(
                         width: 62,
                         height: 62,
-                        color: colors.primary,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(12),
+                          color: colors.primary,
+                        ),
                       ),
                     ),
                     Icon(
@@ -90,7 +96,7 @@ class _SendRecordingDialogState extends State<SendRecordingDialog> {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.all(24),
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -98,7 +104,7 @@ class _SendRecordingDialogState extends State<SendRecordingDialog> {
                       'ارسال به صداسنج',
                       style: text.titleLarge?.copyWith(color: colors.ink),
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 10),
                     Text(
                       'ضبط جلسه ذخیره شد. صدا و متن جلسه برای پردازش به صداسنج ارسال شود؟',
                       style: text.bodyMedium?.copyWith(
@@ -106,27 +112,18 @@ class _SendRecordingDialogState extends State<SendRecordingDialog> {
                         height: 1.7,
                       ),
                     ),
-                    const SizedBox(height: 20),
-                    Container(
-                      decoration: BoxDecoration(
-                        border: Border.all(color: colors.line),
-                      ),
-                      child: CheckboxListTile(
-                        value: _remember,
-                        onChanged: (value) =>
-                            setState(() => _remember = value ?? false),
-                        title: const Text('ذخیره انتخاب برای ضبط‌های بعدی'),
-                        subtitle: const Text(
-                          'این تنظیم را بعداً می‌توانید تغییر دهید.',
-                        ),
-                        controlAffinity: ListTileControlAffinity.leading,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 4,
-                        ),
-                      ),
+                    const SizedBox(height: 16),
+                    CheckboxListTile(
+                      value: _remember,
+                      onChanged: (value) =>
+                          setState(() => _remember = value ?? false),
+                      title: const Text('ذخیره انتخاب برای ضبط‌های بعدی'),
+                      controlAffinity: ListTileControlAffinity.leading,
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      visualDensity: VisualDensity.compact,
                     ),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 16),
                     FilledButton.icon(
                       onPressed: () => _choose(true),
                       icon: const Icon(Icons.arrow_upward),

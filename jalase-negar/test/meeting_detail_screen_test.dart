@@ -2,15 +2,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:jalase_negar/core/db/app_database.dart';
 import 'package:jalase_negar/core/models/model_catalog.dart';
+import 'package:jalase_negar/core/providers.dart';
 import 'package:jalase_negar/features/meetings/application/meeting_providers.dart';
 import 'package:jalase_negar/features/meetings/data/meeting.dart';
 import 'package:jalase_negar/features/meetings/presentation/audio_waveform_player.dart';
 import 'package:jalase_negar/features/meetings/presentation/meeting_detail_screen.dart';
 import 'package:jalase_negar/features/meetings/presentation/meetings_screen.dart';
 import 'package:jalase_negar/features/models/application/models_controller.dart';
+import 'package:jalase_negar/features/settings/application/connection_controller.dart'
+    as connection;
 import 'package:jalase_negar/features/upload/upload_controller.dart';
 import 'package:jalase_negar/features/recording/application/recorder_controller.dart';
+import 'package:sqflite/sqflite.dart';
 
 void main() {
   for (final (status, identity) in [
@@ -199,6 +204,151 @@ void main() {
     expect(find.text('استخراج گوینده‌ها'), findsOneWidget);
   });
 
+  testWidgets('an unprocessed meeting keeps the transcript first', (
+    tester,
+  ) async {
+    await _openDetail(
+      tester,
+      MeetingDetail(
+        meeting: _meeting(MeetingStatus.recorded),
+        segments: const [
+          Segment(channel: 0, startMs: 0, endMs: 400, text: 'سلام'),
+        ],
+      ),
+    );
+
+    expect(_tabTexts(tester), ['متن جلسه', 'خروجی', 'گوینده‌ها']);
+  });
+
+  testWidgets('a processed meeting opens on the output tab', (tester) async {
+    final meeting = _meeting(MeetingStatus.complete);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          meetingDetailProvider(meeting.id).overrideWith(
+            (ref) async => MeetingDetail(
+              meeting: meeting,
+              segments: const [
+                Segment(channel: 0, startMs: 0, endMs: 400, text: 'سلام'),
+              ],
+            ),
+          ),
+          connection.connectionControllerProvider.overrideWith(
+            _DisconnectedConnection.new,
+          ),
+        ],
+        child: _detailApp(meeting.id),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(_tabTexts(tester), ['خروجی', 'متن جلسه', 'گوینده‌ها']);
+    expect(
+      find.text('برای ساخت خروجی وارد حساب شوید یا به سازمان متصل شوید.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets(
+    'a processed meeting shows the save button only on the transcript tab',
+    (tester) async {
+      final meeting = _meeting(MeetingStatus.complete);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            meetingDetailProvider(meeting.id).overrideWith(
+              (ref) async => MeetingDetail(
+                meeting: meeting,
+                segments: const [
+                  Segment(channel: 0, startMs: 0, endMs: 400, text: 'سلام'),
+                ],
+              ),
+            ),
+            connection.connectionControllerProvider.overrideWith(
+              _DisconnectedConnection.new,
+            ),
+          ],
+          child: _detailApp(meeting.id),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // The meeting opens on the output tab, so no transcript save status there.
+      expect(find.text('ذخیره شد'), findsNothing);
+      expect(find.text('ذخیره ویرایش'), findsNothing);
+
+      await tester.tap(find.widgetWithText(Tab, 'متن جلسه'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, 'سلام دنیا');
+      await tester.pumpAndSettle();
+      expect(find.text('ذخیره ویرایش'), findsOneWidget);
+
+      // Switching to another tab hides the button; the edit is not lost.
+      await tester.tap(find.widgetWithText(Tab, 'خروجی'));
+      await tester.pumpAndSettle();
+      expect(find.text('ذخیره ویرایش'), findsNothing);
+
+      await tester.tap(find.widgetWithText(Tab, 'متن جلسه'));
+      await tester.pumpAndSettle();
+      expect(find.text('ذخیره ویرایش'), findsOneWidget);
+      expect(
+        tester.widget<TextField>(find.byType(TextField).first).controller?.text,
+        'سلام دنیا',
+      );
+    },
+  );
+
+  testWidgets('the edit notice floats above the save row and stays dismissed', (
+    tester,
+  ) async {
+    final db = _SettingsDatabase();
+    final meeting = _meeting(
+      MeetingStatus.uploaded,
+    ).copyWith(remoteMeetingId: 'remote-1');
+
+    Future<void> open() async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWith((ref) async => db),
+            meetingDetailProvider(meeting.id).overrideWith(
+              (ref) async => MeetingDetail(
+                meeting: meeting,
+                segments: const [
+                  Segment(channel: 0, startMs: 0, endMs: 400, text: 'سلام'),
+                ],
+              ),
+            ),
+          ],
+          child: _detailApp(meeting.id),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await open();
+    final notice = find.textContaining(
+      'این متن پیش‌تر برای صداسنج ارسال شده است',
+    );
+    expect(notice, findsOneWidget);
+    // It floats above the save row, not inside the text area.
+    expect(
+      tester.getCenter(notice).dy,
+      lessThan(tester.getCenter(find.text('ذخیره شد')).dy),
+    );
+
+    await tester.tap(find.byTooltip('بستن'));
+    await tester.pumpAndSettle();
+    expect(notice, findsNothing);
+    expect(db.settings['transcript_edit_notice_dismissed'], '1');
+
+    // A later visit stays closed.
+    await tester.pumpWidget(const SizedBox.shrink());
+    await open();
+    expect(notice, findsNothing);
+    expect(find.text('ذخیره شد'), findsOneWidget);
+  });
+
   testWidgets('no send icon while speakers are being identified', (
     tester,
   ) async {
@@ -295,10 +445,44 @@ void main() {
   });
 }
 
+class _SettingsDatabase implements AppDatabase {
+  final settings = <String, String>{};
+
+  @override
+  Database get db => throw UnsupportedError('SQL is not needed in this test');
+
+  @override
+  Future<String?> getSetting(String key) async => settings[key];
+
+  @override
+  Future<void> setSetting(String key, String value) async {
+    settings[key] = value;
+  }
+
+  @override
+  Future<void> deleteSetting(String key) async {
+    settings.remove(key);
+  }
+
+  @override
+  Future<void> wipeUserData() async {
+    settings.clear();
+  }
+}
+
 class _IdleUploadController extends UploadController {
   @override
   UploadState build() => const UploadState();
 }
+
+class _DisconnectedConnection extends connection.ConnectionController {
+  @override
+  Future<connection.ConnectionState> build() async =>
+      const connection.ConnectionState();
+}
+
+List<String?> _tabTexts(WidgetTester tester) =>
+    tester.widgetList<Tab>(find.byType(Tab)).map((tab) => tab.text).toList();
 
 class _ReadyModels extends ModelsController {
   @override
@@ -320,6 +504,7 @@ Future<void> _openDetail(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        appDatabaseProvider.overrideWith((ref) async => _SettingsDatabase()),
         meetingDetailProvider(meeting.id).overrideWith((ref) async => detail),
       ],
       child: _detailApp(meeting.id),
