@@ -11,7 +11,7 @@ import struct
 import zlib
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "jalase-negar")
-BG = (75, 110, 72)
+BG = (86, 61, 92)
 BEIGE = (178, 172, 136)
 WHITE = (242, 240, 239)
 # (x0, y0, x1, y1, colour) on a 1024 grid

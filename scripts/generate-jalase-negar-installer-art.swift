@@ -4,8 +4,8 @@
 import AppKit
 
 let root = "jalase-negar"
-let bg = NSColor(srgbRed: 75/255, green: 110/255, blue: 72/255, alpha: 1)
-let bgDeep = NSColor(srgbRed: 46/255, green: 72/255, blue: 46/255, alpha: 1)
+let bg = NSColor(srgbRed: 86/255, green: 61/255, blue: 92/255, alpha: 1)
+let bgDeep = NSColor(srgbRed: 71/255, green: 48/255, blue: 77/255, alpha: 1)
 let beige = NSColor(srgbRed: 178/255, green: 172/255, blue: 136/255, alpha: 1)
 let paper = NSColor(srgbRed: 242/255, green: 240/255, blue: 239/255, alpha: 1)
 
@@ -120,7 +120,7 @@ for scale in [1, 2] {
     let rep = render(660 * scale, 440 * scale) { w, h in
         gradient(w, h)
         waveform(in: NSRect(x: (w - 60 * k) / 2, y: h - 80 * k, width: 60 * k, height: 60 * k))
-        text("جلسه‌نگار", font("YekanBakh-Bold.ttf", 28 * k), paper, centerX: w / 2, y: h - 126 * k)
+        text("SedaSanj", font("YekanBakh-Bold.ttf", 28 * k), paper, centerX: w / 2, y: h - 126 * k)
         // arrow between the app icon (x=180) and Applications (x=480)
         paper.withAlphaComponent(0.85).setStroke()
         let arrow = NSBezierPath(); arrow.lineWidth = 4 * k; arrow.lineCapStyle = .round; arrow.lineJoinStyle = .round
@@ -129,7 +129,7 @@ for scale in [1, 2] {
         arrow.move(to: NSPoint(x: 372 * k, y: ay + 16 * k)); arrow.line(to: NSPoint(x: 390 * k, y: ay))
         arrow.line(to: NSPoint(x: 372 * k, y: ay - 16 * k))
         arrow.stroke()
-        text("برای نصب، آیکن جلسه‌نگار را روی پوشهٔ Applications بکشید", font("YekanBakh-Bold.ttf", 15 * k), paper,
+        text("برای نصب، آیکن SedaSanj را روی پوشهٔ Applications بکشید", font("YekanBakh-Bold.ttf", 15 * k), paper,
              centerX: w / 2, y: 104 * k)
         text("اگر مک هنگام اولین اجرا هشدار داد: روی برنامه راست‌کلیک کنید و Open را بزنید", font("YekanBakh-SemiBold.ttf", 12 * k), beige,
              centerX: w / 2, y: 78 * k)
@@ -145,7 +145,7 @@ for scale in [1, 2] {
     let big = render(164 * scale, 314 * scale) { w, h in
         gradient(w, h)
         waveform(in: NSRect(x: 32 * k, y: h - 140 * k, width: 100 * k, height: 100 * k))
-        text("جلسه‌نگار", font("YekanBakh-Bold.ttf", 26 * k), paper, centerX: w / 2, y: h - 205 * k)
+        text("SedaSanj", font("YekanBakh-Bold.ttf", 26 * k), paper, centerX: w / 2, y: h - 205 * k)
         wordmark(width: 92 * k, centerX: w / 2, y: 44 * k, color: paper.withAlphaComponent(0.9))
         text("sedasanj.ir", font("YekanBakh-Regular.ttf", 12 * k), beige, centerX: w / 2, y: 28 * k, kern: 1.6 * k)
     }

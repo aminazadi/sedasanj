@@ -1,7 +1,8 @@
 ## 2026-12-10 — AMINAZADI
 
 - Recolored the app/launcher icon (Android, iOS, macOS, Windows, web icons) and the web favicon from the old green to the SedaSanj primary plum `#563D5C`; the gold and cream shapes are unchanged.
-- Prepared Jalase-Negar release 1.1.16+25.
+- Renamed the mobile app title to SedaSanj (Android launcher, iOS home screen and the web PWA title/manifest).
+- Prepared Jalase-Negar release 1.1.17+26.
 - Brought back the header/bottom-bar hide-on-scroll reaction and fixed the bug that got it removed: the hidden state no longer survives a tab or route change, so the next page always shows its bars.
 - Opening a document from the document library now takes over the whole window: the reader is pushed over the shell instead of into the shell's own nested navigator, so the shell header and bottom bar no longer stay around the document's header (the double-header in the library). Test: `test/document_reader_full_screen_test.dart` drives the real router and asserts the shell chrome is no longer tappable and the reader starts at the top once a document opens.
 
