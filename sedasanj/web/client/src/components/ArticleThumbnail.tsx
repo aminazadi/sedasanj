@@ -7,7 +7,7 @@ export default function ArticleThumbnail({ src }: { src?: string | null }) {
   useEffect(() => setFailed(false), [src]);
   const isFallback = !src || failed;
   return <img
-    className={`article-thumbnail${isFallback ? " article-thumbnail-fallback" : ""}`}
+    className={`article-thumbnail content-original${isFallback ? " article-thumbnail-fallback" : ""}`}
     src={isFallback ? fallback : src}
     alt=""
     loading="lazy"

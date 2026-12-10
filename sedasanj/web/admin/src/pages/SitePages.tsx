@@ -114,7 +114,7 @@ function MediaField({ label, hint, kind, value, onChange }: { label: string; hin
   return <fieldset className="space-y-3 rounded-lg border border-slate-200 p-4">
     <legend className="label px-2">{label}</legend>
     {hint && <p className="text-xs text-slate-500">{hint}</p>}
-    {url && (kind === "image" ? <img src={url} alt="" className="h-20 w-20 rounded-full border object-cover" /> : <video src={url} controls preload="metadata" className="max-h-56 rounded" />)}
+    {url && (kind === "image" ? <img src={url} alt="" className="h-20 w-20 rounded-full border object-cover content-original" /> : <video src={url} controls preload="metadata" className="max-h-56 rounded" />)}
     <div className="flex flex-wrap items-center gap-3">
       <input type="file" accept={MEDIA_ACCEPT[kind]} disabled={progress !== null} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void upload(file); }} />
       {progress !== null && <span className="text-xs text-slate-500" role="status">در حال بارگذاری… {Math.round(progress * 100)}٪</span>}

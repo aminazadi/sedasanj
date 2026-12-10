@@ -142,7 +142,7 @@ export function CheckoutFlow({ initialPlan, embedded = false }: { initialPlan: s
             className={`plan-option${item.code === plan.code ? " is-selected" : ""}`}
             onClick={() => setPicked(item.code)}
           >
-            {PLAN_IMAGES[item.code] ? <img src={PLAN_IMAGES[item.code]} alt="" className="plan-option__image" /> : null}
+            {PLAN_IMAGES[item.code] ? <img src={PLAN_IMAGES[item.code]} alt="" className="plan-option__image content-original" /> : null}
             <strong>{item.name}</strong>
             <span>{fmt.toman(item.annual_price_toman ?? 0)} / سال</span>
           </button>

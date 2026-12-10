@@ -109,7 +109,7 @@ export default function Signup() {
   return <AuthShell>
         <div className="auth-form">
           <div className="mb-5 flex items-center gap-4 border-b border-slate-100 pb-5">
-            <img className="h-16 w-16 shrink-0 object-contain" src={selectedPlan.image} alt={`تصویر پلن ${selectedPlan.name}`} />
+            <img className="h-16 w-16 shrink-0 object-contain content-original" src={selectedPlan.image} alt={`تصویر پلن ${selectedPlan.name}`} />
             <div><h1 className="auth-title">حساب سازمانی خود را بسازید</h1><p className="mt-2 text-xs leading-6 text-slate-500">پلن {selectedPlan.name}{planSummary ? ` (${planSummary})` : ""} · مرحله {fmt.digits(stepNumber[step])} از ۳</p></div>
           </div>
           <form onSubmit={submit}>

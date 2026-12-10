@@ -129,7 +129,7 @@ export function WhyVideoPlay({ video }: { video: WhyVideoState }) {
   if (!content?.video_media_id) return null;
   return (
     <button className="why-video-play" type="button" aria-haspopup="dialog" aria-label={`پخش ویدئو: ${content.title || "چرا صداسنج؟"}`} onClick={() => setOpen(true)}>
-      <span className="why-video-play-box" aria-hidden="true">{content.avatar_media_id && !avatarFailed && <img src={mediaUrl(content.avatar_media_id)} alt="" onError={() => setAvatarFailed(true)}/>}<svg viewBox="0 0 24 24" focusable="false"><path d="M8 5v14l11-7z"/></svg>{content.play_caption && <span className="why-video-play-caption">{content.play_caption}</span>}</span>
+      <span className="why-video-play-box" aria-hidden="true">{content.avatar_media_id && !avatarFailed && <img className="content-original" src={mediaUrl(content.avatar_media_id)} alt="" onError={() => setAvatarFailed(true)}/>}<svg viewBox="0 0 24 24" focusable="false"><path d="M8 5v14l11-7z"/></svg>{content.play_caption && <span className="why-video-play-caption">{content.play_caption}</span>}</span>
     </button>
   );
 }
@@ -141,7 +141,7 @@ export default function WhyVideoButton({ video, hidden = false }: { video: WhyVi
   if (!content?.video_media_id) return null;
   return (
     <button className="why-video-button" type="button" hidden={hidden} onClick={() => setOpen(true)} aria-haspopup="dialog">
-      {content.avatar_media_id && !avatarFailed && <img src={mediaUrl(content.avatar_media_id)} alt="" width="44" height="44" onError={() => setAvatarFailed(true)}/>}
+      {content.avatar_media_id && !avatarFailed && <img className="content-original" src={mediaUrl(content.avatar_media_id)} alt="" width="44" height="44" onError={() => setAvatarFailed(true)}/>}
       <span>{content.title || "چرا صداسنج؟"}</span>
     </button>
   );

@@ -115,3 +115,20 @@ test("operator awareness retains moving cards, scanning lens and rotating rings"
   assert.ok(!image.includes("srcSet="), "static alternatives must never replace animated SVGs");
   assert.ok(!manifest.some((asset) => /operator-awareness.*\.webp$/.test(asset.path)));
 });
+
+test("content imagery opts out of the theme grayscale filter", async () => {
+  const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
+  const [thumbnail, why, landing, signup, checkout] = await Promise.all([
+    read("../src/components/ArticleThumbnail.tsx"),
+    read("../src/components/WhyVideoButton.tsx"),
+    read("../src/pages/Landing.tsx"),
+    read("../src/pages/Signup.tsx"),
+    read("../src/pages/Checkout.tsx"),
+  ]);
+  assert.match(thumbnail, /article-thumbnail content-original/);
+  assert.equal(why.match(/className="content-original"/g)?.length, 2, "both video avatars keep their colors");
+  assert.match(landing, /<img className="content-original" src=\{awarenessArt\}/);
+  assert.match(landing, /site-plan-art content-original/);
+  assert.match(signup, /object-contain content-original/);
+  assert.match(checkout, /plan-option__image content-original/);
+});

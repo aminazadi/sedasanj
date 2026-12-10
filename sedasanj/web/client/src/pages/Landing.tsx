@@ -71,7 +71,7 @@ const planArt: Record<string, { className: string; image: string }> = {
 
 function PlanArtwork({ code, name }: { code: string; name: string }) {
   const art = planArt[code] ?? planArt.bronze;
-  return <img className={`site-plan-art ${art.className}`} src={art.image} alt={`تصویر پلن ${name}`} loading="lazy" decoding="async" />;
+  return <img className={`site-plan-art content-original ${art.className}`} src={art.image} alt={`تصویر پلن ${name}`} loading="lazy" decoding="async" />;
 }
 
 function AnimatedPrice({ value, formatted }: { value: number | null; formatted: string }) {
@@ -1413,7 +1413,7 @@ export default function Landing() {
           <h2>وقتی بدانند شنیده می‌شوند، <span className="site-awareness-hl">بهتر عمل می‌کنند</span></h2>
           <p>در پژوهشی، وقتی عملکرد کارکنان پایش شد، فروش حدود <mark>۷ درصد</mark> بالاتر رفت.</p>
         </div>
-        <img src={awarenessArt} alt="هدست در مرکز موج‌های صدا و نتیجه‌ی بررسی مکالمات" loading="lazy" width="794" height="749"/>
+        <img className="content-original" src={awarenessArt} alt="هدست در مرکز موج‌های صدا و نتیجه‌ی بررسی مکالمات" loading="lazy" width="794" height="749"/>
       </div>
         <svg className="awareness-bottom-edge" viewBox="0 0 1440 180" preserveAspectRatio="none" fill="none" aria-hidden="true" focusable="false">
           <g transform="translate(1440 180) rotate(180)">
