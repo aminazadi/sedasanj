@@ -1,3 +1,7 @@
+## 2026-12-10 — AMINAZADI
+
+- Updated the client panel favicon from the old green to the SedaSanj primary plum `#563D5C`, matching the recolored Jalase-Negar app icon (same artwork).
+
 ## 2026-12-09 — AMINAZADI
 
 - Fixed task list views so overdue tasks no longer appear in the Today tab; Today now shows only tasks due today (plus undated tasks), while overdue tasks appear only under Overdue.
