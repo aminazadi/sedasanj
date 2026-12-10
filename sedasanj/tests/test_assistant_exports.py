@@ -424,7 +424,9 @@ def test_invalid_export_metadata_does_not_create_a_download_link():
         ("admin", 200),
     ],
 )
-async def test_authenticated_download_enforces_owner_and_expiry(principal, storage, case, expected):
+async def test_authenticated_download_enforces_owner_and_expiry(
+    monkeypatch, principal, storage, case, expected
+):
     row = SimpleNamespace(
         id=uuid4(),
         tenant_id=principal.tenant_id,
@@ -453,6 +455,12 @@ async def test_authenticated_download_enforces_owner_and_expiry(principal, stora
     install_error_handlers(app)
     app.dependency_overrides[deps.current_user] = lambda: principal
     app.dependency_overrides[deps.tenant_session] = lambda: session
+
+    @asynccontextmanager
+    async def scope(_tenant_id):
+        yield session
+
+    monkeypatch.setattr(routes, "session_scope", scope)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as client:

@@ -372,10 +372,9 @@ async def admin_update_release(
 
 
 @router.get("/v1/admin/jalase-negar/releases/{release_id}/download")
-async def admin_download_release(
-    release_id: UUID, staff: ReleaseAdminDep, session: StaffSession
-) -> StreamingResponse:
-    release = await _get(session, release_id)
+async def admin_download_release(release_id: UUID, staff: ReleaseAdminDep) -> StreamingResponse:
+    async with control_session_scope() as session:
+        release = await _get(session, release_id)
     return await _apk_response(release, None, None)
 
 

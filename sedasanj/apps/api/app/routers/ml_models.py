@@ -445,35 +445,37 @@ async def admin_get_model(model_id: UUID, staff: StaffDep, session: StaffSession
 
 @router.get("/v1/admin/ml/models/{model_id}/download")
 async def admin_download_model(
-    request: Request, model_id: UUID, staff: StaffDep, session: StaffSession
+    request: Request, model_id: UUID, staff: StaffDep
 ) -> StreamingResponse:
-    row = await _get(session, model_id)
-    if row.status != "ready":
-        raise ApiError(
-            "ml_model_not_found",
-            "this model's file was replaced or revoked; download the current version instead",
+    # Short control session: the file itself streams from storage after this block.
+    async with control_session_scope() as session:
+        row = await _get(session, model_id)
+        if row.status != "ready":
+            raise ApiError(
+                "ml_model_not_found",
+                "this model's file was replaced or revoked; download the current version instead",
+            )
+        storage = get_storage()
+        try:
+            present = await storage.exists(row.artifact_key)
+        except Exception as error:  # noqa: BLE001
+            raise ApiError(
+                "release_file_unavailable",
+                "the model file is temporarily unavailable; try again in a few minutes",
+            ) from error
+        if not present:
+            raise ApiError(
+                "release_file_unavailable",
+                "the model file is missing from storage; publish this version again",
+            )
+        await audit.record(
+            session,
+            actor_type="staff",
+            actor_id=staff.id,
+            action="ml_model.download",
+            payload={"model_id": str(row.id), "kind": row.kind, "version": row.version},
+            ip=client_ip(request),
         )
-    storage = get_storage()
-    try:
-        present = await storage.exists(row.artifact_key)
-    except Exception as error:  # noqa: BLE001
-        raise ApiError(
-            "release_file_unavailable",
-            "the model file is temporarily unavailable; try again in a few minutes",
-        ) from error
-    if not present:
-        raise ApiError(
-            "release_file_unavailable",
-            "the model file is missing from storage; publish this version again",
-        )
-    await audit.record(
-        session,
-        actor_type="staff",
-        actor_id=staff.id,
-        action="ml_model.download",
-        payload={"model_id": str(row.id), "kind": row.kind, "version": row.version},
-        ip=client_ip(request),
-    )
     ml_model_events_total.labels(action="download", result="ok").inc()
     headers = _download_headers(row)
     size = row.size_bytes

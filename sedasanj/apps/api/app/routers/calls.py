@@ -1397,11 +1397,14 @@ async def _require_audio_file(storage: Storage, audio: AudioObject) -> None:
 
 @router.get("/calls/{call_id}/audio/content")
 async def get_call_audio_content(
-    call_id: UUID, request: Request, principal: OperatorDep, session: TenantSession
+    call_id: UUID, request: Request, principal: OperatorDep
 ) -> Response:
     """Serve audio through the authenticated API without cross-origin redirects."""
     assert principal.tenant_id is not None
-    audio = await _available_audio(session, call_id, principal.tenant_id, principal)
+    # Read the metadata in a short session: the streaming response must not keep a
+    # tenant connection (and its pool slot) checked out for the whole playback.
+    async with session_scope(principal.tenant_id) as session:
+        audio = await _available_audio(session, call_id, principal.tenant_id, principal)
     storage = get_storage()
     await _require_audio_file(storage, audio)
     from app.routers.help import parse_byte_range

@@ -15,6 +15,7 @@ from sqlalchemy import delete, func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db import control_session_scope
 from app.deps import (
     Principal,
     PublicSession,
@@ -308,14 +309,14 @@ def parse_byte_range(header: str | None, size: int) -> tuple[int, int] | None:
 
 
 @router.get("/v1/help/media/{media_id}")
-async def public_media(
-    media_id: UUID, request: Request, session: PublicSession
-) -> StreamingResponse:
+async def public_media(media_id: UUID, request: Request) -> StreamingResponse:
     """Serves uploaded media with ``Range`` support: Safari/iOS will not play video without it."""
     await _limit(request)
-    media = await session.get(HelpMedia, media_id)
-    if media is None:
-        raise ApiError("not_found", "media not found")
+    # Short control session: the media itself streams from storage after this block.
+    async with control_session_scope() as session:
+        media = await session.get(HelpMedia, media_id)
+        if media is None:
+            raise ApiError("not_found", "media not found")
     headers = {
         "Cache-Control": "public, max-age=86400",
         "X-Content-Type-Options": "nosniff",

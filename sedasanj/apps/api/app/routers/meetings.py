@@ -1316,28 +1316,29 @@ def _parse_range(header: str | None, length: int) -> tuple[int, int] | None:
 
 
 @router.get("/{meeting_id}/audio/content")
-async def get_meeting_audio(
-    meeting_id: UUID, request: Request, session: TenantSession, principal: UserDep
-) -> Response:
+async def get_meeting_audio(meeting_id: UUID, request: Request, principal: UserDep) -> Response:
     """Whole-meeting WAV once it is assembled, with `Range` support for seeking."""
-    meeting = await _visible_meeting(session, meeting_id, principal)
-    audio = await session.get(AudioObject, meeting.audio_id) if meeting.audio_id else None
-    if audio is None or audio.deleted_at is not None:
-        raise ApiError(
-            "not_found",
-            "صدای کامل جلسه هنوز آماده نیست یا طبق سیاست نگهداری حذف شده است",
-        )
-    window = _parse_range(request.headers.get("range"), int(audio.bytes))
-    if window is None or window[0] == 0:
-        await audit.record(
-            session,
-            actor_type="user",
-            actor_id=principal.id,
-            tenant_id=principal.tenant_id,
-            action="meeting.audio.download",
-            payload={"meeting_id": str(meeting.id)},
-            ip=client_ip(request),
-        )
+    assert principal.tenant_id is not None
+    # Metadata and audit in a short session: streaming must not hold a tenant slot.
+    async with session_scope(principal.tenant_id) as session:
+        meeting = await _visible_meeting(session, meeting_id, principal)
+        audio = await session.get(AudioObject, meeting.audio_id) if meeting.audio_id else None
+        if audio is None or audio.deleted_at is not None:
+            raise ApiError(
+                "not_found",
+                "صدای کامل جلسه هنوز آماده نیست یا طبق سیاست نگهداری حذف شده است",
+            )
+        window = _parse_range(request.headers.get("range"), int(audio.bytes))
+        if window is None or window[0] == 0:
+            await audit.record(
+                session,
+                actor_type="user",
+                actor_id=principal.id,
+                tenant_id=principal.tenant_id,
+                action="meeting.audio.download",
+                payload={"meeting_id": str(meeting.id)},
+                ip=client_ip(request),
+            )
     storage = get_storage()
     length = int(audio.bytes)
 

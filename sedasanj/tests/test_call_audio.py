@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -11,6 +12,16 @@ from starlette.responses import Response
 from app.errors import ApiError
 from app.routers import calls
 from app.services.storage import MemoryStorage
+
+
+def scope_of(session):
+    """Replace the short-lived session scope the endpoint uses for metadata reads."""
+
+    @asynccontextmanager
+    async def scope(_tenant_id):
+        yield session
+
+    return scope
 
 
 def request(range_header: str | None = None) -> Request:
@@ -42,8 +53,9 @@ async def test_call_audio_streams_ranges(monkeypatch, range_header, status, expe
         calls, "_load_call", AsyncMock(return_value=SimpleNamespace(audio_id=audio_id))
     )
     monkeypatch.setattr(calls, "get_storage", lambda: storage)
+    monkeypatch.setattr(calls, "session_scope", scope_of(session))
     result = await calls.get_call_audio_content(
-        call_id, request(range_header), SimpleNamespace(tenant_id=tenant_id), session
+        call_id, request(range_header), SimpleNamespace(tenant_id=tenant_id)
     )
     assert result.status_code == status
     body = (
@@ -71,10 +83,9 @@ async def test_call_audio_content_rejects_missing_or_deleted_file(monkeypatch, d
         calls, "_load_call", AsyncMock(return_value=SimpleNamespace(audio_id=audio_id))
     )
     monkeypatch.setattr(calls, "get_storage", MemoryStorage)
+    monkeypatch.setattr(calls, "session_scope", scope_of(session))
     with pytest.raises(ApiError) as exc_info:
-        await calls.get_call_audio_content(
-            call_id, request(), SimpleNamespace(tenant_id=tenant_id), session
-        )
+        await calls.get_call_audio_content(call_id, request(), SimpleNamespace(tenant_id=tenant_id))
     assert exc_info.value.code == "not_found"
 
 

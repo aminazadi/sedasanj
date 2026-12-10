@@ -8,7 +8,8 @@ from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 
-from app.deps import OperatorDep, TenantSession, client_ip
+from app.db import session_scope
+from app.deps import OperatorDep, client_ip
 from app.errors import ApiError
 from app.models import AssistantExport
 from app.services import audit, ratelimit
@@ -23,31 +24,35 @@ async def download_export(
     export_id: UUID,
     request: Request,
     principal: OperatorDep,
-    session: TenantSession,
 ) -> StreamingResponse:
+    assert principal.tenant_id is not None
     await ratelimit.enforce(f"assistant-export-download:{principal.id}", 20)
-    row = (
-        await session.execute(
-            select(AssistantExport).where(
-                AssistantExport.id == export_id,
-                AssistantExport.tenant_id == principal.tenant_id,
+    # Metadata and audit in a short session; the download itself streams from storage.
+    async with session_scope(principal.tenant_id) as session:
+        row = (
+            await session.execute(
+                select(AssistantExport).where(
+                    AssistantExport.id == export_id,
+                    AssistantExport.tenant_id == principal.tenant_id,
+                )
             )
+        ).scalar_one_or_none()
+        if row is not None and row.user_id != principal.id and principal.role != "org_admin":
+            raise ApiError("not_found", "فایل پیدا نشد؛ از دستیار خودتان خروجی جدید بگیرید")
+        # Purged UUIDs have the same expired response without exposing another tenant's metadata.
+        if row is None or row.deleted_at is not None or row.expires_at <= datetime.now(UTC):
+            raise ApiError(
+                "export_expired", "مهلت دریافت فایل تمام شده؛ از دستیار خروجی جدید بخواهید"
+            )
+        await audit.record(
+            session,
+            actor_type="user",
+            actor_id=principal.id,
+            tenant_id=principal.tenant_id,
+            action="assistant.export.download",
+            payload={"export_id": str(row.id)},
+            ip=client_ip(request),
         )
-    ).scalar_one_or_none()
-    if row is not None and row.user_id != principal.id and principal.role != "org_admin":
-        raise ApiError("not_found", "فایل پیدا نشد؛ از دستیار خودتان خروجی جدید بگیرید")
-    # Purged UUIDs have the same expired response without exposing another tenant's metadata.
-    if row is None or row.deleted_at is not None or row.expires_at <= datetime.now(UTC):
-        raise ApiError("export_expired", "مهلت دریافت فایل تمام شده؛ از دستیار خروجی جدید بخواهید")
-    await audit.record(
-        session,
-        actor_type="user",
-        actor_id=principal.id,
-        tenant_id=principal.tenant_id,
-        action="assistant.export.download",
-        payload={"export_id": str(row.id)},
-        ip=client_ip(request),
-    )
     return StreamingResponse(
         get_storage().iter_chunks(row.storage_key),
         media_type=MEDIA_TYPES[row.format],
