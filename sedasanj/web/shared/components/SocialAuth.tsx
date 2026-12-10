@@ -359,30 +359,37 @@ export default function SocialAuth({
     <dialog ref={dialog} className="social-dialog" aria-labelledby={`social-title-${instance}`}
       dir="rtl" onCancel={event => { event.preventDefault(); if (!busy) close(); }}>
       <form onSubmit={submit}>
-        <h2 id={`social-title-${instance}`}>{disconnect ? "قطع اتصال" : accountPath ? "اتصال حساب" : "ادامه با حساب"} {active && socialLabels[active]}</h2>
+        <header className="social-dialog-head">
+          <span className="social-dialog-mark" aria-hidden="true">{active && <Brand provider={active} />}</span>
+          <h2 id={`social-title-${instance}`}>{disconnect ? "قطع اتصال" : accountPath ? "اتصال حساب" : "ادامه با حساب"} {active && socialLabels[active]}</h2>
+          <button type="button" className="social-close" aria-label="بستن" disabled={busy} onClick={close}>×</button>
+        </header>
         {error && <p role="alert" className="social-error">{error}</p>}
-        {!verified && !disconnect && flow && <>
-          <a className="social-open" href={flow.url} target="_blank" rel="noreferrer">باز کردن {active && socialLabels[active]}</a>
+        {!verified && !disconnect && flow && <div className="social-step">
+          <a className="social-launch" href={flow.url} target="_blank" rel="noreferrer">باز کردن {active && socialLabels[active]}</a>
           {flow.bale_command ? <>
-            <p>این دستور را در گفت‌وگوی خصوصی بازو بفرستید و کد دریافتی را وارد کنید.</p>
+            <p className="social-hint">این دستور را در گفت‌وگوی خصوصی بازو بفرستید و کد دریافتی را وارد کنید.</p>
             <div className="social-command">
               <code dir="ltr">{flow.bale_command}</code>
-              <button type="button" onClick={() => void run(async () => navigator.clipboard.writeText(flow.bale_command!))}>کپی</button>
+              <button type="button" className="social-copy" onClick={() => void run(async () => navigator.clipboard.writeText(flow.bale_command!))}>کپی</button>
             </div>
             <button type="button" className="social-open" disabled={busy} onClick={() => void run(async () => {
               const result = await post<{ sent: boolean }>("bale/check", payload());
               if (!result.sent) throw new Error("پیام بازو دریافت نشده است. ابتدا دستور بالا را در بله بفرستید.");
               setBaleSent(true);
             })}>بررسی پیام و ارسال کد</button>
-            {baleSent && <p role="status">کد در گفت‌وگوی بازو ارسال شد.</p>}
+            {baleSent && <p role="status" className="social-status">کد در گفت‌وگوی بازو ارسال شد.</p>}
             <Field label="کد بله"><input dir="ltr" autoComplete="one-time-code" inputMode="numeric"
               pattern="[0-9]{6}" required value={baleCode} onChange={event => setBaleCode(normalize(event.target.value))} /></Field>
           </> : <>
-            <p>پس از تأیید در سرویس برگردید. اگر مرورگر کد خواست، <bdi>{flow.browser_code}</bdi> را وارد کنید.</p>
-            <button type="button" className="social-open" disabled={busy}
-              onClick={() => void run(async () => navigator.clipboard.writeText(flow.browser_code || ""))}>کپی کد ورود</button>
+            <p className="social-hint">پس از تأیید در سرویس برگردید. اگر مرورگر کد خواست، کد زیر را وارد کنید.</p>
+            <div className="social-command">
+              <code dir="ltr">{flow.browser_code}</code>
+              <button type="button" className="social-copy" disabled={busy}
+                onClick={() => void run(async () => navigator.clipboard.writeText(flow.browser_code || ""))}>کپی</button>
+            </div>
           </>}
-        </>}
+        </div>}
         {(verified || disconnect) && <>
           {surface === "staff" && !accountPath && !verified?.linked &&
             <p>با روش فعلی وارد پنل شوید و حساب اجتماعی را از بخش امنیت متصل کنید.</p>}
@@ -425,7 +432,7 @@ export default function SocialAuth({
           </Field>}
         </>}
         <div className="social-actions">
-          <button type="button" disabled={busy} onClick={close}>بازگشت</button>
+          <button type="button" className="social-secondary" disabled={busy} onClick={close}>بازگشت</button>
           {(flow || disconnect) && !(surface === "staff" && !accountPath && verified && !verified.linked) &&
             <button type="submit" className="social-primary" disabled={busy}>
               {busy ? "در حال بررسی…" : disconnect ? "قطع اتصال" :

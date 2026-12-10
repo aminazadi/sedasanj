@@ -1,5 +1,6 @@
 ## 2026-12-10 — AMINAZADI
 
+- Redesigned the social sign-in dialog and provider buttons: borderless controls, full-color brand icons (opting out of the theme grayscale filter), a provider header with a close action, a prominent provider link, and clearer primary/secondary actions.
 - Added per-stage API latency metrics (auth, rate limit, tenant slot wait, engine resolve, transaction setup) and a read-path load generator (`scripts/loadgen_reads.py`) for profiling GET endpoints.
 - Reduced per-request database round trips: the RLS context is set in a single statement, and the tenant status check reuses the authentication transaction instead of opening its own session.
 - Raised the API-only connection pool defaults in compose (`API_CONTROL_DATABASE_POOL_SIZE=8`, `API_CONTROL_DATABASE_POOL_OVERFLOW=4`, `API_TENANT_DATABASE_POOL_SIZE=6`) so concurrent panel requests no longer queue behind the shared worker defaults.
