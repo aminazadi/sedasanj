@@ -457,3 +457,71 @@ async def test_github_adapter_uses_private_verified_primary_email(monkeypatch):
         nonce="unused",
     )
     assert identity == social_providers.Identity("123", "private@example.com")
+
+
+def test_bazaar_authorization_uses_redirect_url_without_pkce_or_scope():
+    query = parse_qs(
+        urlsplit(
+            social_providers.authorization_url(
+                "bazaar",
+                "client",
+                state="example-state",
+                verifier="a" * 48,
+                nonce="nonce",
+            )
+        ).query
+    )
+    assert query["client_id"] == ["client"]
+    assert query["redirect_url"][0].endswith("/v1/social-auth/callback/bazaar")
+    assert query["state"] == ["example-state"]
+    for omitted in ("redirect_uri", "scope", "response_type", "code_challenge", "nonce"):
+        assert omitted not in query
+
+
+def test_social_state_is_alphanumeric_for_every_provider():
+    state = social_auth.state_token()
+    assert len(state) == 43
+    assert state.isalnum()
+    assert state.isascii()
+
+
+async def test_bazaar_adapter_exchanges_code_and_reads_account_id(monkeypatch):
+    token_request = {}
+
+    def handler(request):
+        if request.url.path == "/api/v0/tokens":
+            token_request.update(parse_qs(request.content.decode()))
+            return httpx.Response(
+                200,
+                json={
+                    "access_token": "fixture-token",
+                    "token_type": "Bearer",
+                    "expires_in": 3600,
+                    "refresh_token": "fixture-refresh",
+                },
+            )
+        assert request.url.path == "/api/v0/userinfo"
+        assert request.headers["Authorization"] == "Bearer fixture-token"
+        return httpx.Response(200, json={"account_id": 12345})
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(social_providers, "secret", lambda value: value)
+    monkeypatch.setattr(
+        social_providers.httpx,
+        "AsyncClient",
+        lambda **options: real_client(transport=httpx.MockTransport(handler), **options),
+    )
+    identity = await social_providers.identify(
+        "bazaar",
+        {"client_id": "client", "secret": "fixture-secret"},
+        code="authorization%2Bcode",
+        verifier="unused",
+        nonce="unused",
+    )
+    assert identity == social_providers.Identity("12345")
+    assert token_request["grant_type"] == ["authorization_code"]
+    assert token_request["code"] == ["authorization+code"]
+    assert token_request["client_id"] == ["client"]
+    assert token_request["client_secret"] == ["fixture-secret"]
+    assert "redirect_uri" not in token_request
+    assert "code_verifier" not in token_request

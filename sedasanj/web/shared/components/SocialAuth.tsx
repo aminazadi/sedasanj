@@ -1,10 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import bale from "../assets/bale.webp";
+import bazaar from "../assets/bazaar.webp";
 import telegram from "../assets/telegram.webp";
 import "./social-auth.css";
 
-export const socialLabels = { google: "گوگل", github: "گیت‌هاب", telegram: "تلگرام", bale: "بله" };
+export const socialLabels = {
+  google: "گوگل",
+  github: "گیت‌هاب",
+  telegram: "تلگرام",
+  bale: "بله",
+  bazaar: "بازار",
+};
 export type Provider = keyof typeof socialLabels;
 export type Surface = "customer" | "signup" | "quick_demo" | "jalase" | "staff";
 export type SocialRequest = <T>(path: string, options?: { method?: string; body?: unknown; retry?: boolean }) => Promise<T>;
@@ -46,10 +53,11 @@ const normalize = (value: string) => value.replace(/[۰-۹٠-٩]/g, (digit) =>
   String(digit.charCodeAt(0) & 15),
 );
 
+const brandImages: Partial<Record<Provider, string>> = { bale, telegram, bazaar };
+
 function Brand({ provider }: { provider: Provider }) {
-  if (provider === "bale" || provider === "telegram") {
-    return <img alt="" src={provider === "bale" ? bale : telegram} width="20" height="20" />;
-  }
+  const image = brandImages[provider];
+  if (image) return <img alt="" src={image} width="20" height="20" />;
   if (provider === "github") return (
     <svg aria-hidden="true" viewBox="0 0 16 16" width="20" height="20" fill="currentColor">
       <path d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.49c-2.23.49-2.7-.95-2.7-.95-.37-.92-.89-1.17-.89-1.17-.73-.5.06-.49.06-.49.8.06 1.22.83 1.22.83.71 1.22 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.65-.89-3.65-3.96 0-.88.31-1.59.82-2.15-.08-.2-.35-1.02.08-2.13 0 0 .67-.21 2.2.82A7.66 7.66 0 0 1 8 3.84c.68 0 1.36.09 2 .27 1.53-1.03 2.2-.82 2.2-.82.43 1.11.16 1.93.08 2.13.51.56.82 1.27.82 2.15 0 3.08-1.87 3.75-3.66 3.95.29.25.54.73.54 1.48v2.21c0 .21.15.46.55.38A8 8 0 0 0 8 0Z" />

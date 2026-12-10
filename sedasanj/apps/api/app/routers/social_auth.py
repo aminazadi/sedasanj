@@ -154,7 +154,8 @@ async def browser_prompt(state: str) -> Response:
             **SECURE_PAGE,
             "Content-Security-Policy": (
                 "default-src 'none'; frame-ancestors 'none'; form-action 'self' "
-                "https://accounts.google.com https://github.com https://oauth.telegram.org"
+                "https://accounts.google.com https://github.com https://oauth.telegram.org "
+                "https://cafebazaar.ir"
             ),
         },
     )

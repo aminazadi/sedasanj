@@ -5,7 +5,7 @@ import hashlib
 import json
 from dataclasses import dataclass
 from typing import Any, Literal
-from urllib.parse import urlencode
+from urllib.parse import unquote, urlencode
 
 import httpx
 import jwt
@@ -17,9 +17,9 @@ from app.errors import ApiError
 from app.models import PlatformSetting
 from app.services.platform_secrets import decrypt_secret, encrypt_secret
 
-Provider = Literal["google", "github", "telegram", "bale"]
+Provider = Literal["google", "github", "telegram", "bale", "bazaar"]
 Surface = Literal["customer", "signup", "quick_demo", "jalase", "staff"]
-PROVIDERS: tuple[Provider, ...] = ("google", "github", "telegram", "bale")
+PROVIDERS: tuple[Provider, ...] = ("google", "github", "telegram", "bale", "bazaar")
 SURFACES: tuple[Surface, ...] = ("customer", "signup", "quick_demo", "jalase", "staff")
 
 
@@ -30,6 +30,11 @@ class OAuthProvider:
     scope: str
     jwks: str = ""
     issuer: str = ""
+    redirect_param: str = "redirect_uri"
+    pkce: bool = True
+    response_type: str = "code"
+    token_redirect: bool = True
+    userinfo: str = ""
 
 
 OAUTH = {
@@ -51,6 +56,17 @@ OAUTH = {
         "openid",
         "https://oauth.telegram.org/.well-known/jwks.json",
         "https://oauth.telegram.org",
+    ),
+    # Bazaar documents only the authorization-code flow: no PKCE, scope, nonce or id_token.
+    "bazaar": OAuthProvider(
+        "https://cafebazaar.ir/user/oauth",
+        "https://account.cafebazaar.ir/api/v0/tokens",
+        "",
+        redirect_param="redirect_url",
+        pkce=False,
+        response_type="",
+        token_redirect=False,
+        userinfo="https://account.cafebazaar.ir/api/v0/userinfo",
     ),
 }
 
@@ -104,16 +120,16 @@ def authorization_url(
     provider: str, client_id: str, *, state: str, verifier: str, nonce: str
 ) -> str:
     spec = OAUTH[provider]
-    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest())
-    params = {
-        "client_id": client_id,
-        "redirect_uri": callback_url(provider),
-        "response_type": "code",
-        "scope": spec.scope,
-        "state": state,
-        "code_challenge": challenge.decode().rstrip("="),
-        "code_challenge_method": "S256",
-    }
+    params = {"client_id": client_id, spec.redirect_param: callback_url(provider)}
+    if spec.response_type:
+        params["response_type"] = spec.response_type
+    if spec.scope:
+        params["scope"] = spec.scope
+    params["state"] = state
+    if spec.pkce:
+        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest())
+        params["code_challenge"] = challenge.decode().rstrip("=")
+        params["code_challenge_method"] = "S256"
     if spec.issuer:
         params["nonce"] = nonce
     return f"{spec.authorization}?{urlencode(params)}"
@@ -125,13 +141,18 @@ async def identify(
     spec = OAUTH[provider]
     client_id: str = config["client_id"]
     client_secret = secret(config["secret"])
+    # Bazaar's sample code unquotes the code once more before the exchange.
+    if provider == "bazaar":
+        code = unquote(code)
     data = {
         "code": code,
-        "code_verifier": verifier,
-        "redirect_uri": callback_url(provider),
         "grant_type": "authorization_code",
         "client_id": client_id,
     }
+    if spec.pkce:
+        data["code_verifier"] = verifier
+    if spec.token_redirect:
+        data["redirect_uri"] = callback_url(provider)
     headers = {"Accept": "application/json"}
     if provider == "telegram":
         credentials = base64.b64encode(f"{client_id}:{client_secret}".encode()).decode()
@@ -143,6 +164,17 @@ async def identify(
             response = await client.post(spec.token, data=data, headers=headers)
             response.raise_for_status()
             tokens = response.json()
+            if spec.userinfo:
+                token_type = tokens.get("token_type") or "Bearer"
+                info = await client.get(
+                    spec.userinfo,
+                    headers={"Authorization": f"{token_type} {tokens['access_token']}"},
+                )
+                info.raise_for_status()
+                account = info.json()["account_id"]
+                if type(account) not in {int, str} or not str(account):
+                    raise ValueError("invalid Bazaar account")
+                return Identity(str(account))
             if provider == "github":
                 headers = {
                     "Authorization": f"Bearer {tokens['access_token']}",

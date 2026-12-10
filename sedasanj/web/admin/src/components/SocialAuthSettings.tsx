@@ -48,6 +48,7 @@ function ProviderForm({ provider, initial }: { provider: Provider; initial: Conf
     </label>}
     <ProviderCheck provider={provider} configured={value.configured} />
     {provider === "bale" && <p className="text-sm">بازوی اختصاصی بدون وب‌هوک وارد کنید. پیش از فعال‌سازی، ورود را با حساب آزمایشی بله بررسی کنید.</p>}
+    {provider === "bazaar" && <p className="text-sm">آدرس بازگشت بالا را در بخش «ورود با بازار» پنل توسعه‌دهندگان بازار ثبت کنید، وگرنه بازار درخواست را رد می‌کند.</p>}
     <fieldset className="grid grid-cols-2 gap-3">
       <legend className="label">فرم‌های فعال</legend>
       {(Object.keys(surfaces) as Surface[]).map(surface => <label key={surface} className="flex items-center gap-2 text-sm">

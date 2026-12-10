@@ -6,6 +6,8 @@
 - Brought back the header/bottom-bar hide-on-scroll reaction and fixed the bug that got it removed: the hidden state no longer survives a tab or route change, so the next page always shows its bars.
 - Opening a document from the document library now takes over the whole window: the reader is pushed over the shell instead of into the shell's own nested navigator, so the shell header and bottom bar no longer stay around the document's header (the double-header in the library). Test: `test/document_reader_full_screen_test.dart` drives the real router and asserts the shell chrome is no longer tappable and the reader starts at the top once a document opens.
 
+- Added Bazaar login («ورود با بازار») to the social sign-in buttons, using the same server-side Bazaar OAuth web flow as the web panels, with the official Bazaar icon.
+
 ## 2026-12-09 — AMINAZADI
 
 - Moved the account and settings shortcuts from the bottom bar into the header on every shell page, and replaced them in the bar with نشان‌ها and اسناد; a visitor opening those tabs gets a sign-in card.

@@ -10,6 +10,7 @@ const _labels = {
   'github': 'گیت‌هاب',
   'telegram': 'تلگرام',
   'bale': 'بله',
+  'bazaar': 'بازار',
 };
 
 typedef SocialConfirmation = Future<bool> Function(Map<String, dynamic> proof);
@@ -159,7 +160,7 @@ class _Brand extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final base = 'assets/images/brand/social-$provider';
-    if (provider == 'telegram' || provider == 'bale') {
+    if (provider == 'telegram' || provider == 'bale' || provider == 'bazaar') {
       return Image.asset(
         '$base.webp',
         width: 20,

@@ -19,7 +19,7 @@ ApiClient _api({bool social = false}) {
             requestOptions: options,
             data: {
               'providers': social
-                  ? ['google', 'github', 'telegram', 'bale']
+                  ? ['google', 'github', 'telegram', 'bale', 'bazaar']
                   : [],
             },
           ),
@@ -81,7 +81,7 @@ void main() {
   ) async {
     await pump(tester, social: true);
     await tester.pumpAndSettle();
-    for (final name in ['گوگل', 'گیت‌هاب', 'تلگرام', 'بله']) {
+    for (final name in ['گوگل', 'گیت‌هاب', 'تلگرام', 'بله', 'بازار']) {
       expect(
         find.widgetWithText(OutlinedButton, 'ادامه با $name'),
         findsOneWidget,

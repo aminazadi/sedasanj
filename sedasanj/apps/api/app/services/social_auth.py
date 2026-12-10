@@ -2,6 +2,7 @@
 
 import hmac
 import secrets
+import string
 from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
 from typing import Any
@@ -36,6 +37,13 @@ def conflict() -> ApiError:
 
 def now() -> datetime:
     return datetime.now(UTC)
+
+
+def state_token() -> str:
+    # Bazaar documents state as English letters and digits, and the launch page
+    # accepts exactly 43 characters, so every provider uses this alphabet.
+    alphabet = string.ascii_letters + string.digits
+    return "".join(secrets.choice(alphabet) for _ in range(43))
 
 
 async def load(
@@ -84,7 +92,7 @@ async def start(
         provider=provider,
         surface=surface,
         proof=hash_refresh_token(proof),
-        state=secrets.token_urlsafe(32),
+        state=state_token(),
         expires_at=now() + timedelta(minutes=20),
         data={
             "verifier": secrets.token_urlsafe(48),

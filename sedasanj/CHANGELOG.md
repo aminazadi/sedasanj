@@ -1,6 +1,7 @@
 ## 2026-12-10 — AMINAZADI
 
 - Updated the client panel favicon from the old green to the SedaSanj primary plum `#563D5C`, matching the recolored Jalase-Negar app icon (same artwork).
+- Added Bazaar («ورود با بازار») as a social sign-in provider: the Bazaar OAuth web flow on the API (redirect_url authorization, server-side token exchange, userinfo account_id), Bazaar branding in the web login buttons, and admin settings that show the callback URL to register in the Bazaar developer panel.
 
 ## 2026-12-09 — AMINAZADI
 

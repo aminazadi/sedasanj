@@ -273,6 +273,7 @@ async def test_provider(
         "google": providers.OAUTH["google"].jwks,
         "github": "https://api.github.com/meta",
         "telegram": providers.OAUTH["telegram"].jwks,
+        "bazaar": providers.OAUTH["bazaar"].authorization,
     }
     try:
         async with httpx.AsyncClient(timeout=5) as client:
