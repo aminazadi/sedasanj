@@ -17,7 +17,19 @@ from zoneinfo import ZoneInfo
 from botocore.exceptions import ClientError
 from fastapi import APIRouter, File, Form, Query, Request, Response, UploadFile, status
 from fastapi.responses import RedirectResponse, StreamingResponse
-from sqlalchemy import Select, and_, cast, delete, func, literal, or_, select, text, update
+from sqlalchemy import (
+    Select,
+    and_,
+    cast,
+    delete,
+    func,
+    literal,
+    or_,
+    select,
+    text,
+    tuple_,
+    update,
+)
 from sqlalchemy.dialects.postgresql import TSVECTOR
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -245,13 +257,16 @@ def _filtered_calls_stmt(
             CallInsight,
             (CallInsight.call_id == Call.id) & (CallInsight.tenant_id == principal.tenant_id),
         )
-        .outerjoin(
-            Transcript,
-            (Transcript.call_id == Call.id) & (Transcript.tenant_id == principal.tenant_id),
-        )
         .where(Call.tenant_id == principal.tenant_id)
         .order_by(Call.started_at.desc(), Call.id.desc())
     )
+    if q:
+        # Only the full-text filter touches transcripts; skipping this 1:1 join keeps the
+        # common unfiltered list (and its count) cheap.
+        stmt = stmt.outerjoin(
+            Transcript,
+            (Transcript.call_id == Call.id) & (Transcript.tenant_id == principal.tenant_id),
+        )
     stmt = operator_scope.apply_operator_scope(stmt, principal)
     stmt = _apply_filters(
         stmt,
@@ -316,20 +331,21 @@ async def list_calls(
         direction=direction,
         status_filter=status_filter,
     ).limit(limit + 1)
-    total = int(
-        (
-            await session.execute(
-                select(func.count()).select_from(stmt.order_by(None).limit(None).subquery())
-            )
-        ).scalar_one()
+    # Count only the primary key: the joins are 1:1, so the row set is identical while the
+    # wide calls/call_insights columns are never fetched.
+    count_query = (
+        stmt.order_by(None)
+        .limit(None)
+        .with_only_columns(Call.id, maintain_column_froms=True)
+        .subquery()
     )
+    total = int((await session.execute(select(func.count()).select_from(count_query))).scalar_one())
     if cursor:
         started_at, call_id = _decode_cursor(cursor)
+        # Row comparison instead of an OR chain: same semantics for non-null keys and the
+        # planner can use the (tenant_id, started_at DESC) index for keyset pagination.
         stmt = stmt.where(
-            or_(
-                Call.started_at < started_at,
-                and_(Call.started_at == started_at, Call.id < call_id),
-            )
+            tuple_(Call.started_at, Call.id) < tuple_(literal(started_at), literal(call_id))
         )
     elif offset:
         stmt = stmt.offset(offset)
