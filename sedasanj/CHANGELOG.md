@@ -1,5 +1,9 @@
 ## 2026-12-10 — AMINAZADI
 
+- Added per-stage API latency metrics (auth, rate limit, tenant slot wait, engine resolve, transaction setup) and a read-path load generator (`scripts/loadgen_reads.py`) for profiling GET endpoints.
+- Reduced per-request database round trips: the RLS context is set in a single statement, and the tenant status check reuses the authentication transaction instead of opening its own session.
+- Raised the API-only connection pool defaults in compose (`API_CONTROL_DATABASE_POOL_SIZE=8`, `API_CONTROL_DATABASE_POOL_OVERFLOW=4`, `API_TENANT_DATABASE_POOL_SIZE=6`) so concurrent panel requests no longer queue behind the shared worker defaults.
+- Tenant engines now keep a small real connection pool (`TENANT_DATABASE_ENGINE_POOL_SIZE`, default 2) instead of reconnecting to Postgres on every request, engine creation is single-flight per tenant, LRU eviction skips pools with checked-out connections, and a per-tenant slot cap keeps one busy tenant from starving the rest of the fleet.
 - Fixed social sign-in getting stuck on the API callback page: the browser now shows a loading screen and returns to the app page that started the flow with the result, the pending flow is restored there, and its status is checked automatically (the Jalase-Negar app keeps the manual return page).
 - Updated the client panel favicon from the old green to the SedaSanj primary plum `#563D5C`, matching the recolored Jalase-Negar app icon (same artwork).
 - Added Bazaar («ورود با بازار») as a social sign-in provider: the Bazaar OAuth web flow on the API (redirect_url authorization, server-side token exchange, userinfo account_id), Bazaar branding in the web login buttons, and admin settings that show the callback URL to register in the Bazaar developer panel.

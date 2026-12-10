@@ -269,6 +269,15 @@ services:
     ports: ["${PUBLISH_ADDRESS:?Set PUBLISH_ADDRESS}:${API_PORT:-8000}:8000"]
     environment:
       <<: *python-env
+      # The API serves every panel user: it keeps a control connection for the
+      # whole tenant request and pools tenant connections (at most
+      # TENANT_DATABASE_MAX_POOLS x TENANT_DATABASE_ENGINE_POOL_SIZE = 40 by
+      # default) instead of opening one per request. The worst case stays well
+      # below PG_MAX_CONNECTIONS (default 100) per API process.
+      CONTROL_DATABASE_POOL_SIZE: ${API_CONTROL_DATABASE_POOL_SIZE:-8}
+      CONTROL_DATABASE_POOL_OVERFLOW: ${API_CONTROL_DATABASE_POOL_OVERFLOW:-4}
+      TENANT_DATABASE_POOL_SIZE: ${API_TENANT_DATABASE_POOL_SIZE:-6}
+      TENANT_DATABASE_ENGINE_POOL_SIZE: ${API_TENANT_DATABASE_ENGINE_POOL_SIZE:-2}
       MCP_INTERNAL_TOKEN: ${MCP_INTERNAL_TOKEN:?Set MCP_INTERNAL_TOKEN}
       FORWARDED_ALLOW_IPS: ${APP_PROXY_SUBNET:-172.30.0.0/28},${NPM_PROXY_IP:?Set NPM_PROXY_IP}
       MODULE_RELEASE_SIGNING_KEY: ${MODULE_RELEASE_SIGNING_KEY:-}

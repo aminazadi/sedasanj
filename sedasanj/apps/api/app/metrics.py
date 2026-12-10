@@ -102,6 +102,15 @@ http_requests_total = Counter(
     "cbi_http_requests_total", "HTTP requests", ["method", "path", "status"]
 )
 http_request_seconds = Histogram("cbi_http_request_seconds", "HTTP latency", ["method", "path"])
+# Per-stage breakdown of the fixed overhead every authenticated request pays before its handler:
+# token check, rate limit, waiting for a tenant connection slot, resolving the tenant engine and
+# opening the transaction. Low cardinality only: the stage name is the whole label set.
+db_stage_seconds = Histogram(
+    "cbi_db_stage_seconds",
+    "Request stage latency: auth, rate_limit, tenant_slot_wait, engine_resolve, tx setup",
+    ["stage"],
+    buckets=(0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30),
+)
 assistant_tool_calls_total = Counter(
     "cbi_assistant_tool_calls_total", "Assistant tool executions", ["tool", "status"]
 )

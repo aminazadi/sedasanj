@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hmac
 import logging
+import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -17,6 +18,7 @@ from app.config import Settings, get_settings
 from app.db import session_scope
 from app.errors import ApiError
 from app.logging import log_context
+from app.metrics import db_stage_seconds
 from app.models import ApiKey, StaffUser, Tenant, User
 from app.security import API_KEY_PREFIX, decode_access_token, hash_api_key
 from app.services import audit, panel_access, ratelimit
@@ -60,6 +62,7 @@ def _bearer(authorization: str | None) -> str:
 async def current_user(
     request: Request, authorization: Annotated[str | None, Header()] = None
 ) -> Principal:
+    auth_started = time.perf_counter()
     if (
         authorization is None
         and request.method == "GET"
@@ -81,6 +84,7 @@ async def current_user(
         user = await session.get(User, UUID(str(claims["sub"])))
         if user is None or user.tenant_id != tenant_id:
             raise ApiError("unauthorized", "user no longer exists")
+        await _assert_tenant_active(tenant_id, session)
         principal = Principal(
             kind="user",
             id=user.id,
@@ -92,11 +96,11 @@ async def current_user(
                 panel_access.effective_sections(user.role, user.panel_permissions)
             ),
         )
-    await _assert_tenant_active(tenant_id)
     log_context(tenant_id=str(principal.tenant_id))
     request.state.principal = principal
     panel_access.assert_request_access(principal, request.url.path, request.method)
-    await ratelimit.enforce(f"user:{principal.id}", get_settings().rate_limit_reads_per_minute)
+    db_stage_seconds.labels(stage="auth").observe(time.perf_counter() - auth_started)
+    await _enforced_rate_limit(f"user:{principal.id}", get_settings().rate_limit_reads_per_minute)
     return principal
 
 
@@ -129,6 +133,7 @@ async def current_api_key(
     authorization: Annotated[str | None, Header()] = None,
     x_api_key: Annotated[str | None, Header()] = None,
 ) -> Principal:
+    auth_started = time.perf_counter()
     secret: str | None = None
     if authorization and authorization.lower().startswith("bearer "):
         secret = authorization.split(" ", 1)[1].strip() or None
@@ -178,6 +183,7 @@ async def current_api_key(
                 .values(last_used_at=now, last_used_ip=source_ip)
             )
         tenant_id = api_key.tenant_id
+        await _assert_tenant_active(tenant_id, session)
         key_id = api_key.id
         scopes = frozenset(api_key.scopes)
         key_user_id = api_key.user_id
@@ -191,7 +197,6 @@ async def current_api_key(
                 panel_access.effective_sections(owner.role, owner.panel_permissions)
             )
 
-    await _assert_tenant_active(tenant_id)
     log_context(tenant_id=str(tenant_id))
     principal = Principal(
         kind="api_key",
@@ -205,6 +210,7 @@ async def current_api_key(
     )
     panel_access.assert_request_access(principal, request.url.path, request.method)
     request.state.principal = principal
+    db_stage_seconds.labels(stage="auth").observe(time.perf_counter() - auth_started)
     return principal
 
 
@@ -225,6 +231,14 @@ async def _deny_scope(request: Request, principal: Principal, scope: str) -> Api
     )
 
 
+async def _enforced_rate_limit(bucket: str, limit: int) -> None:
+    started = time.perf_counter()
+    try:
+        await ratelimit.enforce(bucket, limit)
+    finally:
+        db_stage_seconds.labels(stage="rate_limit").observe(time.perf_counter() - started)
+
+
 async def _enforce_scope(request: Request, principal: Principal, scope: str) -> Principal:
     if scope not in principal.scopes:
         raise await _deny_scope(request, principal, scope)
@@ -239,7 +253,7 @@ async def _enforce_scope(request: Request, principal: Principal, scope: str) -> 
         bucket, limit = f"key-read:{principal.id}", settings.rate_limit_reads_per_minute
     else:
         bucket, limit = f"key:{principal.id}", settings.rate_limit_uploads_per_minute
-    await ratelimit.enforce(bucket, limit)
+    await _enforced_rate_limit(bucket, limit)
     return principal
 
 
@@ -269,7 +283,7 @@ async def _enforce_mobile(request: Request, principal: Principal, scope: str) ->
         )
         raise await _deny_scope(request, principal, scope)
     # One budget per device token, separate from integration-key traffic.
-    await ratelimit.enforce(
+    await _enforced_rate_limit(
         f"meeting-chunk:{principal.id}", get_settings().rate_limit_meeting_chunks_per_minute
     )
     return principal
@@ -303,20 +317,32 @@ async def current_meeting_actor(
     return await current_user(request, authorization)
 
 
-async def _assert_tenant_active(tenant_id: UUID) -> None:
-    async with session_scope(None, staff=True) as session:
-        tenant = await session.get(Tenant, tenant_id)
-        if tenant is None:
-            raise ApiError("unauthorized", "tenant not found")
-        if tenant.status == "maintenance_readonly":
-            raise ApiError(
-                "tenant_database_maintenance",
-                "دیتابیس سازمان در حال نگهداری است. چند لحظه بعد دوباره تلاش کنید.",
-                retryable=True,
-                retry_after=30,
-            )
-        if tenant.status != "active":
-            raise ApiError("tenant_suspended", f"tenant is {tenant.status}")
+def _check_tenant_status(tenant: Tenant | None) -> None:
+    """Same refusals for every caller, whether the row was loaded in its own or a shared session."""
+    if tenant is None:
+        raise ApiError("unauthorized", "tenant not found")
+    if tenant.status == "maintenance_readonly":
+        raise ApiError(
+            "tenant_database_maintenance",
+            "دیتابیس سازمان در حال نگهداری است. چند لحظه بعد دوباره تلاش کنید.",
+            retryable=True,
+            retry_after=30,
+        )
+    if tenant.status != "active":
+        raise ApiError("tenant_suspended", f"tenant is {tenant.status}")
+
+
+async def _assert_tenant_active(tenant_id: UUID, session: AsyncSession | None = None) -> None:
+    """Refuse work for a tenant that is not active.
+
+    Reuses the caller's session when given, so the check adds no transaction
+    of its own on the request path.
+    """
+    if session is not None:
+        _check_tenant_status(await session.get(Tenant, tenant_id))
+        return
+    async with session_scope(None, staff=True) as staff_session:
+        _check_tenant_status(await staff_session.get(Tenant, tenant_id))
 
 
 def require_roles(*roles: str) -> Callable[[Principal], Principal]:

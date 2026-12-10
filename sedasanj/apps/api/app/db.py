@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import time
 from collections import OrderedDict
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -16,9 +17,10 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
     create_async_engine,
 )
-from sqlalchemy.pool import NullPool
+from sqlalchemy.pool import QueuePool
 
 from app.config import get_settings
+from app.metrics import db_stage_seconds
 from app.services.apache_age import assert_age_ready
 from app.services.tenant_secrets import decrypt_dsn
 
@@ -47,6 +49,10 @@ _tenant_engines: OrderedDict[
     UUID, tuple[AsyncEngine, tuple[str, str, datetime | None, datetime]]
 ] = OrderedDict()
 _tenant_connection_slots: asyncio.Semaphore | None = None
+# Per-tenant semaphores and single-flight locks: one small object per tenant,
+# kept for the process lifetime and cleared by dispose_engine().
+_tenant_slots_by_tenant: dict[UUID, asyncio.Semaphore] = {}
+_tenant_engine_locks: dict[UUID, asyncio.Lock] = {}
 
 
 def get_engine() -> AsyncEngine:
@@ -77,6 +83,8 @@ async def dispose_engine() -> None:
     for tenant_engine, _ in _tenant_engines.values():
         await tenant_engine.dispose()
     _tenant_engines.clear()
+    _tenant_slots_by_tenant.clear()
+    _tenant_engine_locks.clear()
     _engine = None
     _sessionmaker = None
     _tenant_connection_slots = None
@@ -111,6 +119,22 @@ async def tenant_operation(tenant_id: UUID) -> AsyncIterator[bool]:
     # The control transaction owns the lock even while a worker changes another database.
     async with get_sessionmaker()() as session, session.begin():
         yield await try_tenant_lock(session, tenant_id, operation=True)
+
+
+def _tenant_engine_lock(tenant_id: UUID) -> asyncio.Lock:
+    lock = _tenant_engine_locks.get(tenant_id)
+    if lock is None:
+        lock = asyncio.Lock()
+        _tenant_engine_locks[tenant_id] = lock
+    return lock
+
+
+def _tenant_slots(tenant_id: UUID) -> asyncio.Semaphore:
+    slots = _tenant_slots_by_tenant.get(tenant_id)
+    if slots is None:
+        slots = asyncio.Semaphore(get_settings().tenant_database_engine_pool_size)
+        _tenant_slots_by_tenant[tenant_id] = slots
+    return slots
 
 
 async def _tenant_engine(
@@ -155,43 +179,69 @@ async def _tenant_engine(
     if cached is not None and cached[1] == route:
         _tenant_engines.move_to_end(tenant_id)
         return cached[0]
-    await invalidate_tenant_engine(tenant_id)
-    try:
-        dsn = decrypt_dsn(encrypted_dsn)
-    except (RuntimeError, ValueError):
-        raise TenantDatabaseUnavailable(tenant_id, "credentials") from None
-    engine = create_async_engine(
-        dsn,
-        poolclass=NullPool,
-        hide_parameters=True,
-        connect_args={"timeout": get_settings().tenant_database_pool_timeout_seconds},
-    )
-    try:
-        async with engine.connect() as connection:
-            identities = (
-                await connection.scalars(text("SELECT tenant_id FROM tenant_identity"))
-            ).all()
-            if identities != [tenant_id]:
-                raise TenantDatabaseUnavailable(tenant_id, "identity_mismatch")
-            actual = await connection.scalar(text("SELECT version_num FROM alembic_version"))
-            if not revision or actual != revision:
-                raise TenantDatabaseUnavailable(tenant_id, "schema_revision_mismatch")
-            await assert_age_ready(connection)
-    except BaseException:
-        await engine.dispose()
-        raise
-    await invalidate_tenant_engine(tenant_id)
-    _tenant_engines[tenant_id] = (engine, route)
-    while len(_tenant_engines) > get_settings().tenant_database_max_pools:
-        _, (old_engine, _) = _tenant_engines.popitem(last=False)
-        await old_engine.dispose()
-    return engine
+    # Single flight per tenant: without the lock two concurrent requests both
+    # miss the cache, open two engines and one is thrown away immediately.
+    async with _tenant_engine_lock(tenant_id):
+        cached = _tenant_engines.get(tenant_id)
+        if cached is not None and cached[1] == route:
+            _tenant_engines.move_to_end(tenant_id)
+            return cached[0]
+        await invalidate_tenant_engine(tenant_id)
+        try:
+            dsn = decrypt_dsn(encrypted_dsn)
+        except (RuntimeError, ValueError):
+            raise TenantDatabaseUnavailable(tenant_id, "credentials") from None
+        settings = get_settings()
+        # A real per-tenant pool instead of NullPool: a fresh Postgres
+        # connection (TCP + auth) per request was the dominant cost. The pool
+        # size doubles as the per-tenant concurrency cap (see session_scope).
+        engine = create_async_engine(
+            dsn,
+            pool_size=settings.tenant_database_engine_pool_size,
+            max_overflow=0,
+            pool_timeout=settings.tenant_database_pool_timeout_seconds,
+            pool_recycle=settings.tenant_database_pool_idle_seconds,
+            hide_parameters=True,
+            connect_args={"timeout": settings.tenant_database_pool_timeout_seconds},
+        )
+        try:
+            async with engine.connect() as connection:
+                identities = (
+                    await connection.scalars(text("SELECT tenant_id FROM tenant_identity"))
+                ).all()
+                if identities != [tenant_id]:
+                    raise TenantDatabaseUnavailable(tenant_id, "identity_mismatch")
+                actual = await connection.scalar(text("SELECT version_num FROM alembic_version"))
+                if not revision or actual != revision:
+                    raise TenantDatabaseUnavailable(tenant_id, "schema_revision_mismatch")
+                await assert_age_ready(connection)
+        except BaseException:
+            await engine.dispose()
+            raise
+        _tenant_engines[tenant_id] = (engine, route)
+        await _evict_tenant_engines()
+        return engine
 
 
 async def invalidate_tenant_engine(tenant_id: UUID) -> None:
     cached = _tenant_engines.pop(tenant_id, None)
     if cached is not None:
         await cached[0].dispose()
+
+
+async def _evict_tenant_engines() -> None:
+    limit = get_settings().tenant_database_max_pools
+    while len(_tenant_engines) > limit:
+        for cached_tenant_id, (cached_engine, _) in list(_tenant_engines.items()):
+            # Never dispose a pool that still has checked-out connections: an
+            # in-flight request may be using them. Retry on the next creation.
+            if isinstance(cached_engine.pool, QueuePool) and cached_engine.pool.checkedout():
+                continue
+            del _tenant_engines[cached_tenant_id]
+            await cached_engine.dispose()
+            break
+        else:
+            return
 
 
 async def operational_tenant_ids() -> list[UUID]:
@@ -260,13 +310,13 @@ async def apply_rls_context(
     session: AsyncSession, tenant_id: UUID | None, *, staff: bool = False
 ) -> None:
     """Bind the RLS guards for the current transaction (§7.2)."""
+    # One round trip instead of two: both settings are transaction-local.
     await session.execute(
-        text("SELECT set_config('app.tenant_id', :tenant, true)"),
-        {"tenant": str(tenant_id) if tenant_id else ""},
-    )
-    await session.execute(
-        text("SELECT set_config('app.staff', :staff, true)"),
-        {"staff": "on" if staff else "off"},
+        text(
+            "SELECT set_config('app.tenant_id', :tenant, true), "
+            "set_config('app.staff', :staff, true)"
+        ),
+        {"tenant": str(tenant_id) if tenant_id else "", "staff": "on" if staff else "off"},
     )
 
 
@@ -281,6 +331,8 @@ async def _transaction(
 ) -> AsyncIterator[AsyncSession]:
     async with maker() as session:
         await session.begin()
+        stage = "tenant_tx_setup" if tenant_id is not None and not staff else "control_tx_setup"
+        setup_started = time.perf_counter()
         try:
             if repeatable_read:
                 await session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"))
@@ -291,11 +343,22 @@ async def _transaction(
                 ).all()
                 if actual != [tenant_id]:
                     raise TenantDatabaseUnavailable(tenant_id, "identity_mismatch")
+            db_stage_seconds.labels(stage=stage).observe(time.perf_counter() - setup_started)
             yield session
             await session.commit()
         except BaseException:
             await session.rollback()
             raise
+
+
+async def _acquire_slot(tenant_id: UUID, slots: asyncio.Semaphore, seconds: float) -> None:
+    started = time.perf_counter()
+    try:
+        await asyncio.wait_for(slots.acquire(), seconds)
+    except TimeoutError:
+        db_stage_seconds.labels(stage="tenant_slot_wait").observe(time.perf_counter() - started)
+        raise TenantDatabaseUnavailable(tenant_id, "capacity") from None
+    db_stage_seconds.labels(stage="tenant_slot_wait").observe(time.perf_counter() - started)
 
 
 @asynccontextmanager
@@ -325,21 +388,34 @@ async def session_scope(
             yield session
         return
 
+    # Per-tenant slot first: one tenant can never hold more than its own pool of
+    # the global slots, so a busy tenant cannot starve the rest of the fleet.
+    local_slots = _tenant_slots(tenant_id)
+    await _acquire_slot(tenant_id, local_slots, settings.tenant_database_pool_timeout_seconds)
     if _tenant_connection_slots is None:
         _tenant_connection_slots = asyncio.Semaphore(settings.tenant_database_pool_size)
     slots = _tenant_connection_slots
     try:
-        await asyncio.wait_for(slots.acquire(), settings.tenant_database_pool_timeout_seconds)
-    except TimeoutError:
-        raise TenantDatabaseUnavailable(tenant_id, "capacity") from None
+        await _acquire_slot(tenant_id, slots, settings.tenant_database_pool_timeout_seconds)
+    except BaseException:
+        local_slots.release()
+        raise
     try:
+        control_started = time.perf_counter()
         async with maker() as control, control.begin():
+            db_stage_seconds.labels(stage="control_tx_setup").observe(
+                time.perf_counter() - control_started
+            )
             if repeatable_read:
                 await control.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"))
             if not await try_tenant_lock(control, tenant_id, shared=True):
                 raise TenantDatabaseUnavailable(tenant_id, "maintenance")
+            resolve_started = time.perf_counter()
             engine = await _tenant_engine(
                 control, tenant_id, closed_personal_media=closed_personal_media
+            )
+            db_stage_seconds.labels(stage="engine_resolve").observe(
+                time.perf_counter() - resolve_started
             )
             if engine is None:
                 await apply_rls_context(control, tenant_id)
@@ -373,6 +449,7 @@ async def session_scope(
         raise TenantDatabaseUnavailable(tenant_id, "connection") from None
     finally:
         slots.release()
+        local_slots.release()
 
 
 async def assert_rls_enforced() -> None:

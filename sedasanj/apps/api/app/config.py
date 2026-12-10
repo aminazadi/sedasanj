@@ -44,6 +44,9 @@ class Settings(BaseSettings):
     control_database_pool_size: int = Field(default=10, ge=2, le=50)
     control_database_pool_overflow: int = Field(default=10, ge=0, le=50)
     tenant_database_pool_size: int = Field(default=3, ge=1, le=20)
+    # Size of each tenant's own engine pool; it doubles as the per-tenant
+    # concurrency cap so one busy tenant cannot starve the rest of the fleet.
+    tenant_database_engine_pool_size: int = Field(default=2, ge=1, le=20)
     # A starved tenant pool used to hang the request forever (max_overflow=0 and no
     # timeout). Ten seconds turns it into a retryable 503 that the module can back off on.
     tenant_database_pool_timeout_seconds: float = Field(default=10.0, ge=1, le=120)
