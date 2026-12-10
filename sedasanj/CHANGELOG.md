@@ -1,5 +1,6 @@
 ## 2026-12-10 — AMINAZADI
 
+- Fixed social sign-in getting stuck on the API callback page: the browser now shows a loading screen and returns to the app page that started the flow with the result, the pending flow is restored there, and its status is checked automatically (the Jalase-Negar app keeps the manual return page).
 - Updated the client panel favicon from the old green to the SedaSanj primary plum `#563D5C`, matching the recolored Jalase-Negar app icon (same artwork).
 - Added Bazaar («ورود با بازار») as a social sign-in provider: the Bazaar OAuth web flow on the API (redirect_url authorization, server-side token exchange, userinfo account_id), Bazaar branding in the web login buttons, and admin settings that show the callback URL to register in the Bazaar developer panel.
 - Kept the homepage awareness illustration, pricing plan artwork, avatars and article thumbnails in their original colors instead of the theme grayscale filter.

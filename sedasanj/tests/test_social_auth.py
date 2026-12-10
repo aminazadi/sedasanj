@@ -1,12 +1,15 @@
+import re
 from datetime import UTC, datetime, timedelta
+from html import unescape
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from test_quick_demo import demo_env, login, mobile_number  # noqa: F401
 
+from app.config import get_settings
 from app.db import control_session_scope
 from app.logging import _redact_log_secrets
 from app.models import (
@@ -57,6 +60,7 @@ def test_oauth_credentials_are_removed_from_logs():
 @pytest.fixture
 async def social(demo_env, monkeypatch):  # noqa: F811
     async with control_session_scope() as session:
+        await session.execute(delete(PlatformSetting).where(PlatformSetting.key.like("social.%")))
         await social_providers.save_setting(
             session,
             "google",
@@ -134,6 +138,87 @@ async def authorize(env, surface, identity, *, plan="demo", reject_wrong_browser
     response = await env.client.get("/v1/social-auth/callback/google", params=params)
     assert "تأیید انجام شد" in response.text
     return {"flow_id": flow["flow_id"], "proof": flow["proof"]}
+
+
+async def oauth_callback(env, identity, *, return_to=None, browser=True):
+    code = uuid4().hex
+    env.identified[code] = identity
+    body = {"provider": "google", "surface": "customer"}
+    if return_to is not None:
+        body["return_to"] = return_to
+    started = await env.client.post("/v1/social-auth/start", json=body)
+    assert started.status_code == 200, started.text
+    flow = started.json()
+    launch = urlsplit(flow["url"]).path
+    response = await env.client.post(launch, data={"browser_code": flow["browser_code"]})
+    assert response.status_code == 303, response.text
+    state = parse_qs(urlsplit(response.headers["location"]).query)["state"][0]
+    if not browser:
+        env.client.cookies = {}
+    return await env.client.get(
+        "/v1/social-auth/callback/google", params={"state": state, "code": code}
+    )
+
+
+def redirect_url(response) -> str:
+    match = re.search(r'http-equiv="refresh" content="1;url=([^"]+)"', response.text)
+    assert match, response.text
+    return unescape(match.group(1))
+
+
+async def test_callback_redirects_to_the_app_with_the_social_result(social):
+    app = get_settings().public_app_url.rstrip("/")
+    response = await oauth_callback(
+        social,
+        social_providers.Identity(uuid4().hex, "user@example.com"),
+        return_to=f"{app}/login?next=/dashboard&social=google&social_status=error",
+    )
+    assert "در حال انتقال به صفحه مورد نظر" in response.text
+    target = urlsplit(redirect_url(response))
+    assert f"{target.scheme}://{target.netloc}{target.path}" == f"{app}/login"
+    query = parse_qs(target.query)
+    assert query["next"] == ["/dashboard"]
+    assert query["social"] == ["google"]
+    assert query["social_status"] == ["ok"]
+
+
+async def test_relative_return_to_uses_the_public_app_origin(social):
+    app = get_settings().public_app_url.rstrip("/")
+    response = await oauth_callback(
+        social, social_providers.Identity(uuid4().hex), return_to="/settings?tab=security"
+    )
+    target = urlsplit(redirect_url(response))
+    assert f"{target.scheme}://{target.netloc}{target.path}" == f"{app}/settings"
+    assert parse_qs(target.query)["tab"] == ["security"]
+
+
+@pytest.mark.parametrize(
+    "return_to",
+    [
+        "https://evil.example/login",
+        "javascript:alert(1)",
+        "//evil.example/login",
+        "http://localhost:5173@evil.example/login",
+    ],
+)
+async def test_foreign_return_to_is_ignored(social, return_to):
+    response = await oauth_callback(
+        social, social_providers.Identity(uuid4().hex), return_to=return_to
+    )
+    assert "تأیید انجام شد" in response.text
+    assert "evil.example" not in response.text
+
+
+async def test_failed_callback_returns_to_the_app_with_an_error(social):
+    response = await oauth_callback(
+        social,
+        social_providers.Identity(uuid4().hex),
+        return_to=f"{get_settings().public_app_url.rstrip('/')}/login",
+        browser=False,
+    )
+    query = parse_qs(urlsplit(redirect_url(response)).query)
+    assert query["social"] == ["google"]
+    assert query["social_status"] == ["error"]
 
 
 async def mobile_proof(env, flow, phone):

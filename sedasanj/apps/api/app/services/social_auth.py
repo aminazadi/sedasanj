@@ -70,7 +70,12 @@ async def configuration(session: AsyncSession, flow: SocialAuthFlow) -> dict[str
 
 
 async def start(
-    session: AsyncSession, provider: str, surface: str, plan: str
+    session: AsyncSession,
+    provider: str,
+    surface: str,
+    plan: str,
+    *,
+    return_to: str | None = None,
 ) -> tuple[SocialAuthFlow, str, str, str | None]:
     config = await providers.setting(session, provider)
     if surface not in config.get("surfaces", []):
@@ -99,6 +104,7 @@ async def start(
             "nonce": secrets.token_urlsafe(32),
             "revision": config["revision"],
             "plan": plan,
+            **({"return_to": return_to} if return_to else {}),
         },
     )
     session.add(flow)

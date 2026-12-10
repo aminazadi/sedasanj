@@ -110,6 +110,7 @@ export default function SocialAuth({
   const [usePhone, setUsePhone] = useState(false);
   const [baleCode, setBaleCode] = useState("");
   const [baleSent, setBaleSent] = useState(false);
+  const [autoCheck, setAutoCheck] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
 
   function refreshConnections() {
@@ -127,8 +128,16 @@ export default function SocialAuth({
         const previous = JSON.parse(stored) as { flow: Flow; provider: Provider };
         const params = new URLSearchParams(location.search);
         if (params.get("social") === previous.provider) {
-          setActive(previous.provider);
-          setFlow(previous.flow);
+          const outcome = params.get("social_status");
+          if (outcome === "error") {
+            setActive(previous.provider);
+            setError("تأیید ورود انجام نشد. دوباره از دکمهٔ سرویس شروع کنید.");
+            sessionStorage.removeItem(storageKey);
+          } else {
+            setActive(previous.provider);
+            setFlow(previous.flow);
+            setAutoCheck(outcome === "ok");
+          }
         }
       }
     } catch { /* Session storage may be unavailable in private windows. */ }
@@ -143,6 +152,7 @@ export default function SocialAuth({
     const url = new URL(location.href);
     if (provider) url.searchParams.set("social", provider);
     else url.searchParams.delete("social");
+    url.searchParams.delete("social_status");
     history.replaceState(history.state, "", url);
   }
 
@@ -195,9 +205,14 @@ export default function SocialAuth({
     }
     const popup = provider === "bale" || surface === "staff" ? null : window.open("about:blank", "_blank");
     if (popup) popup.opener = null;
+    const returnTo = new URL(location.href);
+    returnTo.searchParams.delete("social");
+    returnTo.searchParams.delete("social_status");
     void run(async () => {
       try {
-        const current = await post<Flow>("start", { provider, surface, plan });
+        const current = await post<Flow>("start", {
+          provider, surface, plan, return_to: returnTo.toString(),
+        });
         setFlow(current);
         try { sessionStorage.setItem(storageKey, JSON.stringify({ flow: current, provider })); }
         catch { /* Storage is optional. */ }
@@ -227,6 +242,43 @@ export default function SocialAuth({
     setVerified(result);
     setEmail(result.email || "");
   }
+
+  useEffect(() => {
+    if (!autoCheck) return;
+    setAutoCheck(false);
+    if (flow) void run(status);
+    // The restored flow arrives in the same render that enables the check.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoCheck]);
+
+  useEffect(() => {
+    if (!active || !flow || flow.bale_command || verified || disconnect) return;
+    let stopped = false;
+    let timer = 0;
+    let delay = 2000;
+    const check = async () => {
+      if (stopped) return;
+      if (document.visibilityState === "visible") {
+        try {
+          const result = await post<Verified>("status", payload());
+          if (stopped) return;
+          if (result.verified) {
+            setVerified(result);
+            setEmail(result.email || "");
+            return;
+          }
+        } catch { /* Still waiting for the provider; retry quietly. */ }
+      }
+      delay = Math.min(Math.round(delay * 1.5), 15000);
+      timer = window.setTimeout(() => void check(), delay);
+    };
+    timer = window.setTimeout(() => void check(), delay);
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, flow, verified, disconnect]);
 
   async function sendSms() {
     const result = await request<{ otp_id: string }>("/v1/auth/phone/request", {

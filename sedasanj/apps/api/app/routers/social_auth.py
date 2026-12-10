@@ -2,10 +2,12 @@
 
 import asyncio
 import hmac
+import html
 import re
 import secrets
 import smtplib
 from typing import Annotated, Any
+from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 from uuid import UUID
 
 from fastapi import APIRouter, Form, Request, Response
@@ -49,6 +51,7 @@ class Start(BaseModel):
     provider: providers.Provider
     surface: providers.Surface
     plan: str = Field(default="demo", min_length=1, max_length=32)
+    return_to: str | None = Field(default=None, max_length=2048)
 
 
 class Proof(BaseModel):
@@ -85,6 +88,54 @@ async def _limit(request: Request, name: str, count: int = 20) -> None:
     await ratelimit.enforce(f"social:{name}:{client_ip(request)}", count, 600)
 
 
+def _origin(value: str) -> str:
+    parsed = urlsplit(value.strip())
+    if (
+        parsed.scheme not in {"http", "https"}
+        or not parsed.netloc
+        or parsed.username
+        or parsed.password
+    ):
+        return ""
+    return f"{parsed.scheme.lower()}://{parsed.netloc.lower()}"
+
+
+def _return_to(request: Request, value: str | None) -> str | None:
+    """Only send the browser back to the app's own origins after OAuth."""
+    settings = get_settings()
+    candidate = (value or request.headers.get("referer") or "").strip()
+    if (
+        not candidate
+        or len(candidate) > 2048
+        or "\\" in candidate
+        or any(ord(char) < 32 or ord(char) == 127 for char in candidate)
+    ):
+        return None
+    if not urlsplit(candidate).scheme:
+        candidate = urljoin(settings.public_app_url.rstrip("/") + "/", candidate)
+    allowed = {
+        _origin(origin) for origin in [*settings.cors_origin_list, settings.public_app_url]
+    } - {""}
+    origin = _origin(candidate)
+    return candidate if origin and origin in allowed else None
+
+
+def _redirect_target(flow: SocialAuthFlow, status: str) -> str | None:
+    target = flow.data.get("return_to")
+    if not isinstance(target, str) or not target:
+        return None
+    parsed = urlsplit(target)
+    query = [
+        (key, value)
+        for key, value in parse_qsl(parsed.query, keep_blank_values=True)
+        if key not in {"social", "social_status"}
+    ]
+    query.extend((("social", flow.provider), ("social_status", status)))
+    return urlunsplit(
+        (parsed.scheme, parsed.netloc, parsed.path, urlencode(query), parsed.fragment)
+    )
+
+
 def _totp(actor: User | StaffUser, code: str | None) -> None:
     if actor.totp_secret and not verify_totp(actor.totp_secret, code):
         raise ApiError("unauthorized", "کد ورود دومرحله‌ای حساب را بررسی کنید.")
@@ -109,7 +160,11 @@ async def start(payload: Start, request: Request, session: PublicSession) -> dic
     if payload.surface == "jalase":
         await jalase_negar_app._require_open(session)
     flow, proof, url, browser_code = await flow_service.start(
-        session, payload.provider, payload.surface, payload.plan
+        session,
+        payload.provider,
+        payload.surface,
+        payload.plan,
+        return_to=_return_to(request, payload.return_to),
     )
     return {
         "flow_id": flow.id,
@@ -120,7 +175,32 @@ async def start(payload: Start, request: Request, session: PublicSession) -> dic
     }
 
 
-def _browser_page(success: bool) -> HTMLResponse:
+def _browser_page(success: bool, redirect: str | None = None) -> HTMLResponse:
+    if redirect:
+        target = html.escape(redirect, quote=True)
+        return HTMLResponse(
+            '<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width,initial-scale=1">'
+            f'<meta http-equiv="refresh" content="1;url={target}">'
+            "<title>در حال انتقال</title><style>"
+            "body{font-family:system-ui,sans-serif;display:grid;place-items:center;"
+            "min-height:100vh;margin:0;background:#f8fafc;color:#0f172a}"
+            "main{text-align:center;max-width:32rem;padding:1.5rem}"
+            ".spinner{width:2rem;height:2rem;margin:0 auto 1rem;border:3px solid #e2e8f0;"
+            "border-top-color:#2563eb;border-radius:50%;animation:spin 1s linear infinite}"
+            "@keyframes spin{to{transform:rotate(360deg)}}"
+            "a{color:#2563eb}"
+            '</style><body><main><div class="spinner"></div>'
+            "<h1>در حال انتقال</h1><p>در حال انتقال به صفحه مورد نظر…</p>"
+            f'<p><a href="{target}">اگر انتقال انجام نشد، اینجا بزنید</a></p>'
+            "</main></body></html>",
+            headers={
+                **SECURE_PAGE,
+                "Content-Security-Policy": (
+                    "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"
+                ),
+            },
+        )
     message = (
         "تأیید انجام شد. به پنجره یا برنامهٔ صدا‌سنج برگردید و «ادامه» را بزنید."
         if success
@@ -238,7 +318,7 @@ async def callback(
     cookie = f"ss_oauth_{flow.id.hex}"
     proof = request.cookies.get(cookie, "")
     if not hmac.compare_digest(flow.data["browser"], hash_refresh_token(proof)):
-        return _browser_page(False)
+        return _browser_page(False, _redirect_target(flow, "error"))
     try:
         config = await flow_service.configuration(session, flow)
         identity = (
@@ -267,14 +347,16 @@ async def callback(
         }
     else:
         flow.data = {**data, "failed": True}
-    response = _browser_page(identity is not None)
+    response = _browser_page(
+        identity is not None, _redirect_target(flow, "ok" if identity is not None else "error")
+    )
     response.delete_cookie(cookie, path="/v1/social-auth")
     return response
 
 
 @router.post("/social-auth/status")
 async def status(payload: Proof, request: Request, session: PublicSession) -> dict[str, Any]:
-    await _limit(request, "status", 100)
+    await _limit(request, "status", 300)
     flow = await flow_service.load(session, payload.flow_id, payload.proof, lock=False)
     if flow.data.get("failed"):
         raise providers.failure()
