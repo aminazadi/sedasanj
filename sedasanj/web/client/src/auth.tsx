@@ -74,6 +74,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     let inFlight = false;
     async function refreshAccess() {
+      if (document.hidden) return;
       const access = tokens.access();
       if (!access || inFlight) return;
       inFlight = true;

@@ -19,11 +19,14 @@ export default function Dashboard() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const load = () => Promise.all([
-      request<Kpis>("/v1/admin/kpis"),
-      request<{revenue_month_toman:number;pending_orders:number;payments_need_attention:number;subscriptions:Record<string,number>;renewals_due:number;refunds_total_toman:number;new_leads:number;open_installations:number;missing_subscriptions:number}>("/v1/admin/commerce/overview"),
-    ]).then(([operational, financial]) => { setKpis(operational); setCommerce(financial); }).catch((err) => setError(err.message));
-    void load();
+    const load = () => {
+      if (document.hidden) return;
+      void Promise.all([
+        request<Kpis>("/v1/admin/kpis"),
+        request<{revenue_month_toman:number;pending_orders:number;payments_need_attention:number;subscriptions:Record<string,number>;renewals_due:number;refunds_total_toman:number;new_leads:number;open_installations:number;missing_subscriptions:number}>("/v1/admin/commerce/overview"),
+      ]).then(([operational, financial]) => { setKpis(operational); setCommerce(financial); }).catch((err) => setError(err.message));
+    };
+    load();
     const timer = setInterval(load, 15000);
     return () => clearInterval(timer);
   }, []);
