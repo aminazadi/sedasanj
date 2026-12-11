@@ -9,6 +9,7 @@
 - Social callback rejections (invalid request, unknown flow, browser mismatch, provider failure) are now logged with the provider and reason so production failures are diagnosable.
 - Fixed scheduled call-trend reports failing on Postgres with `column "started_at" must appear in the GROUP BY clause`: the day expression is built once so SELECT, GROUP BY and ORDER BY share the same bind parameter.
 - Raised the worker-meeting control pool to 5 (`MEETING_CONTROL_DATABASE_POOL_SIZE`): its 4 concurrent jobs each hold a control connection during audio assembly, which exhausted the shared default pool of 3 and made the fourth job fail with a QueuePool timeout.
+- Made web image builds resilient to npm registry connection resets: `npm ci` now retries with backoff and reuses a BuildKit cache mount, and the registry is configurable through `NPM_REGISTRY` (default `https://registry.npmjs.org`) so a mirror or proxy can be used.
 
 ## 2026-12-10 — AMINAZADI
 

@@ -183,6 +183,7 @@ services:
       target: client
       args:
         SITE_URL: ${SITE_URL:-https://${APP_DOMAIN:?Set APP_DOMAIN}}
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org}
     environment:
       # Object-storage origin that serves presigned call audio (CSP media-src/connect-src).
       CSP_MEDIA_ORIGINS: https://${AUDIO_DOMAIN:?Set AUDIO_DOMAIN}
@@ -212,6 +213,8 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.web
       target: admin
+      args:
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org}
     environment:
       CSP_MEDIA_ORIGINS: https://${AUDIO_DOMAIN:?Set AUDIO_DOMAIN}
       MCP_PORT: ${MCP_PORT:-8765}
