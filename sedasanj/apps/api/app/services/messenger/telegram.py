@@ -289,6 +289,22 @@ class TelegramBot:
             },
         )
 
+    async def edit_text(self, chat_id: str, message_id: str, text: str) -> SendResult:
+        """Rewrite one of our own messages. Only the progress reporter calls this."""
+        if len(text) > self.capabilities.max_text_chars:
+            return SendResult(
+                False, SEND_FAILED, detail="text exceeds the platform limit; split it first"
+            )
+        return await self._post(
+            "editMessageText",
+            body={
+                "chat_id": chat_id,
+                "message_id": message_id,
+                "text": text,
+                "disable_web_page_preview": "true",
+            },
+        )
+
     async def send_document(
         self,
         chat_id: str,

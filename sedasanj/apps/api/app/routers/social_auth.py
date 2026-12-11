@@ -3,6 +3,7 @@
 import asyncio
 import hmac
 import html
+import logging
 import re
 import secrets
 import smtplib
@@ -42,6 +43,7 @@ from app.services import social_providers as providers
 from app.services.phone_identity import mobile_accounts
 from app.services.signup import create_account
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/v1", tags=["social-auth"])
 Code = Annotated[str, Field(pattern=r"^[0-9]{6}$")]
 SECURE_PAGE = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
@@ -145,13 +147,12 @@ def _totp(actor: User | StaffUser, code: str | None) -> None:
 async def available(surface: providers.Surface, session: PublicSession) -> dict[str, Any]:
     if surface == "jalase" and not await platform.jalase_standalone_enabled(session):
         return {"providers": []}
-    return {
-        "providers": [
-            name
-            for name in providers.PROVIDERS
-            if surface in (await providers.setting(session, name)).get("surfaces", [])
-        ]
-    }
+    names = []
+    for name in providers.PROVIDERS:
+        config = await providers.setting(session, name)
+        if surface in config.get("surfaces", []) and providers.configured(config):
+            names.append(name)
+    return {"providers": names}
 
 
 @router.post("/social-auth/start")
@@ -303,6 +304,7 @@ async def callback(
 ) -> Response:
     await _limit(request, "callback", 40)
     if provider not in providers.OAUTH or not state or len(state) > 64 or len(code) > 4096:
+        logger.warning("social callback rejected provider=%s reason=invalid_request", provider)
         return _browser_page(False)
     flow = await session.scalar(
         select(SocialAuthFlow)
@@ -314,10 +316,12 @@ async def callback(
         .with_for_update()
     )
     if not flow or flow.data.get("subject") or not flow.data.get("browser"):
+        logger.warning("social callback rejected provider=%s reason=unknown_flow", provider)
         return _browser_page(False)
     cookie = f"ss_oauth_{flow.id.hex}"
     proof = request.cookies.get(cookie, "")
     if not hmac.compare_digest(flow.data["browser"], hash_refresh_token(proof)):
+        logger.warning("social callback rejected provider=%s reason=browser_mismatch", provider)
         return _browser_page(False, _redirect_target(flow, "error"))
     try:
         config = await flow_service.configuration(session, flow)
@@ -332,7 +336,8 @@ async def callback(
             if code
             else None
         )
-    except ApiError:
+    except ApiError as error:
+        logger.warning("social callback failed provider=%s code=%s", provider, error.code)
         identity = None
     data = {
         key: value
@@ -514,12 +519,23 @@ async def _complete_customer(
                 raise ApiError("invalid_request", "حساب قبلی را انتخاب و اتصال را تأیید کنید.")
             user, tenant = chosen
         else:
-            if payload.email is None or str(payload.email).lower() != flow.data.get("email_target"):
-                raise _wrong_code()
-            if not payload.email_code or not flow_service.check_code(
-                flow, "email", payload.email_code
-            ):
-                return None
+            # A provider-verified email is already proven, so signup does not ask
+            # for a second email code when the user keeps that address.
+            suggested = flow.data.get("suggested_email")
+            trusted = (
+                payload.email is not None
+                and bool(suggested)
+                and str(payload.email).lower() == str(suggested).lower()
+            )
+            if not trusted:
+                if payload.email is None or str(payload.email).lower() != flow.data.get(
+                    "email_target"
+                ):
+                    raise _wrong_code()
+                if not payload.email_code or not flow_service.check_code(
+                    flow, "email", payload.email_code
+                ):
+                    return None
             tenant, user, requires_payment = await _new_account(
                 session, flow, payload, grant.mobile, request
             )

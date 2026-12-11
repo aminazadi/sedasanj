@@ -200,6 +200,21 @@ class RubikaBot:
             return SendResult(False, exc.reason, detail=exc.detail)
         return SendResult(True, SEND_OK, message_id=self._message_id(data))
 
+    async def edit_text(self, chat_id: str, message_id: str, text: str) -> SendResult:
+        """Rewrite one of our own messages via Rubika's `editMessageText` (⚠ not lab-confirmed)."""
+        if len(text) > self.capabilities.max_text_chars:
+            return SendResult(
+                False, SEND_FAILED, detail="text exceeds the platform limit; split it first"
+            )
+        try:
+            await self._post(
+                "editMessageText",
+                body={"chat_id": chat_id, "message_id": message_id, "text": text},
+            )
+        except MessengerSendError as exc:
+            return SendResult(False, exc.reason, detail=exc.detail)
+        return SendResult(True, SEND_OK)
+
     async def send_document(
         self,
         chat_id: str,

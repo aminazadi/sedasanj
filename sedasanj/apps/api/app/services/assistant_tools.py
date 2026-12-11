@@ -13,7 +13,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import false, func, or_, select
+from sqlalchemy import Select, false, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.errors import ApiError
@@ -852,24 +852,7 @@ async def _visualize_statistics(ctx: ToolContext, raw: ToolArguments) -> dict[st
                     missed_stmt = missed_stmt.where(column == value)
             if args.sentiment or args.topic:
                 missed_stmt = missed_stmt.where(false())
-            missed_filtered = missed_stmt.subquery()
-            missed_rows = (
-                await ctx.session.execute(
-                    select(
-                        func.date_trunc("day", missed_filtered.c.started_at),
-                        missed_filtered.c.call_type,
-                        func.count(),
-                    )
-                    .group_by(
-                        func.date_trunc("day", missed_filtered.c.started_at),
-                        missed_filtered.c.call_type,
-                    )
-                    .order_by(
-                        func.date_trunc("day", missed_filtered.c.started_at),
-                        missed_filtered.c.call_type,
-                    )
-                )
-            ).all()
+            missed_rows = (await ctx.session.execute(_missed_day_counts(missed_stmt))).all()
             missed_by_day: dict[str, int] = {}
             missed_by_type: dict[str, dict[str, int]] = {}
             for day_value, call_type, count in missed_rows:
@@ -926,6 +909,22 @@ async def _visualize_statistics(ctx: ToolContext, raw: ToolArguments) -> dict[st
         for index, chart_type in enumerate(chart_types)
     ]
     return result
+
+
+def _missed_day_counts(missed_stmt: Select[Any]) -> Select[Any]:
+    """Count missed calls per day and type.
+
+    The day expression is built once and reused: separate calls compile to
+    different bind parameters, and Postgres then rejects the grouping because
+    ``started_at`` is not considered grouped.
+    """
+    filtered = missed_stmt.subquery()
+    day = func.date_trunc("day", filtered.c.started_at)
+    return (
+        select(day, filtered.c.call_type, func.count())
+        .group_by(day, filtered.c.call_type)
+        .order_by(day, filtered.c.call_type)
+    )
 
 
 def chart_payload(

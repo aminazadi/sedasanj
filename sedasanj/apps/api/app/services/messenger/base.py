@@ -106,6 +106,9 @@ class Capabilities:
     # Rubika renames the document caption field; the adapter hides that, but the caller should know
     # whether a document can carry a caption at all before composing one.
     supports_document_caption: bool = True
+    # Whether a sent message can be edited. The progress reporter keeps one status message and
+    # rewrites it; a platform without edits gets throttled status messages instead.
+    supports_edit: bool = False
 
     @property
     def summary_text_chars(self) -> int:
@@ -129,6 +132,14 @@ class MessengerBot(Protocol):
     async def delete_webhook(self) -> None: ...
 
     async def send_text(self, chat_id: str, text: str) -> SendResult: ...
+
+    async def edit_text(self, chat_id: str, message_id: str, text: str) -> SendResult:
+        """Replace the text of a message this bot sent.
+
+        Used only for the turn's status message. A platform that rejects the edit must return a
+        failed `SendResult`, never raise: the caller falls back to a plain send.
+        """
+        ...
 
     async def send_document(
         self,

@@ -36,6 +36,7 @@ from __future__ import annotations
 import logging
 import re
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
@@ -256,14 +257,18 @@ async def claim_update(
     bot_key: str,
     update_id: str,
     tenant_id: UUID | None,
-) -> UUID | None:
-    """Insert the ledger row and return its id; None means this update was already processed.
+) -> tuple[UUID, datetime] | None:
+    """Insert the ledger row and return `(id, received_at)`; None means already processed.
 
     `ON CONFLICT DO NOTHING` on the unique key is the whole dedupe. The platform retries until it
     sees a 200, so a second delivery must find the row already there — never compare message text,
     which an edited or forwarded message would defeat.
+
+    `received_at` travels with the id because the worker orders back-to-back messages by arrival,
+    not by job start: ARQ may run a later message's job first, and the later message must still
+    win.
     """
-    return (
+    row = (
         await control.execute(
             pg_insert(MessengerUpdate)
             .values(
@@ -280,9 +285,12 @@ async def claim_update(
                     MessengerUpdate.update_id,
                 ]
             )
-            .returning(MessengerUpdate.id)
+            .returning(MessengerUpdate.id, MessengerUpdate.received_at)
         )
-    ).scalar_one_or_none()
+    ).one_or_none()
+    if row is None:
+        return None
+    return row.id, row.received_at
 
 
 async def finish_update(control: AsyncSession, ledger_id: UUID, status: str) -> None:
@@ -471,7 +479,12 @@ class _Handled:
 
 
 async def handle_update(
-    control: AsyncSession, *, bot: MessengerBot, update: InboundUpdate, ledger_id: UUID
+    control: AsyncSession,
+    *,
+    bot: MessengerBot,
+    update: InboundUpdate,
+    ledger_id: UUID,
+    received_at: datetime,
 ) -> _Handled:
     """Route one claimed update: commands now, everything else to the assistant worker."""
     command, code = parse_command(update.text)
@@ -536,6 +549,8 @@ async def handle_update(
             "chat_type": update.chat_type,
             "text": update.text,
             "update_id": str(ledger_id),
+            # The turn registry orders back-to-back messages by arrival time, not job start.
+            "received_at": received_at.isoformat(),
         },
     )
     await control.execute(
@@ -610,18 +625,21 @@ async def receive(
             # answer — both are ignored rather than stored under a colliding key.
             return IngressOutcome.accepted("ignored")
 
-        ledger_id = await claim_update(
+        claimed = await claim_update(
             control,
             platform=platform,
             bot_key=bot_key,
             update_id=parsed.update_id,
             tenant_id=bot.tenant_id,
         )
-        if ledger_id is None:
+        if claimed is None:
             messenger_updates_total.labels(platform=platform, result="duplicate").inc()
             return IngressOutcome.accepted("duplicate")
+        ledger_id, received_at = claimed
 
-        handled = await handle_update(control, bot=bot, update=parsed, ledger_id=ledger_id)
+        handled = await handle_update(
+            control, bot=bot, update=parsed, ledger_id=ledger_id, received_at=received_at
+        )
         # Read the token while the row is live; unsealing is pure and the value is never logged.
         token = bot_service.unseal(bot.token_secret)
         bot_ref = bot

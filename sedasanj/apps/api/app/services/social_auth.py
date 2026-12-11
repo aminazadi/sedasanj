@@ -78,6 +78,8 @@ async def start(
     return_to: str | None = None,
 ) -> tuple[SocialAuthFlow, str, str, str | None]:
     config = await providers.setting(session, provider)
+    if not providers.configured(config):
+        raise providers.unavailable()
     if surface not in config.get("surfaces", []):
         raise providers.failure()
     # Limit the cleanup batch so steady-state sign-in never waits on the whole history.

@@ -259,10 +259,11 @@ async def test_quick_demo_and_jalase_social_signup_share_email_without_sharing_a
     phone = mobile_number()
     demo = await authorize(social, "quick_demo", identity, reject_wrong_browser=True)
     data = await registration(social, demo, phone, email)
+    # The provider already verified this email, so a code is not required.
     wrong = "654321" if data["email_code"] != "654321" else "123456"
-    bad = await social.client.post("/v1/social-auth/complete", json={**data, "email_code": wrong})
-    assert bad.status_code == 422, bad.text
-    demo_session = await social.client.post("/v1/social-auth/complete", json=data)
+    demo_session = await social.client.post(
+        "/v1/social-auth/complete", json={**data, "email_code": wrong}
+    )
     assert demo_session.status_code == 200, demo_session.text
     access = demo_session.json()["access_token"]
     claims = decode_access_token(access)
@@ -610,3 +611,99 @@ async def test_bazaar_adapter_exchanges_code_and_reads_account_id(monkeypatch):
     assert token_request["client_secret"] == ["fixture-secret"]
     assert "redirect_uri" not in token_request
     assert "code_verifier" not in token_request
+
+
+async def test_google_identify_uses_tokeninfo_when_the_certificate_host_is_blocked(monkeypatch):
+    import jwt
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    from app.errors import ApiError
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    now = datetime.now(UTC)
+    claims = {
+        "sub": "provider-id",
+        "iss": "https://accounts.google.com",
+        "aud": "client",
+        "azp": "client",
+        "iat": int(now.timestamp()),
+        "exp": int((now + timedelta(minutes=5)).timestamp()),
+        "nonce": "bound-nonce",
+        "email": "suggested@example.com",
+        "email_verified": True,
+    }
+    token = jwt.encode(claims, key, algorithm="RS256", headers={"kid": "blocked-key"})
+
+    def handler(request):
+        if request.url.host == "oauth2.googleapis.com" and request.url.path == "/token":
+            return httpx.Response(200, request=request, json={"id_token": token})
+        if request.url.host == "www.googleapis.com":
+            return httpx.Response(403, request=request)
+        assert request.url.host == "oauth2.googleapis.com"
+        assert request.url.path == "/tokeninfo"
+        assert request.url.params["id_token"] == token
+        return httpx.Response(
+            200,
+            request=request,
+            json={
+                "sub": "provider-id",
+                "iss": "https://accounts.google.com",
+                "aud": "client",
+                "azp": "client",
+                "iat": str(claims["iat"]),
+                "exp": str(claims["exp"]),
+                "email": "suggested@example.com",
+                "email_verified": "true",
+            },
+        )
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(social_providers, "secret", lambda value: value)
+    monkeypatch.setattr(
+        social_providers.httpx,
+        "AsyncClient",
+        lambda **options: real_client(transport=httpx.MockTransport(handler), **options),
+    )
+    settings = {"client_id": "client", "secret": "client-secret"}
+    identity = await social_providers.identify(
+        "google", settings, code="authorization-code", verifier="verifier", nonce="bound-nonce"
+    )
+    assert identity == social_providers.Identity("provider-id", "suggested@example.com")
+    with pytest.raises(ApiError, match="ورود با این سرویس انجام نشد"):
+        await social_providers.identify(
+            "google", settings, code="authorization-code", verifier="verifier", nonce="other"
+        )
+
+
+async def test_provider_without_a_secret_is_hidden_and_cannot_start(social):
+    async with control_session_scope() as session:
+        await social_providers.save_setting(
+            session,
+            "telegram",
+            {"client_id": "bot", "surfaces": ["customer"], "revision": "rev"},
+        )
+    listed = await social.client.get("/v1/social-auth/providers/customer")
+    assert "telegram" not in listed.json()["providers"]
+    started = await social.client.post(
+        "/v1/social-auth/start", json={"provider": "telegram", "surface": "customer"}
+    )
+    assert started.status_code == 503
+    assert started.json()["error"]["code"] == "social_auth_unavailable"
+
+
+async def test_signup_accepts_the_provider_verified_email_without_an_email_code(social):
+    email = f"trusted-{uuid4().hex}@example.com"
+    flow = await authorize(social, "quick_demo", social_providers.Identity(uuid4().hex, email))
+    grant = await mobile_proof(social, flow, mobile_number())
+    payload = {
+        **flow,
+        "mobile_grant": grant["verified_token"],
+        "organization": "سازمان آزمایشی",
+        "manager": "مسئول آزمایش",
+    }
+    wrong = await social.client.post(
+        "/v1/social-auth/complete", json={**payload, "email": "other@example.com"}
+    )
+    assert wrong.status_code == 422
+    result = await social.client.post("/v1/social-auth/complete", json={**payload, "email": email})
+    assert result.status_code == 200, result.text

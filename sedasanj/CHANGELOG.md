@@ -1,3 +1,15 @@
+## 2026-12-11 — AMINAZADI
+
+- Messenger bots now show one status message that is rewritten as the assistant works (analysing, searching, composing) instead of staying silent until the answer; a newer message from the same chat cancels the previous answer at its next checkpoint rather than queueing behind it, and the ledger records the turn as `cancelled`.
+- Fixed messenger turns settling `succeeded`/`refused` on a ledger column that only allowed `processing`/`answered`/`ignored`/`failed`, which made every delivered bot answer fail after delivery and could resend it on ARQ's retry.
+
+- Fixed social sign-in failing when Google's certificate host is unreachable: id_token verification now falls back to Google's tokeninfo endpoint, which is served from the same host as the token exchange.
+- Social provider buttons are hidden and starting the flow returns a clear `social_auth_unavailable` message when the provider has no client secret, instead of opening a broken authorization URL.
+- New accounts whose email was already verified by the provider (Google, GitHub) no longer receive a second email code; the sign-up form collects organization and manager directly.
+- Social callback rejections (invalid request, unknown flow, browser mismatch, provider failure) are now logged with the provider and reason so production failures are diagnosable.
+- Fixed scheduled call-trend reports failing on Postgres with `column "started_at" must appear in the GROUP BY clause`: the day expression is built once so SELECT, GROUP BY and ORDER BY share the same bind parameter.
+- Raised the worker-meeting control pool to 5 (`MEETING_CONTROL_DATABASE_POOL_SIZE`): its 4 concurrent jobs each hold a control connection during audio assembly, which exhausted the shared default pool of 3 and made the fourth job fail with a QueuePool timeout.
+
 ## 2026-12-10 — AMINAZADI
 
 - Redesigned the social sign-in dialog and provider buttons: borderless controls, full-color brand icons (opting out of the theme grayscale filter), a provider header with a close action, a prominent provider link, and clearer primary/secondary actions.

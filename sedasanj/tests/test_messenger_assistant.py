@@ -337,3 +337,104 @@ async def test_an_answer_is_one_message_with_the_full_text_attached_if_needed(
 
 async def _async(value):
     return value
+
+
+# ------------------------------------------------------------------- progress and cancellation
+
+
+def test_tool_stage_names_and_dedupes_the_tools() -> None:
+    calls = [
+        SimpleNamespace(name="search_calls"),
+        SimpleNamespace(name="search_calls"),
+        SimpleNamespace(name="get_call_analytics"),
+        SimpleNamespace(name="not_a_bot_tool"),
+    ]
+    assert messenger_assistant._tool_stage(calls) == (
+        "در حال بررسی: جست‌وجوی تماس‌ها، آمار تماس‌ها، داده‌ها"
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_checkpoint_raises_when_the_chat_has_a_newer_message() -> None:
+    async def cancelled():
+        return True
+
+    with pytest.raises(messenger_assistant.TurnCancelled):
+        await messenger_assistant._checkpoint(cancelled)
+
+
+@pytest.mark.asyncio
+async def test_a_turn_superseded_before_any_work_returns_cancelled(
+    fake_session, monkeypatch
+) -> None:
+    """A newer message that arrived between the worker check and the turn costs nothing."""
+
+    async def reserve(*_a, **_k):
+        raise AssertionError("a cancelled turn must not reserve quota")
+
+    async def cancelled():
+        return True
+
+    monkeypatch.setattr(messenger_assistant, "_reserve", reserve)
+    turn = await messenger_assistant.run_turn(
+        fake_session,
+        principal=_principal(),
+        conversation=_conversation(),
+        question="سلام",
+        platform_name="telegram",
+        chat_id="1001",
+        max_chars=3800,
+        is_cancelled=cancelled,
+    )
+    assert turn.status == "cancelled"
+    assert fake_session.added == []
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_turn_stores_a_stopped_answer_and_keeps_the_reservation(
+    fake_session, monkeypatch
+) -> None:
+    """Mirrors the web cancel path: the partial answer is dropped, the usage row stays reserved."""
+
+    async def reserve(*_a, **_k):
+        return _entitlement(), fake_session.usage
+
+    async def answer(*_a, **kwargs):
+        assert kwargs["on_progress"] is not None
+        raise messenger_assistant.TurnCancelled()
+
+    progress: list[str] = []
+
+    async def on_progress(text: str) -> None:
+        progress.append(text)
+
+    async def cancelled():
+        return False
+
+    monkeypatch.setattr(messenger_assistant, "_reserve", reserve)
+    monkeypatch.setattr(messenger_assistant, "_answer", answer)
+    monkeypatch.setattr(messenger_assistant.platform, "effective_models", lambda *_a: _async({}))
+    monkeypatch.setattr(
+        messenger_assistant.platform,
+        "resolve_provider_settings",
+        lambda *_a, **_k: _async(None),
+    )
+    turn = await messenger_assistant.run_turn(
+        fake_session,
+        principal=_principal(),
+        conversation=_conversation(),
+        question="سلام",
+        platform_name="telegram",
+        chat_id="1001",
+        max_chars=3800,
+        client_factory=lambda *_a, **_k: _client(),
+        on_progress=on_progress,
+        is_cancelled=cancelled,
+    )
+    assert turn.status == "cancelled"
+    assert turn.parts == ["پاسخ متوقف شد."]
+    assert fake_session.usage.status == "reserved"
+    stored = [row for row in fake_session.added if getattr(row, "role", None) == "assistant"]
+    assert stored and stored[-1].status == "cancelled"
+    # An interrupted tool batch is not left "running" for the panel to spin on forever.
+    assert any("assistant_tool_runs" in sql for sql in fake_session.statement_log)

@@ -3,6 +3,8 @@
 import base64
 import hashlib
 import json
+import logging
+import time
 from dataclasses import dataclass
 from typing import Any, Literal
 from urllib.parse import unquote, urlencode
@@ -16,6 +18,8 @@ from app.config import get_settings
 from app.errors import ApiError
 from app.models import PlatformSetting
 from app.services.platform_secrets import decrypt_secret, encrypt_secret
+
+logger = logging.getLogger(__name__)
 
 Provider = Literal["google", "github", "telegram", "bale", "bazaar"]
 Surface = Literal["customer", "signup", "quick_demo", "jalase", "staff"]
@@ -91,10 +95,23 @@ async def save_setting(session: AsyncSession, key: str, value: dict[str, Any]) -
     )
 
 
+def configured(config: dict[str, Any]) -> bool:
+    """A provider is usable only when both its id and secret were saved."""
+    return bool(config.get("client_id")) and bool(config.get("secret"))
+
+
 def failure() -> ApiError:
     return ApiError(
         "social_auth_unavailable",
         "ورود با این سرویس انجام نشد. دوباره تلاش کنید یا روش دیگری را انتخاب کنید.",
+    )
+
+
+def unavailable() -> ApiError:
+    return ApiError(
+        "social_auth_unavailable",
+        "این روش ورود در حال حاضر در دسترس نیست. "
+        "روش دیگری را انتخاب کنید یا با پشتیبانی تماس بگیرید.",
     )
 
 
@@ -197,25 +214,81 @@ async def identify(
                 )
                 return Identity(str(subject), email)
             token = tokens["id_token"]
-            header = jwt.get_unverified_header(token)
-            jwks = await client.get(spec.jwks)
-            jwks.raise_for_status()
-            key = next(item for item in jwks.json()["keys"] if item.get("kid") == header["kid"])
-            issuer = [spec.issuer, "accounts.google.com"] if provider == "google" else spec.issuer
-            claims = jwt.decode(
-                token,
-                jwt.PyJWK.from_dict(key, algorithm="RS256").key,
-                algorithms=["RS256"],
-                audience=client_id,
-                issuer=issuer,
-                options={"require": ["sub", "exp", "iat", "iss", "aud"]},
-            )
+            claims = await _oidc_claims(client, provider, spec, token, client_id)
             # Telegram's manual OIDC flow documents S256 and may omit the nonce claim.
             if (provider == "google" or "nonce" in claims) and claims.get("nonce") != nonce:
                 raise ValueError("invalid nonce")
             if claims.get("azp", client_id) != client_id:
                 raise ValueError("invalid authorized party")
             email = claims.get("email") if claims.get("email_verified") is True else None
-            return Identity(claims["sub"], email)
-    except (httpx.HTTPError, jwt.PyJWTError, KeyError, ValueError, TypeError, StopIteration):
+            return Identity(str(claims["sub"]), email)
+    except (
+        httpx.HTTPError,
+        jwt.PyJWTError,
+        KeyError,
+        ValueError,
+        TypeError,
+        StopIteration,
+    ) as error:
+        logger.warning(
+            "social identity failed provider=%s error=%s", provider, type(error).__name__
+        )
         raise failure() from None
+
+
+GOOGLE_TOKENINFO = "https://oauth2.googleapis.com/tokeninfo"
+
+
+async def _oidc_claims(
+    client: httpx.AsyncClient,
+    provider: str,
+    spec: OAuthProvider,
+    token: str,
+    client_id: str,
+) -> dict[str, Any]:
+    """Verify an id_token against the provider's published signing keys."""
+    header = jwt.get_unverified_header(token)
+    try:
+        jwks = await client.get(spec.jwks)
+        jwks.raise_for_status()
+        key = next(item for item in jwks.json()["keys"] if item.get("kid") == header["kid"])
+    except (httpx.HTTPError, KeyError, StopIteration):
+        # Google serves oauth2.googleapis.com in every network but geo-blocks the
+        # www.googleapis.com certificate host in some of them. tokeninfo lives on the
+        # reachable host and still verifies the signature before returning the claims.
+        if provider != "google":
+            raise
+        logger.warning("social jwks unavailable provider=%s; using tokeninfo", provider)
+        return await _google_tokeninfo(client, token, client_id)
+    issuer = [spec.issuer, "accounts.google.com"] if provider == "google" else spec.issuer
+    return jwt.decode(
+        token,
+        jwt.PyJWK.from_dict(key, algorithm="RS256").key,
+        algorithms=["RS256"],
+        audience=client_id,
+        issuer=issuer,
+        options={"require": ["sub", "exp", "iat", "iss", "aud"]},
+    )
+
+
+async def _google_tokeninfo(
+    client: httpx.AsyncClient, token: str, client_id: str
+) -> dict[str, Any]:
+    response = await client.get(GOOGLE_TOKENINFO, params={"id_token": token})
+    response.raise_for_status()
+    claims: dict[str, Any] = response.json()
+    moment = int(time.time())
+    if claims.get("aud") != client_id or claims.get("azp", client_id) != client_id:
+        raise ValueError("invalid audience")
+    if claims.get("iss") not in {"https://accounts.google.com", "accounts.google.com"}:
+        raise ValueError("invalid issuer")
+    if int(claims.get("exp", 0)) <= moment or int(claims.get("iat", 0)) > moment + 300:
+        raise ValueError("invalid token lifetime")
+    # tokeninfo verified the signature over the whole payload, so the nonce can be
+    # read from the token itself even if tokeninfo does not echo it back.
+    payload = jwt.decode(token, options={"verify_signature": False})
+    if "nonce" in payload:
+        claims["nonce"] = payload["nonce"]
+    if claims.get("email_verified") in ("true", "True"):
+        claims["email_verified"] = True
+    return claims

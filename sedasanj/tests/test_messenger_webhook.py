@@ -18,6 +18,7 @@ the guards, not SQLAlchemy's plumbing.
 from __future__ import annotations
 
 import logging
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -40,6 +41,9 @@ class _Rows:
         return list(self._rows)
 
     def scalar_one_or_none(self):
+        return self._rows[0] if self._rows else None
+
+    def one_or_none(self):
         return self._rows[0] if self._rows else None
 
     def __iter__(self):
@@ -76,7 +80,8 @@ class FakeControl:
         sql = str(statement)
         if "INSERT INTO messenger_updates" in sql:
             self.claimed_rows.append(object())
-            return _Rows([uuid4()] if self.claim is not False else [])
+            row = SimpleNamespace(id=uuid4(), received_at=datetime.now(UTC))
+            return _Rows([row] if self.claim is not False else [])
         if "UPDATE messenger_updates" in sql:
             return _Rows([])
         if "FROM messenger_bots" in sql:

@@ -45,6 +45,10 @@ _TELEGRAM_SHAPED = Capabilities(
     supports_markdown=False,
     supports_document=True,
     max_file_bytes=50 * 1024 * 1024,
+    # Telegram documents `editMessageText`; Bale and Soroush are Telegram-compatible and are
+    # assumed to support it (⚠ not confirmed). The progress reporter falls back to plain sends
+    # the first time a platform rejects an edit.
+    supports_edit=True,
 )
 
 PLATFORMS: dict[Platform, PlatformSpec] = {
@@ -77,6 +81,8 @@ PLATFORMS: dict[Platform, PlatformSpec] = {
             supports_markdown=False,
             supports_document=True,
             max_file_bytes=50 * 1024 * 1024,
+            # ⚠ Rubika's `editMessageText` is not lab-confirmed; the reporter falls back to sends.
+            supports_edit=True,
         ),
         documented_webhook_secret=False,
         token_help="توکن ربات را از بخش ربات‌های روبیکا بگیرید. آپلود فایل سه‌مرحله‌ای است.",

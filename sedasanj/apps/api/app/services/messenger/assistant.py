@@ -25,20 +25,29 @@ wire, so the send path and its failure handling stay in one place.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select, text
+from sqlalchemy import update as sa_update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.db import session_scope
 from app.errors import ApiError
-from app.models import AssistantExport, AssistantUsage, ChatConversation, ChatMessage
+from app.models import (
+    AssistantExport,
+    AssistantToolRun,
+    AssistantUsage,
+    ChatConversation,
+    ChatMessage,
+)
 from app.services import (
     assistant_agent,
     assistant_core,
@@ -90,6 +99,47 @@ _SUBSCRIPTION_INACTIVE = (
 _RATE_LIMITED = "تعداد پیام‌ها زیاد بود؛ یک دقیقه صبر کنید و دوباره بپرسید."
 _FAILED = "پاسخ سرویس هوش مصنوعی آماده نشد؛ لطفاً دوباره تلاش کنید."
 _FULL_ANSWER = "متن کامل پاسخ در فایل پیوست است."
+_STOPPED = "پاسخ متوقف شد."
+
+# Stage lines the progress reporter shows while a turn runs. They are user-visible Persian, short
+# enough to fit one status bubble, and they name what is happening rather than "working".
+_STAGE_PLANNING = "در حال تحلیل سؤال…"
+_STAGE_THINKING = "در حال آماده‌سازی پاسخ…"
+_STAGE_TOOLS = "در حال بررسی: "
+_TOOL_STAGE = {
+    "get_current_time": "زمان جاری",
+    "search_calls": "جست‌وجوی تماس‌ها",
+    "get_call_details": "جزئیات تماس",
+    "search_transcripts": "جست‌وجوی مکالمات",
+    "search_knowledge": "جست‌وجوی دانش",
+    "get_call_analysis": "تحلیل تماس",
+    "get_call_analytics": "آمار تماس‌ها",
+    "get_operator_performance": "عملکرد اپراتورها",
+}
+
+ProgressCallback = Callable[[str], Awaitable[None]]
+CancelCheck = Callable[[], Awaitable[bool]]
+
+
+class TurnCancelled(Exception):
+    """A newer message arrived in this chat; this turn stops without an answer."""
+
+
+async def _notify(on_progress: ProgressCallback | None, text: str) -> None:
+    if on_progress is None:
+        return
+    with contextlib.suppress(Exception):
+        await on_progress(text)
+
+
+async def _checkpoint(is_cancelled: CancelCheck | None) -> None:
+    if is_cancelled is not None and await is_cancelled():
+        raise TurnCancelled()
+
+
+def _tool_stage(batch: list[assistant_agent.PlannedToolCall]) -> str:
+    labels = [_TOOL_STAGE.get(call.name, "داده‌ها") for call in batch]
+    return _STAGE_TOOLS + "، ".join(dict.fromkeys(labels))
 
 
 @dataclass(frozen=True)
@@ -220,14 +270,24 @@ async def run_turn(
     chat_id: str,
     max_chars: int,
     client_factory: Any = build_client,
+    on_progress: ProgressCallback | None = None,
+    is_cancelled: CancelCheck | None = None,
 ) -> BotTurn:
     """Ask the assistant one question and return the sendable answer.
 
     Every refusal — quota, inactive subscription, rate limit, a privacy rule — becomes Persian text
     with an action, never an exception the worker would retry: the platform is waiting on a webhook
     that already answered 200, and there is no idempotency key to make a retry safe.
+
+    `on_progress` receives user-visible stage lines and `is_cancelled` is checked at stage
+    boundaries. A cancelled turn returns status `cancelled`: `parts` is empty when nothing was
+    started, and `_STOPPED` when work was interrupted. The caller rewrites the status bubble
+    instead of delivering either as a fresh message.
     """
     assert principal.tenant_id is not None
+    if is_cancelled is not None and await is_cancelled():
+        # Nothing has been spent yet: no reservation, no message, no status to rewrite.
+        return BotTurn(parts=[], status="cancelled")
     try:
         await ratelimit.enforce(
             f"messenger-assistant:{principal.id}", BOT_RATE_LIMIT, BOT_RATE_WINDOW_SECONDS
@@ -285,7 +345,42 @@ async def run_turn(
             models=models,
             model=model,
             entitlement=entitlement,
+            on_progress=on_progress,
+            is_cancelled=is_cancelled,
         )
+        # The final model call is not interruptible, so the answer it produced is discarded here
+        # if a newer message arrived while it was generating.
+        await _checkpoint(is_cancelled)
+    except TurnCancelled:
+        stopped = ChatMessage(
+            conversation_id=conversation.id,
+            tenant_id=principal.tenant_id,
+            role="assistant",
+            content=_STOPPED,
+            status="cancelled",
+            sources=[],
+        )
+        conversation.updated_at = datetime.now(UTC)
+        session.add(stopped)
+        await session.flush()
+        # A batch interrupted between its insert and its dispatch leaves rows stuck in
+        # `running`; the panel would draw a spinner that never ends. The status column has no
+        # `cancelled` value, so a failed run with an explicit cause is the honest record.
+        await session.execute(
+            sa_update(AssistantToolRun)
+            .where(
+                AssistantToolRun.user_message_id == user_message.id,
+                AssistantToolRun.status == "running",
+            )
+            .values(
+                status="failed",
+                error_code="turn_cancelled",
+                completed_at=datetime.now(UTC),
+            )
+        )
+        # The usage row stays reserved on purpose: the model calls already happened, and the web
+        # assistant's cancel path leaves it in exactly the same state.
+        return BotTurn(parts=[_STOPPED], status="cancelled")
     except Exception as exc:
         logger.warning(
             "messenger assistant turn failed",
@@ -348,6 +443,8 @@ async def _answer(
     models: dict[str, str],
     model: str,
     entitlement: entitlements.Entitlements,
+    on_progress: ProgressCallback | None = None,
+    is_cancelled: CancelCheck | None = None,
 ) -> str:
     """Plan, run the tools, then ask for the final answer. The panel's sequence, narrowed."""
     system_prompt = await assistant_core.system_prompt(session, principal, conversation.mode)
@@ -360,6 +457,8 @@ async def _answer(
         # The one place the bot differs from the panel on purpose: no other conversation's text.
         cross_conversation=False,
     )
+    await _checkpoint(is_cancelled)
+    await _notify(on_progress, _STAGE_PLANNING)
     plan = await assistant_agent.plan(
         client,
         system_prompt,
@@ -376,9 +475,33 @@ async def _answer(
     )
     if not plan.tool_calls:
         return plan.answer or ""
+    await _checkpoint(is_cancelled)
+
+    async def _run_batch(
+        batch: list[assistant_agent.PlannedToolCall],
+        batch_principal: Any,
+        bound_call_id: UUID | None,
+        conversation_id: UUID | None,
+    ) -> list[tuple[dict[str, Any], int] | BaseException]:
+        # Checked once per batch, before any tool runs: a cancelled turn must not start new work
+        # even though the batch already dispatched in parallel inside `execute_plan`.
+        await _checkpoint(is_cancelled)
+        await _notify(on_progress, _tool_stage(batch))
+        return await assistant_core.run_tool_batch(
+            batch, batch_principal, bound_call_id, conversation_id
+        )
+
     results, _stored = await assistant_core.execute_plan(
-        session, principal, conversation, user_message, plan.tool_calls, models
+        session,
+        principal,
+        conversation,
+        user_message,
+        plan.tool_calls,
+        models,
+        run_batch=_run_batch,
     )
+    await _checkpoint(is_cancelled)
+    await _notify(on_progress, _STAGE_THINKING)
     raw = await client.complete(
         system_prompt,
         assistant_agent.final_input(question, history, results),
@@ -467,6 +590,7 @@ __all__ = [
     "BOT_RATE_WINDOW_SECONDS",
     "BOT_TOOLS",
     "BotTurn",
+    "TurnCancelled",
     "bot_tools",
     "conversation_for",
     "payload_summary",

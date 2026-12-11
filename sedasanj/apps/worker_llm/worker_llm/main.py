@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import json
 import logging
 from collections.abc import Awaitable, Callable
@@ -77,6 +76,9 @@ from app.services.llm_chain import (
 )
 from app.services.messenger import assistant as messenger_assistant
 from app.services.messenger import ingress as messenger_ingress
+from app.services.messenger import progress as messenger_progress
+from app.services.messenger import registry as messenger_registry
+from app.services.messenger.turns import ChatTurns
 from app.services.operator_coaching import coach_call, request_coaching
 from app.services.operator_scoring import score_call
 from app.services.organization_memory import append_untrusted_context
@@ -1059,6 +1061,12 @@ async def run_messenger_assistant(ctx: dict[str, Any], payload: dict[str, Any]) 
     chat_id = str(payload["chat_id"])
     text = str(payload.get("text") or "").strip()
     ledger_id = UUID(payload["update_id"])
+    received_at_raw = payload.get("received_at")
+    received_at = (
+        datetime.fromisoformat(str(received_at_raw)) if received_at_raw else datetime.now(UTC)
+    )
+    if received_at.tzinfo is None:
+        received_at = received_at.replace(tzinfo=UTC)
     log_context(tenant_id=str(tenant_id))
 
     target = await messenger_ingress.open_chat(
@@ -1071,10 +1079,31 @@ async def run_messenger_assistant(ctx: dict[str, Any], payload: dict[str, Any]) 
         messenger_assistant_turns_total.labels(platform=platform_name, result="unlinked").inc()
         return "unlinked"
 
-    # Show the user that work is happening behind the scenes, the way the panel's
-    # TypingIndicator does for a web turn. A failed send must not abort the turn.
-    with contextlib.suppress(Exception):  # noqa: BLE001 - the indicator is cosmetic
-        await messenger_ingress.deliver(target, ["در حال بررسی درخواست"], [])
+    # Back-to-back messages: the newest one wins. Ordering is by arrival time, so a job that
+    # starts late cannot make an older message look newer; a turn stops at its next checkpoint
+    # once a newer message is registered.
+    turns = ChatTurns(
+        ctx["redis"],
+        platform=platform_name,
+        bot_id=bot_id,
+        chat_id=chat_id,
+        ledger_id=ledger_id,
+        received_at=received_at,
+    )
+    await turns.register()
+    if await turns.superseded():
+        await messenger_ingress.settle(ledger_id, "ignored")
+        messenger_assistant_turns_total.labels(platform=platform_name, result="superseded").inc()
+        return "superseded"
+
+    # One status bubble, edited as the turn advances, instead of a stack of "still working"
+    # lines. The adapter is only used for the status message; the answer still goes through
+    # `deliver`, where the send path and its failure handling live.
+    progress = messenger_progress.progress_for(
+        messenger_registry.build_bot(platform_name, target.token), chat_id
+    )
+    if progress is not None:
+        await progress.start("در حال بررسی درخواست…")
 
     async with session_scope(tenant_id) as session:
         user = await session.get(User, user_id)
@@ -1107,12 +1136,37 @@ async def run_messenger_assistant(ctx: dict[str, Any], payload: dict[str, Any]) 
             platform_name=platform_name,
             chat_id=chat_id,
             max_chars=target.capabilities.summary_text_chars,
+            on_progress=progress.update if progress is not None else None,
+            is_cancelled=turns.superseded,
         )
-    sent, reason = await messenger_ingress.deliver(target, turn.parts, turn.files)
+    if turn.status == "cancelled":
+        if progress is not None:
+            # An interrupted turn stopped a real answer; an early one never started, and saying
+            # "the previous answer stopped" there would be a lie the user cannot check.
+            if turn.parts:
+                await progress.finish("پاسخ قبلی متوقف شد؛ سؤال جدید در حال بررسی است.")
+            else:
+                await progress.finish("پیام جدیدتری رسید؛ این درخواست کنار گذاشته شد.")
+        messenger_assistant_turns_total.labels(platform=platform_name, result="cancelled").inc()
+        await messenger_ingress.settle(ledger_id, "cancelled")
+        return "cancelled"
+    replaced = False
+    if progress is not None and len(turn.parts) == 1 and not turn.files:
+        # A one-message answer takes over the status bubble, so the chat never keeps a stale
+        # "در حال آماده‌سازی پاسخ…" above the reply.
+        replaced = await progress.try_replace(turn.parts[0])
+    if replaced:
+        sent, reason = True, "ok"
+    else:
+        if progress is not None:
+            await progress.finish("پاسخ آماده شد؛ در ادامه ارسال می‌شود.")
+        sent, reason = await messenger_ingress.deliver(target, turn.parts, turn.files)
     messenger_assistant_turns_total.labels(
         platform=platform_name, result=turn.status if sent else "failed"
     ).inc()
-    await messenger_ingress.settle(ledger_id, turn.status if sent else "failed")
+    await messenger_ingress.settle(
+        ledger_id, _MESSENGER_LEDGER_STATUS.get(turn.status, "failed") if sent else "failed"
+    )
     if not sent:
         logger.warning(
             "messenger assistant delivery failed",
@@ -1125,6 +1179,17 @@ async def run_messenger_assistant(ctx: dict[str, Any], payload: dict[str, Any]) 
             },
         )
     return turn.status if sent else "failed"
+
+
+# The ledger records what happened to the update, not how the model answered: a successful and a
+# refused answer both count as answered. `succeeded`/`refused` were once written verbatim, which
+# violated the table's check and turned every delivered bot answer into an ARQ retry.
+_MESSENGER_LEDGER_STATUS = {
+    "succeeded": "answered",
+    "refused": "answered",
+    "failed": "failed",
+    "cancelled": "cancelled",
+}
 
 
 async def generate_assistant_title(ctx: dict[str, Any], payload: dict[str, str]) -> str:

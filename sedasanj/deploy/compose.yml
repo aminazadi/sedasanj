@@ -433,7 +433,12 @@ services:
     image: sedasanj/api-base:${API_TAG:-dev}
     restart: unless-stopped
     command: ["arq", "worker_meeting.main.WorkerSettings"]
-    environment: *python-env
+    environment:
+      <<: *python-env
+      # max_jobs is 4 and an audio assembly holds one control connection for
+      # the whole storage read; the shared default pool of 3 starved the
+      # fourth job (QueuePool timeout after 10s).
+      CONTROL_DATABASE_POOL_SIZE: ${MEETING_CONTROL_DATABASE_POOL_SIZE:-5}
     dns: *external-dns
     depends_on:
       redis: { condition: service_healthy }

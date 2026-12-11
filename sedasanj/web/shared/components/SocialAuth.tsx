@@ -267,7 +267,13 @@ export default function SocialAuth({
             setEmail(result.email || "");
             return;
           }
-        } catch { /* Still waiting for the provider; retry quietly. */ }
+        } catch (reason) {
+          const code = (reason as { code?: string } | null)?.code;
+          if (code === "social_auth_unavailable" || code === "social_auth_expired") {
+            setError("تأیید ورود انجام نشد. دوباره از دکمهٔ سرویس شروع کنید.");
+            return;
+          }
+        }
       }
       delay = Math.min(Math.round(delay * 1.5), 15000);
       timer = window.setTimeout(() => void check(), delay);
@@ -309,6 +315,9 @@ export default function SocialAuth({
   const candidate = phone?.accounts.find(item => item.user_id === account);
   const existing = Boolean(phone?.accounts.length);
   const fullSignup = newAccount && Boolean(phone) && !existing;
+  // The provider already verified this address, so no second email code is needed.
+  const trustedEmail = Boolean(fullSignup && verified?.email && email &&
+    verified.email.toLowerCase() === email.toLowerCase());
   const stepUp = accountPath && !usePhone;
   const useTotp = Boolean(accountPath || verified?.requires_totp || candidate?.requires_totp);
 
@@ -325,7 +334,8 @@ export default function SocialAuth({
     } else {
       const result = await post<SocialSession>("complete", {
         ...payload(), mobile_grant: phone?.verified_token, user_id: account || undefined,
-        email: fullSignup ? email : undefined, email_code: fullSignup ? mailCode : undefined,
+        email: fullSignup ? email : undefined,
+        email_code: fullSignup && !trustedEmail ? mailCode : undefined,
         organization: organization || undefined, manager: manager || undefined,
         totp: totp || undefined,
       });
@@ -339,7 +349,7 @@ export default function SocialAuth({
     if (!verified && !disconnect) void run(status);
     else if (needsPhone && !otpId) void run(sendSms);
     else if (needsPhone && !phone) void run(verifySms);
-    else if (fullSignup && sentEmail !== email) void run(sendEmail);
+    else if (fullSignup && !trustedEmail && sentEmail !== email) void run(sendEmail);
     else void run(finish);
   }
 
@@ -416,10 +426,12 @@ export default function SocialAuth({
           {fullSignup && <>
             <Field label="ایمیل"><input dir="ltr" type="email" autoComplete="email" required value={email}
               onChange={event => setEmail(event.target.value)} /></Field>
-            {sentEmail === email && <>
-              <Field label="کد تأیید ایمیل"><input dir="ltr" inputMode="numeric" pattern="[0-9]{6}" required
-                value={mailCode} onChange={event => setMailCode(normalize(event.target.value))} /></Field>
-              <button className="social-open" type="button" disabled={busy} onClick={() => void run(sendEmail)}>ارسال دوبارهٔ ایمیل</button>
+            {(trustedEmail || sentEmail === email) && <>
+              {!trustedEmail && <>
+                <Field label="کد تأیید ایمیل"><input dir="ltr" inputMode="numeric" pattern="[0-9]{6}" required
+                  value={mailCode} onChange={event => setMailCode(normalize(event.target.value))} /></Field>
+                <button className="social-open" type="button" disabled={busy} onClick={() => void run(sendEmail)}>ارسال دوبارهٔ ایمیل</button>
+              </>}
               <Field label="نام سازمان"><input required minLength={2} maxLength={120} value={organization} onChange={event => setOrganization(event.target.value)} /></Field>
               <Field label="نام صاحب حساب"><input required minLength={2} maxLength={80} value={manager} onChange={event => setManager(event.target.value)} /></Field>
             </>}
@@ -437,7 +449,7 @@ export default function SocialAuth({
             <button type="submit" className="social-primary" disabled={busy}>
               {busy ? "در حال بررسی…" : disconnect ? "قطع اتصال" :
                 verified && needsPhone && !otpId ? "ارسال پیامک" :
-                verified && fullSignup && sentEmail !== email ? "ارسال کد ایمیل" :
+                verified && fullSignup && !trustedEmail && sentEmail !== email ? "ارسال کد ایمیل" :
                 verified && newAccount && existing ? "تأیید اتصال و ورود" : "ادامه"}
             </button>}
         </div>

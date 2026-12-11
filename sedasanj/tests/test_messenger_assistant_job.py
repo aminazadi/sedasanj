@@ -10,12 +10,15 @@ the job sat in the queue is not answered.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
 
 from worker_llm import main as worker
+
+_CTX = {"redis": object()}
 
 
 def _payload(**overrides) -> dict:
@@ -28,6 +31,7 @@ def _payload(**overrides) -> dict:
         "chat_type": "private",
         "text": "چند تماس امروز داشتیم؟",
         "update_id": str(uuid4()),
+        "received_at": datetime.now(UTC).isoformat(),
     }
     values.update(overrides)
     return values
@@ -50,14 +54,53 @@ class _Recorder:
         self.settled: list[tuple[object, str]] = []
         self.delivered: list[tuple[object, list[str], list[object]]] = []
         self.turns: list[dict] = []
+        self.progress = _Progress()
         # Filled from the payload by the test that calls the job, so the fake user row belongs to
         # the same tenant the job was handed — the check this fake would otherwise trip.
         self.tenant_id: object = None
 
 
+class _Turns:
+    """The Redis turn registry, reduced to one flag a test can flip."""
+
+    superseded_value = False
+
+    def __init__(self, *_args, **_kwargs) -> None:
+        self.registered = 0
+
+    async def register(self) -> None:
+        self.registered += 1
+
+    async def superseded(self) -> bool:
+        return type(self).superseded_value
+
+
+class _Progress:
+    def __init__(self) -> None:
+        self.started: list[str] = []
+        self.updated: list[str] = []
+        self.finished: list[str] = []
+        self.replaced: list[str] = []
+        self.replace_ok = False
+
+    async def start(self, text: str) -> None:
+        self.started.append(text)
+
+    async def update(self, text: str) -> None:
+        self.updated.append(text)
+
+    async def finish(self, text: str) -> None:
+        self.finished.append(text)
+
+    async def try_replace(self, text: str) -> bool:
+        self.replaced.append(text)
+        return self.replace_ok
+
+
 @pytest.fixture
 def recorder(monkeypatch):
     rec = _Recorder()
+    _Turns.superseded_value = False
 
     async def open_chat(**kwargs):
         rec.opened.append(kwargs)
@@ -73,6 +116,8 @@ def recorder(monkeypatch):
     monkeypatch.setattr(worker.messenger_ingress, "open_chat", open_chat)
     monkeypatch.setattr(worker.messenger_ingress, "settle", settle)
     monkeypatch.setattr(worker.messenger_ingress, "deliver", deliver)
+    monkeypatch.setattr(worker, "ChatTurns", _Turns)
+    monkeypatch.setattr(worker.messenger_progress, "progress_for", lambda *_a, **_k: rec.progress)
 
     class _Session:
         async def get(self, model, key):
@@ -98,6 +143,8 @@ def recorder(monkeypatch):
 
     async def run_turn(*_args, **kwargs):
         rec.turns.append(kwargs)
+        if kwargs.get("on_progress") is not None:
+            await kwargs["on_progress"]("در حال تحلیل سؤال…")
         from app.services.messenger.assistant import BotTurn
 
         return BotTurn(parts=["پاسخ"], status="succeeded")
@@ -115,7 +162,7 @@ async def test_an_unlinked_chat_is_settled_and_never_answered(monkeypatch, recor
         return None
 
     monkeypatch.setattr(worker.messenger_ingress, "open_chat", no_chat)
-    result = await worker.run_messenger_assistant({}, _payload())
+    result = await worker.run_messenger_assistant(_CTX, _payload())
     assert result == "unlinked"
     assert recorder.settled and recorder.settled[0][1] == "ignored"
     assert recorder.delivered == []
@@ -123,17 +170,78 @@ async def test_an_unlinked_chat_is_settled_and_never_answered(monkeypatch, recor
 
 
 @pytest.mark.asyncio
+async def test_an_older_message_yields_to_a_newer_one_without_working(recorder) -> None:
+    """The newest message wins before any model call or status message, not after."""
+    _Turns.superseded_value = True
+    result = await worker.run_messenger_assistant(_CTX, _payload())
+    assert result == "superseded"
+    assert [status for _ledger, status in recorder.settled] == ["ignored"]
+    assert recorder.turns == []
+    assert recorder.progress.started == []
+    assert recorder.delivered == []
+
+
+@pytest.mark.asyncio
 async def test_a_linked_chat_gets_one_turn_and_a_settled_row(recorder) -> None:
     payload = _payload()
     recorder.tenant_id = UUID(payload["tenant_id"])
-    result = await worker.run_messenger_assistant({}, payload)
+    result = await worker.run_messenger_assistant(_CTX, payload)
     assert result == "succeeded"
     assert len(recorder.turns) == 1
     assert recorder.turns[0]["question"] == payload["text"]
-    assert recorder.settled[0][1] == "succeeded"
-    assert len(recorder.delivered) == 2
-    assert recorder.delivered[0][1] == ["در حال بررسی درخواست"]
-    assert recorder.delivered[1][1] == ["پاسخ"]
+    # The ledger records the outcome of the update, not the model's word for it.
+    assert recorder.settled[0][1] == "answered"
+    assert recorder.progress.started == ["در حال بررسی درخواست…"]
+    assert recorder.progress.updated == ["در حال تحلیل سؤال…"]
+    assert recorder.progress.finished == ["پاسخ آماده شد؛ در ادامه ارسال می‌شود."]
+    assert [parts for _target, parts, _files in recorder.delivered] == [["پاسخ"]]
+
+
+@pytest.mark.asyncio
+async def test_a_short_answer_replaces_the_status_message(recorder) -> None:
+    """One part and no file: the status bubble becomes the answer, so no second message."""
+    recorder.progress.replace_ok = True
+    payload = _payload()
+    recorder.tenant_id = UUID(payload["tenant_id"])
+    result = await worker.run_messenger_assistant(_CTX, payload)
+    assert result == "succeeded"
+    assert recorder.progress.replaced == ["پاسخ"]
+    assert recorder.delivered == []
+    assert recorder.settled[0][1] == "answered"
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_turn_settles_as_cancelled_and_does_not_deliver(
+    recorder, monkeypatch
+) -> None:
+    from app.services.messenger.assistant import BotTurn
+
+    async def cancelled(*_args, **_kwargs):
+        return BotTurn(parts=["پاسخ متوقف شد."], status="cancelled")
+
+    monkeypatch.setattr(worker.messenger_assistant, "run_turn", cancelled)
+    payload = _payload()
+    recorder.tenant_id = UUID(payload["tenant_id"])
+    result = await worker.run_messenger_assistant(_CTX, payload)
+    assert result == "cancelled"
+    assert recorder.settled[0][1] == "cancelled"
+    assert recorder.progress.finished == ["پاسخ قبلی متوقف شد؛ سؤال جدید در حال بررسی است."]
+    assert recorder.delivered == []
+
+
+@pytest.mark.asyncio
+async def test_an_early_cancel_does_not_claim_an_answer_was_stopped(recorder, monkeypatch) -> None:
+    from app.services.messenger.assistant import BotTurn
+
+    async def cancelled(*_args, **_kwargs):
+        return BotTurn(parts=[], status="cancelled")
+
+    monkeypatch.setattr(worker.messenger_assistant, "run_turn", cancelled)
+    payload = _payload()
+    recorder.tenant_id = UUID(payload["tenant_id"])
+    result = await worker.run_messenger_assistant(_CTX, payload)
+    assert result == "cancelled"
+    assert recorder.progress.finished == ["پیام جدیدتری رسید؛ این درخواست کنار گذاشته شد."]
 
 
 @pytest.mark.asyncio
@@ -144,7 +252,7 @@ async def test_a_failed_delivery_settles_as_failed(monkeypatch, recorder) -> Non
     monkeypatch.setattr(worker.messenger_ingress, "deliver", failed)
     payload = _payload()
     recorder.tenant_id = UUID(payload["tenant_id"])
-    result = await worker.run_messenger_assistant({}, payload)
+    result = await worker.run_messenger_assistant(_CTX, payload)
     assert result == "failed"
     assert recorder.settled[0][1] == "failed"
 

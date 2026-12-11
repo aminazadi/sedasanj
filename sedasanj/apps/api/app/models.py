@@ -3842,7 +3842,7 @@ class MessengerUpdate(Base):
 
     __table_args__ = (
         CheckConstraint(
-            "status IN ('processing','answered','ignored','failed')",
+            "status IN ('processing','answered','ignored','failed','cancelled')",
             name="messenger_updates_status_check",
         ),
         UniqueConstraint("platform", "bot_key", "update_id", name="messenger_updates_key"),

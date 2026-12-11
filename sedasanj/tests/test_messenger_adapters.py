@@ -635,3 +635,56 @@ def test_turning_rubika_on_makes_it_registerable(monkeypatch) -> None:
     assert isinstance(registry.build_bot("rubika", "RUBIKA-SECRET"), RubikaBot)
     assert registry.capabilities_for("rubika") is not None
     assert registry.enabled_platforms() == registry.PLATFORM_ORDER
+
+
+# --- editing the status message ---------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_telegram_edit_targets_the_message_and_keeps_the_preview_off(monkeypatch) -> None:
+    seen = _install(
+        monkeypatch,
+        lambda request: _ok({"ok": True, "result": {"message_id": 77}}),
+        telegram,
+    )
+    result = await _telegram().edit_text("-100123", "77", "در حال تحلیل سؤال…")
+
+    assert result.ok
+    body = seen[0].content.decode()
+    assert str(seen[0].url).endswith("/editMessageText")
+    assert "message_id=77" in body
+    assert "disable_web_page_preview" in body
+    assert "parse_mode" not in body
+
+
+@pytest.mark.asyncio
+async def test_telegram_edit_refuses_text_over_the_platform_limit(monkeypatch) -> None:
+    seen = _install(monkeypatch, lambda request: _ok({"ok": True, "result": {}}), telegram)
+    result = await _telegram().edit_text("-100123", "77", "x" * 5000)
+
+    assert result.ok is False
+    assert result.reason == SEND_FAILED
+    assert seen == []
+
+
+@pytest.mark.asyncio
+async def test_rubika_edit_maps_a_provider_error_without_relaying_it(monkeypatch) -> None:
+    _install(
+        monkeypatch,
+        lambda request: _ok({"status": "ERROR", "dev_message": "invalid auth for RUBIKA-SECRET"}),
+        rubika,
+    )
+    result = await _rubika().edit_text("c-1", "m-1", "سلام")
+
+    assert result.ok is False
+    assert result.reason == SEND_TOKEN_INVALID
+    assert "RUBIKA-SECRET" not in result.detail
+
+
+@pytest.mark.asyncio
+async def test_rubika_edit_returns_ok_from_the_native_envelope(monkeypatch) -> None:
+    seen = _install(monkeypatch, lambda request: _ok({"status": "OK", "data": {}}), rubika)
+    result = await _rubika().edit_text("c-1", "m-1", "در حال آماده‌سازی پاسخ…")
+
+    assert result.ok
+    assert str(seen[0].url).endswith("/editMessageText")

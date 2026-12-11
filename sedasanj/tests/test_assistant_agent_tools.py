@@ -421,3 +421,22 @@ async def test_native_timeout_is_not_retried_through_a_second_slow_call() -> Non
         await assistant_agent.plan(client, "system", "سلام", "", model="chat-model", mode="auto")
     assert raised.value.code == "llm_provider_timeout"
     assert client.complete_calls == 0
+
+
+def test_missed_day_counts_reuses_the_day_expression_for_grouping() -> None:
+    import re
+
+    from sqlalchemy import select
+    from sqlalchemy.dialects import postgresql
+
+    from app.models import Call
+
+    sql = str(
+        assistant_tools._missed_day_counts(select(Call)).compile(dialect=postgresql.dialect())
+    )
+    names = set(re.findall(r"date_trunc\(%\((\w+)\)s", sql))
+    assert len(names) == 1
+    name = names.pop()
+    # SELECT, GROUP BY and ORDER BY must share one bind parameter; Postgres
+    # rejects the grouping when they differ.
+    assert sql.count(f"%({name})s") == 3
