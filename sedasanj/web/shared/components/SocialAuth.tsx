@@ -3,6 +3,7 @@ import type { FormEvent, ReactNode } from "react";
 import bale from "../assets/bale.webp";
 import bazaar from "../assets/bazaar.webp";
 import telegram from "../assets/telegram.webp";
+import { clearPending, readPending, savePending } from "../lib/socialFlow";
 import "./social-auth.css";
 
 export const socialLabels = {
@@ -52,6 +53,16 @@ const defaultMessage = "اتصال برقرار نشد. اینترنت را بر
 const normalize = (value: string) => value.replace(/[۰-۹٠-٩]/g, (digit) =>
   String(digit.charCodeAt(0) & 15),
 );
+const resumeMessage = "ادامهٔ ورود پیدا نشد. دوباره از دکمهٔ سرویس شروع کنید.";
+const failedMessage = "تأیید ورود انجام نشد. دوباره از دکمهٔ سرویس شروع کنید.";
+
+function storage(): Storage | null {
+  try {
+    return localStorage;
+  } catch {
+    return null;
+  }
+}
 
 const brandImages: Partial<Record<Provider, string>> = { bale, telegram, bazaar };
 
@@ -122,26 +133,37 @@ export default function SocialAuth({
     void request<{ providers: Provider[] }>(endpoint + "/providers/" + surface)
       .then(result => setProviders(result.providers)).catch(() => undefined);
     refreshConnections();
-    try {
-      const stored = sessionStorage.getItem(storageKey);
-      if (stored) {
-        const previous = JSON.parse(stored) as { flow: Flow; provider: Provider };
-        const params = new URLSearchParams(location.search);
-        if (params.get("social") === previous.provider) {
-          const outcome = params.get("social_status");
-          if (outcome === "error") {
-            setActive(previous.provider);
-            setError("تأیید ورود انجام نشد. دوباره از دکمهٔ سرویس شروع کنید.");
-            sessionStorage.removeItem(storageKey);
-          } else {
-            setActive(previous.provider);
-            setFlow(previous.flow);
-            setAutoCheck(outcome === "ok");
-          }
-        }
+    const params = new URLSearchParams(location.search);
+    const provider = params.get("social");
+    const outcome = params.get("social_status");
+    const known = provider && provider in socialLabels ? provider as Provider : null;
+    const previous = readPending<{ flow: Flow; provider: Provider }>(storage(), storageKey);
+    if (previous && provider === previous.provider) {
+      setActive(previous.provider);
+      if (outcome === "error") {
+        setError(failedMessage);
+        clearPending(storage(), storageKey);
+      } else {
+        setFlow(previous.flow);
+        setAutoCheck(outcome === "ok");
       }
-    } catch { /* Session storage may be unavailable in private windows. */ }
+    } else if (known && outcome) {
+      // The provider returned without its pending flow: storage was cleared
+      // (private window, another device) or the flow was started elsewhere.
+      setActive(known);
+      setError(outcome === "error" ? failedMessage : resumeMessage);
+    }
   }, [request, surface, accountPath, storageKey]);
+
+  useEffect(() => {
+    function onStorage(event: StorageEvent) {
+      if (event.key === storageKey && event.newValue === null && active) close();
+    }
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+    // close() only resets this dialog's state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [storageKey, active]);
 
   useEffect(() => {
     if (active && !dialog.current?.open) dialog.current?.showModal();
@@ -177,7 +199,7 @@ export default function SocialAuth({
     setUsePhone(false);
     setBaleCode("");
     setBaleSent(false);
-    try { sessionStorage.removeItem(storageKey); } catch { /* Storage is optional. */ }
+    clearPending(storage(), storageKey);
     updateUrl();
   }
 
@@ -214,8 +236,7 @@ export default function SocialAuth({
           provider, surface, plan, return_to: returnTo.toString(),
         });
         setFlow(current);
-        try { sessionStorage.setItem(storageKey, JSON.stringify({ flow: current, provider })); }
-        catch { /* Storage is optional. */ }
+        savePending(storage(), storageKey, { flow: current, provider });
         if (popup && !popup.closed && current.browser_code) {
           const form = popup.document.createElement("form");
           form.method = "post";

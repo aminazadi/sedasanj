@@ -1,3 +1,7 @@
+## 2026-12-12 — AMINAZADI
+
+- Fixed social sign-in returning to the login page without resuming: the pending flow is now shared across tabs through `localStorage` (20-minute TTL, cleared on close or error) instead of the opener tab's `sessionStorage`, a duplicate dialog closes when the flow is cleared elsewhere, and a provider return without a pending flow shows a clear message to start again.
+
 ## 2026-12-11 — AMINAZADI
 
 - Messenger bots now show one status message that is rewritten as the assistant works (analysing, searching, composing) instead of staying silent until the answer; a newer message from the same chat cancels the previous answer at its next checkpoint rather than queueing behind it, and the ledger records the turn as `cancelled`.
