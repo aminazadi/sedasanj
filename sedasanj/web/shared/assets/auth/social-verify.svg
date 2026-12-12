@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" fill="none" role="img" aria-label="تأیید حساب و انتخاب سازمان">
+  <style>
+    :root { --ink: #563d5c; --accent: #a16b78; --paper: #f7f4f1; --tint: #eee3ef; }
+    @media (prefers-color-scheme: dark) {
+      :root { --ink: #caa8d0; --accent: #d6a2af; --paper: #1d1920; --tint: #382b3d; }
+    }
+  </style>
+  <ellipse cx="240" cy="268" rx="150" ry="14" fill="var(--ink)" opacity=".1"/>
+  <g stroke="var(--accent)" stroke-width="1.5" stroke-linecap="round">
+    <path d="M70 96h48c14 0 18 10 34 10"/>
+    <path d="M410 206h-46c-14 0-18-12-34-12"/>
+    <path d="M92 220c-24 0-32-12-32-26"/>
+    <path d="M388 82c24 0 32 12 32 26"/>
+  </g>
+  <g stroke="var(--ink)" stroke-width="2" fill="var(--paper)">
+    <circle cx="70" cy="96" r="6"/>
+    <circle cx="410" cy="206" r="6"/>
+    <circle cx="60" cy="194" r="5"/>
+    <circle cx="420" cy="108" r="5"/>
+  </g>
+  <g fill="var(--paper)" stroke="var(--ink)" stroke-width="3">
+    <path d="M132 70h216v160H132z"/>
+    <path d="M132 96h216"/>
+  </g>
+  <g stroke="var(--ink)" stroke-width="3" fill="var(--paper)">
+    <circle cx="176" cy="140" r="20"/>
+    <path d="M212 132h96M212 150h64" stroke-linecap="round"/>
+    <path d="M176 126v28M162 140h28" stroke="var(--accent)" stroke-width="2"/>
+  </g>
+  <g stroke="var(--ink)" stroke-width="2.5">
+    <rect x="156" y="176" width="168" height="30" fill="var(--tint)"/>
+    <rect x="156" y="176" width="168" height="30" stroke="var(--accent)" stroke-dasharray="5 4"/>
+    <path d="M170 191h60" stroke-linecap="round"/>
+  </g>
+  <g stroke="var(--ink)" stroke-width="3" fill="var(--paper)">
+    <circle cx="352" cy="92" r="28"/>
+    <path d="M340 92l8 9 16-18" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  <g stroke="var(--ink)" stroke-width="2.5" stroke-linecap="round">
+    <path d="M100 60v12M94 66h12"/>
+    <path d="M380 250v10M375 255h10" stroke="var(--accent)"/>
+  </g>
+</svg>

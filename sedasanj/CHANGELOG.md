@@ -1,6 +1,10 @@
 ## 2026-12-12 — AMINAZADI
 
 - Fixed social sign-in returning to the login page without resuming: the pending flow is now shared across tabs through `localStorage` (20-minute TTL, cleared on close or error) instead of the opener tab's `sessionStorage`, a duplicate dialog closes when the flow is cleared elsewhere, and a provider return without a pending flow shows a clear message to start again.
+- Redesigned the social sign-in dialog on the shared main dialog shell (`DialogShell`, also used by the client `FormDialog`): artwork for each stage (provider approval, account confirmation, organization sign-up, linked accounts), a close action and a sticky action bar like the other dialogs.
+- Linked social accounts without a second factor now finish signing in automatically: the dialog shows the panel loading mark with «در حال ورود به حساب ، لطفا منتظر باشید ...» and the app redirects to the panel without another click.
+- Fixed Telegram social sign-in and Bale bot polling timing out on Iranian deployments: both now dial through an outbound proxy client, and Bale polling failures are logged instead of being swallowed.
+- Social sign-in now has its own proxy routes (`social.proxy.*`, Telegram and Bale) with an admin form and connection test, independent of the messenger bot proxy so changing one never re-routes the other; the Telegram test dials the OAuth host.
 
 ## 2026-12-11 — AMINAZADI
 

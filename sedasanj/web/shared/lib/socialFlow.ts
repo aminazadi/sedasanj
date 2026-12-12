@@ -63,3 +63,22 @@ export function savePending<T>(storage: StorageLike | null, key: string, value: 
 export function clearPending(storage: StorageLike | null, key: string): void {
   if (storage) remove(storage, key);
 }
+
+export interface SocialVerification {
+  verified: boolean;
+  linked: boolean;
+  requires_totp: boolean;
+}
+
+/**
+ * A provider-verified, already-linked account with no second factor needs no
+ * more input, so the dialog completes the sign-in without another click.
+ * Profile links and the disconnect confirmation always stay interactive.
+ */
+export function canAutoComplete(
+  verification: SocialVerification | null,
+  options: { accountPath?: boolean; disconnect?: boolean } = {},
+): boolean {
+  if (options.accountPath || options.disconnect) return false;
+  return Boolean(verification?.verified && verification.linked && !verification.requires_totp);
+}

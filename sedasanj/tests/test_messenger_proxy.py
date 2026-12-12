@@ -127,7 +127,7 @@ async def test_probe_reports_success_when_the_host_answers_through_the_proxy(
         kwargs.pop("proxy", None)
         return real_client(transport=transport, **kwargs)  # type: ignore[arg-type]
 
-    async def fake_load_all() -> dict[str, ProxyState]:
+    async def fake_load_all(namespace: str = "messenger") -> dict[str, ProxyState]:
         return {
             "telegram": ProxyState(route="telegram", enabled=True, host="p.example", port=1080),
             "iran": ProxyState(route="iran", enabled=False),
@@ -159,7 +159,7 @@ async def test_probe_reports_failure_when_the_proxy_cannot_be_dialled(
         kwargs.pop("proxy", None)
         return real_client(transport=transport, **kwargs)  # type: ignore[arg-type]
 
-    async def fake_load_all() -> dict[str, ProxyState]:
+    async def fake_load_all(namespace: str = "messenger") -> dict[str, ProxyState]:
         return {
             "telegram": ProxyState(route="telegram", enabled=True, host="p.example", port=1080),
             "iran": ProxyState(route="iran", enabled=False),
@@ -176,7 +176,7 @@ async def test_probe_reports_failure_when_the_proxy_cannot_be_dialled(
 
 @pytest.mark.asyncio
 async def test_probe_refuses_a_route_that_is_not_usable(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def fake_load_all() -> dict[str, ProxyState]:
+    async def fake_load_all(namespace: str = "messenger") -> dict[str, ProxyState]:
         return {
             "telegram": ProxyState(route="telegram", enabled=False),
             "iran": ProxyState(route="iran", enabled=False),
@@ -187,3 +187,49 @@ async def test_probe_refuses_a_route_that_is_not_usable(monkeypatch: pytest.Monk
     with pytest.raises(Exception) as caught:
         await messenger_proxy.probe("telegram", "telegram")
     assert getattr(caught.value, "code", None) == "messenger_proxy_invalid"
+
+
+def test_social_login_has_its_own_proxy_namespace() -> None:
+    """Social sign-in must never share the messenger route: one edit would re-route both."""
+    assert messenger_proxy.NAMESPACES["messenger"] == messenger_proxy.PREFIX
+    assert messenger_proxy.NAMESPACES["social"] == "social.proxy."
+    assert messenger_proxy.NAMESPACES["social"] != messenger_proxy.NAMESPACES["messenger"]
+
+
+def test_proxy_rows_are_scoped_to_their_namespace() -> None:
+    rows = {
+        "messenger.proxy.telegram.host": "messenger.example",
+        "social.proxy.telegram.host": "social.example",
+        "social.proxy.telegram.port": "1080",
+    }
+    messenger = messenger_proxy._state("telegram", rows, messenger_proxy.NAMESPACES["messenger"])
+    social = messenger_proxy._state("telegram", rows, messenger_proxy.NAMESPACES["social"])
+    assert messenger.host == "messenger.example"
+    assert messenger.port is None
+    assert social.host == "social.example"
+    assert social.port == 1080
+
+
+def test_social_probe_dials_the_oauth_host() -> None:
+    """A proxy can reach the bot API and still fail OAuth, so social probes the OAuth host."""
+    assert (
+        messenger_proxy.PROBE_URLS_BY_NAMESPACE["social"]["telegram"]
+        == "https://oauth.telegram.org"
+    )
+    assert messenger_proxy.PROBE_URLS_BY_NAMESPACE["messenger"] is messenger_proxy.PROBE_URLS
+
+
+@pytest.mark.asyncio
+async def test_client_for_uses_the_requested_namespace(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[tuple[str, str]] = []
+
+    async def fake_state(platform: str, namespace: str = "messenger") -> ProxyState | None:
+        seen.append((platform, namespace))
+        return None
+
+    monkeypatch.setattr(messenger_proxy, "state_for_platform", fake_state)
+    client = await messenger_proxy.client_for("telegram", namespace="social")
+    await client.aclose()
+    assert seen == [("telegram", "social")]

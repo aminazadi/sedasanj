@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   SOCIAL_FLOW_TTL_MS,
+  canAutoComplete,
   clearPending,
   readPending,
   savePending,
@@ -60,4 +61,22 @@ test("unavailable storage is optional", () => {
   assert.equal(readPending(blocked, "key"), null);
   clearPending(blocked, "key");
   assert.equal(readPending(null, "key"), null);
+});
+
+test("a linked account without a second factor signs in without another click", () => {
+  const verified = { verified: true, linked: true, requires_totp: false };
+  assert.equal(canAutoComplete(verified), true);
+});
+
+test("accounts that still need input keep the dialog interactive", () => {
+  assert.equal(canAutoComplete(null), false);
+  assert.equal(canAutoComplete({ verified: false, linked: true, requires_totp: false }), false);
+  assert.equal(canAutoComplete({ verified: true, linked: false, requires_totp: false }), false, "new accounts need a mobile grant");
+  assert.equal(canAutoComplete({ verified: true, linked: true, requires_totp: true }), false, "second factor must be typed");
+});
+
+test("profile links and disconnect never complete on their own", () => {
+  const verified = { verified: true, linked: true, requires_totp: false };
+  assert.equal(canAutoComplete(verified, { accountPath: true }), false);
+  assert.equal(canAutoComplete(verified, { disconnect: true }), false);
 });

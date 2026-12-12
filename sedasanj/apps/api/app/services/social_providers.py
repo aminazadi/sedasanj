@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.errors import ApiError
 from app.models import PlatformSetting
+from app.services import messenger_proxy
 from app.services.platform_secrets import decrypt_secret, encrypt_secret
 
 logger = logging.getLogger(__name__)
@@ -177,7 +178,16 @@ async def identify(
     else:
         data["client_secret"] = client_secret
     try:
-        async with httpx.AsyncClient(timeout=10) as client:
+        # Telegram's OAuth host is filtered on Iranian deployments; social sign-in has its own
+        # proxy route, independent of the messenger bot egress.
+        client = (
+            await messenger_proxy.client_for(
+                "telegram", namespace="social", read_seconds=10.0, connect_seconds=8.0
+            )
+            if provider == "telegram"
+            else httpx.AsyncClient(timeout=10)
+        )
+        async with client:
             response = await client.post(spec.token, data=data, headers=headers)
             response.raise_for_status()
             tokens = response.json()

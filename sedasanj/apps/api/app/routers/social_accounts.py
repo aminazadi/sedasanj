@@ -1,7 +1,7 @@
 """Account linking and platform-managed social authentication settings."""
 
 import re
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
@@ -17,7 +17,7 @@ from app.models import SocialAuthLink, StaffUser, Tenant, User
 from app.routers import phone_auth
 from app.routers.social_auth import Code, Proof, _limit, _totp
 from app.security import verify_password_async
-from app.services import audit, jalase_accounts
+from app.services import audit, jalase_accounts, messenger_proxy
 from app.services import social_auth as flow_service
 from app.services import social_providers as providers
 from app.services.phone_identity import normalize_mobile
@@ -52,6 +52,46 @@ class ConfirmProvider(OwnerChange, ProviderSettings):
 
 class ConfirmEmail(OwnerChange, EmailSettings):
     pass
+
+
+class SocialProxyUpdate(BaseModel):
+    model_config = {"extra": "forbid"}
+    enabled: bool | None = None
+    scheme: Literal["socks5", "socks5h", "http", "https"] | None = None
+    host: str | None = Field(default=None, max_length=253)
+    port: int | None = Field(default=None, ge=1, le=65535)
+    username: str | None = Field(default=None, max_length=128)
+    # Write-only: an empty string clears it, `null` (omitted) leaves the stored password alone.
+    password: str | None = Field(default=None, max_length=256)
+
+
+class SocialProxyTest(BaseModel):
+    model_config = {"extra": "forbid"}
+    platform: Literal["telegram", "bale"]
+
+
+# Social sign-in has its own proxy routes, separate from the messenger bot egress.
+SOCIAL_PROXY_LABELS = {"telegram": "ورود با تلگرام", "iran": "ورود با بله"}
+SOCIAL_PROXY_PLATFORMS = {"telegram": "telegram", "iran": "bale"}
+
+
+def _proxy_view(state: messenger_proxy.ProxyState) -> dict[str, Any]:
+    """Everything the admin form needs, and nothing it must not have."""
+    return {
+        "route": state.route,
+        "label": SOCIAL_PROXY_LABELS[state.route],
+        "platform": SOCIAL_PROXY_PLATFORMS[state.route],
+        "enabled": state.enabled,
+        "scheme": state.scheme,
+        "host": state.host,
+        "port": state.port,
+        "username": state.username,
+        "has_password": bool(state.password),
+        "configured": state.configured,
+        "usable": state.usable,
+        # host:port only — the URL with credentials must never reach the browser.
+        "hint": state.hint(),
+    }
 
 
 async def _step_up(
@@ -249,12 +289,78 @@ async def read_settings(_principal: SuperAdminDep, session: PublicSession) -> di
             "callback": providers.callback_url(key) if key in providers.OAUTH else None,
         }
     email = await providers.setting(session, "email")
+    proxy = await messenger_proxy.load_with(session, namespace="social")
     return {
         "providers": result,
         "email": {
             "sender": email.get("sender", ""),
             "configured": bool(email.get("secret")),
         },
+        "proxy": [_proxy_view(proxy[route]) for route in messenger_proxy.ROUTES],
+    }
+
+
+@router.put("/admin/social-auth/proxy/{route}")
+async def set_proxy(
+    route: str,
+    payload: SocialProxyUpdate,
+    request: Request,
+    principal: SuperAdminDep,
+    session: PublicSession,
+) -> dict[str, Any]:
+    if route not in messenger_proxy.ROUTES:
+        raise ApiError("not_found", "مسیر پروکسی پیدا نشد.")
+    state = await messenger_proxy.save(
+        session,
+        route,
+        enabled=payload.enabled,
+        scheme=payload.scheme,
+        host=payload.host,
+        port=payload.port,
+        username=payload.username,
+        password=payload.password,
+        namespace="social",
+    )
+    await audit.record(
+        session,
+        actor_type="staff",
+        actor_id=principal.id,
+        action="social.proxy.update",
+        payload={
+            "route": route,
+            "enabled": state.enabled,
+            "scheme": state.scheme,
+            # The host is recorded so an incident can be traced; the credentials are not.
+            "host": state.host,
+            "port": state.port,
+            "password_changed": bool(payload.password),
+        },
+        ip=client_ip(request),
+    )
+    return _proxy_view(state)
+
+
+@router.post("/admin/social-auth/proxy/{route}/test")
+async def test_proxy(
+    route: str,
+    payload: SocialProxyTest,
+    _principal: SuperAdminDep,
+) -> dict[str, Any]:
+    """Dial the provider's OAuth host through this route and report the outcome."""
+    if route not in messenger_proxy.ROUTES:
+        raise ApiError("not_found", "مسیر پروکسی پیدا نشد.")
+    if SOCIAL_PROXY_PLATFORMS[route] != payload.platform:
+        raise ApiError(
+            "messenger_proxy_invalid",
+            "این سرویس از این مسیر عبور نمی‌کند؛ مسیر درست را آزمایش کنید.",
+        )
+    result = await messenger_proxy.probe(route, payload.platform, namespace="social")
+    return {
+        "ok": result.ok,
+        "latency_ms": result.latency_ms,
+        "detail": result.detail,
+        "platform": payload.platform,
+        "route": route,
     }
 
 

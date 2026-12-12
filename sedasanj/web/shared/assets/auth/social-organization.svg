@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" fill="none" role="img" aria-label="ساخت سازمان برای حساب جدید">
+  <style>
+    :root { --ink: #563d5c; --accent: #a16b78; --paper: #f7f4f1; --tint: #eee3ef; }
+    @media (prefers-color-scheme: dark) {
+      :root { --ink: #caa8d0; --accent: #d6a2af; --paper: #1d1920; --tint: #382b3d; }
+    }
+  </style>
+  <ellipse cx="240" cy="268" rx="150" ry="14" fill="var(--ink)" opacity=".1"/>
+  <g stroke="var(--accent)" stroke-width="1.5" stroke-linecap="round">
+    <path d="M66 110h50c14 0 18 10 34 10"/>
+    <path d="M414 196h-48c-14 0-18-12-34-12"/>
+    <path d="M88 214c-24 0-32-12-32-26"/>
+    <path d="M392 90c24 0 32 12 32 26"/>
+  </g>
+  <g stroke="var(--ink)" stroke-width="2" fill="var(--paper)">
+    <circle cx="66" cy="110" r="6"/>
+    <circle cx="414" cy="196" r="6"/>
+    <circle cx="56" cy="188" r="5"/>
+    <circle cx="424" cy="116" r="5"/>
+  </g>
+  <g fill="var(--paper)" stroke="var(--ink)" stroke-width="3">
+    <path d="M118 74h180v156H118z"/>
+    <path d="M148 74v156"/>
+  </g>
+  <g fill="var(--tint)" stroke="var(--ink)" stroke-width="2.5">
+    <path d="M130 92h8v8h-8zM130 110h8v8h-8zM130 128h8v8h-8zM130 146h8v8h-8z"/>
+  </g>
+  <g stroke="var(--ink)" stroke-width="3" stroke-linecap="round">
+    <path d="M166 96h112M166 116h84M166 136h100"/>
+    <rect x="166" y="156" width="112" height="28" fill="var(--tint)"/>
+    <path d="M180 170h52"/>
+  </g>
+  <g fill="var(--paper)" stroke="var(--ink)" stroke-width="3">
+    <path d="M298 96h78v112h-78z"/>
+    <path d="M298 120h78"/>
+    <path d="M310 140h18v18h-18zM336 140h18v18h-18zM310 166h18v18h-18zM336 166h18v18h-18z" fill="var(--tint)" stroke-width="2"/>
+  </g>
+  <g stroke="var(--ink)" stroke-width="3" fill="var(--paper)">
+    <circle cx="336" cy="86" r="24"/>
+    <path d="M326 86l7 8 14-16" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  <g stroke="var(--ink)" stroke-width="2.5" stroke-linecap="round">
+    <path d="M96 50v12M90 56h12"/>
+    <path d="M392 250v10M387 255h10" stroke="var(--accent)"/>
+  </g>
+</svg>

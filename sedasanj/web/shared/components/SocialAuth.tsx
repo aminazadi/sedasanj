@@ -1,9 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import type { FormEvent, ReactNode } from "react";
+import type { ReactNode } from "react";
 import bale from "../assets/bale.webp";
 import bazaar from "../assets/bazaar.webp";
 import telegram from "../assets/telegram.webp";
-import { clearPending, readPending, savePending } from "../lib/socialFlow";
+import socialLinkArt from "../assets/auth/social-link.svg";
+import socialOrganizationArt from "../assets/auth/social-organization.svg";
+import socialStartArt from "../assets/auth/social-start.svg";
+import socialVerifyArt from "../assets/auth/social-verify.svg";
+import { cssUrl } from "../lib/cssUrl";
+import { canAutoComplete, clearPending, readPending, savePending } from "../lib/socialFlow";
+import DialogShell from "./DialogShell";
 import "./social-auth.css";
 
 export const socialLabels = {
@@ -122,7 +128,9 @@ export default function SocialAuth({
   const [baleCode, setBaleCode] = useState("");
   const [baleSent, setBaleSent] = useState(false);
   const [autoCheck, setAutoCheck] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
+  const autoCompleted = useRef(false);
 
   function refreshConnections() {
     if (accountPath) void request<{ providers: Provider[] }>(accountPath)
@@ -199,6 +207,8 @@ export default function SocialAuth({
     setUsePhone(false);
     setBaleCode("");
     setBaleSent(false);
+    setSigningIn(false);
+    autoCompleted.current = false;
     clearPending(storage(), storageKey);
     updateUrl();
   }
@@ -365,8 +375,20 @@ export default function SocialAuth({
     close();
   }
 
-  function submit(event: FormEvent) {
-    event.preventDefault();
+  // A linked account with no second factor needs no more input: complete the
+  // sign-in as soon as the provider verification lands, showing the panel
+  // loading instead of asking for another click.
+  useEffect(() => {
+    if (!canAutoComplete(verified, { accountPath: Boolean(accountPath), disconnect })) return;
+    if (autoCompleted.current) return;
+    autoCompleted.current = true;
+    setSigningIn(true);
+    void run(finish).finally(() => setSigningIn(false));
+    // The ref keeps this to one run per verification; finish reads this render's state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [verified]);
+
+  function submit() {
     if (!verified && !disconnect) void run(status);
     else if (needsPhone && !otpId) void run(sendSms);
     else if (needsPhone && !phone) void run(verifySms);
@@ -376,6 +398,12 @@ export default function SocialAuth({
 
   const actions = providers.filter(provider => !connected.includes(provider));
   const visible = accountPath ? [...actions, ...connected] : providers;
+  const artwork = signingIn ? undefined
+    : disconnect ? socialLinkArt
+      : verified ? (fullSignup ? socialOrganizationArt : socialVerifyArt)
+        : socialStartArt;
+  const title = signingIn ? "در حال ورود به حساب"
+    : `${disconnect ? "قطع اتصال" : accountPath ? "اتصال حساب" : "ادامه با حساب"}${active ? " " + socialLabels[active] : ""}`;
   return <>
     {visible.length > 0 && <section className="social-entry" aria-label="حساب‌های اجتماعی" dir="rtl">
       {accountPath && <h2>حساب‌های اجتماعی</h2>}
@@ -387,15 +415,33 @@ export default function SocialAuth({
         </button>)}
       </div>
     </section>}
-    <dialog ref={dialog} className="social-dialog" aria-labelledby={`social-title-${instance}`}
-      dir="rtl" onCancel={event => { event.preventDefault(); if (!busy) close(); }}>
-      <form onSubmit={submit}>
-        <header className="social-dialog-head">
-          <span className="social-dialog-mark" aria-hidden="true">{active && <Brand provider={active} />}</span>
-          <h2 id={`social-title-${instance}`}>{disconnect ? "قطع اتصال" : accountPath ? "اتصال حساب" : "ادامه با حساب"} {active && socialLabels[active]}</h2>
-          <button type="button" className="social-close" aria-label="بستن" disabled={busy} onClick={close}>×</button>
-        </header>
-        {error && <p role="alert" className="social-error">{error}</p>}
+    <DialogShell
+      dialogRef={dialog}
+      open={Boolean(active)}
+      title={title}
+      titleId={`social-title-${instance}`}
+      className="social-dialog"
+      formClassName="social-form"
+      artwork={artwork ? <div className="social-artwork" style={{ backgroundImage: cssUrl(artwork) }} aria-hidden="true" /> : undefined}
+      error={error ? <p role="alert" className="social-error">{error}</p> : undefined}
+      busy={busy || signingIn}
+      onSubmit={submit}
+      onClose={close}
+      actions={signingIn ? undefined : <>
+        <button type="button" className="social-secondary" disabled={busy} onClick={close}>بازگشت</button>
+        {(flow || disconnect) && !(surface === "staff" && !accountPath && verified && !verified.linked) &&
+          <button type="submit" className="social-primary demo-button" disabled={busy}>
+            {busy ? "در حال بررسی…" : disconnect ? "قطع اتصال" :
+              verified && needsPhone && !otpId ? "ارسال پیامک" :
+              verified && fullSignup && !trustedEmail && sentEmail !== email ? "ارسال کد ایمیل" :
+              verified && newAccount && existing ? "تأیید اتصال و ورود" : "ادامه"}
+          </button>}
+      </>}
+    >
+      {signingIn ? <div className="social-loading" role="status" aria-live="polite">
+        <span className="social-loading-mark" aria-hidden="true"><span /><span /><span /><span /></span>
+        <p>در حال ورود به حساب ، لطفا منتظر باشید ...</p>
+      </div> : <>
         {!verified && !disconnect && flow && <div className="social-step">
           <a className="social-launch" href={flow.url} target="_blank" rel="noreferrer">باز کردن {active && socialLabels[active]}</a>
           {flow.bale_command ? <>
@@ -464,17 +510,7 @@ export default function SocialAuth({
               required={!accountPath} onChange={event => setTotp(normalize(event.target.value))} />
           </Field>}
         </>}
-        <div className="social-actions">
-          <button type="button" className="social-secondary" disabled={busy} onClick={close}>بازگشت</button>
-          {(flow || disconnect) && !(surface === "staff" && !accountPath && verified && !verified.linked) &&
-            <button type="submit" className="social-primary" disabled={busy}>
-              {busy ? "در حال بررسی…" : disconnect ? "قطع اتصال" :
-                verified && needsPhone && !otpId ? "ارسال پیامک" :
-                verified && fullSignup && !trustedEmail && sentEmail !== email ? "ارسال کد ایمیل" :
-                verified && newAccount && existing ? "تأیید اتصال و ورود" : "ادامه"}
-            </button>}
-        </div>
-      </form>
-    </dialog>
+      </>}
+    </DialogShell>
   </>;
 }

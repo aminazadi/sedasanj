@@ -35,6 +35,14 @@ logger = logging.getLogger(__name__)
 
 PREFIX = "messenger.proxy."
 
+# One proxy namespace per egress purpose. Messenger bots and the social-login callbacks leave the
+# server for different reasons and are operated independently, so they must not share a route:
+# changing the Telegram bot hop must never silently re-route sign-in.
+NAMESPACES: dict[str, str] = {
+    "messenger": PREFIX,
+    "social": "social.proxy.",
+}
+
 # Route keys. `telegram` carries Telegram only; the Iranian-operated platforms share `iran` so one
 # hop covers all three, which is how these deployments are actually wired.
 ROUTES: dict[str, str] = {
@@ -97,16 +105,16 @@ def _truthy(value: str | None) -> bool:
     return (value or "").strip().lower() in {"1", "true", "yes", "on"}
 
 
-async def _rows(session: AsyncSession) -> dict[str, str]:
+async def _rows(session: AsyncSession, prefix: str = PREFIX) -> dict[str, str]:
     result = await session.execute(
-        select(PlatformSetting).where(PlatformSetting.key.like(f"{PREFIX}%"))
+        select(PlatformSetting).where(PlatformSetting.key.like(f"{prefix}%"))
     )
     return {row.key: row.value for row in result.scalars()}
 
 
-def _state(route: str, rows: dict[str, str]) -> ProxyState:
-    prefix = f"{PREFIX}{route}."
-    raw_password = rows.get(prefix + "password", "")
+def _state(route: str, rows: dict[str, str], prefix: str = PREFIX) -> ProxyState:
+    namespace = f"{prefix}{route}."
+    raw_password = rows.get(namespace + "password", "")
     try:
         password = decrypt_secret(raw_password) if raw_password else ""
     except RuntimeError:
@@ -117,31 +125,32 @@ def _state(route: str, rows: dict[str, str]) -> ProxyState:
             extra={"extra_fields": {"code": "messenger_proxy_invalid", "route": route}},
         )
         password = ""
-    port_text = (rows.get(prefix + "port") or "").strip()
+    port_text = (rows.get(namespace + "port") or "").strip()
     port = int(port_text) if port_text.isdigit() else None
     return ProxyState(
         route=route,
-        enabled=_truthy(rows.get(prefix + "enabled")),
-        scheme=(rows.get(prefix + "scheme") or DEFAULT_SCHEME).strip() or DEFAULT_SCHEME,
-        host=(rows.get(prefix + "host") or "").strip(),
+        enabled=_truthy(rows.get(namespace + "enabled")),
+        scheme=(rows.get(namespace + "scheme") or DEFAULT_SCHEME).strip() or DEFAULT_SCHEME,
+        host=(rows.get(namespace + "host") or "").strip(),
         port=port,
-        username=(rows.get(prefix + "username") or "").strip(),
+        username=(rows.get(namespace + "username") or "").strip(),
         password=password,
     )
 
 
-async def load_with(session: AsyncSession) -> dict[str, ProxyState]:
-    rows = await _rows(session)
-    return {route: _state(route, rows) for route in ROUTES}
+async def load_with(session: AsyncSession, namespace: str = "messenger") -> dict[str, ProxyState]:
+    prefix = NAMESPACES[namespace]
+    rows = await _rows(session, prefix)
+    return {route: _state(route, rows, prefix) for route in ROUTES}
 
 
-async def load_all() -> dict[str, ProxyState]:
+async def load_all(namespace: str = "messenger") -> dict[str, ProxyState]:
     """Proxy state from the control database, usable from any request or worker."""
     async with control_session_scope() as control:
-        return await load_with(control)
+        return await load_with(control, namespace)
 
 
-async def state_for_platform(platform: str) -> ProxyState | None:
+async def state_for_platform(platform: str, namespace: str = "messenger") -> ProxyState | None:
     """The usable proxy for one platform, or None to dial directly.
 
     A worker calls this per send, so a disabled or broken route degrades to a direct connection
@@ -150,7 +159,7 @@ async def state_for_platform(platform: str) -> ProxyState | None:
     route = PLATFORM_ROUTE.get(platform)
     if route is None:
         return None
-    state = (await load_all())[route]
+    state = (await load_all(namespace))[route]
     return state if state.usable else None
 
 
@@ -176,19 +185,21 @@ async def save(
     port: int | None,
     username: str | None,
     password: str | None,
+    namespace: str = "messenger",
 ) -> ProxyState:
     if route not in ROUTES:
         raise ApiError("not_found", "مسیر پروکسی پیدا نشد.")
+    prefix = NAMESPACES[namespace]
 
     async def put(name: str, value: str) -> None:
-        key = f"{PREFIX}{route}.{name}"
+        key = f"{prefix}{route}.{name}"
         row = await session.get(PlatformSetting, key)
         if row is None:
             session.add(PlatformSetting(key=key, value=value))
         else:
             row.value = value
 
-    current = (await load_with(session))[route]
+    current = (await load_with(session, namespace))[route]
     next_scheme = (scheme or current.scheme or DEFAULT_SCHEME).strip()
     next_host = (host if host is not None else current.host).strip()
     next_port = port if port is not None else current.port
@@ -206,7 +217,7 @@ async def save(
         await put("password", encrypt_secret(password))
     await put("enabled", "true" if next_enabled else "false")
     await session.flush()
-    return (await load_with(session))[route]
+    return (await load_with(session, namespace))[route]
 
 
 def client_options(state: ProxyState | None) -> dict[str, object]:
@@ -225,6 +236,16 @@ PROBE_URLS: dict[str, str] = {
     "soroush": "https://api.splus.ir",
 }
 
+# Social sign-in talks to the OAuth hosts, not the bot API, so its probe must dial those: a proxy
+# can reach api.telegram.org and still fail oauth.telegram.org.
+PROBE_URLS_BY_NAMESPACE: dict[str, dict[str, str]] = {
+    "messenger": PROBE_URLS,
+    "social": {
+        "telegram": "https://oauth.telegram.org",
+        "bale": "https://tapi.bale.ai",
+    },
+}
+
 
 class ProxyProbeResult:
     """Outcome of one reachability probe. `ok` means the host answered *through the route*."""
@@ -237,7 +258,7 @@ class ProxyProbeResult:
         self.detail = detail
 
 
-async def probe(route: str, platform: str) -> ProxyProbeResult:
+async def probe(route: str, platform: str, namespace: str = "messenger") -> ProxyProbeResult:
     """Dial the platform host through this route and report what happened.
 
     Three outcomes are deliberately distinguished, because they need different fixes from the
@@ -251,10 +272,10 @@ async def probe(route: str, platform: str) -> ProxyProbeResult:
 
     Never returns the proxy URL or credentials in `detail`.
     """
-    target = PROBE_URLS.get(platform)
+    target = PROBE_URLS_BY_NAMESPACE[namespace].get(platform)
     if target is None:
         raise ApiError("not_found", "این پیام‌رسان پشتیبانی نمی‌شود.")
-    state = (await load_all())[route]
+    state = (await load_all(namespace))[route]
     if not state.usable:
         raise ApiError(
             "messenger_proxy_invalid",
@@ -297,14 +318,18 @@ async def probe(route: str, platform: str) -> ProxyProbeResult:
 
 
 async def client_for(
-    platform: str, *, read_seconds: float = 30.0, connect_seconds: float = 5.0
+    platform: str,
+    *,
+    namespace: str = "messenger",
+    read_seconds: float = 30.0,
+    connect_seconds: float = 5.0,
 ) -> httpx.AsyncClient:
     """An AsyncClient dialled through the platform's proxy, if one is configured and usable.
 
     Redirects stay off on every messenger call: a bot token sits in the request path, and following
     one would forward it to another origin.
     """
-    state = await state_for_platform(platform)
+    state = await state_for_platform(platform, namespace)
     return httpx.AsyncClient(
         timeout=httpx.Timeout(read_seconds, connect=connect_seconds),
         follow_redirects=False,

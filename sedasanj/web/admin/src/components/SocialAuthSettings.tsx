@@ -7,7 +7,12 @@ import { useAuth } from "../auth";
 
 type Config = { client_id: string; surfaces: Surface[]; configured: boolean; callback?: string };
 type Email = { sender: string; configured: boolean };
-type Settings = { providers: Record<Provider, Config>; email: Email };
+type ProxyRoute = {
+  route: "telegram" | "iran"; label: string; platform: "telegram" | "bale"; enabled: boolean;
+  scheme: string; host: string; port: number | null; username: string; has_password: boolean;
+  configured: boolean; usable: boolean; hint: string;
+};
+type Settings = { providers: Record<Provider, Config>; email: Email; proxy: ProxyRoute[] };
 const path = "/v1/admin/social-auth";
 const surfaces: Record<Surface, string> = {
   customer: "ورود پنل سازمانی", signup: "ثبت‌نام پنل سازمانی", quick_demo: "تست سریع صدا‌سنج", jalase: "جلسه‌نگار", staff: "ادمین",
@@ -29,6 +34,11 @@ export default function SocialAuthSettings() {
     <div className="grid gap-4 lg:grid-cols-2">
       {(Object.keys(socialLabels) as Provider[]).map(provider => <ProviderForm key={provider}
         provider={provider} initial={values.providers[provider]} />)}
+    </div>
+    <h2 className="font-bold">مسیر پروکسی ورود اجتماعی</h2>
+    <p className="text-sm">این مسیر مستقل از پروکسی پیام‌رسان‌هاست. اگر سرور به سرویس‌های ورود دسترسی مستقیم ندارد، پروکسی هر مسیر را اینجا تنظیم کنید.</p>
+    <div className="grid gap-4 lg:grid-cols-2">
+      {values.proxy.map(route => <ProxyForm key={route.route} initial={route} />)}
     </div>
     <EmailForm initial={values.email} />
   </section>;
@@ -80,6 +90,72 @@ function ProviderCheck({ provider, configured }: { provider: Provider; configure
     </button>
     {message && <p role="status">{message}</p>}
   </div>;
+}
+
+function ProxyForm({ initial }: { initial: ProxyRoute }) {
+  const [value, setValue] = useState(initial);
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setMessage("");
+    try {
+      const saved = await request<ProxyRoute>(`${path}/proxy/${value.route}`, { method: "PUT", retry: false,
+        body: { enabled: value.enabled, scheme: value.scheme, host: value.host, port: value.port || undefined,
+          username: value.username, password: password || undefined } });
+      setValue(saved);
+      setPassword("");
+      setMessage("مسیر پروکسی ذخیره شد.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "ذخیره انجام نشد. دوباره تلاش کنید.");
+    } finally { setBusy(false); }
+  }
+  async function test() {
+    setBusy(true);
+    setMessage("");
+    try {
+      const result = await request<{ ok: boolean; detail: string; latency_ms: number }>(
+        `${path}/proxy/${value.route}/test`, { method: "POST", retry: false, body: { platform: value.platform } });
+      setMessage(result.ok ? `اتصال برقرار است (${result.latency_ms} میلی‌ثانیه).` : result.detail);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "آزمایش انجام نشد. دوباره تلاش کنید.");
+    } finally { setBusy(false); }
+  }
+  return <form className="card space-y-3" onSubmit={save}>
+    <h3 className="font-semibold">{value.label}</h3>
+    <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={value.enabled}
+      onChange={event => setValue({ ...value, enabled: event.target.checked })} />فعال باشد</label>
+    <div className="grid grid-cols-2 gap-3">
+      <label><span className="label">نوع پروکسی</span>
+        <select className="input" dir="ltr" value={value.scheme}
+          onChange={event => setValue({ ...value, scheme: event.target.value })}>
+          {["socks5", "socks5h", "http", "https"].map(scheme => <option key={scheme} value={scheme}>{scheme}</option>)}
+        </select></label>
+      <label><span className="label">پورت</span>
+        <input className="input" dir="ltr" inputMode="numeric" value={value.port ?? ""}
+          onChange={event => setValue({ ...value, port: event.target.value ? Number(event.target.value) : null })} /></label>
+    </div>
+    <label className="block"><span className="label">آدرس سرور پروکسی</span>
+      <input className="input" dir="ltr" value={value.host} placeholder="proxy.example.com"
+        onChange={event => setValue({ ...value, host: event.target.value })} /></label>
+    <div className="grid grid-cols-2 gap-3">
+      <label><span className="label">نام کاربری</span>
+        <input className="input" dir="ltr" value={value.username}
+          onChange={event => setValue({ ...value, username: event.target.value })} /></label>
+      <label><span className="label">گذرواژه</span>
+        <input className="input" dir="ltr" type="password" autoComplete="new-password" value={password}
+          placeholder={value.has_password ? "ذخیره شده" : "بدون گذرواژه"}
+          onChange={event => setPassword(event.target.value)} /></label>
+    </div>
+    <div className="flex flex-wrap gap-2">
+      <button className="btn" disabled={busy}>{busy ? "در حال ذخیره…" : "ذخیره مسیر"}</button>
+      <button className="btn-secondary" type="button" disabled={busy || !value.usable} onClick={() => void test()}>آزمایش اتصال</button>
+    </div>
+    {value.hint && <p className="text-sm" dir="ltr">{value.hint}</p>}
+    {message && <p role="status">{message}</p>}
+  </form>;
 }
 
 function EmailForm({ initial }: { initial: Email }) {

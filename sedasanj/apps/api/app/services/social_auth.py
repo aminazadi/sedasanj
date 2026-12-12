@@ -1,6 +1,7 @@
 """Shared social sign-in state, account ownership, and one-time challenges."""
 
 import hmac
+import logging
 import secrets
 import string
 from datetime import UTC, datetime, timedelta
@@ -17,7 +18,10 @@ from app.config import get_settings
 from app.errors import ApiError
 from app.models import SocialAuthFlow, SocialAuthLink
 from app.security import hash_refresh_token
+from app.services import messenger_proxy
 from app.services import social_providers as providers
+
+logger = logging.getLogger(__name__)
 
 
 def realm(surface: str) -> str:
@@ -205,7 +209,11 @@ async def poll_bale(session: AsyncSession, config: dict[str, Any]) -> None:
     offset = cursor.get("offset", 0) if cursor.get("bot") == config["client_id"] else 0
     base = "https://tapi.bale.ai/bot" + providers.secret(config["secret"])
     try:
-        async with httpx.AsyncClient(timeout=5) as client:
+        # Bale traffic follows the social sign-in egress route, not the messenger bot route.
+        client = await messenger_proxy.client_for(
+            "bale", namespace="social", read_seconds=5.0, connect_seconds=5.0
+        )
+        async with client:
             response = await client.post(f"{base}/getUpdates", json={"offset": offset, "limit": 50})
             response.raise_for_status()
             updates = response.json()
@@ -214,7 +222,8 @@ async def poll_bale(session: AsyncSession, config: dict[str, Any]) -> None:
             for update in updates["result"]:
                 offset = max(offset, update["update_id"] + 1)
                 await handle_bale_message(session, client, base, config, update.get("message", {}))
-    except (httpx.HTTPError, KeyError, ValueError, TypeError):
+    except (httpx.HTTPError, KeyError, ValueError, TypeError) as error:
+        logger.warning("social bale poll failed error=%s", type(error).__name__)
         raise providers.failure() from None
     if offset != cursor.get("offset"):
         await providers.save_setting(

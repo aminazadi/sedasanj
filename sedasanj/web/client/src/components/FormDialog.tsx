@@ -1,3 +1,4 @@
+import DialogShell from "@cbi/web-shared/components/DialogShell";
 import { ErrorToast, useOptionalToast } from "@cbi/web-shared/components/Toast";
 import { cssImageSetFor } from "../lib/imageSources";
 import { useEffect, useId, useRef, type ReactNode } from "react";
@@ -38,27 +39,23 @@ export default function FormDialog({ open, title, description, art, submitLabel,
   }, [open]);
 
   return (
-    <dialog
-      ref={dialogRef}
+    <DialogShell
+      dialogRef={dialogRef}
+      open={open}
+      title={title}
+      titleId={titleId}
       className="demo-dialog"
+      formClassName="demo-phone-form"
       style={wide ? { width: "min(94vw, 640px)" } : undefined}
-      aria-labelledby={titleId}
-      onCancel={(event) => { event.preventDefault(); if (!busy) onClose(); }}
-      onClick={(event) => { if (event.target === dialogRef.current && !busy) onClose(); }}
+      artwork={art ? <div className="demo-dialog-artwork" style={{ backgroundImage: cssImageSetFor(art) }} aria-hidden="true" /> : undefined}
+      description={description ? <p>{description}</p> : undefined}
+      error={notify ? <ErrorToast message={error} /> : error ? <p className="demo-error" role="alert">{error}</p> : undefined}
+      busy={busy}
+      onSubmit={onSubmit}
+      onClose={onClose}
+      actions={<button className="demo-button" disabled={busy || submitDisabled}>{busy ? "لطفاً صبر کنید…" : submitLabel}</button>}
     >
-      {open ? <>
-        <button className="demo-dialog-close" aria-label="بستن" type="button" onClick={onClose} disabled={busy}><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18" /></svg></button>
-        {art ? <div className="demo-dialog-artwork" style={{ backgroundImage: cssImageSetFor(art) }} aria-hidden="true" /> : null}
-        <form className="demo-phone-form" dir="rtl" onSubmit={(event) => { event.preventDefault(); onSubmit(); }}>
-          <h2 id={titleId}>{title}</h2>
-          {description ? <p>{description}</p> : null}
-          {notify ? <ErrorToast message={error} /> : error ? <p className="demo-error" role="alert">{error}</p> : null}
-          {children}
-          <div className="demo-dialog-actions">
-            <button className="demo-button" disabled={busy || submitDisabled}>{busy ? "لطفاً صبر کنید…" : submitLabel}</button>
-          </div>
-        </form>
-      </> : null}
-    </dialog>
+      {children}
+    </DialogShell>
   );
 }

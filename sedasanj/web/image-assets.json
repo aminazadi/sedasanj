@@ -731,5 +731,33 @@
     "height": 300,
     "bytes": 2673,
     "variants": []
+  },
+  {
+    "path": "sedasanj/web/shared/assets/auth/social-start.svg",
+    "width": 480,
+    "height": 300,
+    "bytes": 1961,
+    "variants": []
+  },
+  {
+    "path": "sedasanj/web/shared/assets/auth/social-verify.svg",
+    "width": 480,
+    "height": 300,
+    "bytes": 1974,
+    "variants": []
+  },
+  {
+    "path": "sedasanj/web/shared/assets/auth/social-organization.svg",
+    "width": 480,
+    "height": 300,
+    "bytes": 2090,
+    "variants": []
+  },
+  {
+    "path": "sedasanj/web/shared/assets/auth/social-link.svg",
+    "width": 480,
+    "height": 300,
+    "bytes": 1842,
+    "variants": []
   }
 ]

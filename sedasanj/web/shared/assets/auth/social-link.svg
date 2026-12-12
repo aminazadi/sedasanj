@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" fill="none" role="img" aria-label="اتصال و قطع اتصال حساب‌های اجتماعی">
+  <style>
+    :root { --ink: #563d5c; --accent: #a16b78; --paper: #f7f4f1; --tint: #eee3ef; }
+    @media (prefers-color-scheme: dark) {
+      :root { --ink: #caa8d0; --accent: #d6a2af; --paper: #1d1920; --tint: #382b3d; }
+    }
+  </style>
+  <ellipse cx="240" cy="268" rx="150" ry="14" fill="var(--ink)" opacity=".1"/>
+  <g stroke="var(--accent)" stroke-width="1.5" stroke-linecap="round">
+    <path d="M60 96h44c14 0 18 10 34 10"/>
+    <path d="M420 206h-44c-14 0-18-12-34-12"/>
+    <path d="M84 216c-24 0-32-12-32-26"/>
+    <path d="M396 84c24 0 32 12 32 26"/>
+  </g>
+  <g stroke="var(--ink)" stroke-width="2" fill="var(--paper)">
+    <circle cx="60" cy="96" r="6"/>
+    <circle cx="420" cy="206" r="6"/>
+    <circle cx="52" cy="190" r="5"/>
+    <circle cx="428" cy="110" r="5"/>
+  </g>
+  <g fill="var(--paper)" stroke="var(--ink)" stroke-width="3">
+    <path d="M96 104h108v104H96z"/>
+    <path d="M276 92h108v104H276z"/>
+  </g>
+  <g stroke="var(--ink)" stroke-width="3" fill="var(--paper)">
+    <circle cx="150" cy="138" r="16"/>
+    <path d="M120 176h60" stroke-linecap="round"/>
+    <circle cx="330" cy="126" r="16"/>
+    <path d="M300 164h60" stroke-linecap="round"/>
+  </g>
+  <g fill="none" stroke-width="3.5" stroke-linecap="round">
+    <path d="M233 153.5a17.5 17.5 0 0 0 26.39 1.89l10.5-10.5a17.5 17.5 0 0 0-24.75-24.75l-6.02 6.02" stroke="var(--ink)"/>
+    <path d="M247 146.5a17.5 17.5 0 0 0-26.39-1.89l-10.5 10.5a17.5 17.5 0 0 0 24.75 24.75l6.02-6.02" stroke="var(--accent)"/>
+  </g>
+  <g stroke="var(--ink)" stroke-width="2.5" stroke-linecap="round">
+    <path d="M108 62v12M102 68h12"/>
+    <path d="M374 246v10M369 251h10" stroke="var(--accent)"/>
+  </g>
+</svg>
