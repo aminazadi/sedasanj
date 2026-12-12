@@ -1,3 +1,8 @@
+## 2026-12-12 — AMINAZADI
+
+- Kept module logs English-only: non-ASCII text from localized server responses and caller names is stripped before it reaches the log file, the uploader logs metadata as masked fields instead of the raw JSON, and syslog lines no longer repeat the log level and logger name.
+- Removed the duplicate Log Level section from the module's Logging tab; the log viewer's Minimum level filter remains, and the stored log level still applies to the service.
+
 ## 2026-12-10 – AMINAZADI
 
 - Changed the Jalase-Negar models screen's ready label from «نصب و فعال است» to «تمامی مدل‌ها نصب شده‌اند». Incomplete downloads still resume from their `.part` files through the same «ادامه دانلود» button.

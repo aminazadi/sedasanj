@@ -97,6 +97,18 @@ class Logger
         return preg_replace(self::PHONE_PATTERN, '[REDACTED_PHONE]', $text) ?? $text;
     }
 
+    /**
+     * Keeps log text English: every non-ASCII run becomes a space and repeated
+     * spaces are collapsed. Localized server messages and caller names cannot
+     * put Persian (or any other non-English) text into the log file.
+     * Byte-wise on purpose, so invalid UTF-8 from a server response is handled too.
+     */
+    public static function ascii(string $text): string
+    {
+        $text = preg_replace('/[^\x20-\x7e]+/', ' ', $text) ?? $text;
+        return preg_replace('/ {2,}/', ' ', $text) ?? $text;
+    }
+
     private function formatContext(array $ctx): string
     {
         $parts = [];
@@ -164,7 +176,7 @@ class Logger
         if ($this->maskNumbers) {
             $redacted = self::maskPhones($redacted);
         }
-        $message = $redacted . $this->formatContext($ctx);
+        $message = self::ascii($redacted . $this->formatContext($ctx));
         $line = sprintf('%s [%d] %s %s: %s', date('Y-m-d H:i:sO'), getmypid(), $level, $this->name, $message);
 
         $wrote = false;
@@ -192,7 +204,9 @@ class Logger
                     $prio = LOG_ERR;
                     break;
             }
-            syslog($prio, "{$level} {$this->name}: {$message}");
+            // openlog() already sets the ident and $prio the severity, so the
+            // message must not repeat the level and logger name.
+            syslog($prio, $message);
             $wrote = true;
         }
         if (!$wrote) {

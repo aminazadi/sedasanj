@@ -26,6 +26,8 @@ if ($status >= 200 && $status < 300) {
 	echo json_encode(['call_id' => 'x', 'replayed' => $code === 'replayed']);
 } elseif ($code === 'html') {
 	echo '<html>proxy error</html>';
+} elseif ($code === 'fa') {
+	echo json_encode(['error' => ['code' => 'invalid_request', 'message' => 'رمز بسته نامعتبر است', 'request_id' => 'req-fa']]);
 } elseif ($code !== '-') {
 	echo json_encode(['error' => ['code' => $code, 'message' => 'stub ' . $code . ' key sk_live_LEAKME123456', 'request_id' => 'req-' . $status]]);
 }
@@ -109,6 +111,20 @@ foreach ($cases as [$path, $retryable, $credit, $config, $code]) {
 			$fail("$path: a full cloud account must preserve the upload and defer it");
 		}
 		if (!ErrorCatalog::exists($e->errorCode)) { $fail("$path: uncatalogued code {$e->errorCode}"); }
+	}
+}
+
+// A localized server message stays English-only in the error (the log and the
+// queue manifest store it), while the HTTP code and request id survive.
+$cfg = $base;
+$cfg['general']['endpoint'] = "http://127.0.0.1:$port/422/fa/calls";
+try {
+	Uploader::uploadFile($cfg, $audio, $metadata);
+	$fail('localized error response succeeded');
+} catch (UploadError $e) {
+	if (preg_match('/[^\x20-\x7e]/', $e->getMessage())) { $fail('non-English server text leaked into the error message'); }
+	if ($e->errorCode !== 'SS-UPL-0422' || ($e->context['server_request_id'] ?? '') !== 'req-fa') {
+		$fail('localized error lost its code or request id: ' . $e->errorCode . ' ' . json_encode($e->context));
 	}
 }
 

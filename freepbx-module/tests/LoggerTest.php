@@ -34,6 +34,14 @@ if (!preg_match('/phone=\*{8}567/', $out) || !preg_match('/mobile=\*{8}567/', $o
 if (!preg_match('/\]\s+(DEBUG|INFO|WARNING|ERROR)\s/', $out)) { $fail('viewer regex'); }
 if (substr(sprintf('%o', fileperms($file)), -4) !== '0640') { $fail('log file mode'); }
 
+// English-only: localized text (server messages, caller names) is dropped, the
+// rest of the line stays readable, and the log file never contains non-ASCII bytes.
+$log->info('Upload failed: اعتبار کافی نیست (credit)', ['caller' => 'شرکت ایران', 'note' => 'سلام']);
+$out = file_get_contents($file);
+if (preg_match('/[^\x20-\x7e\r\n]/', $out)) { $fail('non-ASCII text reached the log'); }
+if (strpos($out, 'Upload failed:') === false || strpos($out, '(credit)') === false) { $fail('English text around localized text was lost'); }
+if (trim(Logger::ascii('سلام ok')) !== 'ok') { $fail('ascii() did not keep the English part'); }
+
 // Rotation: oversize file is rotated exactly once under the lock.
 file_put_contents($file, str_repeat('x', Logger::MAX_BYTES + 10));
 $log->info('after rotation');

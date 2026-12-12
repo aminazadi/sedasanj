@@ -251,7 +251,8 @@ class Uploader
         }
 
         $secrets = array_filter([$cfg['general']['api_key'] ?? '', $cfg['general']['archive_password'] ?? '']);
-        $snippet = Logger::redact(substr($body, 0, 500), $secrets);
+        // English-only: a localized server message must not reach the log or the queue manifest.
+        $snippet = trim(Logger::ascii(Logger::redact(substr($body, 0, 500), $secrets)));
         $info += ['http_status' => $status, 'server_code' => $serverCode];
         if ($status === 402 && $serverCode === 'storage_quota_exceeded') {
             return new UploadError(
@@ -259,8 +260,9 @@ class Uploader
                 $status, true, false, 'SS-UPL-1006', $info, false, true
             );
         }
+        $detail = $snippet !== '' ? ": {$snippet}" : '';
         return new UploadError(
-            "{$what} returned {$status}: {$snippet}",
+            "{$what} returned {$status}{$detail}",
             $status,
             $retryable,
             $status === 402,

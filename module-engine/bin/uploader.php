@@ -98,7 +98,17 @@ function aru_main(array $argv): int
 
     $metadata = aru_build_metadata($opts);
     $metadata['_sidecar_path'] = $opts['file'] . '.metadata.json';
-    $log->info("Starting upload for {$opts['file']} with metadata=" . json_encode($metadata));
+    // Structured context instead of the raw metadata JSON: the logger masks the
+    // number fields, and a Persian caller name never reaches the log file.
+    $log->info("Starting upload for {$opts['file']}", [
+        'uniqueid' => $metadata['uniqueid'] ?? '',
+        'linkedid' => $metadata['linkedid'] ?? '',
+        'direction' => $metadata['direction'] ?? '',
+        'src' => $metadata['src'] ?? '',
+        'dst' => $metadata['dst'] ?? '',
+        'caller' => $metadata['callerid'] ?? '',
+        'context' => $metadata['context'] ?? '',
+    ]);
 
     // State is tracked under the *original* stereo path throughout this
     // call's lifetime, even after that exact file is renamed away/deleted

@@ -692,23 +692,9 @@ $helpIcon = function ($title, $content) {
 			<!-- ================= Logging ================= -->
 			<div role="tabpanel" class="tab-pane" id="tab-logging">
 
-				<!-- Part of the main settings form (POST) -->
-				<div class="form-group">
-					<label class="col-sm-3 control-label" for="log_level"><?php echo _("Log Level"); ?></label>
-					<div class="col-sm-3">
-						<select class="form-control" id="log_level" name="log_level">
-							<?php foreach (array('DEBUG', 'INFO', 'WARNING', 'ERROR') as $lvl): ?>
-								<option value="<?php echo $lvl; ?>" <?php echo ($s['log_level'] === $lvl ? 'selected' : ''); ?>><?php echo $lvl; ?></option>
-							<?php endforeach; ?>
-						</select>
-						<span class="help-block"><?php echo _("Verbosity written to the service's log file."); ?></span>
-					</div>
-				</div>
-
 				<!-- Log viewer: separate GET form. Inputs use form="log-viewer-form"
 				     so they submit to the standalone <form> rendered after the
 				     main settings form (nested <form> elements are invalid HTML). -->
-				<hr>
 
 				<div class="sj-log-controls">
 					<input form="log-viewer-form" type="hidden" name="display" value="recuploader">
