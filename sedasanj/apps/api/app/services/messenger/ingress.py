@@ -115,6 +115,10 @@ _PAIRING_ACTION = "کد اتصال را از پنل صداسنج بسازید و
 _TUTORIAL_LABEL = "راهنمای اتصال:"
 _UNLINK_DONE = "اتصال این گفتگو به سازمان قطع شد."
 _PRIVATE_ONLY = "کد اتصال فقط در گفتگوی خصوصی با ربات کار می‌کند؛ ابتدا در گفتگوی خصوصی متصل شوید."
+_PROCESSING_FAILED = (
+    "پردازش این پیام ممکن نشد؛ چند لحظه بعد دوباره بفرستید. "
+    "اگر باز هم پاسخی نگرفتید با پشتیبانی صداسنج تماس بگیرید."
+)
 
 
 def _with_tutorial(text: str, tutorial: str | None) -> str:
@@ -470,12 +474,30 @@ async def _unlink(
 
 
 @dataclass(frozen=True)
+class _PendingJob:
+    """A worker job to stage in the tenant's own database once the control commit is done.
+
+    A tenant job's outbox row must live where the dispatcher looks for that tenant: with
+    `TENANT_DATABASES_ENABLED` the control-plane sweep deliberately skips rows of tenants that
+    have their own database, so staging this in the control session would leave it undelivered
+    forever and the bot would never answer.
+    """
+
+    tenant_id: UUID
+    queue_name: str
+    function_name: str
+    payload: dict[str, Any]
+
+
+@dataclass(frozen=True)
 class _Handled:
     outcome: IngressOutcome
     reply: _Reply | None = None
     # A redeemed pair code, when this update created a link; the caller writes the mirror after the
     # commit so the tenant transaction never overlaps the control one.
     pair: Any | None = None
+    # A job staged after the commit, in the tenant's database rather than the control one.
+    job: _PendingJob | None = None
 
 
 async def handle_update(
@@ -535,30 +557,32 @@ async def handle_update(
         await finish_update(control, ledger_id, "ignored")
         return _Handled(IngressOutcome.accepted("ignored"))
 
-    await outbox.stage(
-        control,
-        tenant_id=link.tenant_id,
-        queue_name=queue.QUEUE_LLM,
-        function_name=queue.JOB_MESSENGER_ASSISTANT,
-        payload={
-            "tenant_id": str(link.tenant_id),
-            "user_id": str(link.user_id),
-            "platform": bot.platform,
-            "bot_id": str(bot.id),
-            "chat_id": update.chat_id,
-            "chat_type": update.chat_type,
-            "text": update.text,
-            "update_id": str(ledger_id),
-            # The turn registry orders back-to-back messages by arrival time, not job start.
-            "received_at": received_at.isoformat(),
-        },
-    )
+    payload = {
+        "tenant_id": str(link.tenant_id),
+        "user_id": str(link.user_id),
+        "platform": bot.platform,
+        "bot_id": str(bot.id),
+        "chat_id": update.chat_id,
+        "chat_type": update.chat_type,
+        "text": update.text,
+        "update_id": str(ledger_id),
+        # The turn registry orders back-to-back messages by arrival time, not job start.
+        "received_at": received_at.isoformat(),
+    }
     await control.execute(
         sa_update(MessengerUpdate)
         .where(MessengerUpdate.id == ledger_id)
         .values(tenant_id=link.tenant_id)
     )
-    return _Handled(IngressOutcome.accepted("queued"))
+    return _Handled(
+        IngressOutcome.accepted("queued"),
+        job=_PendingJob(
+            tenant_id=link.tenant_id,
+            queue_name=queue.QUEUE_LLM,
+            function_name=queue.JOB_MESSENGER_ASSISTANT,
+            payload=payload,
+        ),
+    )
 
 
 async def receive(
@@ -644,9 +668,16 @@ async def receive(
         token = bot_service.unseal(bot.token_secret)
         bot_ref = bot
 
-    # Past the commit: the tenant mirror, then the reply. Both are best-effort by design.
+    # Past the commit: the tenant mirror, the tenant-side job, then the reply. All are
+    # best-effort by design.
     if handled.pair is not None and bot_ref is not None and parsed is not None:
         await _mirror_after_commit(bot_ref, parsed, handled.pair)
+    if handled.job is not None and not await _stage_after_commit(handled.job):
+        await _fail_after_commit(ledger_id)
+        handled = _Handled(
+            IngressOutcome.accepted("failed"),
+            _Reply(parsed.chat_id, _PROCESSING_FAILED) if parsed is not None else None,
+        )
     if handled.reply is not None:
         sent, reason = await send_reply(platform, token, handled.reply.chat_id, handled.reply.text)
         if bot_ref is not None:
@@ -666,6 +697,48 @@ async def _mirror_after_commit(bot: MessengerBot, update: InboundUpdate, pair: A
     """Write the tenant copy of a link created by this update, in its own transaction."""
     async with control_session_scope() as control:
         await _mirror(control, bot, update, pair)
+
+
+async def _stage_after_commit(job: _PendingJob) -> bool:
+    """Stage the assistant turn in the tenant's own database.
+
+    Returns False when the row could not be written. The caller then settles the ledger row and
+    answers the chat, because the webhook has already returned 200 and nothing else would ever
+    tell the user why no answer is coming.
+    """
+    try:
+        async with session_scope(job.tenant_id) as tenant:
+            await outbox.stage(
+                tenant,
+                tenant_id=job.tenant_id,
+                queue_name=job.queue_name,
+                function_name=job.function_name,
+                payload=job.payload,
+            )
+    except Exception:  # noqa: BLE001 - a webhook must not fail after its control commit
+        logger.exception(
+            "messenger assistant job staging failed",
+            extra={
+                "extra_fields": {
+                    "code": "messenger_assistant_queue_failed",
+                    "tenant_id": str(job.tenant_id),
+                }
+            },
+        )
+        return False
+    return True
+
+
+async def _fail_after_commit(ledger_id: UUID) -> None:
+    """Settle a claimed update that could not be queued, so it is not left 'processing' forever."""
+    try:
+        async with control_session_scope() as control:
+            await finish_update(control, ledger_id, "failed")
+    except Exception:  # noqa: BLE001 - the reply to the user is what matters most
+        logger.exception(
+            "messenger update settle failed",
+            extra={"extra_fields": {"code": "messenger_update_settle_failed"}},
+        )
 
 
 # --------------------------------------------------------------------------------- the worker side

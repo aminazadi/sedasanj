@@ -17,7 +17,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import Request
 
 from app.config import Settings, get_settings
-from app.db import control_session_scope, dispose_engine, resolve_tenant_for_call, session_scope
+from app.db import (
+    TenantDatabaseUnavailable,
+    control_session_scope,
+    dispose_engine,
+    resolve_tenant_for_call,
+    session_scope,
+)
 from app.deps import Principal
 from app.logging import configure_logging, log_context
 from app.metrics import (
@@ -1105,40 +1111,64 @@ async def run_messenger_assistant(ctx: dict[str, Any], payload: dict[str, Any]) 
     if progress is not None:
         await progress.start("در حال بررسی درخواست…")
 
-    async with session_scope(tenant_id) as session:
-        user = await session.get(User, user_id)
-        if user is None or user.tenant_id != tenant_id:
-            await messenger_ingress.settle(ledger_id, "ignored")
-            messenger_assistant_turns_total.labels(platform=platform_name, result="unlinked").inc()
-            return "unlinked"
-        principal = Principal(
-            kind="user",
-            id=user.id,
-            tenant_id=tenant_id,
-            role=user.role,
-            mobile_number=user.mobile_number,
-            extension=user.extension,
+    # A busy tenant database must end as a reply, not as an ARQ retry: the retry would start a
+    # second status message and could answer twice, and nothing in the turn is idempotent.
+    _TENANT_BUSY = (
+        "در حال حاضر ظرفیت پردازش پر است؛ چند لحظه بعد دوباره بفرستید. "
+        "اگر باز هم پاسخی نگرفتید با پشتیبانی صداسنج تماس بگیرید."
+    )
+    try:
+        async with session_scope(tenant_id) as session:
+            user = await session.get(User, user_id)
+            if user is None or user.tenant_id != tenant_id:
+                await messenger_ingress.settle(ledger_id, "ignored")
+                messenger_assistant_turns_total.labels(
+                    platform=platform_name, result="unlinked"
+                ).inc()
+                return "unlinked"
+            principal = Principal(
+                kind="user",
+                id=user.id,
+                tenant_id=tenant_id,
+                role=user.role,
+                mobile_number=user.mobile_number,
+                extension=user.extension,
+            )
+            conversation = await messenger_assistant.conversation_for(
+                session,
+                tenant_id=tenant_id,
+                owner_id=user.id,
+                platform_name=platform_name,
+                bot_id=bot_id,
+                chat_id=chat_id,
+                title=payload.get("chat_title"),
+            )
+            turn = await messenger_assistant.run_turn(
+                session,
+                principal=principal,
+                conversation=conversation,
+                question=text,
+                platform_name=platform_name,
+                chat_id=chat_id,
+                max_chars=target.capabilities.summary_text_chars,
+                on_progress=progress.update if progress is not None else None,
+                is_cancelled=turns.superseded,
+            )
+    except TenantDatabaseUnavailable:
+        # Two sessions are needed at once (the turn holds one, quota reservation opens another),
+        # so a pool sized for one job per tenant can run out under back-to-back messages. The
+        # webhook already answered 200; the chat is the only place that can hear about it.
+        logger.warning(
+            "messenger assistant turn skipped: tenant database busy",
+            extra={"extra_fields": {"code": "messenger_tenant_busy", "tenant_id": str(tenant_id)}},
         )
-        conversation = await messenger_assistant.conversation_for(
-            session,
-            tenant_id=tenant_id,
-            owner_id=user.id,
-            platform_name=platform_name,
-            bot_id=bot_id,
-            chat_id=chat_id,
-            title=payload.get("chat_title"),
-        )
-        turn = await messenger_assistant.run_turn(
-            session,
-            principal=principal,
-            conversation=conversation,
-            question=text,
-            platform_name=platform_name,
-            chat_id=chat_id,
-            max_chars=target.capabilities.summary_text_chars,
-            on_progress=progress.update if progress is not None else None,
-            is_cancelled=turns.superseded,
-        )
+        messenger_assistant_turns_total.labels(platform=platform_name, result="busy").inc()
+        await messenger_ingress.settle(ledger_id, "failed")
+        if progress is not None:
+            await progress.finish(_TENANT_BUSY)
+        else:
+            await messenger_ingress.send_reply(platform_name, target.token, chat_id, _TENANT_BUSY)
+        return "busy"
     if turn.status == "cancelled":
         if progress is not None:
             # An interrupted turn stopped a real answer; an early one never started, and saying

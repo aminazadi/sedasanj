@@ -198,6 +198,28 @@ async def test_a_linked_chat_gets_one_turn_and_a_settled_row(recorder) -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_busy_tenant_database_is_answered_and_settled(recorder, monkeypatch) -> None:
+    """A pool timeout must become a Persian reply, not an ARQ retry that answers twice."""
+    from app.db import TenantDatabaseUnavailable
+
+    class _Busy:
+        async def __aenter__(self):
+            raise TenantDatabaseUnavailable(uuid4(), "capacity")
+
+        async def __aexit__(self, *exc):
+            return False
+
+    monkeypatch.setattr(worker, "session_scope", lambda *_a, **_k: _Busy())
+    payload = _payload()
+    recorder.tenant_id = UUID(payload["tenant_id"])
+    result = await worker.run_messenger_assistant(_CTX, payload)
+    assert result == "busy"
+    assert [status for _ledger, status in recorder.settled] == ["failed"]
+    assert recorder.progress.finished and "دوباره بفرستید" in recorder.progress.finished[0]
+    assert recorder.delivered == []
+
+
+@pytest.mark.asyncio
 async def test_a_short_answer_replaces_the_status_message(recorder) -> None:
     """One part and no file: the status bubble becomes the answer, so no second message."""
     recorder.progress.replace_ok = True

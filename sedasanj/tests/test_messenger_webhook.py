@@ -202,6 +202,11 @@ def _use(monkeypatch, control, *, blobs=None):
     monkeypatch.setattr(ingress, "control_session_scope", _scope(control))
 
     class _Tenant:
+        # The assistant job is staged in the tenant's own database after the commit, so the
+        # tenant session records it. It shares the control fake's list so every existing
+        # "nothing was staged" assertion keeps meaning what it says.
+        staged = control.staged
+
         async def get(self, model, key):
             return SimpleNamespace(name="شرکت نمونه")
 
@@ -304,6 +309,69 @@ async def test_a_linked_chat_is_queued_for_the_assistant(monkeypatch) -> None:
     # The job carries the link's user, never the sender id the message claims.
     assert staged["payload"]["user_id"] == str(link.user_id)
     assert staged["payload"]["text"] == "چند تماس امروز داشتیم؟"
+
+
+@pytest.mark.asyncio
+async def test_the_assistant_job_is_staged_in_the_tenant_database(monkeypatch) -> None:
+    """A tenant job's outbox row must live where the dispatcher scans for that tenant.
+
+    With `TENANT_DATABASES_ENABLED` the control-plane sweep skips rows of tenants that have their
+    own database, so staging this in the webhook's control session would strand it forever.
+    """
+    seen: list[object] = []
+    tenant_session = SimpleNamespace()
+
+    class _Scope:
+        def __init__(self, tenant_id):
+            self._tenant_id = tenant_id
+
+        async def __aenter__(self):
+            seen.append(self._tenant_id)
+            return tenant_session
+
+        async def __aexit__(self, *exc):
+            return False
+
+    async def stage(session, **kwargs):
+        seen.append(session)
+        return uuid4()
+
+    monkeypatch.setattr(ingress, "session_scope", lambda tenant_id, **k: _Scope(tenant_id))
+    monkeypatch.setattr(ingress.outbox, "stage", stage)
+    tenant_id = uuid4()
+    job = ingress._PendingJob(
+        tenant_id=tenant_id,
+        queue_name="q:llm",
+        function_name="run_messenger_assistant",
+        payload={"text": "سلام"},
+    )
+
+    assert await ingress._stage_after_commit(job) is True
+    assert seen == [tenant_id, tenant_session]
+
+
+@pytest.mark.asyncio
+async def test_a_staging_failure_is_told_to_the_chat_and_settles_the_ledger(
+    monkeypatch, sent
+) -> None:
+    """The webhook already answered 200; the chat is the only place that can hear about this."""
+    control = FakeControl(bot=_bot(), link=_link())
+    _use(monkeypatch, control)
+
+    async def broken_stage(session, **kwargs):
+        raise RuntimeError("tenant database unavailable")
+
+    monkeypatch.setattr(ingress.outbox, "stage", broken_stage)
+    outcome = await ingress.receive(
+        platform="telegram",
+        bot_key="42",
+        presented_secret="correct-secret",
+        payload=_telegram_payload("چند تماس امروز داشتیم؟"),
+    )
+
+    assert outcome.status == "failed"
+    assert len(sent) == 1
+    assert "دوباره بفرستید" in sent[0][1]
 
 
 @pytest.mark.asyncio
