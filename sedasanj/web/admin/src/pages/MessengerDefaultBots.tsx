@@ -56,6 +56,7 @@ interface Diagnosis {
     url_matches_expected?: boolean;
     pending_update_count?: number | null;
     last_error_message?: string | null;
+    last_error_date?: string | null;
     detail?: string;
     code?: string;
   };
@@ -129,7 +130,11 @@ function DiagnosisBox({ result }: { result: Diagnosis }) {
               </Check>
             ) : null}
             {webhook.last_error_message ? (
-              <Check ok={false}>{`آخرین خطای پیام‌رسان: ${webhook.last_error_message}`}</Check>
+              <Check ok={false}>
+                {webhook.last_error_date
+                  ? `آخرین خطای پیام‌رسان (${new Date(webhook.last_error_date).toLocaleString("fa-IR")}): ${webhook.last_error_message}`
+                  : `آخرین خطای پیام‌رسان: ${webhook.last_error_message}`}
+              </Check>
             ) : null}
           </>
         ) : (

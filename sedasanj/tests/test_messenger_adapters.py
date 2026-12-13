@@ -278,6 +278,19 @@ async def test_set_webhook_sends_the_secret_only_when_given(monkeypatch) -> None
 
 
 @pytest.mark.asyncio
+async def test_set_webhook_drops_the_undelivered_queue_only_for_telegram(monkeypatch) -> None:
+    """Re-registering is the repair action: stale pending updates must not be redelivered."""
+    seen = _install(monkeypatch, lambda request: _ok({"ok": True, "result": True}), telegram)
+    await _telegram().set_webhook("https://panel.example/x", None)
+    bale = TelegramBot("bale", "123:SECRET", "https://tapi.bale.ai")
+    await bale.set_webhook("https://panel.example/x", None)
+
+    assert b"drop_pending_updates" in seen[0].content
+    # Bale is not confirmed to accept the field; sending it could reject the registration.
+    assert b"drop_pending_updates" not in seen[1].content
+
+
+@pytest.mark.asyncio
 async def test_set_webhook_only_asks_for_message_updates(monkeypatch) -> None:
     """Narrowing `allowed_updates` keeps edits and callback queries off the wire entirely."""
     seen = _install(monkeypatch, lambda request: _ok({"ok": True, "result": True}), telegram)

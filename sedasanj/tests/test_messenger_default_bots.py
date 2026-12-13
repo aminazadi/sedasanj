@@ -239,6 +239,7 @@ async def test_diagnose_reports_the_webhook_and_scrubs_every_secret(monkeypatch)
                 "url": "https://api.test/v1/messenger/webhook/bale/42?s=hook-s3cret",
                 "pending_update_count": 7,
                 "last_error_message": f"cannot reach ?s={secret} with {token}",
+                "last_error_date": 1700000000,
             }
 
     monkeypatch.setattr(bot_service.registry, "build_bot", lambda platform, token: Adapter())
@@ -259,6 +260,7 @@ async def test_diagnose_reports_the_webhook_and_scrubs_every_secret(monkeypatch)
     assert result["token"]["ok"] is True
     assert result["webhook"]["ok"] is True
     assert result["webhook"]["pending_update_count"] == 7
+    assert result["webhook"]["last_error_date"] == "2023-11-14T22:13:20+00:00"
     assert "***" in result["webhook"]["last_error_message"]
 
 

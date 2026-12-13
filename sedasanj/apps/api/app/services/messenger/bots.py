@@ -15,6 +15,7 @@ mirror, so putting the ciphertext there would widen where a leak matters for no 
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
@@ -454,6 +455,12 @@ async def diagnose(
         "pending_update_count": pending if isinstance(pending, int) else None,
         "last_error_message": _safe_provider_text(
             info.get("last_error_message"), (token, bot.webhook_secret or "")
+        ),
+        # The message alone cannot tell a current failure from one from days ago; the date can.
+        "last_error_date": (
+            datetime.fromtimestamp(info["last_error_date"], UTC).isoformat()
+            if isinstance(info.get("last_error_date"), int)
+            else None
         ),
         "path": registry.webhook_path(bot.platform, bot.external_id),
     }

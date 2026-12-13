@@ -249,6 +249,12 @@ class TelegramBot:
 
     async def set_webhook(self, url: str, secret: str | None) -> None:
         body: dict[str, Any] = {"url": url, "allowed_updates": json.dumps(["message"])}
+        if self.platform == "telegram":
+            # Re-registering is also the repair action for a webhook the platform could not
+            # deliver to: dropping the undelivered queue makes the diagnose start from zero
+            # instead of redelivering stale updates. Telegram documents the field; the
+            # Telegram-shaped Iranian platforms are not confirmed to accept it, so they skip it.
+            body["drop_pending_updates"] = "true"
         if secret:
             body["secret_token"] = secret
         result = await self._post("setWebhook", body=body)
