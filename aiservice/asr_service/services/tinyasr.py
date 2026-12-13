@@ -18,6 +18,7 @@ from __future__ import annotations
 import ctypes
 import gzip
 import json
+import math
 import os
 import threading
 from pathlib import Path
@@ -103,9 +104,11 @@ def _lib() -> _Library:
 class TinyAsrModel:
     """One loaded recognizer plus its Silero VAD, ready for full-context file decoding."""
 
-    def __init__(self, model_dir: Path, vad_path: Path, *, threads: int = 0):
+    def __init__(
+        self, model_dir: Path, vad_path: Path, *, threads: int = 0, recognizer: Path | None = None
+    ):
         root = Path(model_dir)
-        recognizers = sorted(root.glob("*.tzf"))
+        recognizers = [recognizer] if recognizer is not None else sorted(root.glob("*.tzf"))
         if not recognizers:
             raise TinyAsrError(f"no .tzf recognizer in {root}; reinstall the model")
         if not Path(vad_path).is_file():
@@ -125,8 +128,8 @@ class TinyAsrModel:
         if threads > 0:
             self._lib.tinyasr_set_threads(self._handle, threads)
 
-    def segments(self, samples: np.ndarray) -> list[dict]:
-        """Word-timed segments for 16 kHz mono float audio."""
+    def segments(self, samples: np.ndarray, *, include_words: bool = False) -> list[dict]:
+        """Segments for 16 kHz mono float audio; opt in to native word times in seconds."""
         if self._handle is None:
             raise TinyAsrError("the tinyasr model was already closed")
         pcm = np.ascontiguousarray(samples, dtype=np.float32).reshape(-1)
@@ -142,8 +145,23 @@ class TinyAsrModel:
                 raw = self._lib.tinyasr_file_next(file_handle)
                 if not raw:
                     break
-                segment = _piece_segment(json.loads(raw.decode("utf-8")))
+                piece = json.loads(raw.decode("utf-8"))
+                if include_words:
+                    for word in piece:
+                        start = word.get("start")
+                        end = word.get("end")
+                        if (
+                            type(start) not in (int, float)
+                            or type(end) not in (int, float)
+                            or not 0 <= start <= end < math.inf
+                        ):
+                            raise TinyAsrError(
+                                "tinyasr_invalid_word_timing: verify the model and library versions"
+                            )
+                segment = _piece_segment(piece)
                 if segment is not None:
+                    if include_words:
+                        segment["words"] = piece
                     segments.append(segment)
             return segments
         finally:

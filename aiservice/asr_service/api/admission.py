@@ -7,6 +7,7 @@ import time
 from starlette.responses import JSONResponse
 
 from asr_service.infrastructure.failures import record_failure
+from asr_service.services.channelized_asr import MAX_AUDIO_BYTES
 from asr_service.services.ingress import (
     HTTP_ADMISSION_WAIT_SECONDS,
     HTTP_MAX_BODY_BYTES,
@@ -50,11 +51,12 @@ class IngressAdmissionMiddleware:
             content_length = int(raw_length or "0")
         except ValueError:
             content_length = -1
-        maximum = (
-            HTTP_MAX_BODY_BYTES
-            if scope.get("path") == "/v1/audio/transcriptions"
-            else HTTP_MAX_JSON_BODY_BYTES
-        )
+        path = scope.get("path", "")
+        maximum = HTTP_MAX_JSON_BODY_BYTES
+        if path == "/v1/audio/transcriptions":
+            maximum = HTTP_MAX_BODY_BYTES
+        elif path.startswith("/internal/v1/asr/uploads/"):
+            maximum = min(HTTP_MAX_BODY_BYTES, MAX_AUDIO_BYTES)
         if content_length < 0 or content_length > maximum:
             self._record(scope, 413, "request_body_too_large")
             return await JSONResponse(

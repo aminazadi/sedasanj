@@ -17,6 +17,7 @@ from .cors import DynamicCORSMiddleware
 from .failure_audit import RequestFailureAuditMiddleware
 from .routers import (
     analytics,
+    asr_stream,
     logs,
     models,
     ninerouter,
@@ -164,6 +165,7 @@ def create_app():
         security.router,
         openai_compat.router,
         tasks.router,
+        asr_stream.router,
     ):
         application.include_router(router)
 

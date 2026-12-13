@@ -42,6 +42,7 @@ from asr_service.services.task_queue import (
     QUEUE_LIMIT,
     TASK_DIR,
     IdempotencyConflict,
+    PrivateUploadUnavailable,
     _delete_input,
     enqueue,
     request_cancel,
@@ -679,7 +680,7 @@ def create_upload(body: UploadCreateRequest, principal: Principal = Depends(auth
     try:
         execute(
             """INSERT INTO uploads(upload_id,api_key_id,status,created_at,updated_at,expires_at,filename,content_type,audio_encoding,uncompressed_audio_bytes,expected_bytes,sha256,object_key,backend_upload_id)
-               VALUES(?,?, 'uploading',?,?,?,?,?,?,?,?,?,?,?,?)""",
+               VALUES(?,?, 'uploading',?,?,?,?,?,?,?,?,?,?,?)""",
             (upload_id, principal.key_id, stamp, stamp, expires, body.filename, body.content_type, body.audio_encoding, body.uncompressed_audio_bytes, body.audio_bytes, body.sha256, object_key, backend_id),
         )
     except Exception:
@@ -821,19 +822,19 @@ def transcribe_upload(
             compressed_audio_bytes=upload["actual_bytes"],
         )
     try:
-        task, created = enqueue(
+        task, _ = enqueue(
             "asr", models=selected_models, input_path=f"s3://{upload['object_key']}", input_data=input_data,
             response_format=body.response_format, filename=upload["filename"], client_ip=None,
             idempotency_key=key, audio_bytes=upload.get("uncompressed_audio_bytes") or upload["actual_bytes"],
             request_fingerprint=fingerprint("asr", selected_models, input_data, body.response_format, upload.get("sha256") or upload_id),
-            api_key_id=principal.key_id,
+            api_key_id=principal.key_id, private_upload_id=upload_id, upload_owner=upload["api_key_id"],
         )
     except OverflowError:
         raise HTTPException(503, "Task queue is full", headers={"Retry-After": "10"})
     except IdempotencyConflict:
         raise HTTPException(409, "Idempotency-Key was already used with a different request")
-    if created:
-        execute("UPDATE uploads SET status='scheduled',updated_at=?,task_id=? WHERE upload_id=?", (now(), task["task_id"], upload_id))
+    except PrivateUploadUnavailable:
+        raise HTTPException(409, "Upload is no longer available; start a new upload")
     return accepted(task, response)
 
 

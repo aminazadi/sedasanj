@@ -1,0 +1,13 @@
+**
+!docker/
+!docker/tinyasr-smoke/
+!docker/tinyasr-smoke/manifest.json
+!docker/tinyasr-smoke/verify.py
+!docker/tinyasr-smoke/run.py
+!docker/tinyasr-smoke/requirements.txt
+!asr_service/
+!asr_service/__init__.py
+!asr_service/services/
+!asr_service/services/__init__.py
+!asr_service/services/tinyasr.py
+!asr_service/services/tinyasr_smoke.py

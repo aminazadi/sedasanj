@@ -17,6 +17,7 @@ from app.errors import ApiError
 from app.logging import log_context
 from app.metrics import credit_rejects_total, ingest_total, upload_latency_seconds
 from app.models import (
+    AsrStreamShadowJob,
     AudioObject,
     Call,
     CallOperatorAssignment,
@@ -448,6 +449,32 @@ async def accept_upload(
                     **progress.values_for_status("stored"),
                 )
             )
+            if (
+                settings.asr_stream_lab_tenant_id == tenant_id
+                and settings.asr_stream_lab_auto_model
+            ):
+                shadow_id = uuid4()
+                unsupported = (
+                    probe.codec != "pcm_s16le"
+                    or probe.sample_rate not in (8000, 16000)
+                    or probe.channels not in (1, 2)
+                    or not 0 < probe.duration_ms <= 240_000
+                    or not 0 < probe.bytes <= 16 * 1024 * 1024
+                )
+                session.add(
+                    AsrStreamShadowJob(
+                        id=shadow_id,
+                        tenant_id=tenant_id,
+                        call_id=call_id,
+                        upload_id=shadow_id,
+                        auto_audio_id=audio.id,
+                        asset_sha256=audio.sha256,
+                        mode="channelized_call" if probe.channels == 2 else "mono_call",
+                        model=settings.asr_stream_lab_auto_model,
+                        error_code="asr_stream_invalid_audio" if unsupported else None,
+                        completed_at=datetime.now(UTC) if unsupported else None,
+                    )
+                )
             stored = progress.values_for_status("stored")
             await processing_events.record(
                 session,

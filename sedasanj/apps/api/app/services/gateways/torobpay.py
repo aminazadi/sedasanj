@@ -118,14 +118,14 @@ class TorobPayGateway(Gateway):
                 retryable=response.status_code >= 500 or response.status_code in {408, 429},
             )
         try:
-            data = response.json()
+            payload: object = response.json()
         except ValueError:
-            data = None
-        if not isinstance(data, dict):
+            payload = None
+        if not isinstance(payload, dict):
             raise GatewayError(
                 "torobpay_invalid_response", "TorobPay sent an invalid response", retryable=True
             )
-        return data
+        return payload
 
     async def _api(
         self,

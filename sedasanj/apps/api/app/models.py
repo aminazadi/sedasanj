@@ -649,6 +649,38 @@ class TranscriptRevisionSegment(Base):
     )
 
 
+class AsrStreamShadowJob(Base):
+    __tablename__ = "asr_stream_shadow_jobs"
+
+    id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+    tenant_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), ForeignKey("tenants.id"))
+    call_id: Mapped[UUID] = mapped_column(
+        PgUUID(as_uuid=True), ForeignKey("calls.id", ondelete="CASCADE"), index=True
+    )
+    upload_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True))
+    auto_audio_id: Mapped[UUID | None] = mapped_column(PgUUID(as_uuid=True))
+    auto_staged: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    asset_sha256: Mapped[str] = mapped_column(Text)
+    mode: Mapped[str] = mapped_column(Text)
+    model: Mapped[str] = mapped_column(Text)
+    remote_job_id: Mapped[UUID | None] = mapped_column(PgUUID(as_uuid=True))
+    pipeline_version: Mapped[str | None] = mapped_column(Text)
+    next_attempt_at: Mapped[datetime] = mapped_column(TSTZ, server_default=func.now())
+    completed_at: Mapped[datetime | None] = mapped_column(TSTZ)
+    error_code: Mapped[str | None] = mapped_column(Text)
+    result: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+
+    __table_args__ = (
+        Index(
+            "ix_asr_stream_shadow_due",
+            "tenant_id",
+            "next_attempt_at",
+            "id",
+            postgresql_where=text("completed_at IS NULL"),
+        ),
+    )
+
+
 class AsrTranscriptRevision(Base):
     __tablename__ = "asr_transcript_revisions"
 

@@ -1,0 +1,25 @@
+FROM python:3.12.12-slim-bookworm@sha256:593bd06efe90efa80dc4eee3948be7c0fde4134606dd40d8dd8dbcade98e669c AS verified
+WORKDIR /verify
+COPY docker/tinyasr-smoke/manifest.json docker/tinyasr-smoke/verify.py ./
+COPY --from=artifacts engine.tar en-fa.tzf.gz silero_vad.onnx.gz /artifacts/
+RUN --network=none python -I verify.py /artifacts /verified
+
+FROM rust:1.97.1-slim-bookworm@sha256:2775a09d208ff0d7c1f50490c45b62db929e87ba1dcbc3f2132ac71a704bcdd3 AS build
+WORKDIR /src
+COPY --from=verified /verified/engine.tar /tmp/engine.tar
+RUN --network=none tar -xf /tmp/engine.tar --strip-components=1 --wildcards '*/Cargo.toml' '*/src/*' \
+ && sed -i 's/^crate-type = .*/crate-type = ["cdylib"]/' Cargo.toml \
+ && cargo build --release --offline --features c-api
+
+FROM python:3.12.12-slim-bookworm@sha256:593bd06efe90efa80dc4eee3948be7c0fde4134606dd40d8dd8dbcade98e669c AS runtime
+WORKDIR /app
+COPY docker/tinyasr-smoke/requirements.txt /tmp/requirements.txt
+RUN python -m pip install --no-cache-dir --require-hashes --no-deps --only-binary=:all: -r /tmp/requirements.txt
+COPY --from=build /src/target/release/libtinyasr.so /usr/local/lib/libtinyasr.so
+COPY --from=verified /verified/en-fa.tzf /verified/silero_vad.onnx /models/
+COPY docker/tinyasr-smoke/manifest.json docker/tinyasr-smoke/run.py /app/
+COPY asr_service/__init__.py /app/asr_service/
+COPY asr_service/services/__init__.py asr_service/services/tinyasr.py asr_service/services/tinyasr_smoke.py /app/asr_service/services/
+ENV ASR_TINYASR_LIBRARY=/usr/local/lib/libtinyasr.so PYTHONDONTWRITEBYTECODE=1
+USER 10001:10001
+ENTRYPOINT ["timeout", "--kill-after=5s", "90s", "python", "run.py"]

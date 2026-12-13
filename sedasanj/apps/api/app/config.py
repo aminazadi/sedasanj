@@ -3,7 +3,7 @@ from typing import Literal, Self
 from uuid import UUID
 
 from cryptography.fernet import Fernet
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 INSECURE_DEFAULTS = frozenset({"change-me-change-me-change-me-32"})
@@ -153,6 +153,12 @@ class Settings(BaseSettings):
     voice_sentiment_max_windows: int = Field(default=720, ge=10, le=5000)
     voice_sentiment_timeout_seconds: float = Field(default=900.0, ge=30.0, le=3600.0)
     max_concurrent_emotion_jobs: int = Field(default=1, ge=1, le=8)
+
+    # Opt-in shadow only; never replaces the active call pipeline.
+    asr_stream_lab_url: str | None = None
+    asr_stream_lab_api_key: SecretStr | None = None
+    asr_stream_lab_tenant_id: UUID | None = None
+    asr_stream_lab_auto_model: str = Field(default="", max_length=128)
 
     voicesanj_base_url: str = "https://aiservice.voicesanj.ir"
     # Runtime carrier only — set from admin Settings via resolve_provider_settings.
@@ -384,7 +390,7 @@ class Settings(BaseSettings):
             return None
         return value
 
-    @field_validator("ml_publisher_tenant_id", mode="before")
+    @field_validator("ml_publisher_tenant_id", "asr_stream_lab_tenant_id", mode="before")
     @classmethod
     def _normalize_optional_uuid(cls, value: object) -> object:
         if isinstance(value, str) and not value.strip():

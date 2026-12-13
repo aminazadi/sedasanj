@@ -38,6 +38,7 @@ from asr_service.infrastructure.storage import (
 from . import object_storage
 from . import gpu_runtime
 from .audio_compression import decompress_gzip
+from .channelized_asr import InvalidStreamAudio, transcribe_channels
 from .inference import (
     AsrModelUnavailableError, NoSpeechDetectedError, silero_cpu_only, supports_silero, transcribe,
 )
@@ -254,13 +255,16 @@ def cancel_all_active():
 
 def request_cancel(task_id):
     """Cancel a queued task now, or flag a running one for cancellation at its next checkpoint."""
-    task = get_task(task_id)
-    if not task:
-        return None
-    if task["status"] in {"queued", "retrying"}:
-        stamp = now()
-        with closing(connect()) as db, db:
-            db.execute("BEGIN IMMEDIATE")
+    stamp = now()
+    with closing(connect()) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        task = db.execute("SELECT * FROM tasks WHERE task_id=?", (task_id,)).fetchone()
+        if not task:
+            return None
+        task = dict(task)
+        if task["status"] == "running":
+            db.execute("UPDATE tasks SET cancel_requested=1,updated_at=? WHERE task_id=?", (stamp, task_id))
+        elif task["status"] in {"queued", "retrying"}:
             db.execute(
                 "UPDATE tasks SET status='cancelled',cancel_requested=1,finished_at=?,updated_at=? WHERE task_id=?",
                 (stamp, stamp, task_id),
@@ -273,6 +277,7 @@ def request_cancel(task_id):
                 "UPDATE task_runs SET status='skipped',finished_at=?,updated_at=?,error='Skipped after cancellation' WHERE task_id=? AND status IN ('pending','retrying')",
                 (stamp, stamp, task_id),
             )
+    if task["status"] in {"queued", "retrying"}:
         record_failure(
             phase="processing",
             reason="task_cancelled",
@@ -285,11 +290,6 @@ def request_cancel(task_id):
         log_task(task_id, "Task was cancelled before execution", "warning", "cancelled")
         if task["input_path"]:
             _delete_input(task["input_path"])
-    elif task["status"] == "running":
-        execute(
-            "UPDATE tasks SET cancel_requested=1,updated_at=? WHERE task_id=?",
-            (now(), task_id),
-        )
     return get_task(task_id)
 
 
@@ -358,7 +358,13 @@ def _materialize_input(task):
         if data.get("audio_encoding") == "gzip":
             encoded_path = f"{local_path}.gz"
             Path(local_path).unlink(missing_ok=True)
-        size, digest = object_storage.download(key, encoded_path)
+        if data.get("stream_pipeline"):
+            with object_storage.open_object(key) as source:
+                payload = source.read(int(task["audio_bytes"]) + 1)
+            size, digest = len(payload), hashlib.sha256(payload).hexdigest()
+            Path(encoded_path).write_bytes(payload)
+        else:
+            size, digest = object_storage.download(key, encoded_path)
         expected_encoded_size = data.get("compressed_audio_bytes") or task.get("audio_bytes")
         if size != expected_encoded_size:
             raise ValueError("Downloaded object size does not match task metadata")
@@ -578,6 +584,9 @@ def enqueue(
     audio_bytes=0,
     request_fingerprint=None,
     api_key_id=None,
+    *,
+    private_upload_id=None,
+    upload_owner=None,
 ):
     ordered = list(models or ([model_id] if model_id else []))
     if not ordered or len(ordered) > MAX_MODELS or len(set(ordered)) != len(ordered):
@@ -701,7 +710,14 @@ def enqueue(
                     f"Request accepted with {len(ordered)} model(s): {', '.join(ordered)}",
                 ),
             )
-    except (OverflowError, IdempotencyConflict):
+            if private_upload_id and not db.execute(
+                "UPDATE uploads SET status='scheduled',updated_at=?,task_id=? "
+                "WHERE upload_id=? AND api_key_id IS ? AND status='completed' "
+                "AND expires_at>? AND object_key=?",
+                (stamp, task_id, private_upload_id, upload_owner, now(), _remote_key(input_path)),
+            ).rowcount:
+                raise PrivateUploadUnavailable()
+    except (OverflowError, IdempotencyConflict, PrivateUploadUnavailable):
         raise
     except Exception:
         if idempotency_key:
@@ -967,7 +983,7 @@ class TaskManager:
         # sessions and delete completed-but-never-scheduled objects so private
         # object storage cannot grow without bound.
         for upload in rows(
-            "SELECT upload_id,status,object_key,backend_upload_id FROM uploads WHERE status IN ('uploading','completed') AND expires_at<?",
+            "SELECT upload_id,status,object_key,backend_upload_id FROM uploads WHERE status IN ('uploading','completed') AND expires_at<=?",
             (now(),),
         ):
             try:
@@ -1167,14 +1183,15 @@ class TaskManager:
                 )
                 if device_reason == GPU_UNAVAILABLE_CODE:
                     device_type = None
+                lease = f"{worker}:{uuid.uuid4().hex}"
                 if not db.execute(
                     "UPDATE task_runs SET status='processing',worker_id=?,device_id=?,device_type=?,device_reason=?,started_at=coalesce(started_at,?),attempt_started_at=?,heartbeat_at=?,updated_at=?,attempts=attempts+1 WHERE id=? AND status IN ('pending','retrying')",
-                    (worker, gpu_id, device_type, device_reason, stamp, stamp, stamp, stamp, run["id"]),
+                    (lease, gpu_id, device_type, device_reason, stamp, stamp, stamp, stamp, run["id"]),
                 ).rowcount:
                     continue
                 db.execute(
                     "UPDATE tasks SET status='running',worker_id=?,started_at=coalesce(started_at,?),heartbeat_at=?,updated_at=?,attempts=attempts+1 WHERE task_id=?",
-                    (worker, stamp, stamp, stamp, task_id),
+                    (lease, stamp, stamp, stamp, task_id),
                 )
                 claimed = dict(db.execute("SELECT * FROM tasks WHERE task_id=?", (task_id,)).fetchone())
                 claimed["run"] = dict(db.execute("SELECT * FROM task_runs WHERE id=?", (run["id"],)).fetchone())
@@ -1345,9 +1362,14 @@ class TaskManager:
         ]
         stamp = now()
         error_text = "\n".join(errors)[:4000] if status == "failed" else None
-        usage_status = "success" if status == "succeeded" else "failed"
         with closing(connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
+            current = db.execute("SELECT cancel_requested FROM tasks WHERE task_id=?", (task_id,)).fetchone()
+            if not current:
+                return
+            if current["cancel_requested"]:
+                status, result, content_type, error_text = "cancelled", None, "application/json", None
+            usage_status = "success" if status == "succeeded" else "failed"
             changed = db.execute(
                 "UPDATE tasks SET status=?,finished_at=?,updated_at=?,result_json=?,duration_seconds=?,processing_seconds=?,error=?,worker_id=NULL,heartbeat_at=NULL WHERE task_id=? AND status NOT IN ('succeeded','partially_succeeded','failed','cancelled')",
                 (
@@ -1442,18 +1464,19 @@ class TaskManager:
                     stamp = now()
                     with closing(connect()) as db, db:
                         db.execute(
-                            "UPDATE task_runs SET heartbeat_at=?,updated_at=? WHERE id=? AND status='processing'",
-                            (stamp, stamp, run["id"]),
+                            "UPDATE task_runs SET heartbeat_at=?,updated_at=? WHERE id=? AND status='processing' AND worker_id=?",
+                            (stamp, stamp, run["id"], run["worker_id"]),
                         )
                         db.execute(
-                            "UPDATE tasks SET heartbeat_at=?,updated_at=? WHERE task_id=? AND status='running'",
-                            (stamp, stamp, task_id),
+                            "UPDATE tasks SET heartbeat_at=?,updated_at=? WHERE task_id=? AND status='running' AND worker_id=?",
+                            (stamp, stamp, task_id, run["worker_id"]),
                         )
                 except Exception:
                     logger.warning("Heartbeat write failed for run %s; will retry", run["id"], exc_info=True)
 
         thread = threading.Thread(target=heartbeat, daemon=True)
         thread.start()
+        args = {}
         try:
             args = json.loads(task["input_json"] or "{}")
             duration = None
@@ -1467,8 +1490,12 @@ class TaskManager:
                 with (nullcontext() if admitted_slot else inference_slot()):
                     local_input, temporary_input = _materialize_input(task)
                     try:
+                        stream_mode = args.get("stream_mode")
+                        if args.get("stream_pipeline") and not supports_silero(run["model_id"]):
+                            raise AsrModelUnavailableError("Install the selected local Silero model")
                         remote_asr = (
-                            not (args.get("segmenter") == "silero_vad" and supports_silero(run["model_id"]))
+                            not args.get("stream_pipeline")
+                            and not (args.get("segmenter") == "silero_vad" and supports_silero(run["model_id"]))
                             and uses_ninerouter("asr", run["model_id"])
                         )
 
@@ -1503,36 +1530,42 @@ class TaskManager:
                                 "model": run["model_id"],
                                 "segments": decoded_segments,
                             }
-                        if remote_asr:
-                            log_run(run["id"], "Submitting audio to 9Router")
-                        try:
-                            result = decode_audio(Path(local_input))
-                        except NineRouterEmptyTranscriptionError:
-                            result = {
-                                "text": "",
-                                "language": "fa",
-                                "duration": None,
-                                "duration_after_vad": None,
-                                "model": run["model_id"],
-                                "segments": [],
-                            }
-                        from .speech_segmentation import normalize_transcription
-
-                        # VAD-segmented results already carry real span timestamps.
-                        already_segmented = any(
-                            isinstance(row, dict) and row.get("timestamp_source") == "silero_vad"
-                            for row in result.get("segments") or []
-                        )
-                        if not already_segmented:
-                            result = normalize_transcription(
-                                local_input,
-                                result,
-                                decode_audio,
-                                ensure_timestamps=bool(args.get("ensure_timestamps", False)),
-                                diarize=bool(args.get("diarize", False)),
-                                min_seconds=float(args.get("turn_min_seconds", 0.3)),
-                                padding_seconds=float(args.get("turn_padding_seconds", 0.2)),
+                        if stream_mode:
+                            result = transcribe_channels(
+                                local_input, decode_audio, mode=stream_mode,
+                                model=run["model_id"], pipeline=args["stream_pipeline"],
                             )
+                        else:
+                            if remote_asr:
+                                log_run(run["id"], "Submitting audio to 9Router")
+                            try:
+                                result = decode_audio(Path(local_input))
+                            except NineRouterEmptyTranscriptionError:
+                                result = {
+                                    "text": "",
+                                    "language": "fa",
+                                    "duration": None,
+                                    "duration_after_vad": None,
+                                    "model": run["model_id"],
+                                    "segments": [],
+                                }
+                            from .speech_segmentation import normalize_transcription
+
+                            # VAD-segmented results already carry real span timestamps.
+                            already_segmented = any(
+                                isinstance(row, dict) and row.get("timestamp_source") == "silero_vad"
+                                for row in result.get("segments") or []
+                            )
+                            if not already_segmented:
+                                result = normalize_transcription(
+                                    local_input,
+                                    result,
+                                    decode_audio,
+                                    ensure_timestamps=bool(args.get("ensure_timestamps", False)),
+                                    diarize=bool(args.get("diarize", False)),
+                                    min_seconds=float(args.get("turn_min_seconds", 0.3)),
+                                    padding_seconds=float(args.get("turn_padding_seconds", 0.2)),
+                                )
                     finally:
                         if temporary_input:
                             Path(local_input).unlink(missing_ok=True)
@@ -1644,7 +1677,8 @@ class TaskManager:
             elapsed = time.monotonic() - started
             origin = "9router" if (
                 task["kind"] in {"chat", "chat_async", "text"} and uses_ninerouter("llm", run["model_id"])
-            ) or (task["kind"] == "asr" and uses_ninerouter("asr", run["model_id"])) else "local"
+            ) or (task["kind"] == "asr" and not args.get("stream_pipeline")
+                  and uses_ninerouter("asr", run["model_id"])) else "local"
             usage = normalize_usage(
                 result.get("usage") if task["kind"] in {"chat", "chat_async", "text"} and isinstance(result, dict) else None,
                 origin,
@@ -1713,7 +1747,7 @@ class TaskManager:
                 current
                 and current["attempts"] < current["max_attempts"]
                 and not (get_task(task_id) or {}).get("cancel_requested")
-                and not isinstance(exc, (NoSpeechDetectedError, AsrModelUnavailableError, GPUUnavailableError))
+                and not isinstance(exc, (NoSpeechDetectedError, AsrModelUnavailableError, GPUUnavailableError, InvalidStreamAudio))
                 and (not isinstance(exc, NineRouterError) or exc.retryable)
             )
             silero_no_speech = (
@@ -1722,16 +1756,22 @@ class TaskManager:
                 and args.get("segmenter") == "silero_vad"
                 and supports_silero(run["model_id"])
             )
-            if silero_no_speech:
+            if isinstance(exc, InvalidStreamAudio):
+                error = "asr_stream_invalid_audio"
+            elif silero_no_speech:
                 error = "asr_no_speech"
             elif isinstance(exc, GPUUnavailableError) and task["kind"] != "chat_async":
                 error = f"{GPU_UNAVAILABLE_CODE}: {GPU_UNAVAILABLE_DETAIL}"
+            elif args.get("stream_pipeline"):
+                error = "asr_stream_processing_failed"
             elif task["kind"] == "chat_async":
                 error = "task_timeout" if isinstance(exc, ChatTaskTimeout) else "model_failure"
             else:
                 error = f"{type(exc).__name__}: {exc}"[:4000]
-            log_run(run["id"], f"Attempt failed: {error}" if task["kind"] == "chat_async"
-                    else f"Attempt failed: {error}\n{traceback.format_exc(limit=20)[:12000]}", "error", "failed")
+            detail = f"Attempt failed: {error}"
+            if task["kind"] != "chat_async" and not args.get("stream_pipeline"):
+                detail += f"\n{traceback.format_exc(limit=20)[:12000]}"
+            log_run(run["id"], detail, "error", "failed")
             if retry:
                 delay = (
                     min(300, 5 * 2 ** min(current["requeues"], 6)) + random.random()
@@ -1789,6 +1829,9 @@ class ChatTaskModelFailure(Exception):
 
 
 class IdempotencyConflict(Exception):
+    pass
+
+class PrivateUploadUnavailable(Exception):
     pass
 
 

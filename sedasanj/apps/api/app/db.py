@@ -65,6 +65,7 @@ def get_engine() -> AsyncEngine:
             max_overflow=settings.control_database_pool_overflow,
             pool_timeout=10,
             pool_pre_ping=True,
+            hide_parameters=True,
         )
     return _engine
 

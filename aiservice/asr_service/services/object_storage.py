@@ -11,23 +11,32 @@ URL_TTL_SECONDS = max(60, int(os.getenv("ASR_UPLOAD_URL_TTL_SECONDS", "900")))
 
 def enabled():
     # Refuse to issue unusable URLs that point to Docker's private network.
-    return all(os.getenv(name, "").strip() for name in ("ASR_S3_BUCKET", "ASR_S3_ENDPOINT", "ASR_S3_PUBLIC_ENDPOINT"))
+    return _private_enabled() and bool(os.getenv("ASR_S3_PUBLIC_ENDPOINT", "").strip())
 
 
-def _client(public=False):
+def _private_enabled():
+    return all(os.getenv(name, "").strip() for name in ("ASR_S3_BUCKET", "ASR_S3_ENDPOINT"))
+
+
+def _client(public=False, *, short_timeout=False):
     # Keep legacy/local test environments usable when direct uploads are not
     # configured. The runtime image always installs boto3.
     import boto3
     from botocore.config import Config
 
-    if not enabled():
-        raise RuntimeError("Direct object uploads are not configured")
+    if not _private_enabled() or (public and not enabled()):
+        raise RuntimeError("Object storage endpoint is not configured")
     kwargs = {
         "service_name": "s3",
         "region_name": os.getenv("ASR_S3_REGION", "us-east-1"),
         "aws_access_key_id": os.getenv("ASR_S3_ACCESS_KEY", ""),
         "aws_secret_access_key": os.getenv("ASR_S3_SECRET_KEY", ""),
-        "config": Config(signature_version="s3v4", s3={"addressing_style": os.getenv("ASR_S3_ADDRESSING_STYLE", "path")}),
+        "config": Config(
+            signature_version="s3v4",
+            s3={"addressing_style": os.getenv("ASR_S3_ADDRESSING_STYLE", "path")},
+            **({"connect_timeout": 3, "read_timeout": 8, "retries": {"total_max_attempts": 1}}
+               if short_timeout else {}),
+        ),
     }
     endpoint = os.getenv("ASR_S3_PUBLIC_ENDPOINT" if public else "ASR_S3_ENDPOINT", "").strip()
     if endpoint:
@@ -73,6 +82,11 @@ def complete_multipart(key, backend_upload_id, parts):
 def abort_multipart(key, backend_upload_id):
     return _client().abort_multipart_upload(Bucket=bucket(), Key=key, UploadId=backend_upload_id)
 
+
+def put_audio(key, source, size):
+    return _client(short_timeout=True).put_object(
+        Bucket=bucket(), Key=key, Body=source, ContentLength=size, ContentType="audio/wav"
+    )
 
 def head(key):
     return _client().head_object(Bucket=bucket(), Key=key)
