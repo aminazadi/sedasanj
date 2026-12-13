@@ -12,12 +12,30 @@ import subprocess
 import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING, TypedDict, cast
 from uuid import UUID
 
-if __package__:
+if TYPE_CHECKING or __package__:
     from . import backup_bundle
 else:
     import backup_bundle
+
+
+class BackupPart(TypedDict):
+    name: str
+    bytes: int
+    sha256: str
+
+
+class BackupIndex(TypedDict):
+    version: int
+    id: str
+    installation: str
+    parts: list[BackupPart]
+    size_bytes: int
+    sha256: str
+    captured_at: str
+
 
 PART_SIZE = 1024**3
 BLOCK = 1024**2
@@ -36,7 +54,7 @@ def pack(
     run: UUID,
     *,
     captured_at: datetime | None = None,
-) -> dict:
+) -> BackupIndex:
     name = prefix(installation, run)
     if target.exists():
         raise FileExistsError(target)
@@ -46,7 +64,7 @@ def pack(
         package = workspace / "package"
         package.mkdir(mode=0o700)
         recipients = backup_bundle.required_env("BACKUP_AGE_RECIPIENTS_FILE")
-        parts = []
+        parts: list[BackupPart] = []
         whole = hashlib.sha256()
         total = 0
         with subprocess.Popen(
@@ -81,7 +99,7 @@ def pack(
                 raise
             if process.wait() or not parts:
                 raise ValueError("archive encryption failed")
-        body = {
+        body: BackupIndex = {
             "version": 1,
             "id": str(run),
             "installation": str(installation),
@@ -103,7 +121,7 @@ def pack(
     return body
 
 
-def read_index(marker: Path, *, verify: bool) -> dict:
+def read_index(marker: Path, *, verify: bool) -> BackupIndex:
     if marker.is_symlink() or marker.stat().st_size > MAX_INDEX:
         raise ValueError("invalid backup index")
     envelope = json.loads(marker.read_bytes())
@@ -115,7 +133,7 @@ def read_index(marker: Path, *, verify: bool) -> dict:
             path.write_bytes(payload)
             sig.write_bytes(signature)
             backup_bundle.verify_signature(path, sig)
-    index = json.loads(payload)
+    index = cast(BackupIndex, json.loads(payload))
     name = prefix(UUID(index["installation"]), UUID(index["id"]))
     parts = index["parts"]
     if (
@@ -137,7 +155,7 @@ def read_index(marker: Path, *, verify: bool) -> dict:
     return index
 
 
-def unpack(marker: Path, destination: Path) -> dict:
+def unpack(marker: Path, destination: Path) -> BackupIndex:
     index = read_index(marker, verify=True)
     identity = backup_bundle.required_env("BACKUP_AGE_IDENTITY_FILE")
     with tempfile.TemporaryDirectory(dir=destination.parent, prefix=".recovery-") as temporary:
