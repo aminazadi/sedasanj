@@ -627,17 +627,23 @@ class TaskQueueTests(unittest.TestCase):
         manager = self.queue.TaskManager()
         regions = [SpeechRegion(0.5, 1.75, 0), SpeechRegion(2.0, 3.5, 1),
                    SpeechRegion(4.0, 4.5, 0)]
+
+        def fake_regions(*_args, **kwargs):
+            kwargs["progress"](1.0)
+            return regions
+
         with (
             # No GPU and no 9Router: the claim must still be taken by the CPU lane.
             patch.object(self.queue.gpu_runtime, "get_settings", return_value={"mode": "cpu"}),
             patch.object(self.queue, "uses_ninerouter", side_effect=AssertionError("no route")),
             patch("asr_service.services.speech_segmentation.diarization_regions",
-                  return_value=regions) as regions_fn,
+                  side_effect=fake_regions) as regions_fn,
         ):
             claimed = manager._claim("cpu")
             self.assertEqual(claimed["run"]["device_type"], "cpu")
             manager._run(claimed, admitted_slot=object())
         self.assertEqual(regions_fn.call_args.kwargs["num_speakers"], 2)
+        self.assertEqual(self.queue.get_task(task["task_id"])["progress"], 1.0)
         result = self.queue.public_task(self.queue.get_task(task["task_id"]))["result"]
         self.assertEqual(result["num_speakers"], 2)
         self.assertEqual(result["speakers"], [{"id": 0}, {"id": 1}])

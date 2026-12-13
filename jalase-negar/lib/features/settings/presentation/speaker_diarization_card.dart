@@ -12,7 +12,8 @@ class SpeakerDiarizationCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final enabled = ref.watch(speakerDiarizationEnabledProvider).value ?? true;
+    final enabled =
+        ref.watch(speakerDiarizationEnabledProvider).asData?.value == true;
     const title = 'تشخیص گویندگان';
     return SsCard(
       title: title,

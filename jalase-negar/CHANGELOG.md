@@ -1,3 +1,17 @@
+## 2026-12-13 — AMINAZADI
+
+- Added offline TinyASR recovery for finished mono recordings without existing text, plus optional native packaging inputs for Android, iOS, and Windows.
+
+- Diarization now reuses the audio the server already assembled from uploaded chunks when a meeting is fully sent, instead of uploading the whole WAV a second time; the device upload remains the fallback. `ServerDiarizationClient.submitAssembled` posts no audio body.
+
+- Changed on-device and server speaker diarization to separate opt-ins; pending meetings remain eligible for normal upload when analysis is off.
+
+- Added SHA-256-verified fallback to catalogued upstream model assets when the SedaSanj mirror returns HTTP 404.
+- Added opt-in model download verification with pinned sizes and SHA-256, strict resume checks, no redirects, and bounded gzip installation with installed-file verification.
+- Added an opt-in Dart FFI smoke test for the TinyASR ABI, pinned model payloads, and native Persian word timestamps without switching the app runtime.
+- Connected TinyASR to the macOS debug-only live transcription path, with replaceable previews, native timing, and bounded audio backlog.
+- Added an opt-in installed TinyASR pipeline for macOS builds with a bundled dylib: verify and load `en-fa` and Silero before switching, offer explicit Shenava rollback, and allow recording without live text.
+
 ## 2026-12-10 — AMINAZADI
 
 - Recolored the app/launcher icon (Android, iOS, macOS, Windows, web icons) and the web favicon from the old green to the SedaSanj primary plum `#563D5C`; the gold and cream shapes are unchanged.

@@ -12,7 +12,8 @@ class ServerDiarizationCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final enabled = ref.watch(serverDiarizationEnabledProvider).value ?? true;
+    final enabled =
+        ref.watch(serverDiarizationEnabledProvider).asData?.value == true;
     const title = 'پردازش سریع‌تر گویندگان';
     return SsCard(
       title: title,

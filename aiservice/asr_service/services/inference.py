@@ -2,7 +2,7 @@ import io, os, threading
 from pathlib import Path
 from collections import OrderedDict
 from functools import lru_cache
-from asr_service.domain.catalog import CATALOG
+from asr_service.domain.catalog import CATALOG, TINYASR_EN_FA_ID
 from asr_service.infrastructure.storage import MODEL_DIR
 from .resources import ASR_CPU_THREADS,INFERENCE_SLOTS
 from . import gpu_memory, gpu_runtime
@@ -37,7 +37,7 @@ def _float_env(name,default):
 WHISPER_TEMPERATURE=min(1.0,max(0.0,_float_env("ASR_WHISPER_TEMPERATURE","0")))
 _locks_guard=threading.Lock();_engine_locks={}
 def _engine_lock(mid):
- key=(mid,gpu_runtime.current_device_index())
+ key=(mid,None if mid == TINYASR_EN_FA_ID else gpu_runtime.current_device_index())
  with _locks_guard:return _engine_locks.setdefault(key,threading.Lock())
 def normalize(t):return " ".join(t.replace("ي","ی").replace("ك","ک").split())
 def _whisper_audio(audio,sample_rate):
@@ -77,6 +77,16 @@ def _build(mid, device_index):
  spec=CATALOG[mid];root=MODEL_DIR/mid
  if spec.architecture=="tinyasr":
   from .tinyasr import TinyAsrError, TinyAsrModel
+  if mid == TINYASR_EN_FA_ID:
+   try:
+    if not (root / ".complete").is_file():
+     raise TinyAsrError("Missing pinned bundle")
+    return TinyAsrModel(root, root/"silero_vad.onnx.gz", threads=min(THREADS, 4),
+                        recognizer=root/"en-fa.tzf.gz", pinned_bundle=True)
+   except (TinyAsrError, OSError, EOFError, ValueError) as exc:
+    raise AsrModelUnavailableError(
+     "ASR-TINYASR-0001: provision the pinned model and ABI 7 library before retrying"
+    ) from exc
   try:
    return TinyAsrModel(root, MODEL_DIR/"silero-vad"/"silero_vad.onnx", threads=THREADS)
   except TinyAsrError as exc:
@@ -95,7 +105,7 @@ def _build(mid, device_index):
  if spec.architecture=="nemoCtc":return sherpa_onnx.OfflineRecognizer.from_nemo_ctc(model=str(root/"model.onnx"),tokens=str(root/"tokens.txt"),num_threads=THREADS)
  from .vad_segment_decoder import CONTRACT
  return sherpa_onnx.OfflineRecognizer.from_transducer(encoder=str(root/"encoder.int8.onnx"),decoder=str(root/"decoder.int8.onnx"),joiner=str(root/"joiner.int8.onnx"),tokens=str(root/"tokens.txt"),num_threads=THREADS,model_type="nemo_transducer",decoding_method=CONTRACT["decoding_method"],max_active_paths=CONTRACT["max_active_paths"])
-def load(mid):return _load(mid,gpu_runtime.current_device_index())
+def load(mid):return _load(mid,None if mid == TINYASR_EN_FA_ID else gpu_runtime.current_device_index())
 def evict_model(mid):
  """Drop only this model's cached engines, then return their memory to the driver."""
  _clear_models(mid)
@@ -212,6 +222,17 @@ def _transcribe(path,mid,beam,vad,prompt,on_event=None,*,segmenter=None,silero_t
  path=str(path)
  if not os.path.isfile(path):raise FileNotFoundError(f"Audio input does not exist: {path}")
  spec=CATALOG[mid]
+ if mid == TINYASR_EN_FA_ID:
+  from .tinyasr import transcribe_pinned_wav
+
+  event("Loading CPU TinyASR model")
+  engine = _load(mid, None)
+  with _engine_lock(mid):
+   segments, duration = transcribe_pinned_wav(path, engine, event)
+  text = normalize(" ".join(segment["text"] for segment in segments))
+  if not text:
+   raise NoSpeechDetectedError("TinyASR found no speech")
+  return text, segments, duration, None
  if segmenter and not (MODEL_DIR / mid / ".complete").is_file():
   raise AsrModelUnavailableError("Install the selected ASR model before retrying")
  if segmenter == "silero_vad" and supports_silero(mid):

@@ -244,6 +244,7 @@
 				3399D490228B24CF009A79C7 /* ShellScript */,
 				C1647F8A0D5EC045CB4F9C65 /* [CP] Embed Pods Frameworks */,
 				639B6F14772E34444B0587B7 /* [CP] Copy Pods Resources */,
+				F9A4812D72184FB9BA5D9118 /* Embed TinyASR */,
 			);
 			buildRules = (
 			);
@@ -326,6 +327,16 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
+		F9A4812D72184FB9BA5D9118 /* Embed TinyASR */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = ();
+			name = "Embed TinyASR";
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "/bin/sh \"$SRCROOT/embed-tinyasr.sh\"\n";
+		};
 		3399D490228B24CF009A79C7 /* ShellScript */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;

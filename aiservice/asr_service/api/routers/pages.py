@@ -1,13 +1,17 @@
 """Public health route and browser-based administration pages."""
 
+import os
 from pathlib import Path
+
+from starlette.concurrency import run_in_threadpool
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
 
 from ..dependencies import authorize_admin
 
-from asr_service.domain.catalog import CATALOG
+from asr_service.domain.catalog import CATALOG, TINYASR_EN_FA_ID
+from asr_service.services.inference import AsrModelUnavailableError, load
 from asr_service.infrastructure.storage import MODEL_DIR
 from asr_service.services import gpu_runtime
 from asr_service.services.task_queue import QUEUE_LIMIT, is_draining, queue_depth, queue_stats
@@ -51,6 +55,11 @@ async def ready():
     reasons = []
     if not installed:
         reasons.append("no_model_installed")
+    if os.getenv("ASR_REQUIRE_TINYASR_EN_FA") == "1":
+        try:
+            await run_in_threadpool(load, TINYASR_EN_FA_ID)
+        except AsrModelUnavailableError:
+            reasons.append("ASR-TINYASR-0001")
     if depth >= QUEUE_LIMIT:
         reasons.append("task_queue_full")
     if is_draining():

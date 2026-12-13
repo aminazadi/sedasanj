@@ -21,7 +21,7 @@ class _Models extends ModelsController {
   );
 
   @override
-  Future<void> installAll() async => installs++;
+  Future<void> installAll({bool? useTinyAsr}) async => installs++;
 }
 
 Future<_Models> _open(WidgetTester tester, {required bool ready}) async {
@@ -51,7 +51,7 @@ void main() {
       expect(find.textContaining(spec.nameFa), findsNothing);
     }
     expect(find.text('پیشنهادی'), findsNothing);
-    await tester.tap(find.text('شروع'));
+    await tester.tap(find.text('نصب و فعال‌سازی شنوا'));
     expect(fake.installs, 1);
   });
 
@@ -59,7 +59,7 @@ void main() {
     tester,
   ) async {
     await _open(tester, ready: true);
-    expect(find.text('تمامی مدل‌ها نصب شده‌اند'), findsOneWidget);
-    expect(find.text('شروع'), findsNothing);
+    expect(find.text('شنوا آمادهٔ رونویسی است'), findsOneWidget);
+    expect(find.text('نصب و فعال‌سازی شنوا'), findsNothing);
   });
 }

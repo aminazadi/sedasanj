@@ -21,6 +21,11 @@ import 'precise_labels.dart';
 /// real long recording and phone.
 const Duration kPreciseMaxDuration = Duration(minutes: 40);
 
+/// Beyond this length an on-device pass after a failed server run is slower
+/// than simply retrying the server, so the app reports the failure instead of
+/// silently starting a multi-minute local analysis.
+const Duration kLocalFallbackMaxDuration = Duration(minutes: 15);
+
 /// Plain data for the isolate that runs the analysis.
 class PreciseRequest {
   const PreciseRequest({

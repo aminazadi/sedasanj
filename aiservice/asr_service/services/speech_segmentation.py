@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import math
+import os
 import tempfile
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -19,6 +20,37 @@ class SpeechRegion:
     start: float
     end: float
     speaker: int | None = None
+
+
+def _env_float(name: str, default: float) -> float:
+    try:
+        return float(os.getenv(name, str(default)))
+    except ValueError:
+        return default
+
+
+# Long recordings are diarized in bounded chunks instead of one giant in-memory
+# waveform: a 3-hour call is ~690 MB as float32 mono at 16 kHz, which is what made
+# long jobs die late (around the end of the run) on memory-limited workers.
+DIARIZATION_CHUNK_SECONDS = _env_float("ASR_DIARIZATION_CHUNK_SECONDS", 300.0)
+DIARIZATION_OVERLAP_SECONDS = _env_float("ASR_DIARIZATION_OVERLAP_SECONDS", 10.0)
+DIARIZATION_CLUSTER_THRESHOLD = _env_float("ASR_DIARIZATION_CLUSTER_THRESHOLD", 0.5)
+DIARIZATION_MAX_EMBED_SECONDS = 20.0
+
+
+def _diarization_threads() -> int:
+    """Intra-op threads for the segmentation/embedding ONNX sessions.
+
+    sherpa-onnx's ``process`` holds the GIL, so Python threads cannot run chunks
+    in parallel; the parallelism has to come from ONNX Runtime itself.  The
+    service CPU budget already knows how many cores this worker may use.
+    """
+    try:
+        from asr_service.services.resources import ASR_CPU_THREADS
+
+        return max(1, int(ASR_CPU_THREADS))
+    except Exception:  # pragma: no cover - resources always imports in the service
+        return max(1, min(8, os.cpu_count() or 1))
 
 
 def _merge_regions(
@@ -50,14 +82,23 @@ def _merge_regions(
 def vad_regions(
     path: str | Path, *, min_seconds: float = 0.3, padding_seconds: float = 0.2
 ) -> list[SpeechRegion]:
-    audio, sample_rate = sf.read(path, dtype="float32", always_2d=True)
-    mono = audio.mean(axis=1)
-    duration = len(mono) / max(sample_rate, 1)
-    frame_samples = max(1, int(sample_rate * 0.03))
-    frames = [mono[index : index + frame_samples] for index in range(0, len(mono), frame_samples)]
-    energy = np.asarray(
-        [float(np.sqrt(np.mean(np.square(frame)))) if len(frame) else 0.0 for frame in frames]
-    )
+    frame_seconds = 0.03
+    energies: list[float] = []
+    with sf.SoundFile(path) as source:
+        sample_rate = source.samplerate
+        duration = source.frames / max(sample_rate, 1)
+        frame_samples = max(1, int(sample_rate * frame_seconds))
+        carry = np.zeros(0, dtype=np.float32)
+        for block in source.blocks(blocksize=65536, dtype="float32", always_2d=True):
+            mono = np.concatenate((carry, block.mean(axis=1))) if len(block) else carry
+            usable = (len(mono) // frame_samples) * frame_samples
+            for index in range(0, usable, frame_samples):
+                frame = mono[index : index + frame_samples]
+                energies.append(float(np.sqrt(np.mean(np.square(frame)))))
+            carry = mono[usable:]
+        if len(carry):
+            energies.append(float(np.sqrt(np.mean(np.square(carry)))))
+    energy = np.asarray(energies, dtype=np.float32)
     if not len(energy) or float(energy.max(initial=0.0)) <= 1e-6:
         return []
     noise = float(np.percentile(energy, 20))
@@ -82,12 +123,106 @@ def vad_regions(
     )
 
 
+@dataclass
+class _ChunkDiarization:
+    start: float
+    end: float
+    regions: list[SpeechRegion] = field(default_factory=list)
+    centroids: dict[int, np.ndarray] = field(default_factory=dict)
+
+
+def _read_chunk(
+    source: sf.SoundFile, start_seconds: float, end_seconds: float, target_rate: int
+) -> np.ndarray:
+    """Read one chunk (mono, resampled) without holding the whole file in memory."""
+    sample_rate = source.samplerate
+    start_frame = max(0, int(round(start_seconds * sample_rate)))
+    end_frame = min(source.frames, int(round(end_seconds * sample_rate)))
+    if end_frame <= start_frame:
+        return np.zeros(0, dtype=np.float32)
+    source.seek(start_frame)
+    block = source.read(end_frame - start_frame, dtype="float32", always_2d=True)
+    mono = block.mean(axis=1) if len(block) else np.zeros(0, dtype=np.float32)
+    if sample_rate == target_rate or not len(mono):
+        return mono
+    target_length = max(1, round(len(mono) * target_rate / sample_rate))
+    scale = len(mono) / target_length
+    positions = np.arange(target_length, dtype=np.float64) * scale
+    left = positions.astype(np.intp)
+    right = np.minimum(left + 1, len(mono) - 1)
+    return (mono[left] + (mono[right] - mono[left]) * (positions - left)).astype(np.float32)
+
+
+def _speaker_centroid(
+    extractor: object, samples: np.ndarray, sample_rate: int, spans: list[tuple[float, float]]
+) -> np.ndarray | None:
+    """Average embedding for one local speaker, capped to a few clean seconds."""
+    if not spans:
+        return None
+    stream = extractor.create_stream()
+    used = 0.0
+    for start, end in sorted(spans, key=lambda span: span[1] - span[0], reverse=True):
+        remaining = DIARIZATION_MAX_EMBED_SECONDS - used
+        if remaining <= 0:
+            break
+        begin = max(0, int(start * sample_rate))
+        finish = min(len(samples), int(end * sample_rate), begin + int(remaining * sample_rate))
+        if finish - begin < int(0.3 * sample_rate):
+            continue
+        stream.accept_waveform(sample_rate, samples[begin:finish])
+        used += (finish - begin) / sample_rate
+    stream.input_finished()
+    if not extractor.is_ready(stream):
+        return None
+    vector = np.asarray(extractor.compute(stream), dtype=np.float32)
+    if not vector.size or not np.all(np.isfinite(vector)):
+        return None
+    return vector
+
+
+def _cluster_centroids(
+    sherpa_onnx: object,
+    centroids: list[np.ndarray],
+    *,
+    num_speakers: int | None,
+    threshold: float,
+) -> list[int]:
+    matrix = np.ascontiguousarray(np.vstack(centroids).astype(np.float32))
+    requested = int(num_speakers or 0)
+    clusters = min(requested, len(centroids)) if requested > 0 else -1
+    config = sherpa_onnx.FastClusteringConfig(num_clusters=clusters, threshold=threshold)
+    return [int(label) for label in sherpa_onnx.FastClustering(config)(matrix)]
+
+
+def _stitch_chunks(
+    chunks: list[_ChunkDiarization],
+    *,
+    overlap: float,
+    duration: float,
+    min_seconds: float,
+    padding_seconds: float,
+) -> list[SpeechRegion]:
+    """Keep each chunk's non-overlapping core and merge boundary duplicates."""
+    stitched: list[SpeechRegion] = []
+    for index, chunk in enumerate(chunks):
+        core_start = chunk.start if index == 0 else chunk.start + overlap / 2
+        core_end = chunk.end if index == len(chunks) - 1 else chunk.end - overlap / 2
+        for region in chunk.regions:
+            middle = (region.start + region.end) / 2
+            if core_start <= middle < core_end:
+                stitched.append(region)
+    return _merge_regions(
+        stitched, min_seconds=min_seconds, padding_seconds=padding_seconds, duration=duration
+    )
+
+
 def diarization_regions(
     path: str | Path,
     *,
     min_seconds: float = 0.3,
     padding_seconds: float = 0.2,
     num_speakers: int | None = None,
+    progress: Callable[[float], None] | None = None,
 ) -> list[SpeechRegion]:
     root = MODEL_DIR / "sherpa-diarization-2speaker"
     segmentation = root / "model.onnx"
@@ -96,52 +231,110 @@ def diarization_regions(
         raise RuntimeError("Install sherpa-diarization-2speaker before diarizing mono audio")
     import sherpa_onnx
 
-    clusters = 2 if num_speakers is None else int(num_speakers)
+    threads = _diarization_threads()
     config = sherpa_onnx.OfflineSpeakerDiarizationConfig(
         segmentation=sherpa_onnx.OfflineSpeakerSegmentationModelConfig(
             pyannote=sherpa_onnx.OfflineSpeakerSegmentationPyannoteModelConfig(
                 model=str(segmentation), window_shift_ratio=0.1
-            )
+            ),
+            num_threads=threads,
         ),
-        embedding=sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=str(embedding)),
-        clustering=sherpa_onnx.FastClusteringConfig(num_clusters=clusters),
+        embedding=sherpa_onnx.SpeakerEmbeddingExtractorConfig(
+            model=str(embedding), num_threads=threads
+        ),
+        # Each chunk is clustered on its own; the global speaker identity is
+        # decided afterwards by clustering the per-speaker centroid embeddings.
+        clustering=sherpa_onnx.FastClusteringConfig(num_clusters=-1, threshold=DIARIZATION_CLUSTER_THRESHOLD),
         min_duration_on=min_seconds,
         min_duration_off=0.5,
     )
     if not config.validate():
         raise RuntimeError("Invalid local speaker diarization model bundle")
     diarizer = sherpa_onnx.OfflineSpeakerDiarization(config)
+    extractor = sherpa_onnx.SpeakerEmbeddingExtractor(
+        sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=str(embedding), num_threads=threads)
+    )
     with sf.SoundFile(path) as source:
-        sample_rate = source.samplerate
-        mono = np.empty(source.frames, dtype=np.float32)
-        offset = 0
-        for block in source.blocks(blocksize=65536, dtype="float32", always_2d=True):
-            count = len(block)
-            mono[offset : offset + count] = block.mean(axis=1)
-            offset += count
-        mono = mono[:offset]
-    if not len(mono):
-        return []
-    if sample_rate != diarizer.sample_rate:
-        target_length = max(1, round(len(mono) * diarizer.sample_rate / sample_rate))
-        resampled = np.empty(target_length, dtype=np.float32)
-        scale = len(mono) / target_length
-        for start in range(0, target_length, 65536):
-            stop = min(start + 65536, target_length)
-            positions = np.arange(start, stop, dtype=np.float64) * scale
-            left = positions.astype(np.intp)
-            right = np.minimum(left + 1, len(mono) - 1)
-            resampled[start:stop] = mono[left] + (mono[right] - mono[left]) * (positions - left)
-        mono = resampled
-        sample_rate = diarizer.sample_rate
-    result = diarizer.process(mono).sort_by_start_time()
-    duration = len(mono) / max(sample_rate, 1)
-    return _merge_regions(
-        [SpeechRegion(float(item.start), float(item.end), int(item.speaker)) for item in result],
+        if not source.frames:
+            return []
+        duration = source.frames / max(source.samplerate, 1)
+        chunk_seconds = max(30.0, DIARIZATION_CHUNK_SECONDS)
+        overlap = min(max(0.0, DIARIZATION_OVERLAP_SECONDS), chunk_seconds / 3)
+        chunks: list[_ChunkDiarization] = []
+        start = 0.0
+        while start < duration:
+            end = min(duration, start + chunk_seconds)
+            samples = _read_chunk(source, start, end, diarizer.sample_rate)
+            if len(samples):
+                result = diarizer.process(samples).sort_by_start_time()
+                chunk = _ChunkDiarization(start=start, end=end)
+                for item in result:
+                    chunk.regions.append(
+                        SpeechRegion(
+                            start + float(item.start),
+                            min(end, start + float(item.end)),
+                            int(item.speaker),
+                        )
+                    )
+                for speaker in {region.speaker for region in chunk.regions}:
+                    spans = [
+                        (region.start - start, region.end - start)
+                        for region in chunk.regions
+                        if region.speaker == speaker
+                    ]
+                    centroid = _speaker_centroid(extractor, samples, diarizer.sample_rate, spans)
+                    if centroid is not None:
+                        chunk.centroids[int(speaker)] = centroid
+                chunks.append(chunk)
+            if progress is not None:
+                progress(min(1.0, end / duration))
+            if end >= duration:
+                break
+            start += chunk_seconds - overlap
+    keys = [(index, speaker) for index, chunk in enumerate(chunks) for speaker in chunk.centroids]
+    labels = (
+        _cluster_centroids(
+            sherpa_onnx,
+            [chunks[index].centroids[speaker] for index, speaker in keys],
+            num_speakers=num_speakers,
+            threshold=DIARIZATION_CLUSTER_THRESHOLD,
+        )
+        if keys
+        else []
+    )
+    if keys and not (num_speakers and int(num_speakers) > 0):
+        # A chunk that locally heard N distinct speakers proves the recording
+        # has at least N.  The plain distance cut sometimes merges all centroids
+        # into one voice (e.g. similar timbres); use the busiest chunk as a floor.
+        local_max = max(len({region.speaker for region in chunk.regions}) for chunk in chunks)
+        if local_max > len(set(labels)):
+            labels = _cluster_centroids(
+                sherpa_onnx,
+                [chunks[index].centroids[speaker] for index, speaker in keys],
+                num_speakers=local_max,
+                threshold=DIARIZATION_CLUSTER_THRESHOLD,
+            )
+    mapping = {key: label for key, label in zip(keys, labels, strict=True)}
+    next_label = max(mapping.values(), default=-1) + 1
+    for index, chunk in enumerate(chunks):
+        for speaker in {region.speaker for region in chunk.regions}:
+            key = (index, int(speaker))
+            if key not in mapping:
+                mapping[key] = next_label
+                next_label += 1
+    for index, chunk in enumerate(chunks):
+        chunk.regions = [
+            SpeechRegion(region.start, region.end, mapping[(index, int(region.speaker))])
+            for region in chunk.regions
+        ]
+    return _stitch_chunks(
+        chunks,
+        overlap=overlap,
+        duration=duration,
         min_seconds=min_seconds,
         padding_seconds=padding_seconds,
-        duration=duration,
     )
+
 
 
 def _valid_native_segments(result: dict, duration: float) -> bool:
@@ -198,10 +391,13 @@ def normalize_transcription(
 ) -> dict:
     if not ensure_timestamps:
         return result
-    audio, sample_rate = sf.read(path, dtype="float32", always_2d=True)
-    duration = len(audio) / max(sample_rate, 1)
+    info = sf.info(path)
+    sample_rate = info.samplerate
+    duration = info.frames / max(sample_rate, 1)
     speaker_regions = (
-        diarization_regions(path, min_seconds=min_seconds, padding_seconds=padding_seconds)
+        diarization_regions(
+            path, min_seconds=min_seconds, padding_seconds=padding_seconds, num_speakers=2
+        )
         if diarize
         else []
     )
@@ -226,14 +422,19 @@ def normalize_transcription(
     if not regions:
         raise NoSpeechDetectedError("No speech regions were detected for timestamp recovery")
     recovered: list[dict] = []
-    with tempfile.TemporaryDirectory(prefix="asr-regions-") as temp_dir:
+    with (
+        tempfile.TemporaryDirectory(prefix="asr-regions-") as temp_dir,
+        sf.SoundFile(path) as source,
+    ):
         for index, region in enumerate(regions):
             start_sample = max(0, int(region.start * sample_rate))
-            end_sample = min(len(audio), int(region.end * sample_rate))
+            end_sample = min(source.frames, int(region.end * sample_rate))
             if end_sample <= start_sample:
                 continue
+            source.seek(start_sample)
+            part_audio = source.read(end_sample - start_sample, dtype="float32", always_2d=True)
             part = Path(temp_dir) / f"region-{index:04d}.wav"
-            sf.write(part, audio[start_sample:end_sample], sample_rate, subtype="PCM_16")
+            sf.write(part, part_audio, sample_rate, subtype="PCM_16")
             try:
                 partial = decode(part)
             except NineRouterEmptyTranscriptionError:

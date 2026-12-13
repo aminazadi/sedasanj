@@ -103,7 +103,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       }
     });
     final speakerDiarization =
-        ref.watch(speakerDiarizationEnabledProvider).value ?? true;
+        ref.watch(speakerDiarizationEnabledProvider).asData?.value == true;
     final recording = <Widget>[
       const _SendTranscriptCard(),
       const SizedBox(height: 12),

@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS tasks(
  response_format TEXT,filename TEXT,client_ip TEXT,idempotency_key TEXT UNIQUE,
  attempts INTEGER NOT NULL DEFAULT 0,max_attempts INTEGER NOT NULL DEFAULT 1,
  worker_id TEXT,heartbeat_at TEXT,cancel_requested INTEGER NOT NULL DEFAULT 0,usage_id INTEGER,
- audio_bytes INTEGER DEFAULT 0,duration_seconds REAL,processing_seconds REAL);
+ audio_bytes INTEGER DEFAULT 0,duration_seconds REAL,processing_seconds REAL,progress REAL);
 CREATE INDEX IF NOT EXISTS tasks_dispatch_idx ON tasks(status,available_at,created_at);
 CREATE INDEX IF NOT EXISTS tasks_created_idx ON tasks(created_at DESC);
 CREATE INDEX IF NOT EXISTS tasks_usage_idx ON tasks(usage_id);
@@ -98,6 +98,8 @@ CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY,applied
         columns = {x[1] for x in db.execute("PRAGMA table_info(tasks)")}
         if "usage_id" not in columns:
             db.execute("ALTER TABLE tasks ADD COLUMN usage_id INTEGER")
+        if "progress" not in columns:
+            db.execute("ALTER TABLE tasks ADD COLUMN progress REAL")
         if "request_fingerprint" not in columns:
             db.execute("ALTER TABLE tasks ADD COLUMN request_fingerprint TEXT")
         if "api_key_id" not in columns:

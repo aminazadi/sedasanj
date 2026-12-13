@@ -24,7 +24,7 @@ from starlette.concurrency import run_in_threadpool
 
 from asr_service.api.dependencies import authorize, require_access
 from asr_service.api.routers.tasks import owned_upload
-from asr_service.domain.catalog import CATALOG
+from asr_service.domain.catalog import CATALOG, TINYASR_EN_FA_ID
 from asr_service.infrastructure.storage import MODEL_DIR, connect, now, row
 from asr_service.services import object_storage
 from asr_service.services import task_queue as queue
@@ -203,7 +203,7 @@ def _submit(message: Submit, principal):
         and spec.kind == "asr"
         and supports_silero(model)
         and (MODEL_DIR / model / ".complete").is_file()
-        and (MODEL_DIR / "silero-vad" / ".complete").is_file()
+        and (model == TINYASR_EN_FA_ID or (MODEL_DIR / "silero-vad" / ".complete").is_file())
     ):
         raise StreamError("asr_stream_model_unavailable")
     if upload["status"] != "completed" or not upload["actual_bytes"]:

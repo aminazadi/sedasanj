@@ -15,6 +15,7 @@ import '../../settings/application/speaker_diarization_controller.dart';
 import 'minutes_tab.dart';
 import '../application/meeting_providers.dart';
 import '../application/meeting_sync.dart';
+import '../application/recover_transcript.dart';
 import '../data/attendee.dart';
 import '../data/meeting.dart';
 import '../data/transcript_edit.dart';
@@ -310,7 +311,7 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
   ) {
     final locked = data.meeting.status == MeetingStatus.uploading;
     final diarizationOn =
-        ref.watch(speakerDiarizationEnabledProvider).value ?? true;
+        ref.watch(speakerDiarizationEnabledProvider).asData?.value == true;
     if (data.meeting.analyzingSpeakers) {
       return Consumer(
         builder: (context, ref, _) => MinutesProgress(
@@ -320,15 +321,7 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
         ),
       );
     }
-    if (!hasSpeakers) {
-      if (!diarizationOn) {
-        return const SsEmptyState(
-          image: 'assets/images/brand/speaker-diarization-off.svg',
-          title: 'تشخیص گویندگان خاموش است',
-          hint:
-              'برای استخراج گوینده‌ها، آن را در تنظیمات › ضبط جلسات روشن کنید.',
-        );
-      }
+    if (!hasSpeakers && diarizationOn) {
       return SsEmptyState(
         title: 'گوینده‌ها هنوز استخراج نشده‌اند',
         hint: 'با تحلیل صدای جلسه، گوینده‌ی هر خط مشخص می‌شود.',
@@ -563,6 +556,7 @@ class _MeetingMenu extends ConsumerWidget {
                   'ارسال در وضعیت فعلی جلسه ممکن نیست؛ ابتدا از آماده بودن متن و پایان پردازش مطمئن شوید.',
                 ),
         'share' => shareMeetingAudio(context, meeting),
+        'recover' => _recover(context, ref, meeting),
         _ => _confirmDelete(context, ref),
       },
       itemBuilder: (context) => [
@@ -573,6 +567,17 @@ class _MeetingMenu extends ConsumerWidget {
           'ارسال به صداسنج',
           enabled: canSend,
         ),
+        if (canRecoverTranscript &&
+            meeting.status == MeetingStatus.recorded &&
+            meeting.recordingState == 'finished' &&
+            meeting.textRevision == 0 &&
+            meeting.audioPath.isNotEmpty)
+          item(
+            'recover',
+            Icons.subtitles_outlined,
+            'رونویسی آفلاین فایل',
+            enabled: ref.read(recoveringMeetingProvider) == null,
+          ),
         item('share', Icons.ios_share, 'اشتراک‌گذاری فایل صوتی'),
         item(
           'delete',
@@ -582,6 +587,12 @@ class _MeetingMenu extends ConsumerWidget {
         ),
       ],
     );
+  }
+
+  Future<void> _recover(BuildContext context, WidgetRef ref, Meeting meeting) async {
+    SsToastHost.show(context, 'رونویسی آفلاین شروع شد.');
+    final message = await ref.read(recoveringMeetingProvider.notifier).recover(meeting);
+    if (context.mounted) SsToastHost.show(context, message);
   }
 
   Future<void> _rename(BuildContext context, WidgetRef ref) async {

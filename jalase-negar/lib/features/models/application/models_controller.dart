@@ -1,11 +1,15 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/asr/tinyasr_live_engine_stub.dart'
+    if (dart.library.ffi) '../../../core/asr/tinyasr_live_engine.dart';
 import '../../../core/models/download_manager.dart';
 import '../../../core/models/model_catalog.dart';
 import '../../../core/models/model_spec.dart';
 import '../../../core/providers.dart';
 
 const String kAsrModelSettingKey = 'selected_asr_model';
+const tinyAsrInstallFailure =
+    'TinyASR بارگذاری نشد (JN-ASR-0004). دوباره تلاش کنید یا شنوا را فعال کنید.';
 
 class ModelItemState {
   const ModelItemState({
@@ -26,20 +30,47 @@ class ModelsState {
     this.items = const [],
     this.loading = true,
     this.installingAll = false,
+    this.installTarget,
   });
 
   final List<ModelItemState> items;
   final bool loading;
+  final String? installTarget;
 
   /// True while the one-tap "download, install and activate" run is going.
   final bool installingAll;
 
-  bool get allInstalled => items.isNotEmpty && items.every((i) => i.installed);
+  bool get allInstalled =>
+      items.isNotEmpty &&
+      items.every(
+        (i) => i.spec.id == ModelCatalog.tinyAsrEnFa.id || i.installed,
+      );
 
-  /// Everything installed and the speech model switched on.
-  bool get ready =>
-      allInstalled &&
-      items.any((i) => i.spec.kind == ModelKind.asr && i.selected);
+  bool get tinyAsrSelected =>
+      items.any((i) => i.spec.id == ModelCatalog.tinyAsrEnFa.id && i.selected);
+
+  bool get offersTinyAsr =>
+      hasBundledTinyAsr &&
+      items.any((i) => i.spec.id == ModelCatalog.tinyAsrEnFa.id);
+
+  bool get ready => tinyAsrSelected
+      ? hasBundledTinyAsr &&
+            items.any(
+              (i) =>
+                  i.selected &&
+                  i.spec.id == ModelCatalog.tinyAsrEnFa.id &&
+                  i.installed &&
+                  i.download?.status != DownloadStatus.failed,
+            )
+      : items.any(
+              (i) =>
+                  i.spec.id == ModelCatalog.shenavaKoochikRnnt.id &&
+                  i.selected &&
+                  i.installed,
+            ) &&
+            items.any(
+              (i) => i.spec.id == ModelCatalog.sileroVad.id && i.installed,
+            );
 
   bool get hasFailure => items.any(
     (i) =>
@@ -52,6 +83,14 @@ class ModelsState {
     var total = 0;
     var done = 0;
     for (final i in items) {
+      if (installTarget == ModelCatalog.tinyAsrEnFa.id
+          ? i.spec.id != installTarget
+          : i.spec.id == ModelCatalog.tinyAsrEnFa.id ||
+                ((offersTinyAsr || tinyAsrSelected) &&
+                    i.spec.id != ModelCatalog.shenavaKoochikRnnt.id &&
+                    i.spec.id != ModelCatalog.sileroVad.id)) {
+        continue;
+      }
       total += i.spec.totalSizeBytes;
       done += i.installed
           ? i.spec.totalSizeBytes
@@ -66,6 +105,7 @@ class ModelsState {
 
 class ModelsController extends Notifier<ModelsState> {
   final Map<String, DownloadState> _downloads = {};
+  bool _cancelInstall = false;
 
   @override
   ModelsState build() {
@@ -82,7 +122,8 @@ class ModelsController extends Notifier<ModelsState> {
     var selectedAsr = await db.getSetting(kAsrModelSettingKey);
     if (selectedAsr != null &&
         selectedAsr.isNotEmpty &&
-        selectedAsr != ModelCatalog.shenavaKoochikRnnt.id) {
+        selectedAsr != ModelCatalog.shenavaKoochikRnnt.id &&
+        selectedAsr != ModelCatalog.tinyAsrEnFa.id) {
       // The chosen model was retired; the single remaining model replaces it.
       final installed = await store.isInstalled(
         ModelCatalog.shenavaKoochikRnnt,
@@ -91,7 +132,12 @@ class ModelsController extends Notifier<ModelsState> {
       await db.setSetting(kAsrModelSettingKey, selectedAsr);
     }
     final items = <ModelItemState>[];
-    for (final spec in ModelCatalog.all) {
+    final offersTiny = hasBundledTinyAsr;
+    for (final spec in [
+      ...ModelCatalog.all,
+      if (offersTiny || selectedAsr == ModelCatalog.tinyAsrEnFa.id)
+        ModelCatalog.tinyAsrEnFa,
+    ]) {
       final installed = await store.isInstalled(spec);
       final selected = switch (spec.kind) {
         ModelKind.asr => spec.id == selectedAsr,
@@ -114,6 +160,7 @@ class ModelsController extends Notifier<ModelsState> {
       items: items,
       loading: false,
       installingAll: state.installingAll,
+      installTarget: state.installTarget,
     );
   }
 
@@ -133,7 +180,6 @@ class ModelsController extends Notifier<ModelsState> {
           _downloads[modelId] = downloadState;
           if (downloadState.status == DownloadStatus.completed) {
             _downloads.remove(modelId);
-            _onInstalled(spec);
           } else {
             // Keep failed/paused states visible, including the concrete
             // network error, instead of replacing them immediately via _load.
@@ -141,6 +187,9 @@ class ModelsController extends Notifier<ModelsState> {
           }
         },
       );
+      if (!state.installingAll && !_downloads.containsKey(modelId)) {
+        await _onInstalled(spec);
+      }
     } catch (e) {
       final failed = DownloadState(
         status: DownloadStatus.failed,
@@ -156,6 +205,7 @@ class ModelsController extends Notifier<ModelsState> {
     state = ModelsState(
       loading: state.loading,
       installingAll: state.installingAll,
+      installTarget: state.installTarget,
       items: [
         for (final item in state.items)
           item.spec.id == modelId
@@ -174,36 +224,60 @@ class ModelsController extends Notifier<ModelsState> {
     // Auto-select the first installed model of each kind.
     final db = await ref.read(appDatabaseProvider.future);
     final selectedAsr = await db.getSetting(kAsrModelSettingKey);
-    if (spec.kind == ModelKind.asr &&
+    if (spec.id == ModelCatalog.shenavaKoochikRnnt.id &&
         (selectedAsr == null || selectedAsr.isEmpty)) {
       await db.setSetting(kAsrModelSettingKey, spec.id);
     }
     await _load();
   }
 
-  /// Downloads whatever is missing, one model after another, then switches
-  /// the speech model on. Stops at the first failure or pause; calling it
-  /// again resumes.
-  Future<void> installAll() async {
+  /// Install the selected pipeline without touching the previous model files.
+  Future<void> installAll({bool? useTinyAsr}) async {
     if (state.installingAll || state.loading) return;
+    final useTiny = useTinyAsr ?? hasBundledTinyAsr;
+    if (useTiny && !hasBundledTinyAsr) return;
+    final asr = useTiny
+        ? ModelCatalog.tinyAsrEnFa
+        : ModelCatalog.shenavaKoochikRnnt;
+    _cancelInstall = false;
     state = ModelsState(
       items: state.items,
       loading: false,
       installingAll: true,
+      installTarget: asr.id,
     );
     try {
-      for (final spec in ModelCatalog.all) {
-        final item = state.items.firstWhere((i) => i.spec.id == spec.id);
-        if (item.installed) continue;
-        await download(spec.id);
-        // A completed download clears its entry; anything left is a failure
-        // or a pause and ends the run.
-        if (_downloads.containsKey(spec.id)) return;
+      final store = await ref.read(modelStoreProvider.future);
+      final requiredModels = useTiny
+          ? [asr]
+          : hasBundledTinyAsr || state.tinyAsrSelected
+          ? [asr, ModelCatalog.sileroVad]
+          : ModelCatalog.all;
+      for (final spec in requiredModels) {
+        if (_cancelInstall) return;
+        if (!await store.isInstalled(spec)) {
+          if (_cancelInstall) return;
+          await download(spec.id);
+          if (_downloads.containsKey(spec.id)) return;
+        }
       }
+      if (_cancelInstall) return;
+      if (useTiny && !await canLoadInstalledTinyAsr(store)) {
+        _downloads[asr.id] = const DownloadState(
+          status: DownloadStatus.failed,
+          error: tinyAsrInstallFailure,
+        );
+        return;
+      }
+      if (_cancelInstall) return;
       final db = await ref.read(appDatabaseProvider.future);
-      await db.setSetting(
-        kAsrModelSettingKey,
-        ModelCatalog.shenavaKoochikRnnt.id,
+      if (_cancelInstall) return;
+      await db.setSetting(kAsrModelSettingKey, asr.id);
+      _downloads.remove(asr.id);
+    } catch (_) {
+      _downloads[asr.id] = const DownloadState(
+        status: DownloadStatus.failed,
+        error: 'فعال‌سازی مدل انجام نشد (JN-ASR-0004). دوباره تلاش کنید.',
       );
     } finally {
       state = ModelsState(
@@ -216,6 +290,7 @@ class ModelsController extends Notifier<ModelsState> {
   }
 
   Future<void> cancelAll() async {
+    _cancelInstall = true;
     final downloader = await ref.read(modelDownloaderProvider.future);
     for (final item in state.items) {
       downloader.cancel(item.spec.id);
@@ -250,6 +325,10 @@ class ModelsController extends Notifier<ModelsState> {
       ModelKind.soundEvents => null,
     };
     if (key != null) {
+      if (spec.id == ModelCatalog.tinyAsrEnFa.id) {
+        await installAll(useTinyAsr: true);
+        return;
+      }
       await db.setSetting(key, modelId);
       await _load();
     }

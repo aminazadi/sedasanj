@@ -53,6 +53,11 @@ class _InstallAllCard extends ConsumerWidget {
     final theme = Theme.of(context);
     final percent = toPersianDigits('${(state.progress * 100).floor()}');
     final failed = state.hasFailure && !state.installingAll;
+    final canInstallTiny = state.offersTinyAsr;
+    final failure =
+        state.items.any((item) => item.download?.error == tinyAsrInstallFailure)
+        ? tinyAsrInstallFailure
+        : 'دانلود کامل نشد. اینترنت را بررسی و دوباره بزنید.';
 
     return Align(
       alignment: Alignment.topCenter,
@@ -87,7 +92,9 @@ class _InstallAllCard extends ConsumerWidget {
                       const SizedBox(height: 12),
                       Text(
                         state.ready
-                            ? 'تمامی مدل‌ها نصب شده‌اند'
+                            ? state.tinyAsrSelected
+                                  ? 'TinyASR آمادهٔ رونویسی است'
+                                  : 'شنوا آمادهٔ رونویسی است'
                             : 'دانلود، نصب و فعال‌سازی',
                         textAlign: TextAlign.center,
                         style: theme.textTheme.titleLarge,
@@ -109,20 +116,30 @@ class _InstallAllCard extends ConsumerWidget {
                     onPressed: controller.cancelAll,
                     child: const Text('توقف'),
                   ),
-                ] else if (!state.ready) ...[
+                ] else ...[
                   if (failed) ...[
                     Text(
-                      'دانلود کامل نشد. اینترنت را بررسی و دوباره بزنید.',
+                      failure,
                       textAlign: TextAlign.center,
                       style: TextStyle(color: theme.colorScheme.error),
                     ),
                     const SizedBox(height: 12),
                   ],
-                  FilledButton.icon(
-                    icon: const Icon(Icons.download),
-                    label: Text(failed ? 'ادامه دانلود' : 'شروع'),
-                    onPressed: controller.installAll,
-                  ),
+                  if (canInstallTiny)
+                    FilledButton.icon(
+                      icon: const Icon(Icons.download),
+                      label: Text(
+                        state.tinyAsrSelected && state.ready
+                            ? 'بررسی و فعال‌سازی دوبارهٔ TinyASR'
+                            : 'نصب و فعال‌سازی TinyASR',
+                      ),
+                      onPressed: () => controller.installAll(useTinyAsr: true),
+                    ),
+                  if (state.tinyAsrSelected || !state.ready)
+                    TextButton(
+                      onPressed: () => controller.installAll(useTinyAsr: false),
+                      child: const Text('نصب و فعال‌سازی شنوا'),
+                    ),
                 ],
               ],
             ),

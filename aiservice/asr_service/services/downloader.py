@@ -4,7 +4,7 @@ try:
 except ImportError:  # Lightweight documentation/test environments do not download artifacts.
  requests = None
 from fastapi import HTTPException
-from asr_service.domain.catalog import CATALOG
+from asr_service.domain.catalog import CATALOG, TINYASR_EN_FA_ID
 from asr_service.infrastructure.proxy import download_session
 from asr_service.infrastructure import storage
 from asr_service.infrastructure.storage import MODEL_DIR,audit,now,set_state,state
@@ -13,6 +13,8 @@ class Paused(Exception):pass
 class DownloadManager:
  def __init__(self):self.stops={};self.threads={};self.lock=threading.Lock()
  def install(self,mid):
+  if mid == TINYASR_EN_FA_ID:
+   raise HTTPException(409, "ASR-TINYASR-0001: provision this bundle outside the runtime")
   with self.lock:
    if mid in self.threads and self.threads[mid].is_alive():return state(mid)
    job=str(uuid.uuid4());stop=threading.Event();self.stops[mid]=stop;set_state(mid,status="queued",error=None,job_id=job);t=threading.Thread(target=self._run,args=(mid,stop),daemon=True);self.threads[mid]=t;t.start();audit("install",mid,job);return state(mid)
@@ -21,6 +23,8 @@ class DownloadManager:
   set_state(mid,status="paused",speed_bps=0);audit("pause",mid)
  def delete(self,mid,*,custom=False):
   """Remove only this model's files; keep built-in catalog entries available for reinstall."""
+  if mid == TINYASR_EN_FA_ID:
+   raise HTTPException(409, "ASR-TINYASR-0001: remove this bundle outside the runtime")
   with self.lock:
    if mid not in CATALOG:raise HTTPException(404,"Unknown model")
    if self.threads.get(mid) and self.threads[mid].is_alive():

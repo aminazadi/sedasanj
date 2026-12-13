@@ -7,6 +7,11 @@ import soundfile as sf
 
 from asr_service.infrastructure.ninerouter import NineRouterEmptyTranscriptionError
 from asr_service.services.speech_segmentation import (
+    SpeechRegion,
+    _ChunkDiarization,
+    _read_chunk,
+    _speaker_centroid,
+    _stitch_chunks,
     normalize_transcription,
     vad_regions,
 )
@@ -104,6 +109,67 @@ class SpeechSegmentationTests(unittest.TestCase):
 
         self.assertEqual(result["text"], "بخش دوم")
         self.assertEqual(len(result["segments"]), 1)
+
+    def test_read_chunk_returns_only_the_requested_window(self):
+        sample_rate = 8000
+        audio = np.arange(sample_rate * 4, dtype=np.float32) / (sample_rate * 4)
+        path = Path(self.temp.name) / "eight-khz.wav"
+        sf.write(path, audio, sample_rate)
+
+        with sf.SoundFile(path) as source:
+            chunk = _read_chunk(source, 1.0, 3.0, 16000)
+
+        self.assertEqual(len(chunk), 32000)
+        self.assertAlmostEqual(float(chunk[0]), float(audio[sample_rate]), places=5)
+
+    def test_stitch_drops_overlap_duplicates_and_merges_the_same_speaker(self):
+        chunks = [
+            _ChunkDiarization(
+                start=0.0,
+                end=310.0,
+                regions=[SpeechRegion(0.0, 305.0, 0), SpeechRegion(305.0, 310.0, 0)],
+            ),
+            _ChunkDiarization(
+                start=300.0,
+                end=610.0,
+                regions=[SpeechRegion(300.0, 307.0, 0), SpeechRegion(307.0, 400.0, 1)],
+            ),
+        ]
+
+        regions = _stitch_chunks(
+            chunks, overlap=10.0, duration=610.0, min_seconds=0.3, padding_seconds=0.0
+        )
+
+        self.assertEqual([(row.start, row.end, row.speaker) for row in regions],
+                         [(0.0, 305.0, 0), (307.0, 400.0, 1)])
+
+    def test_speaker_centroid_caps_the_embedded_audio(self):
+        accepted = []
+
+        class FakeStream:
+            def accept_waveform(self, sample_rate, samples):
+                accepted.append(len(samples))
+
+            def input_finished(self):
+                pass
+
+        class FakeExtractor:
+            def create_stream(self):
+                return FakeStream()
+
+            def is_ready(self, _stream):
+                return True
+
+            def compute(self, _stream):
+                return np.asarray([1.0, 0.0], dtype=np.float32)
+
+        centroid = _speaker_centroid(
+            FakeExtractor(), np.zeros(16000 * 60, dtype=np.float32), 16000,
+            [(0.0, 15.0), (20.0, 35.0)],
+        )
+
+        self.assertIsNotNone(centroid)
+        self.assertEqual(sum(accepted), int(20.0 * 16000))
 
 
 if __name__ == "__main__":

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import ctypes
 import gzip
+import hashlib
 import json
 import math
 import os
@@ -105,7 +106,8 @@ class TinyAsrModel:
     """One loaded recognizer plus its Silero VAD, ready for full-context file decoding."""
 
     def __init__(
-        self, model_dir: Path, vad_path: Path, *, threads: int = 0, recognizer: Path | None = None
+        self, model_dir: Path, vad_path: Path, *, threads: int = 0, recognizer: Path | None = None,
+        pinned_bundle: bool = False,
     ):
         root = Path(model_dir)
         recognizers = [recognizer] if recognizer is not None else sorted(root.glob("*.tzf"))
@@ -115,10 +117,35 @@ class TinyAsrModel:
             raise TinyAsrError(
                 f"Silero VAD is missing at {vad_path}; install the silero-vad model first"
             )
-        self._lib = _lib().lib
         self._handle: int | None = None
-        asr = _model_bytes(recognizers[0])
-        vad = _model_bytes(Path(vad_path))
+        if pinned_bundle:
+            from asr_service.domain.catalog import TINYASR_EN_FA, TINYASR_EN_FA_PAYLOADS
+
+            library = os.getenv("ASR_TINYASR_EN_FA_LIBRARY", "libtinyasr-en-fa.so")
+            self._lib = _Library(library).lib
+            if self._lib.tinyasr_version() != 7:
+                raise TinyAsrError("ASR-TINYASR-0001: install the pinned ABI 7 library")
+            validated = []
+            for artifact, (_, size, digest) in zip(
+                TINYASR_EN_FA.files, TINYASR_EN_FA_PAYLOADS, strict=True
+            ):
+                with (root / artifact.filename).open("rb") as source:
+                    compressed = source.read((artifact.expected_size or 0) + 1)
+                if (len(compressed) != artifact.expected_size
+                        or hashlib.sha256(compressed).hexdigest() != artifact.sha256):
+                    raise TinyAsrError("ASR-TINYASR-0001: reprovision the pinned model bundle")
+                import io
+
+                with gzip.GzipFile(fileobj=io.BytesIO(compressed)) as payload:
+                    data = payload.read(size + 1)
+                if len(data) != size or hashlib.sha256(data).hexdigest() != digest:
+                    raise TinyAsrError("ASR-TINYASR-0001: reprovision the pinned model bundle")
+                validated.append(data)
+            asr, vad = validated
+        else:
+            self._lib = _lib().lib
+            asr = _model_bytes(recognizers[0])
+            vad = _model_bytes(Path(vad_path))
         error = ctypes.create_string_buffer(1024)
         handle = self._lib.tinyasr_load(asr, len(asr), vad, len(vad), error, len(error))
         if not handle:
@@ -180,6 +207,54 @@ class TinyAsrModel:
             self.close()
         except Exception:
             pass
+
+
+class InvalidTinyAsrAudio(TinyAsrError):
+    """Input does not satisfy the pinned model's WAV contract."""
+
+
+def transcribe_pinned_wav(path, engine, on_event):
+    """Bounded mono call windows with native word ownership by start sample."""
+    import soundfile as sf
+
+    window, context = 30 * SAMPLE_RATE, SAMPLE_RATE
+    result = []
+    try:
+        source = sf.SoundFile(path)
+    except (OSError, sf.SoundFileError) as exc:
+        raise InvalidTinyAsrAudio("ASR-TINYASR-0002: verify the WAV container and retry") from exc
+    with source as audio:
+        if (audio.format not in {"WAV", "WAVEX"} or audio.channels != 1
+                or audio.samplerate not in {8000, 16000, 32000, 48000}
+                or not 0 < audio.frames <= audio.samplerate * 8 * 3600):
+            raise InvalidTinyAsrAudio("ASR-TINYASR-0002: supply a mono WAV no longer than eight hours")
+        rate, frames = audio.samplerate, audio.frames
+        total = frames * SAMPLE_RATE // rate
+        for start in range(0, total, window):
+            on_event("Decoding TinyASR window")
+            end = min(start + window, total)
+            left, right = max(0, start - context), min(total, end + context)
+            frame_left = left * rate // SAMPLE_RATE
+            frame_right = min(frames, (right * rate + SAMPLE_RATE - 1) // SAMPLE_RATE)
+            audio.seek(frame_left)
+            pcm = audio.read(frame_right - frame_left, dtype="float32")
+            if len(pcm) != frame_right - frame_left or not np.isfinite(pcm).all():
+                raise InvalidTinyAsrAudio("ASR-TINYASR-0002: verify WAV samples and retry")
+            if rate != SAMPLE_RATE:
+                positions = np.arange(left, right, dtype=np.float64) * rate / SAMPLE_RATE - frame_left
+                pcm = np.interp(positions, np.arange(len(pcm)), pcm).astype(np.float32)
+            for segment in engine.segments(np.clip(pcm, -1, 1), include_words=True):
+                words = []
+                for word in segment["words"]:
+                    first = left + round(word["start"] * SAMPLE_RATE)
+                    last = min(total, left + round(word["end"] * SAMPLE_RATE))
+                    if start <= first < end and last > first and word.get("text", "").strip():
+                        words.append({**word, "start": first / SAMPLE_RATE, "end": last / SAMPLE_RATE})
+                if words:
+                    result.append({"id": len(result), "start": words[0]["start"],
+                                   "end": max(word["end"] for word in words),
+                                   "text": " ".join(word["text"] for word in words), "words": words})
+    return result, frames / rate
 
 
 def read_audio_16k(path: str | Path) -> np.ndarray:

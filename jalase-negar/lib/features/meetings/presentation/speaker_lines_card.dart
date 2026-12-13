@@ -40,7 +40,8 @@ class SpeakerLinesCard extends ConsumerWidget {
       title: 'متن گفت‌وگو',
       trailing:
           editable &&
-              (ref.watch(speakerDiarizationEnabledProvider).value ?? true)
+              (ref.watch(speakerDiarizationEnabledProvider).asData?.value ==
+                  true)
           ? TextButton.icon(
               onPressed: () => runPreciseWithToast(context, ref, meetingId),
               icon: const Icon(Icons.refresh, size: 18),
@@ -140,7 +141,8 @@ Future<void> runPreciseWithToast(
     PreciseStatus.tooLong =>
       'برای ضبط بیش از ۴۰ دقیقه، تشخیص گوینده روی سرور را روشن کنید، اتصال را بررسی کنید و دوباره تلاش کنید.',
     PreciseStatus.busy => 'تا پایان ضبط یا ارسال جلسه، پردازش دقیق ممکن نیست.',
-    PreciseStatus.disabled => 'تشخیص گویندگان در تنظیمات خاموش است.',
+    PreciseStatus.disabled =>
+      'برای تحلیل گویندگان، گزینهٔ تشخیص گویندگان را در تنظیمات روشن کنید. (JN-SPK-0002)',
     PreciseStatus.failed =>
       'پردازش دقیق انجام نشد و چیزی تغییر نکرد؛ دوباره امتحان کنید.',
   });

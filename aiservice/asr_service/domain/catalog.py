@@ -42,7 +42,35 @@ SHENAVA_RIZEH_V15_FILES = [
     ("shenava-rizeh-v1.5.tzf",34619127,False,"e04254685527e8d8a708d0cfd2e0dc18d1a589a002e9beb898057c6904dfd78a"),
 ]
 
+TINYASR_EN_FA_ID = "tinyasr-en-fa-v1"
+TINYASR_EN_FA_COMMIT = "5144cc9dc6251fc6f451d59f3431e1664ab07fc3"
+TINYASR_EN_FA_PAYLOADS = (
+    ("en-fa.tzf", 34619127, "35464d05b0f542c898a1194fb7d5abcb99f2743760abcf4dc48934e08a0583c8"),
+    ("silero_vad.onnx", 2204103, "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31"),
+)
+_TINYASR_EN_FA_MIRROR = f"https://sedasanj.ir/jalase-negar-models/v1/{TINYASR_EN_FA_ID}"
+TINYASR_EN_FA = ModelSpec(
+    id=TINYASR_EN_FA_ID,
+    kind="asr",
+    display_name="TinyASR فارسی و انگلیسی",
+    description="رونویسی روی CPU با تشخیص گفتار Silero؛ نصب از طریق آماده‌سازی سرور",
+    repository_url="https://github.com/dkaraush/tinyasr",
+    architecture="tinyasr",
+    files=(
+        ModelFile("en-fa.tzf.gz", f"{_TINYASR_EN_FA_MIRROR}/en-fa.tzf.gz", 30111631,
+                  sha256="026ec5da9f9eede7619f2c18e1fe2766a389dd6368f998572d2edc7cb9e36411"),
+        ModelFile("silero_vad.onnx.gz", f"{_TINYASR_EN_FA_MIRROR}/silero_vad.onnx.gz", 1936861,
+                  sha256="4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13"),
+    ),
+    revision=TINYASR_EN_FA_COMMIT,
+    license="GPL-3.0-or-later",
+    language="fa",
+    task="transcribe",
+    segment_timestamps=True,
+)
+
 CATALOG = {m.id:m for m in (
+ TINYASR_EN_FA,
  ModelSpec("silero-vad","vad","Silero VAD","تشخیص گفتار و حذف سکوت (اجباری برای Shenava)","https://github.com/k2-fsa/sherpa-onnx",files=(ModelFile("silero_vad.onnx","https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx",643854),)),
  ModelSpec("gtcrn-denoiser","denoiser","GTCRN Denoiser","کاهش نویز اختیاری پیش از رونویسی","https://github.com/k2-fsa/sherpa-onnx",files=(ModelFile("gtcrn_simple.onnx","https://github.com/k2-fsa/sherpa-onnx/releases/download/speech-enhancement-models/gtcrn_simple.onnx",1700000,True),)),
  ModelSpec("sherpa-diarization-2speaker","diarization","Sherpa two-speaker diarization","تفکیک محلی دو گوینده برای صوت تک‌کاناله","https://github.com/k2-fsa/sherpa-onnx",files=(ModelFile("segmentation.tar.bz2","https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2",None,True),ModelFile("speaker-embedding.onnx","https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx",None,True)),preparation="diarization_bundle"),

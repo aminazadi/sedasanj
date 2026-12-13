@@ -135,6 +135,27 @@ class MeetingRepository implements UploadStore, TranscriptStore {
     return rows.map(Segment.fromRow).toList();
   }
 
+  /// Recovery is insert-only: never replace an edit or a concurrent result.
+  Future<bool> saveRecoveredTranscript(
+    Meeting meeting, List<Segment> segments, String identity,
+  ) => _db.db.transaction((txn) async {
+    if (segments.isEmpty) return false;
+    final updated = await txn.rawUpdate('''
+      UPDATE meetings SET status = 'transcribed', asr_identity = ?
+      WHERE id = ? AND account_id = ? AND audio_path = ?
+        AND status = 'recorded' AND recording_state = 'finished'
+        AND text_revision = 0 AND text_sync_pending = 0
+        AND NOT EXISTS (SELECT 1 FROM segments WHERE meeting_id = meetings.id)
+    ''', [identity, meeting.id, meeting.accountId, meeting.audioPath]);
+    if (updated != 1) return false;
+    final batch = txn.batch();
+    for (final segment in segments) {
+      batch.insert('segments', {'meeting_id': meeting.id, ...segment.toRow()});
+    }
+    await batch.commit(noResult: true);
+    return true;
+  });
+
   /// First non-empty segment texts in time order, for the list preview.
   Future<String> previewText(String meetingId, {int limit = 4}) async {
     final rows = await _db.db.query(

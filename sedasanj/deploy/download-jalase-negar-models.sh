@@ -26,3 +26,31 @@ download 'shenava-koochik-v1-5-rnnt' 'encoder.int8.onnx' 'https://huggingface.co
 download 'shenava-koochik-v1-5-rnnt' 'decoder.int8.onnx' 'https://huggingface.co/Reza2kn/Shenava-Koochik-v1.5-RNNT-sherpa-onnx/resolve/main/decoder.int8.onnx?download=true'
 download 'shenava-koochik-v1-5-rnnt' 'joiner.int8.onnx' 'https://huggingface.co/Reza2kn/Shenava-Koochik-v1.5-RNNT-sherpa-onnx/resolve/main/joiner.int8.onnx?download=true'
 download 'shenava-koochik-v1-5-rnnt' 'tokens.txt' 'https://huggingface.co/Reza2kn/Shenava-Koochik-v1.5-RNNT-sherpa-onnx/resolve/main/tokens.txt?download=true'
+
+if [ "${JALASE_NEGAR_PROVISION_TINYASR:-0}" = 1 ]; then
+  source='https://raw.githubusercontent.com/dkaraush/tinyasr/5144cc9dc6251fc6f451d59f3431e1664ab07fc3/models'
+  bundle="$root/tinyasr-en-fa-v1"
+  verify_tinyasr() (
+    cd "$1"
+    sha256sum -c <<'EOF'
+026ec5da9f9eede7619f2c18e1fe2766a389dd6368f998572d2edc7cb9e36411  en-fa.tzf.gz
+4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13  silero_vad.onnx.gz
+EOF
+  )
+  if [ -d "$bundle" ]; then
+    verify_tinyasr "$bundle"
+  else
+    stage=$(mktemp -d "$root/.tinyasr.XXXXXX")
+    trap 'rm -f "$stage/en-fa.tzf.gz" "$stage/silero_vad.onnx.gz"; rmdir "$stage" 2>/dev/null || :' EXIT
+    trap 'exit 1' HUP INT TERM
+    curl --fail --proto '=https' --retry 5 --connect-timeout 30 --max-time 300 \
+      --max-filesize 30111631 --output "$stage/en-fa.tzf.gz" "$source/en-fa.tzf.gz"
+    curl --fail --proto '=https' --retry 5 --connect-timeout 30 --max-time 300 \
+      --max-filesize 1936861 --output "$stage/silero_vad.onnx.gz" "$source/silero_vad.onnx.gz"
+    verify_tinyasr "$stage"
+    chmod 644 "$stage/en-fa.tzf.gz" "$stage/silero_vad.onnx.gz"
+    chmod 755 "$stage"
+    # The container uses BusyBox mv; -T prevents nesting under an existing bundle.
+    mv -T "$stage" "$bundle"
+  fi
+fi

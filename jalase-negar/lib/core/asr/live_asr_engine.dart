@@ -19,6 +19,16 @@ class LiveReady extends LiveEvent {
   const LiveReady();
 }
 
+const tinyAsrLiveFailure =
+    'رونویسی TinyASR در دسترس نیست (JN-ASR-0003). در بخش «مدل‌ها» TinyASR را دوباره فعال کنید یا شنوا را انتخاب کنید.';
+
+/// A replaceable caption; never persisted.
+class LivePreview extends LiveEvent {
+  const LivePreview(this.text);
+
+  final String text;
+}
+
 /// One finished utterance. Times are on the recording's sample timeline, so
 /// they line up with the saved WAV (paused time is not counted).
 class LiveUtterance extends LiveEvent {
@@ -32,6 +42,7 @@ class LiveUtterance extends LiveEvent {
     this.overlap = false,
     this.speakerConfidence,
     this.speakerManual = false,
+    this.nativeTimestamps = false,
   });
 
   final int startMs;
@@ -54,6 +65,8 @@ class LiveUtterance extends LiveEvent {
 
   /// Set by the microphone's owner (see ChannelOwnership), not by the voice.
   final bool speakerManual;
+
+  final bool nativeTimestamps;
 }
 
 /// A non-speech human sound (laughter, crying, a cough, ...) found in the

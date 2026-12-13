@@ -171,6 +171,8 @@ services:
     user: "0:0"
     restart: on-failure
     entrypoint: ["/bin/sh", "/scripts/download-jalase-negar-models.sh"]
+    environment:
+      JALASE_NEGAR_PROVISION_TINYASR: ${JALASE_NEGAR_PROVISION_TINYASR:-0}
     volumes:
       - ${JALASE_NEGAR_MODELS_DIR:-../../jalase-negar-models}:/models
       - ./download-jalase-negar-models.sh:/scripts/download-jalase-negar-models.sh:ro
