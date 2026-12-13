@@ -8,13 +8,15 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from time import monotonic
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid5
 
+from arq import cron
 from arq.connections import RedisSettings
-from sqlalchemy import select
+from sqlalchemy import select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import Settings, get_settings
+from app.config import Settings, get_settings, normalize_api_key
 from app.db import (
     dispose_engine,
     operational_tenant_ids,
@@ -30,6 +32,7 @@ from app.metrics import (
 )
 from app.models import (
     AnalysisRun,
+    AsrStreamShadowJob,
     AsrTranscriptRevision,
     AudioObject,
     Call,
@@ -53,6 +56,7 @@ from app.services.platform import effective_models, resolve_provider_settings
 from app.services.provider_errors import ASR_NO_SPEECH_DETAIL, ProviderError, classify_failure
 from app.services.storage import get_storage
 from app.services.transcript_corrections import create_revision
+from worker_asr.asr_stream import AsrStreamClient
 from worker_asr.engine import (
     AsrEngine,
     AsrSegment,
@@ -830,8 +834,237 @@ async def transcribe_call(ctx: dict[str, Any], payload: dict[str, Any]) -> str:
         return "retry_scheduled" if retried else "failed_terminal"
 
 
+async def asr_stream_lab(ctx: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
+    """Explicit lab RPC for a pre-staged fixture; never publishes a call revision."""
+    client: AsrStreamClient | None = ctx.get("asr_stream_lab")
+    if client is None:
+        return {"type": "error", "code": "asr_stream_disabled", "retryable": False}
+    action = payload.get("action")
+    fields = payload.get("fields")
+    if not isinstance(action, str) or not isinstance(fields, dict):
+        return {"type": "error", "code": "asr_stream_invalid_request", "retryable": False}
+    expected = {
+        "submit": {"upload_id", "idempotency_key", "model"},
+        "subscribe": {"job_id"},
+        "cancel": {"job_id"},
+        "get_result": {"job_id"},
+    }.get(action)
+    optional = {"mode"} if action == "submit" else set()
+    if (
+        expected is None
+        or not expected <= fields.keys() <= expected | optional
+        or not all(isinstance(v, str) and len(v) <= 128 for v in fields.values())
+    ):
+        return {"type": "error", "code": "asr_stream_invalid_request", "retryable": False}
+    try:
+        reply = await client.request(action, **fields)
+    except ProviderError as exc:
+        return {"type": "error", "code": exc.code, "retryable": exc.retryable}
+    # Never store transcript text in Redis. Read it directly over WSS for lab inspection.
+    reply.pop("result", None)
+    return reply
+
+
+async def asr_stream_call_shadow(ctx: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
+    """Submit pre-staged audio for an explicitly selected lab call without publishing."""
+    client: AsrStreamClient | None = ctx.get("asr_stream_lab")
+    tenant_id = get_settings().asr_stream_lab_tenant_id
+    if client is None or tenant_id is None:
+        return {"type": "error", "code": "asr_stream_disabled", "retryable": False}
+    try:
+        call_id = UUID(str(payload.get("call_id")))
+        upload_id = UUID(str(payload.get("upload_id"))).hex
+    except ValueError:
+        return {"type": "error", "code": "asr_stream_invalid_request", "retryable": False}
+    model = payload.get("model")
+    if not isinstance(model, str) or not 1 <= len(model) <= 128:
+        return {"type": "error", "code": "asr_stream_invalid_request", "retryable": False}
+    async with session_scope(tenant_id) as session:
+        asset = (
+            await session.execute(
+                select(AudioObject.sha256, AudioObject.channels)
+                .join(Call, Call.audio_id == AudioObject.id)
+                .where(
+                    Call.id == call_id,
+                    Call.tenant_id == tenant_id,
+                    AudioObject.tenant_id == tenant_id,
+                    AudioObject.deleted_at.is_(None),
+                )
+            )
+        ).one_or_none()
+        if asset is None:
+            return {"type": "error", "code": "asr_stream_upload_unavailable", "retryable": False}
+        digest, channels = asset
+        mode = {1: "mono_call", 2: "channelized_call"}.get(channels)
+        if mode is None:
+            return {"type": "error", "code": "asr_stream_invalid_audio", "retryable": False}
+        key = uuid5(call_id, f"shadow-v1:{tenant_id}:{upload_id}:{digest}:{mode}:{model}")
+        await session.execute(
+            insert(AsrStreamShadowJob)
+            .values(
+                id=key,
+                tenant_id=tenant_id,
+                call_id=call_id,
+                upload_id=UUID(upload_id),
+                asset_sha256=digest,
+                mode=mode,
+                model=model,
+            )
+            .on_conflict_do_nothing(index_elements=[AsrStreamShadowJob.id])
+        )
+    return {"type": "queued", "shadow_job_id": key.hex}
+
+
+async def _stage_shadow_audio(client: AsrStreamClient, job: AsrStreamShadowJob) -> None:
+    async with session_scope(job.tenant_id) as session:
+        audio = await session.scalar(
+            select(AudioObject)
+            .join(Call, Call.audio_id == AudioObject.id)
+            .where(
+                Call.id == job.call_id,
+                Call.tenant_id == job.tenant_id,
+                AudioObject.id == job.auto_audio_id,
+                AudioObject.tenant_id == job.tenant_id,
+                AudioObject.sha256 == job.asset_sha256,
+                AudioObject.deleted_at.is_(None),
+            )
+        )
+    if audio is None:
+        raise ProviderError(
+            "asr_stream_upload_unavailable", "نسخهٔ صوت تماس در دسترس نیست.", retryable=False
+        )
+    try:
+        await client.stage(
+            job.upload_id, get_storage().iter_chunks(audio.object_key), audio.bytes, audio.sha256
+        )
+    except ProviderError:
+        raise
+    except Exception:
+        raise ProviderError(
+            "asr_stream_unavailable", "فضای خصوصی صوت تماس را بررسی کنید."
+        ) from None
+
+
+async def _recover_shadow_result(
+    client: AsrStreamClient, job: AsrStreamShadowJob
+) -> dict[str, Any]:
+    if job.auto_audio_id is not None and not job.auto_staged:
+        await _stage_shadow_audio(client, job)
+        return {"auto_staged": True}
+    if job.remote_job_id is None:
+        reply = await client.request(
+            "submit",
+            upload_id=job.upload_id.hex,
+            idempotency_key=job.id.hex,
+            model=job.model,
+            mode=job.mode,
+            asset_sha256=job.asset_sha256,
+        )
+        remote_id, version = reply.get("job_id"), reply.get("pipeline_version")
+        if (
+            not isinstance(remote_id, str)
+            or len(remote_id) != 32
+            or not isinstance(version, str)
+            or not 1 <= len(version) <= 128
+        ):
+            raise ValueError("Invalid shadow receipt")
+        return {"remote_job_id": UUID(hex=remote_id), "pipeline_version": version}
+
+    reply = await client.request("subscribe", job_id=job.remote_job_id.hex)
+    if reply.get("pipeline_version") != job.pipeline_version:
+        raise ValueError("Unexpected shadow pipeline version")
+    if reply.get("type") == "progress":
+        return {"error_code": None}
+    if reply.get("status") != "succeeded":
+        code = reply.get("code")
+        return {
+            "completed_at": datetime.now(UTC),
+            "error_code": code
+            if code
+            in (
+                "asr_no_speech",
+                "asr_stream_invalid_audio",
+                "asr_stream_processing_failed",
+            )
+            else "asr_stream_result_unavailable",
+        }
+    reply = await client.request("get_result", job_id=job.remote_job_id.hex)
+    result = reply.get("result")
+    if (
+        reply.get("pipeline_version") != job.pipeline_version
+        or not isinstance(result, dict)
+        or result.get("pipeline_version") != job.pipeline_version
+        or result.get("schema_version") != 1
+        or result.get("model") != job.model
+        or not isinstance(result.get("tracks"), list)
+        or not isinstance(result.get("segments"), list)
+    ):
+        raise ValueError("Invalid shadow result")
+    return {"completed_at": datetime.now(UTC), "result": result, "error_code": None}
+
+
+async def reconcile_asr_stream_shadow(ctx: dict[str, Any]) -> int:
+    client: AsrStreamClient | None = ctx.get("asr_stream_lab")
+    tenant_id = get_settings().asr_stream_lab_tenant_id
+    if client is None or tenant_id is None:
+        return 0
+    # ponytail: bounded snapshot polling for one lab tenant; add push when load warrants it.
+    processed = 0
+    try:
+        async with asyncio.timeout(50):
+            for _ in range(8):
+                async with session_scope(tenant_id) as session:
+                    now = datetime.now(UTC)
+                    job = await session.scalar(
+                        select(AsrStreamShadowJob)
+                        .where(
+                            AsrStreamShadowJob.tenant_id == tenant_id,
+                            AsrStreamShadowJob.completed_at.is_(None),
+                            AsrStreamShadowJob.next_attempt_at <= now,
+                        )
+                        .order_by(AsrStreamShadowJob.next_attempt_at, AsrStreamShadowJob.id)
+                        .limit(1)
+                        .with_for_update(skip_locked=True)
+                    )
+                    if job is None:
+                        break
+                    lease = job.next_attempt_at = now + timedelta(minutes=2)
+                changes: dict[str, Any] = {"error_code": None}
+                try:
+                    changes.update(await _recover_shadow_result(client, job))
+                except ProviderError as exc:
+                    changes["error_code"] = "asr_stream_unavailable" if exc.retryable else exc.code
+                    if not exc.retryable:
+                        changes["completed_at"] = datetime.now(UTC)
+                except ValueError:
+                    changes.update(error_code="asr_stream_rejected", completed_at=datetime.now(UTC))
+                async with session_scope(tenant_id) as session:
+                    await session.execute(
+                        update(AsrStreamShadowJob)
+                        .where(
+                            AsrStreamShadowJob.tenant_id == tenant_id,
+                            AsrStreamShadowJob.id == job.id,
+                            AsrStreamShadowJob.completed_at.is_(None),
+                            AsrStreamShadowJob.next_attempt_at == lease,
+                        )
+                        .values(
+                            next_attempt_at=datetime.now(UTC) + timedelta(seconds=30), **changes
+                        )
+                    )
+                processed += 1
+    except TimeoutError:
+        # The persisted lease expires if the process or the RPC stops mid-flight.
+        pass
+    return processed
+
+
 async def startup(ctx: dict[str, Any]) -> None:
     settings = get_settings()
+    if settings.asr_stream_lab_url and settings.asr_stream_lab_api_key:
+        ctx["asr_stream_lab"] = AsrStreamClient(
+            settings.asr_stream_lab_url,
+            normalize_api_key(settings.asr_stream_lab_api_key.get_secret_value()),
+        )
     configure_logging("worker-asr", settings.log_level)
     start_metrics_server(settings)
     # VoiceSanj/Whisper credentials and model selection live in platform_settings.
@@ -843,6 +1076,9 @@ async def startup(ctx: dict[str, Any]) -> None:
 
 
 async def shutdown(ctx: dict[str, Any]) -> None:
+    client: AsrStreamClient | None = ctx.get("asr_stream_lab")
+    if client is not None:
+        await client.close()
     await queue.get_queue().close()
     await dispose_engine()
 
@@ -865,7 +1101,8 @@ async def pending_calls() -> list[UUID]:
 class WorkerSettings:
     job_serializer = queue.job_serializer
     job_deserializer = queue.job_deserializer
-    functions = [transcribe_call]
+    functions = [transcribe_call, asr_stream_lab, asr_stream_call_shadow]
+    cron_jobs = [cron(reconcile_asr_stream_shadow, second=15, run_at_startup=True, timeout=55)]
     queue_name = queue.QUEUE_ASR
     on_startup = startup
     on_shutdown = shutdown

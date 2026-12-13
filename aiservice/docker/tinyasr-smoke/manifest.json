@@ -1,0 +1,42 @@
+{
+  "artifact_id": "tinyasr-en-fa-lab-v1",
+  "engine_commit": "5144cc9dc6251fc6f451d59f3431e1664ab07fc3",
+  "abi": 7,
+  "profile": "mono-pcm16-16khz-lab-v1",
+  "artifacts": [
+    {
+      "filename": "engine.tar",
+      "format": "ustar",
+      "source": "https://github.com/dkaraush/tinyasr/tree/5144cc9dc6251fc6f451d59f3431e1664ab07fc3",
+      "license": "GPL-3.0-or-later",
+      "bytes": 471040,
+      "sha256": "975da1aa49491e6f49815a39e93888df17fe50aaf4660630eac6f3219a3ac584"
+    },
+    {
+      "filename": "en-fa.tzf.gz",
+      "format": "gzip",
+      "source": "https://raw.githubusercontent.com/dkaraush/tinyasr/5144cc9dc6251fc6f451d59f3431e1664ab07fc3/models/en-fa.tzf.gz",
+      "license": "GPL-3.0-or-later",
+      "bytes": 30111631,
+      "sha256": "026ec5da9f9eede7619f2c18e1fe2766a389dd6368f998572d2edc7cb9e36411",
+      "payload": {
+        "filename": "en-fa.tzf",
+        "bytes": 34619127,
+        "sha256": "35464d05b0f542c898a1194fb7d5abcb99f2743760abcf4dc48934e08a0583c8"
+      }
+    },
+    {
+      "filename": "silero_vad.onnx.gz",
+      "format": "gzip",
+      "source": "https://raw.githubusercontent.com/dkaraush/tinyasr/5144cc9dc6251fc6f451d59f3431e1664ab07fc3/models/silero_vad.onnx.gz",
+      "license": "MIT",
+      "bytes": 1936861,
+      "sha256": "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13",
+      "payload": {
+        "filename": "silero_vad.onnx",
+        "bytes": 2204103,
+        "sha256": "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31"
+      }
+    }
+  ]
+}

@@ -49,6 +49,8 @@ x-python-env: &python-env
   LLAMA_SERVER_URLS: http://llm1:8081,http://llm2:8081
   LLM_MODEL: ${LLM_MODEL:-dorna-llama3-8b-instruct-q4_k_m}
   ASR_ENGINE: ${ASR_ENGINE:-shenava}
+  ASR_STREAM_LAB_TENANT_ID: ${ASR_STREAM_LAB_TENANT_ID:-}
+  ASR_STREAM_LAB_AUTO_MODEL: ${ASR_STREAM_LAB_AUTO_MODEL:-}
   LLM_CLIENT: ${LLM_CLIENT:-llama}
   VOICESANJ_BASE_URL: ${VOICESANJ_BASE_URL:-http://aiservice.voicesanj.ir}
   VOICESANJ_ASR_MODEL: ${VOICESANJ_ASR_MODEL:-buzzasr-persian}
@@ -365,7 +367,10 @@ services:
     image: sedasanj/api-base:${API_TAG:-dev}
     restart: unless-stopped
     command: ["arq", "worker_asr.main.WorkerSettings"]
-    environment: *python-env
+    environment:
+      <<: *python-env
+      ASR_STREAM_LAB_URL: ${ASR_STREAM_LAB_URL:-}
+      ASR_STREAM_LAB_API_KEY: ${ASR_STREAM_LAB_API_KEY:-}
     dns: *external-dns
     volumes:
       - ${MODELS_DIR:-../models}:/models:ro

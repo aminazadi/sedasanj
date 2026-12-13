@@ -1,3 +1,15 @@
+## 2026-12-13 — AMINAZADI
+
+- Enabled private ASR staging and retrieval without a browser-facing S3 endpoint, and added opt-in backend binding and a private Nginx configuration example.
+
+- Added an authenticated HTTPS staging endpoint for automatic call shadow jobs. It verifies bounded audio and its SHA-256 before private storage; replay uses the same upload ID and inference control stays on WSS.
+
+- Added a disabled-by-default internal ASR WebSocket lab route for pre-uploaded mono and stereo WAV fixtures, with independent channels, key-scoped job control, atomic upload reservation, receipt replay after upload cleanup, and lease- and cancellation-safe finalization. Fixed the direct-upload INSERT parameter count.
+
+- Added opt-in native TinyASR word timings for ASR experiments without changing existing transcription responses, plus an offline native smoke command that verifies model and VAD checksums.
+
+- Added a separate CPU-only TinyASR en-fa lab Compose runner with pinned inputs, bounded gzip verification, no runtime network, and a process timeout. Production images and model selection are unchanged.
+
 ## 2026-12-10 — AMINAZADI
 
 - Added the Shenava Rizeh v1.5 (TinyASR) model to the catalog and a `ctypes` binding to `libtinyasr` (`asr_service/services/tinyasr.py`): the engine decodes whole recordings into word-timed segments, shares the existing Silero VAD model, and runs through the same per-model lock, cache and `segmenter=silero_vad` path as Shenava/Whisper. The image builds the shared object from the pinned tinyasr commit (`bcf0eb1`, matching `engine/UPSTREAM_COMMIT.txt` of the model repository). The tinyasr engine and its model files are GPL-3.0-or-later. Tests: `tests/test_tinyasr.py`. ⚠ The native library was not built or run on this Mac (no Rust toolchain; the Docker image build was not run), and the model was not downloaded or benchmarked here.

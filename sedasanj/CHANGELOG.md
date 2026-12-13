@@ -1,5 +1,8 @@
 ## 2026-12-13 — AMINAZADI
 
+- Added opt-in automatic ASR shadow scheduling at call ingest, with private audio staging and durable WSS receipt/result recovery for one lab tenant. Active transcription and billing are unchanged.
+- Persisted ASR shadow submissions, remote receipts, and recovered results in the tenant database. The lab worker resumes unfinished jobs after restart without publishing transcript revisions or writing transcript text to Redis.
+- Added opt-in ASR worker lab jobs that reuse a WSS connection and retry interrupted requests. An explicit tenant-scoped call shadow job binds a pre-staged upload to the stored audio checksum and channel count without changing call routing, publishing a revision, or storing transcript text in Redis.
 - Diagnose now reports when the messenger webhook's last error happened (`last_error_date`), and re-registering a Telegram webhook drops the undelivered queue (`drop_pending_updates`) so a webhook that was unreachable starts clean instead of redelivering stale updates.
 - Social sign-in no longer repeats the launch link and browser code once the provider window opened with them: the dialog shows a waiting state while it polls, and keeps the link and code only as the fallback for blocked popups.
 - Redesigned the API-served social OAuth pages (launch code prompt, return redirect, success and failure) to match the panels: brand mark, cream canvas with the dot pattern, bordered card, four-square loader, dark-mode support, and a way back to sign-in when the callback fails without a return address.

@@ -1,0 +1,21 @@
+services:
+  tinyasr-smoke:
+    build:
+      context: .
+      dockerfile: Dockerfile.tinyasr-smoke
+      additional_contexts:
+        artifacts: ${TINYASR_ARTIFACTS_DIR:?Set TINYASR_ARTIFACTS_DIR to the verified lab inputs directory}
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512m
+    cpus: 2
+    pids_limit: 32
+    volumes:
+      - type: bind
+        source: ${TINYASR_FIXTURE:?Set TINYASR_FIXTURE to an approved mono PCM16 WAV}
+        target: /fixture.wav
+        read_only: true
+        bind:
+          create_host_path: false

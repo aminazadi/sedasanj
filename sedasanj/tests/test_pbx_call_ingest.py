@@ -14,6 +14,7 @@ from app import db
 from app.config import get_settings
 from app.errors import ApiError
 from app.models import (
+    AsrStreamShadowJob,
     AudioObject,
     Call,
     CallOperatorAssignment,
@@ -30,12 +31,17 @@ from app.services import ingest
 
 @requires_postgres
 @pytest.mark.usefixtures("scratch")
+@pytest.mark.parametrize("shadow_mode", ["off", "other_tenant", "unsupported", "enabled"])
 async def test_recording_promotes_missed_call_and_waits_for_durable_audio(
-    monkeypatch, wav_factory
+    monkeypatch, wav_factory, shadow_mode
 ) -> None:
     monkeypatch.setenv("STORAGE_PILOT_ENABLED", "true")
-    get_settings.cache_clear()
     tenant_id = uuid4()
+    monkeypatch.setenv(
+        "ASR_STREAM_LAB_TENANT_ID", str(uuid4() if shadow_mode == "other_tenant" else tenant_id)
+    )
+    monkeypatch.setenv("ASR_STREAM_LAB_AUTO_MODEL", "" if shadow_mode == "off" else "fixture")
+    get_settings.cache_clear()
     principal = SimpleNamespace(tenant_id=tenant_id)
     started = datetime.now(UTC)
     ended = started + timedelta(seconds=1)
@@ -83,7 +89,7 @@ async def test_recording_promotes_missed_call_and_waits_for_durable_audio(
 
     writing = asyncio.Event()
     finish = asyncio.Event()
-    audio = wav_factory(channels=2)
+    audio = wav_factory(channels=2, seconds=241 if shadow_mode == "unsupported" else 1)
 
     async def put(key: str, payload: bytes) -> None:
         assert key == f"{tenant_id}/{missed['call_id']}.wav"
@@ -151,6 +157,24 @@ async def test_recording_promotes_missed_call_and_waits_for_durable_audio(
         assert (stored.id, stored.channels, stored.bytes) == (call.audio_id, 2, len(audio))
         job = (await session.scalars(select(Job).where(Job.tenant_id == tenant_id))).one()
         assert job.call_id == call.id
+        shadow = (
+            await session.scalars(
+                select(AsrStreamShadowJob).where(AsrStreamShadowJob.call_id == call.id)
+            )
+        ).one_or_none()
+        if shadow_mode in {"off", "other_tenant"}:
+            assert shadow is None
+        else:
+            assert (
+                shadow
+                and shadow.auto_audio_id == stored.id
+                and shadow.asset_sha256 == stored.sha256
+            )
+            assert shadow.mode == "channelized_call" and shadow.upload_id == shadow.id
+            assert shadow.error_code == (
+                "asr_stream_invalid_audio" if shadow_mode == "unsupported" else None
+            )
+            assert (shadow.completed_at is not None) == (shadow_mode == "unsupported")
         assignments = (
             await session.scalars(
                 select(CallOperatorAssignment).where(CallOperatorAssignment.call_id == call.id)
