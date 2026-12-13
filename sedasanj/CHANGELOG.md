@@ -1,3 +1,13 @@
+## 2026-12-13 — AMINAZADI
+
+- Diagnose now reports when the messenger webhook's last error happened (`last_error_date`), and re-registering a Telegram webhook drops the undelivered queue (`drop_pending_updates`) so a webhook that was unreachable starts clean instead of redelivering stale updates.
+- Social sign-in no longer repeats the launch link and browser code once the provider window opened with them: the dialog shows a waiting state while it polls, and keeps the link and code only as the fallback for blocked popups.
+- Redesigned the API-served social OAuth pages (launch code prompt, return redirect, success and failure) to match the panels: brand mark, cream canvas with the dot pattern, bordered card, four-square loader, dark-mode support, and a way back to sign-in when the callback fails without a return address.
+- The API-served social sign-in pages now use the SedaSanj logo and the Yekan Bakh font served by the API itself (light and dark logo variants follow the device theme), instead of a text wordmark in a system font.
+- Aligned the API-served social sign-in form with the panels: standard label, input and button metrics (the code field is no longer centered or letter-spaced), and the same subtle dot pattern in light and dark mode.
+- Moved the SedaSanj logo above the card on the API-served social sign-in pages so it sits outside the form box, as in the panels.
+- Signing in no longer shows the full-screen brand loader after a successful login: the session is accepted from the signed token and the panel opens right away, while the role and permissions refresh in the background.
+
 ## 2026-12-12 — AMINAZADI
 
 - Fixed messenger turns failing silently when the tenant database pool is busy: the worker now settles the update as `failed` and tells the chat in Persian instead of raising into an ARQ retry. A turn holds one tenant connection and quota reservation opens a second, so `TENANT_DATABASE_POOL_SIZE=2` in the workers can run out when two turns, or a turn and a call analysis, overlap.

@@ -96,7 +96,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loading,
       acceptSession(pair) {
         tokens.save(pair);
-        setLoading(true);
+        // Enter the panel straight from the signed token: the dialog already
+        // showed the loading state, so a full-screen loader on top of it is
+        // redundant. Role and permissions refresh in the background.
+        const current = decode(pair.access_token);
+        if (current) setSession(current);
+        else setLoading(true);
         void loadSession(pair.access_token).then(setSession).catch(() => setSession(null)).finally(() => setLoading(false));
       },
       async login(identifier, password, totp) {

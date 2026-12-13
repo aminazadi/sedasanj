@@ -4,6 +4,7 @@ import {
   SOCIAL_FLOW_TTL_MS,
   canAutoComplete,
   clearPending,
+  launchStep,
   readPending,
   savePending,
 } from "../../shared/lib/socialFlow.ts";
@@ -79,4 +80,10 @@ test("profile links and disconnect never complete on their own", () => {
   const verified = { verified: true, linked: true, requires_totp: false };
   assert.equal(canAutoComplete(verified, { accountPath: true }), false);
   assert.equal(canAutoComplete(verified, { disconnect: true }), false);
+});
+
+test("the dialog only waits once the provider window carries the browser code", () => {
+  assert.equal(launchStep(false, false), "hidden");
+  assert.equal(launchStep(true, false), "fallback", "a blocked popup still needs the link and code");
+  assert.equal(launchStep(true, true), "waiting");
 });

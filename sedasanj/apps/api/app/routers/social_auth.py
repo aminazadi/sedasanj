@@ -7,12 +7,13 @@ import logging
 import re
 import secrets
 import smtplib
+from pathlib import Path
 from typing import Annotated, Any
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 from uuid import UUID
 
 from fastapi import APIRouter, Form, Request, Response
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -47,6 +48,8 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/v1", tags=["social-auth"])
 Code = Annotated[str, Field(pattern=r"^[0-9]{6}$")]
 SECURE_PAGE = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
+_ASSETS = Path(__file__).resolve().parents[1] / "assets"
+_CACHED_ASSET = {"Cache-Control": "public, max-age=86400"}
 
 
 class Start(BaseModel):
@@ -176,46 +179,176 @@ async def start(payload: Start, request: Request, session: PublicSession) -> dic
     }
 
 
+# The launch prompt and the OAuth return page are served by the API, not the
+# web app, so they carry the panel's look inline: the SedaSanj logo, the Yekan
+# Bakh font, the cream canvas with its dot pattern, a thin bordered card and
+# the plum action button.  The CSP allows inline styles and this API's own
+# font and logo files; nothing else loads.
+@router.get("/social-auth/assets/logo.svg", include_in_schema=False)
+async def page_logo() -> FileResponse:
+    return FileResponse(
+        _ASSETS / "sedasanj-logo.svg", media_type="image/svg+xml", headers=_CACHED_ASSET
+    )
+
+
+@router.get("/social-auth/assets/logo-dark.svg", include_in_schema=False)
+async def page_logo_dark() -> FileResponse:
+    return FileResponse(
+        _ASSETS / "sedasanj-logo-dark.svg", media_type="image/svg+xml", headers=_CACHED_ASSET
+    )
+
+
+@router.get("/social-auth/assets/yekanbakh-regular.woff2", include_in_schema=False)
+async def page_font_regular() -> FileResponse:
+    return FileResponse(
+        _ASSETS / "fonts" / "YekanBakh-Regular.woff2",
+        media_type="font/woff2",
+        headers=_CACHED_ASSET,
+    )
+
+
+@router.get("/social-auth/assets/yekanbakh-semibold.woff2", include_in_schema=False)
+async def page_font_semibold() -> FileResponse:
+    return FileResponse(
+        _ASSETS / "fonts" / "YekanBakh-SemiBold.woff2",
+        media_type="font/woff2",
+        headers=_CACHED_ASSET,
+    )
+
+
+_PAGE_STYLE = """
+@font-face{font-family:YekanBakh;font-weight:400;font-display:swap;
+src:url("/v1/social-auth/assets/yekanbakh-regular.woff2") format("woff2")}
+@font-face{font-family:YekanBakh;font-weight:600;font-display:swap;
+src:url("/v1/social-auth/assets/yekanbakh-semibold.woff2") format("woff2")}
+:root{--canvas:#f7f4f1;--ink:#29242b;--soft:#514753;--muted:#716671;
+--line:rgb(161 107 120 / .25);--plum:#563d5c;--rose:#a16b78;
+--action-bg:#563d5c;--ok:#5f805b;--bad:#be123c;
+--dot:rgb(161 107 120 / .036);color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--canvas:#1d1920;--ink:#f3ebf2;
+--soft:#ccbfcd;--muted:#bfb0c0;--line:rgb(214 162 175 / .25);--plum:#caa8d0;
+--rose:#d6a2af;--action-bg:#785780;--ok:#7fbf78;
+--bad:#ff6b85;--dot:rgb(214 162 175 / .024);color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;
+color:var(--ink);font-family:YekanBakh,Tahoma,"Segoe UI",system-ui,sans-serif;
+font-size:16px;line-height:1.9;background-color:var(--canvas);
+background-image:radial-gradient(circle,var(--dot) .8px,transparent .9px);
+background-size:16px 16px}
+.card{width:min(100%,400px);padding:32px 28px 26px;border:1px solid var(--line);
+border-radius:8px;background:var(--canvas);text-align:center}
+.shell{display:grid;justify-items:center;gap:24px}
+.brand picture{display:block}
+.brand img{display:block;width:88px;height:32px;margin:0 auto}
+.loader{display:grid;grid-template-columns:18px 18px;gap:4px;width:max-content;
+margin:2px auto 24px}
+.loader span{display:block;width:18px;height:18px;background:var(--rose);
+animation:square 1.1s cubic-bezier(.4,0,.2,1) infinite}
+.loader span:nth-child(2){background:var(--plum);animation-delay:-.82s}
+.loader span:nth-child(3){background:var(--plum);animation-delay:-.55s}
+.loader span:nth-child(4){background:var(--rose);animation-delay:-.27s}
+@keyframes square{0%,100%{opacity:.28;transform:scale(.56)}
+38%{opacity:1;transform:scale(1)}64%{opacity:.72;transform:scale(.8)}}
+.icon{display:grid;place-items:center;width:56px;height:56px;margin:0 auto 20px;
+border:1px solid currentColor;border-radius:50%}
+.icon svg{width:26px;height:26px}
+.icon.ok{color:var(--ok)}
+.icon.bad{color:var(--bad)}
+h1{margin:0 0 8px;font-size:1.3rem;line-height:1.6;font-weight:700}
+p{margin:0 0 24px;color:var(--muted);font-size:.9rem;line-height:1.8}
+.action{display:inline-flex;align-items:center;justify-content:center;gap:12px;
+padding:13px 20px;border:0;border-radius:4px;
+background:var(--action-bg);color:#fff;font:inherit;
+font-weight:700;text-decoration:none;cursor:pointer}
+.action:hover{filter:brightness(1.08)}
+label{display:grid;gap:8px;margin:0 0 8px;text-align:start;font-size:.85rem;
+font-weight:600;color:var(--soft)}
+input{width:100%;padding:12px;border:1px solid var(--line);border-radius:4px;
+background:var(--canvas);color:var(--ink);font:inherit;font-size:16px;
+font-weight:400}
+input:focus{outline:2px solid var(--plum);outline-offset:2px}
+form .action{width:100%;margin-top:18px}
+@media (prefers-reduced-motion:reduce){.loader span{animation:none}}
+"""
+_BRAND = (
+    '<div class="brand"><picture>'
+    '<source srcset="/v1/social-auth/assets/logo-dark.svg" '
+    'media="(prefers-color-scheme: dark)">'
+    '<img src="/v1/social-auth/assets/logo.svg" '
+    'alt="صداسنج" width="88" height="32"></picture></div>'
+)
+_LOADER = (
+    '<div class="loader" aria-hidden="true">'
+    "<span></span><span></span><span></span><span></span></div>"
+)
+_CHECK = (
+    '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true">'
+    '<path d="M5 12.5l4.5 4.5L19 7.5" stroke="currentColor" stroke-width="2" '
+    'stroke-linecap="round" stroke-linejoin="round"/></svg>'
+)
+_CROSS = (
+    '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true">'
+    '<path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" '
+    'stroke-linecap="round"/></svg>'
+)
+_PROMPT_CSP = (
+    "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; img-src 'self'; "
+    "frame-ancestors 'none'; form-action 'self' "
+    "https://accounts.google.com https://github.com https://oauth.telegram.org "
+    "https://cafebazaar.ir"
+)
+
+
+def _page(
+    body: str, *, title: str, redirect: str | None = None, prompt: bool = False
+) -> HTMLResponse:
+    refresh = (
+        f'<meta http-equiv="refresh" content="1;url={html.escape(redirect, quote=True)}">'
+        if redirect
+        else ""
+    )
+    csp = (
+        _PROMPT_CSP
+        if prompt
+        else (
+            "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; "
+            "img-src 'self'; frame-ancestors 'none'"
+        )
+    )
+    return HTMLResponse(
+        '<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        f"<title>{title}</title>{refresh}<style>{_PAGE_STYLE}</style></head>"
+        f'<body><div class="shell">{_BRAND}<main class="card">{body}</main></div>'
+        "</body></html>",
+        headers={**SECURE_PAGE, "Content-Security-Policy": csp},
+    )
+
+
 def _browser_page(success: bool, redirect: str | None = None) -> HTMLResponse:
     if redirect:
         target = html.escape(redirect, quote=True)
-        return HTMLResponse(
-            '<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8">'
-            '<meta name="viewport" content="width=device-width,initial-scale=1">'
-            f'<meta http-equiv="refresh" content="1;url={target}">'
-            "<title>در حال انتقال</title><style>"
-            "body{font-family:system-ui,sans-serif;display:grid;place-items:center;"
-            "min-height:100vh;margin:0;background:#f8fafc;color:#0f172a}"
-            "main{text-align:center;max-width:32rem;padding:1.5rem}"
-            ".spinner{width:2rem;height:2rem;margin:0 auto 1rem;border:3px solid #e2e8f0;"
-            "border-top-color:#2563eb;border-radius:50%;animation:spin 1s linear infinite}"
-            "@keyframes spin{to{transform:rotate(360deg)}}"
-            "a{color:#2563eb}"
-            '</style><body><main><div class="spinner"></div>'
-            "<h1>در حال انتقال</h1><p>در حال انتقال به صفحه مورد نظر…</p>"
-            f'<p><a href="{target}">اگر انتقال انجام نشد، اینجا بزنید</a></p>'
-            "</main></body></html>",
-            headers={
-                **SECURE_PAGE,
-                "Content-Security-Policy": (
-                    "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"
-                ),
-            },
+        return _page(
+            _LOADER + "<h1>در حال انتقال</h1>"
+            "<p>در حال انتقال به صفحه مورد نظر…</p>"
+            f'<a class="action" href="{target}">اگر انتقال انجام نشد، اینجا بزنید</a>',
+            title="در حال انتقال",
+            redirect=redirect,
         )
-    message = (
-        "تأیید انجام شد. به پنجره یا برنامهٔ صدا‌سنج برگردید و «ادامه» را بزنید."
-        if success
-        else "تأیید انجام نشد. به فرم ورود برگردید و دوباره تلاش کنید."
-    )
-    return HTMLResponse(
-        '<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8">'
-        '<meta name="viewport" content="width=device-width,initial-scale=1">'
-        "<title>تأیید ورود</title><body><main><h1>تأیید ورود</h1>"
-        f"<p>{message}</p></main></body></html>",
-        headers={
-            **SECURE_PAGE,
-            "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
-        },
+    if success:
+        return _page(
+            f'<div class="icon ok">{_CHECK}</div>'
+            "<h1>تأیید انجام شد</h1>"
+            "<p>به پنجره یا برنامهٔ صداسنج برگردید و «ادامه» را بزنید.</p>",
+            title="تأیید ورود",
+        )
+    login = get_settings().public_app_url.rstrip("/") + "/login"
+    return _page(
+        f'<div class="icon bad">{_CROSS}</div>'
+        "<h1>تأیید انجام نشد</h1>"
+        "<p>به فرم ورود برگردید و دوباره تلاش کنید.</p>"
+        f'<a class="action" href="{html.escape(login, quote=True)}">بازگشت به صفحهٔ ورود</a>',
+        title="تأیید ورود",
     )
 
 
@@ -223,22 +356,15 @@ def _browser_page(success: bool, redirect: str | None = None) -> HTMLResponse:
 async def browser_prompt(state: str) -> Response:
     if not re.fullmatch(r"[a-zA-Z0-9_-]{43}", state):
         return _browser_page(False)
-    return HTMLResponse(
-        '<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8">'
-        '<meta name="viewport" content="width=device-width,initial-scale=1">'
-        "<title>تأیید ورود</title><body><main><h1>تأیید ورود</h1>"
-        "<p>کدی را وارد کنید که در فرم ورود صدا‌سنج یا جلسه‌نگار نمایش داده شده است.</p>"
-        '<form method="post"><label>کد ورود <input name="browser_code" dir="ltr" '
-        'autocomplete="off" inputmode="numeric" pattern="[0-9]{8}" required></label> '
-        "<button>ادامه</button></form></main></body></html>",
-        headers={
-            **SECURE_PAGE,
-            "Content-Security-Policy": (
-                "default-src 'none'; frame-ancestors 'none'; form-action 'self' "
-                "https://accounts.google.com https://github.com https://oauth.telegram.org "
-                "https://cafebazaar.ir"
-            ),
-        },
+    return _page(
+        "<h1>تأیید ورود</h1>"
+        "<p>کدی را وارد کنید که در فرم ورود صداسنج یا جلسه‌نگار نمایش داده شده است.</p>"
+        '<form method="post"><label for="browser_code">کد ورود</label>'
+        '<input id="browser_code" name="browser_code" dir="ltr" autocomplete="off" '
+        'inputmode="numeric" pattern="[0-9]{8}" maxlength="8" required>'
+        '<button class="action" type="submit">ادامه</button></form>',
+        title="تأیید ورود",
+        prompt=True,
     )
 
 

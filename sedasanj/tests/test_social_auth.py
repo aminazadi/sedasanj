@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
+from fastapi import FastAPI
 from sqlalchemy import delete, select, update
 from test_quick_demo import demo_env, login, mobile_number  # noqa: F401
 
@@ -20,6 +21,7 @@ from app.models import (
     Tenant,
     User,
 )
+from app.routers.social_auth import router as social_auth_router
 from app.security import decode_access_token, generate_totp_secret, totp_code
 from app.services import member_account_actions, social_auth, social_providers
 
@@ -55,6 +57,44 @@ def test_oauth_credentials_are_removed_from_logs():
         "GET /v1/social-auth/launch/secret-launch"
     )
     assert all(f"secret-{item}" not in value for item in ("code", "state", "bot", "launch"))
+
+
+def _pages_client():
+    app = FastAPI()
+    app.include_router(social_auth_router)
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
+
+
+async def test_sign_in_pages_use_the_brand_logo_and_panel_font():
+    async with _pages_client() as client:
+        prompt = await client.get(f"/v1/social-auth/launch/{'a' * 43}")
+        failed = await client.get("/v1/social-auth/launch/short")
+    assert prompt.status_code == 200 and failed.status_code == 200
+    for response in (prompt, failed):
+        assert "/v1/social-auth/assets/logo.svg" in response.text
+        assert "/v1/social-auth/assets/logo-dark.svg" in response.text
+        assert "(prefers-color-scheme: dark)" in response.text
+        assert "yekanbakh-regular.woff2" in response.text
+        assert "yekanbakh-semibold.woff2" in response.text
+        assert "font-src 'self'" in response.headers["content-security-policy"]
+        assert response.text.index('class="brand"') < response.text.index('class="card"')
+    assert "تأیید انجام نشد" in failed.text
+
+
+async def test_sign_in_page_assets_are_served_with_cache_headers():
+    async with _pages_client() as client:
+        logo = await client.get("/v1/social-auth/assets/logo.svg")
+        dark_logo = await client.get("/v1/social-auth/assets/logo-dark.svg")
+        regular = await client.get("/v1/social-auth/assets/yekanbakh-regular.woff2")
+        semibold = await client.get("/v1/social-auth/assets/yekanbakh-semibold.woff2")
+    for mark in (logo, dark_logo):
+        assert mark.status_code == 200
+        assert mark.headers["content-type"].startswith("image/svg+xml")
+        assert mark.headers["cache-control"] == "public, max-age=86400"
+    for font in (regular, semibold):
+        assert font.status_code == 200
+        assert font.headers["content-type"] == "font/woff2"
+        assert font.headers["cache-control"] == "public, max-age=86400"
 
 
 @pytest.fixture
@@ -219,6 +259,12 @@ async def test_failed_callback_returns_to_the_app_with_an_error(social):
     query = parse_qs(urlsplit(redirect_url(response)).query)
     assert query["social"] == ["google"]
     assert query["social_status"] == ["error"]
+
+
+async def test_failed_callback_without_return_to_offers_a_way_back(social):
+    response = await oauth_callback(social, social_providers.Identity(uuid4().hex), browser=False)
+    assert "تأیید انجام نشد" in response.text
+    assert f'href="{get_settings().public_app_url.rstrip("/")}/login"' in response.text
 
 
 async def mobile_proof(env, flow, phone):

@@ -70,6 +70,18 @@ export interface SocialVerification {
   requires_totp: boolean;
 }
 
+export type LaunchStep = "hidden" | "waiting" | "fallback";
+
+/**
+ * What the dialog shows while a provider flow is pending. Once the provider
+ * window opened, it already carries the browser code, so only a waiting state
+ * remains; the launch link and the code are the fallback for blocked popups.
+ */
+export function launchStep(hasFlow: boolean, launched: boolean): LaunchStep {
+  if (!hasFlow) return "hidden";
+  return launched ? "waiting" : "fallback";
+}
+
 /**
  * A provider-verified, already-linked account with no second factor needs no
  * more input, so the dialog completes the sign-in without another click.

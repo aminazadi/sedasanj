@@ -122,6 +122,10 @@
 }
 .social-dialog .social-copy:hover { background: rgb(var(--color-primary-rgb, 86 61 92) / .16); }
 
+/* Waiting for the provider window, which already carries the browser code. */
+.social-waiting { display: grid; justify-items: center; gap: 16px; padding: 16px 0 4px; text-align: center; }
+.social-waiting .social-hint { max-width: 34ch; line-height: 1.9; }
+
 /* ---- Loading: the panel's four-square mark while the session is created ---- */
 .social-loading { display: grid; justify-items: center; gap: 20px; padding: 48px 0 24px; text-align: center; }
 .social-loading p { margin: 0; color: var(--ink, #29242b); font-size: .95rem; line-height: 1.8; }

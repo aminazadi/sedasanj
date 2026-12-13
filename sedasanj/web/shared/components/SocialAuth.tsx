@@ -8,7 +8,9 @@ import socialOrganizationArt from "../assets/auth/social-organization.svg";
 import socialStartArt from "../assets/auth/social-start.svg";
 import socialVerifyArt from "../assets/auth/social-verify.svg";
 import { cssUrl } from "../lib/cssUrl";
-import { canAutoComplete, clearPending, readPending, savePending } from "../lib/socialFlow";
+import {
+  canAutoComplete, clearPending, launchStep, readPending, savePending,
+} from "../lib/socialFlow";
 import DialogShell from "./DialogShell";
 import "./social-auth.css";
 
@@ -108,6 +110,7 @@ export default function SocialAuth({
   const [connected, setConnected] = useState<Provider[]>([]);
   const [active, setActive] = useState<Provider | null>(null);
   const [flow, setFlow] = useState<Flow | null>(null);
+  const [launched, setLaunched] = useState(false);
   const [verified, setVerified] = useState<Verified | null>(null);
   const [disconnect, setDisconnect] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -189,6 +192,7 @@ export default function SocialAuth({
   function close() {
     setActive(null);
     setFlow(null);
+    setLaunched(false);
     setVerified(null);
     setDisconnect(false);
     setError("");
@@ -258,6 +262,7 @@ export default function SocialAuth({
           form.append(input);
           popup.document.body.append(form);
           form.submit();
+          setLaunched(true);
         }
       } catch (reason) {
         popup?.close();
@@ -396,6 +401,7 @@ export default function SocialAuth({
     else void run(finish);
   }
 
+  const launch = launchStep(Boolean(flow), launched);
   const actions = providers.filter(provider => !connected.includes(provider));
   const visible = accountPath ? [...actions, ...connected] : providers;
   const artwork = signingIn ? undefined
@@ -429,7 +435,8 @@ export default function SocialAuth({
       onClose={close}
       actions={signingIn ? undefined : <>
         <button type="button" className="social-secondary" disabled={busy} onClick={close}>بازگشت</button>
-        {(flow || disconnect) && !(surface === "staff" && !accountPath && verified && !verified.linked) &&
+        {((flow && launch !== "waiting") || disconnect) &&
+          !(surface === "staff" && !accountPath && verified && !verified.linked) &&
           <button type="submit" className="social-primary demo-button" disabled={busy}>
             {busy ? "در حال بررسی…" : disconnect ? "قطع اتصال" :
               verified && needsPhone && !otpId ? "ارسال پیامک" :
@@ -442,7 +449,11 @@ export default function SocialAuth({
         <span className="social-loading-mark" aria-hidden="true"><span /><span /><span /><span /></span>
         <p>در حال ورود به حساب ، لطفا منتظر باشید ...</p>
       </div> : <>
-        {!verified && !disconnect && flow && <div className="social-step">
+        {!verified && !disconnect && launch === "waiting" && <div className="social-waiting" role="status" aria-live="polite">
+          <span className="social-loading-mark" aria-hidden="true"><span /><span /><span /><span /></span>
+          <p className="social-hint">در حال انتظار برای تأیید در {active && socialLabels[active]}… پس از تأیید، خودکار ادامه می‌دهیم.</p>
+        </div>}
+        {!verified && !disconnect && launch === "fallback" && flow && <div className="social-step">
           <a className="social-launch" href={flow.url} target="_blank" rel="noreferrer">باز کردن {active && socialLabels[active]}</a>
           {flow.bale_command ? <>
             <p className="social-hint">این دستور را در گفت‌وگوی خصوصی بازو بفرستید و کد دریافتی را وارد کنید.</p>
