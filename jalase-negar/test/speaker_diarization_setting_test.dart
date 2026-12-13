@@ -8,7 +8,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 void main() {
   setUpAll(sqfliteFfiInit);
 
-  test('speaker detection is on by default and remembers opt-out', () async {
+  test('speaker detection requires explicit opt-in', () async {
     final db = await AppDatabase.open(
       inMemoryDatabasePath,
       factory: databaseFactoryFfi,
@@ -21,7 +21,13 @@ void main() {
 
     expect(
       await container.read(speakerDiarizationEnabledProvider.future),
-      isTrue,
+      isFalse,
+    );
+    await db.setSetting(kSpeakerDiarizationSettingKey, 'unknown');
+    container.invalidate(speakerDiarizationEnabledProvider);
+    expect(
+      await container.read(speakerDiarizationEnabledProvider.future),
+      isFalse,
     );
 
     await container

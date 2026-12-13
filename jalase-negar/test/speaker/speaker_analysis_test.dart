@@ -59,6 +59,7 @@ void main() {
         await db.db.close();
         dir.deleteSync(recursive: true);
       });
+      await db.setSetting(kSpeakerDiarizationSettingKey, '1');
       final repo = MeetingRepository(db);
       await repo.insert(_meeting('m1'));
 
@@ -107,7 +108,6 @@ void main() {
         await db.db.close();
         dir.deleteSync(recursive: true);
       });
-      await db.setSetting(kSpeakerDiarizationSettingKey, '0');
       final repo = MeetingRepository(db);
       await repo.insert(_meeting('m1'));
 

@@ -105,6 +105,7 @@ class LiveTranscriptSession {
     const LiveTranscriptState(phase: LivePhase.preparing),
   );
 
+  String _preview = '';
   final List<LiveUtterance> _utterances = [];
   final List<SoundMark> _marks = [];
 
@@ -198,7 +199,11 @@ class LiveTranscriptSession {
           phase: LivePhase.listening,
           clearNote: true,
         );
+      case LivePreview():
+        _preview = event.text;
+        state.value = current.copyWith(lines: _renderLines());
       case LiveUtterance():
+        _preview = '';
         _utterances.add(_withOwners(event));
         _unsaved.add((_utterances.length - 1, DateTime.now()));
         state.value = current.copyWith(lines: _renderLines());
@@ -245,11 +250,13 @@ class LiveTranscriptSession {
           clearNote: !event.lagging,
         );
       case LiveFailure():
+        _preview = '';
         final note =
             '${event.message} برای شنیدن بخش‌های ثبت‌نشده، فایل جلسه را پخش کنید. ($kIncompleteLiveTranscriptCode)';
         if (event.fatal) {
           state.value = current.copyWith(
             phase: LivePhase.failed,
+            lines: _renderLines(),
             speaking: false,
             note: 'ضبط ادامه دارد. $note',
           );
@@ -269,6 +276,7 @@ class LiveTranscriptSession {
       endMs: u.endMs,
       text: u.text,
       words: u.words,
+      nativeTimestamps: u.nativeTimestamps,
       speaker: owners.first,
       speaker2: owners.second,
       overlap: owners.second != null,
@@ -292,6 +300,9 @@ class LiveTranscriptSession {
     startMs: u.startMs,
     endMs: u.endMs,
     text: text,
+    timestampSource: u.nativeTimestamps
+        ? TimestampSource.native
+        : TimestampSource.sileroVad,
     speaker: u.speaker?.name,
     speakerPersonId: u.speaker?.personId,
     speaker2: u.speaker2?.name,
@@ -320,7 +331,10 @@ class LiveTranscriptSession {
       rows.add((loose.startMs, loose.text));
     }
     rows.sort((a, b) => a.$1.compareTo(b.$1));
-    final lines = [for (final row in rows) row.$2];
+    final lines = [
+      for (final row in rows) row.$2,
+      if (_preview.isNotEmpty) _preview,
+    ];
     if (lines.length > maxLines) {
       lines.removeRange(0, lines.length - maxLines);
     }
@@ -338,7 +352,9 @@ class LiveTranscriptSession {
           startMs: _utterances[i].startMs,
           endMs: _utterances[i].endMs,
           text: placement.texts[i],
-          timestampSource: TimestampSource.sileroVad,
+          timestampSource: _utterances[i].nativeTimestamps
+              ? TimestampSource.native
+              : TimestampSource.sileroVad,
           speaker: _utterances[i].speaker?.name,
           speakerPersonId: _utterances[i].speaker?.personId,
           speaker2: _utterances[i].speaker2?.name,

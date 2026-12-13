@@ -63,6 +63,18 @@ void main() {
         Uri.parse('https://panel.test/v1/meetings/m2/diarize/audio'),
       );
     });
+
+    test('assembled audio uses the route without a device upload', () {
+      expect(
+        serverDiarizationEndpoint(
+          serverUrl: 'https://panel.test/',
+          meetingId: 'm3',
+          organization: false,
+          assembled: true,
+        ),
+        Uri.parse('https://panel.test/v1/jalase-negar/meetings/m3/diarize'),
+      );
+    });
   });
 
   group('FallbackDiarizer', () {
@@ -140,6 +152,29 @@ void main() {
       expect(transport.posts.single.headers['Authorization'], 'Bearer secret');
     });
 
+    test('assembled submit sends no audio body', () async {
+      final transport = _FakeTransport(
+        postResponse: const DiarizationHttpResponse(
+          202,
+          '{"task_id":"abc","status":"queued"}',
+        ),
+      );
+      final client = ServerDiarizationClient(transport: transport);
+      final task = await client.submitAssembled(
+        endpoint: Uri.parse(
+          'https://panel.test/v1/jalase-negar/meetings/m1/diarize',
+        ),
+        apiKey: 'secret',
+      );
+      expect(task.taskId, 'abc');
+      expect(transport.posts.single.body, isEmpty);
+      expect(transport.posts.single.headers['Authorization'], 'Bearer secret');
+      expect(
+        transport.posts.single.headers.containsKey('Content-Type'),
+        isFalse,
+      );
+    });
+
     test('polls until the task reports segments', () async {
       final transport = _FakeTransport(
         get: [
@@ -163,6 +198,38 @@ void main() {
       expect(turns.single.speaker, 0);
       expect(turns.single.endMs, 1200);
       expect(transport.gets.length, 2);
+    });
+
+    test('reports the task progress while polling', () async {
+      final transport = _FakeTransport(
+        get: [
+          const DiarizationHttpResponse(
+            200,
+            '{"status":"running","progress":0.25}',
+          ),
+          const DiarizationHttpResponse(
+            200,
+            '{"status":"running","progress":0.75}',
+          ),
+          const DiarizationHttpResponse(
+            200,
+            '{"status":"succeeded","segments":['
+            '{"start_ms":0,"end_ms":1200,"speaker_id":0}]}',
+          ),
+        ],
+      );
+      final client = ServerDiarizationClient(transport: transport);
+      final seen = <double>[];
+      await client.wait(
+        ServerDiarizationTask(
+          taskId: 'abc',
+          statusUrl: Uri.parse('https://panel.test/tasks/abc'),
+        ),
+        apiKey: 'secret',
+        interval: Duration.zero,
+        onProgress: seen.add,
+      );
+      expect(seen, [0.25, 0.75]);
     });
 
     test('returns empty when a successful task has no segments', () async {

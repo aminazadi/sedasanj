@@ -131,6 +131,13 @@ android {
         }
     }
 
+    providers.environmentVariable("TINYASR_ANDROID_JNI_DIR").orNull?.let { directory ->
+        require(file("$directory/arm64-v8a/libtinyasr.so").isFile) {
+            "TINYASR_ANDROID_JNI_DIR must contain arm64-v8a/libtinyasr.so"
+        }
+        sourceSets.getByName("main").jniLibs.srcDir(directory)
+    }
+
     packaging {
         resources {
             excludes += "**/libVkLayer_khronos_validation.so"

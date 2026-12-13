@@ -1,0 +1,60 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/asr/tinyasr_live_engine_stub.dart'
+    if (dart.library.ffi) '../../../core/asr/tinyasr_live_engine.dart';
+import '../../../core/models/model_catalog.dart';
+import '../../../core/platform/cpu_budget.dart';
+import '../../../core/providers.dart';
+import '../../models/application/models_controller.dart';
+import '../data/meeting.dart';
+import 'meeting_providers.dart';
+
+const recoveryFailure =
+    'رونویسی فایل انجام نشد (JN-ASR-0005). TinyASR را فعال کنید و برای WAV تک‌کاناله دوباره تلاش کنید.';
+
+bool get canRecoverTranscript => hasBundledTinyAsr;
+
+final recoveringMeetingProvider = NotifierProvider<RecoveringMeeting, String?>(
+  RecoveringMeeting.new,
+);
+
+class RecoveringMeeting extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  Future<String> recover(Meeting meeting) async {
+    if (state != null) return 'رونویسی دیگری در حال انجام است؛ صبر کنید.';
+    state = meeting.id;
+    try {
+      final db = await ref.read(appDatabaseProvider.future);
+      final store = await ref.read(modelStoreProvider.future);
+      const spec = ModelCatalog.tinyAsrEnFa;
+      if (await db.getSetting(kAsrModelSettingKey) != spec.id ||
+          !hasBundledTinyAsr || !await store.isInstalled(spec)) {
+        return recoveryFailure;
+      }
+      final repo = await ref.read(meetingRepositoryProvider.future);
+      final current = await repo.byId(meeting.id);
+      if (current != meeting || current?.status != MeetingStatus.recorded ||
+          meeting.textRevision != 0 || (await repo.segments(meeting.id)).isNotEmpty) {
+        return 'جلسه تغییر کرده است؛ صفحه را دوباره باز کنید.';
+      }
+      final budget = await ref.read(cpuBudgetProvider.future);
+      final utterances = await recoverTinyAsrWav(store, meeting.audioPath, budget.recognitionThreads);
+      if (utterances.isEmpty) return 'گفتاری پیدا نشد؛ فایل صوتی را پخش و بررسی کنید.';
+      final saved = await repo.saveRecoveredTranscript(meeting, [
+        for (final item in utterances)
+          Segment(channel: 0, startMs: item.startMs, endMs: item.endMs,
+            text: item.text, timestampSource: TimestampSource.native),
+      ], '${spec.id}|recovery:streaming-pcm16-v1');
+      if (!saved) return 'جلسه تغییر کرده است؛ متن موجود دست‌نخورده ماند.';
+      ref.invalidate(meetingDetailProvider(meeting.id));
+      ref.invalidate(meetingsProvider);
+      return 'متن آفلاین ذخیره شد.';
+    } catch (_) {
+      return recoveryFailure;
+    } finally {
+      state = null;
+    }
+  }
+}

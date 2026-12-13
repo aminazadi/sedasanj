@@ -5,6 +5,10 @@ import tempfile
 import wave
 from pathlib import Path
 
+from asr_service.domain.catalog import TINYASR_EN_FA_ID
+
+from .inference import NoSpeechDetectedError
+
 MAX_AUDIO_BYTES = 16 * 1024 * 1024
 MAX_SECONDS = 240
 
@@ -54,7 +58,13 @@ def transcribe_channels(path, decode, *, mode, model, pipeline):
             if not any(samples):
                 warnings.append({"code": "asr_no_speech", "track_id": track})
                 continue
-            result = decode(mono)
+            try:
+                result = decode(mono)
+            except NoSpeechDetectedError:
+                if model != TINYASR_EN_FA_ID:
+                    raise
+                warnings.append({"code": "asr_no_speech", "track_id": track})
+                continue
             if not result["segments"]:
                 raise ValueError("ASR returned no segments for a non-silent channel")
             for index, row in enumerate(result["segments"]):
@@ -72,19 +82,24 @@ def transcribe_channels(path, decode, *, mode, model, pipeline):
                     or not row["text"].strip()
                 ):
                     raise ValueError("Invalid ASR segment")
+                words = [
+                    {"text": word["text"], "start_ms": round(word["start"] * 1000),
+                     "end_ms": round(word["end"] * 1000)}
+                    for word in row.get("words") or []
+                ]
                 segments.append(
                     {
                         "id": f"{track}:{index}",
                         "track_id": track,
                         "channel_id": channel + 1,
-                        "speaker_id": track,
+                        "speaker_id": None if model == TINYASR_EN_FA_ID else track,
                         "role": "unknown",
                         "start_ms": start_ms,
                         "end_ms": end_ms,
                         "text_raw": row["text"],
                         "text_display": row["text"],
-                        "words": None,
-                        "flags": ["word_timing_unavailable"],
+                        "words": words or None,
+                        "flags": [] if words else ["word_timing_unavailable"],
                     }
                 )
     segments.sort(key=lambda row: (row["start_ms"], row["channel_id"], row["id"]))

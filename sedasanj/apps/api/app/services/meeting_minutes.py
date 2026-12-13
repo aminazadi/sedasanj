@@ -7,8 +7,10 @@ gets the same layout whatever the prompt, model or route the admin chose.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -152,6 +154,45 @@ def plan_blocks(text: str, block_chars: int) -> list[str]:
     if current:
         blocks.append("\n".join(current))
     return [block for block in blocks if block.strip()]
+
+
+# LLM round trips dominate a long meeting, so blocks are processed a few at a time instead of one by
+# one. The cap also keeps one meeting from flooding the provider or the worker's event loop.
+BLOCK_CONCURRENCY = 3
+
+
+async def map_blocks(
+    blocks: list[str],
+    work: Callable[[int, str], Awaitable[str]],
+    on_done: Callable[[int], Awaitable[None]] | None = None,
+) -> list[str]:
+    """Run `work(ordinal, block)` with bounded concurrency, keeping the input order.
+
+    `on_done(finished)` runs once per finished block (finished counts up, never down), so callers
+    can advance a progress bar without caring which block finished first.
+    """
+    limit = asyncio.Semaphore(BLOCK_CONCURRENCY)
+    results: list[str] = [""] * len(blocks)
+    finished = 0
+    lock = asyncio.Lock()
+
+    async def one(ordinal: int, block: str) -> None:
+        nonlocal finished
+        async with limit:
+            results[ordinal] = await work(ordinal, block)
+        async with lock:
+            finished += 1
+            if on_done is not None:
+                await on_done(finished)
+
+    await asyncio.gather(*(one(ordinal, block) for ordinal, block in enumerate(blocks)))
+    return results
+
+
+def reduce_band(level: int) -> tuple[int, int]:
+    """Progress band (percent) of one reduce round; bands never overlap so the bar never rewinds."""
+    start = 10 + level * 22
+    return start, min(78, start + 22)
 
 
 def render_markdown(result: MinutesResult, *, fallback_title: str | None = None) -> str:
@@ -379,13 +420,17 @@ async def _reduce(
     text = ctx.transcript
     for level in range(MAX_REDUCE_ROUNDS):
         blocks = plan_blocks(text, ctx.block_chars)
-        summaries: list[str] = []
-        for ordinal, block in enumerate(blocks):
-            summaries.append(
-                await _summarise_block(ctx, client, meeting_id, tenant_id, ordinal, block, level)
-            )
-            await _set_progress(tenant_id, meeting_id, 10 + int(60 * (ordinal + 1) / len(blocks)))
-        text = "\n\n".join(summaries)
+        start, end = reduce_band(level)
+
+        async def summarise(ordinal: int, block: str, level: int = level) -> str:
+            return await _summarise_block(ctx, client, meeting_id, tenant_id, ordinal, block, level)
+
+        async def progress(
+            done: int, total: int = len(blocks), start: int = start, end: int = end
+        ) -> None:
+            await _set_progress(tenant_id, meeting_id, start + int((end - start) * done / total))
+
+        text = "\n\n".join(await map_blocks(blocks, summarise, progress))
         if len(text) <= ctx.block_chars:
             break
     return text, True

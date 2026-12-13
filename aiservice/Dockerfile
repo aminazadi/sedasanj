@@ -67,6 +67,19 @@ RUN /usr/local/bin/apt-debian-mirrors git ca-certificates \
  && sed -i 's/crate-type = \["rlib", "staticlib"\]/crate-type = ["rlib", "staticlib", "cdylib"]/' Cargo.toml \
  && cargo build --release --features c-api
 
+FROM rust:1.97.1-slim-bookworm@sha256:2775a09d208ff0d7c1f50490c45b62db929e87ba1dcbc3f2132ac71a704bcdd3 AS tinyasr-en-fa
+ARG APT_DEBIAN_MIRRORS=
+ARG APT_DEBIAN_SECURITY_MIRRORS=
+COPY docker/apt-debian-mirrors.sh /usr/local/bin/apt-debian-mirrors
+RUN /usr/local/bin/apt-debian-mirrors git ca-certificates \
+ && git init /src \
+ && cd /src \
+ && git fetch --depth=1 https://github.com/dkaraush/tinyasr 5144cc9dc6251fc6f451d59f3431e1664ab07fc3 \
+ && git checkout --detach FETCH_HEAD \
+ && test "$(git rev-parse HEAD)" = 5144cc9dc6251fc6f451d59f3431e1664ab07fc3 \
+ && sed -i 's/^crate-type = .*/crate-type = ["cdylib"]/' Cargo.toml \
+ && cargo build --release --locked --features c-api
+
 FROM python:3.11-slim-bookworm AS runtime
 ARG APT_DEBIAN_MIRRORS=
 ARG APT_DEBIAN_SECURITY_MIRRORS=
@@ -92,3 +105,9 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD curl -fsS http://127.0.0.1:8000/live || exit 1
 CMD ["sh","-c","exec uvicorn app:app --host 0.0.0.0 --port 8000 --workers 1 --proxy-headers --forwarded-allow-ips \"$ASR_FORWARDED_ALLOW_IPS\""]
+
+FROM runtime AS runtime-tinyasr
+COPY --from=tinyasr-en-fa /src/target/release/libtinyasr.so /usr/local/lib/libtinyasr-en-fa.so
+ENV ASR_REQUIRE_TINYASR_EN_FA=1
+
+FROM runtime AS default-runtime

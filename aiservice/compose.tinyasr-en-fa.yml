@@ -1,0 +1,21 @@
+# Opt-in overlay. Provision pinned artifacts before starting the service.
+services:
+  persian-asr:
+    build:
+      target: runtime-tinyasr
+    image: persian-asr:tinyasr-en-fa
+    environment:
+      ASR_DEVICE: cpu
+      ASR_GPU_MODE: cpu
+      NVIDIA_VISIBLE_DEVICES: void
+      CUDA_VISIBLE_DEVICES: ''
+      ASR_REQUIRE_TINYASR_EN_FA: '1'
+    volumes:
+      - type: bind
+        source: ${ASR_TINYASR_BUNDLE_DIR:?Set ASR_TINYASR_BUNDLE_DIR to the provisioned tinyasr-en-fa-v1 directory}
+        target: /data/models/tinyasr-en-fa-v1
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', 'http://127.0.0.1:8000/ready']

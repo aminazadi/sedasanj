@@ -18,6 +18,8 @@ abstract final class ModelCatalog {
       ModelFileSpec(
         url:
             'https://sedasanj.ir/jalase-negar-models/v1/silero-vad/silero_vad.onnx',
+        upstreamUrl:
+            'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx',
         filename: 'silero_vad.onnx',
         sizeBytes: 643854,
         sha256:
@@ -36,6 +38,8 @@ abstract final class ModelCatalog {
       ModelFileSpec(
         url:
             'https://sedasanj.ir/jalase-negar-models/v1/gtcrn-denoiser/gtcrn_simple.onnx',
+        upstreamUrl:
+            'https://github.com/k2-fsa/sherpa-onnx/releases/download/speech-enhancement-models/gtcrn_simple.onnx',
         filename: 'gtcrn_simple.onnx',
         sizeBytes: 1700000,
         sizeIsEstimate: true,
@@ -68,6 +72,8 @@ abstract final class ModelCatalog {
       ModelFileSpec(
         url:
             'https://sedasanj.ir/jalase-negar-models/v1/campplus-sv-zh-en-16k/speaker_embedding.onnx',
+        upstreamUrl:
+            'https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx',
         filename: 'speaker_embedding.onnx',
         sizeBytes: 28281164,
         sha256:
@@ -89,6 +95,8 @@ abstract final class ModelCatalog {
       ModelFileSpec(
         url:
             'https://sedasanj.ir/jalase-negar-models/v1/pyannote-segmentation-3-0/model.int8.onnx',
+        upstreamUrl:
+            'https://huggingface.co/csukuangfj/sherpa-onnx-pyannote-segmentation-3-0/resolve/main/model.int8.onnx',
         filename: 'model.int8.onnx',
         sizeBytes: 1540506,
         sha256:
@@ -118,6 +126,8 @@ abstract final class ModelCatalog {
       ModelFileSpec(
         url:
             'https://sedasanj.ir/jalase-negar-models/v1/ced-tiny-audio-tagging-2024-04-19/model.int8.onnx',
+        upstreamUrl:
+            'https://huggingface.co/k2-fsa/sherpa-onnx-ced-tiny-audio-tagging-2024-04-19/resolve/main/model.int8.onnx?download=true',
         filename: 'model.int8.onnx',
         sizeBytes: 6133417,
         sha256:
@@ -126,8 +136,12 @@ abstract final class ModelCatalog {
       ModelFileSpec(
         url:
             'https://sedasanj.ir/jalase-negar-models/v1/ced-tiny-audio-tagging-2024-04-19/class_labels_indices.csv',
+        upstreamUrl:
+            'https://huggingface.co/k2-fsa/sherpa-onnx-ced-tiny-audio-tagging-2024-04-19/resolve/main/class_labels_indices.csv?download=true',
         filename: 'class_labels_indices.csv',
         sizeBytes: 14675,
+        sha256:
+            'cdd1049833c4b86127c2773ac0d14a2754b6a6d0d1798002ed5c66e699708429',
       ),
     ],
   );
@@ -146,6 +160,8 @@ abstract final class ModelCatalog {
       ModelFileSpec(
         url:
             'https://sedasanj.ir/jalase-negar-models/v1/shenava-koochik-v1-5-rnnt/encoder.int8.onnx',
+        upstreamUrl:
+            'https://huggingface.co/Reza2kn/Shenava-Koochik-v1.5-RNNT-sherpa-onnx/resolve/main/encoder.int8.onnx?download=true',
         filename: 'encoder.int8.onnx',
         sizeBytes: 131000000,
         sizeIsEstimate: true,
@@ -155,6 +171,8 @@ abstract final class ModelCatalog {
       ModelFileSpec(
         url:
             'https://sedasanj.ir/jalase-negar-models/v1/shenava-koochik-v1-5-rnnt/decoder.int8.onnx',
+        upstreamUrl:
+            'https://huggingface.co/Reza2kn/Shenava-Koochik-v1.5-RNNT-sherpa-onnx/resolve/main/decoder.int8.onnx?download=true',
         filename: 'decoder.int8.onnx',
         sizeBytes: 3960000,
         sizeIsEstimate: true,
@@ -164,6 +182,8 @@ abstract final class ModelCatalog {
       ModelFileSpec(
         url:
             'https://sedasanj.ir/jalase-negar-models/v1/shenava-koochik-v1-5-rnnt/joiner.int8.onnx',
+        upstreamUrl:
+            'https://huggingface.co/Reza2kn/Shenava-Koochik-v1.5-RNNT-sherpa-onnx/resolve/main/joiner.int8.onnx?download=true',
         filename: 'joiner.int8.onnx',
         sizeBytes: 1410000,
         sizeIsEstimate: true,
@@ -173,6 +193,8 @@ abstract final class ModelCatalog {
       ModelFileSpec(
         url:
             'https://sedasanj.ir/jalase-negar-models/v1/shenava-koochik-v1-5-rnnt/tokens.txt',
+        upstreamUrl:
+            'https://huggingface.co/Reza2kn/Shenava-Koochik-v1.5-RNNT-sherpa-onnx/resolve/main/tokens.txt?download=true',
         filename: 'tokens.txt',
         sizeBytes: 12236,
         sha256:
@@ -181,7 +203,50 @@ abstract final class ModelCatalog {
     ],
   );
 
-  /// The only speech-to-text model offered; the others were retired.
+  static const _tinyAsrId = 'tinyasr-en-fa-v1';
+  static const _tinyAsrMirror =
+      'https://sedasanj.ir/jalase-negar-models/v1/$_tinyAsrId';
+  static const _tinyAsrSource =
+      'https://raw.githubusercontent.com/dkaraush/tinyasr/5144cc9dc6251fc6f451d59f3431e1664ab07fc3/models';
+
+  static const tinyAsrEnFa = ModelSpec(
+    id: _tinyAsrId,
+    kind: ModelKind.asr,
+    nameFa: 'رونویسی فارسی و انگلیسی (TinyASR)',
+    descriptionFa: 'رونویسی آفلاین با تشخیص گفتار Silero',
+    repoUrl: 'https://github.com/dkaraush/tinyasr',
+    license: 'GPL-3.0-or-later',
+    verifyDownload: true,
+    files: [
+      ModelFileSpec(
+        url: '$_tinyAsrMirror/en-fa.tzf.gz',
+        upstreamUrl: '$_tinyAsrSource/en-fa.tzf.gz',
+        filename: 'en-fa.tzf',
+        sizeBytes: 30111631,
+        sha256:
+            '026ec5da9f9eede7619f2c18e1fe2766a389dd6368f998572d2edc7cb9e36411',
+        gzipPayload: (
+          sizeBytes: 34619127,
+          sha256:
+              '35464d05b0f542c898a1194fb7d5abcb99f2743760abcf4dc48934e08a0583c8',
+        ),
+      ),
+      ModelFileSpec(
+        url: '$_tinyAsrMirror/silero_vad.onnx.gz',
+        upstreamUrl: '$_tinyAsrSource/silero_vad.onnx.gz',
+        filename: 'silero_vad.onnx',
+        sizeBytes: 1936861,
+        sha256:
+            '4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13',
+        gzipPayload: (
+          sizeBytes: 2204103,
+          sha256:
+              'f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31',
+        ),
+      ),
+    ],
+  );
+
   static final List<ModelSpec> asrModels = [shenavaKoochikRnnt];
 
   /// Ids of retired ASR models. Their files are deleted from the phone.
@@ -204,5 +269,6 @@ abstract final class ModelCatalog {
     ...asrModels,
   ];
 
-  static ModelSpec byId(String id) => all.firstWhere((m) => m.id == id);
+  static ModelSpec byId(String id) =>
+      id == _tinyAsrId ? tinyAsrEnFa : all.firstWhere((m) => m.id == id);
 }

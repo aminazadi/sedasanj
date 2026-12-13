@@ -97,6 +97,28 @@ void main() {
     expect(session.state.value.phase, LivePhase.listening);
   });
 
+  test('replaces preview without writing it and saves native timing', () async {
+    await session.start();
+    engine.emit(const LivePreview('پیش‌نمایش اول'));
+    engine.emit(const LivePreview('پیش‌نمایش تازه'));
+    await settle();
+    expect(session.state.value.lines, ['پیش‌نمایش تازه']);
+    expect(store.appended, isEmpty);
+    expect(store.identities, isEmpty);
+    engine.onStop = const [
+      LiveUtterance(
+        startMs: 50,
+        endMs: 300,
+        text: 'سلام',
+        nativeTimestamps: true,
+      ),
+    ];
+    await session.stop();
+    expect(store.appended.single.timestampSource, TimestampSource.native);
+    expect(store.replaced!.single.timestampSource, TimestampSource.native);
+    expect(store.replaced!.single.text, 'سلام');
+  });
+
   test('a sound goes into the line of the speech next to it', () async {
     await session.start();
     engine.emit(const LiveReady());

@@ -1,5 +1,9 @@
 ## 2026-12-13 — AMINAZADI
 
+- Added opt-in `tinyasr-en-fa-v1` call transcription through the internal ASR service, without adding fallback models to that provider's request.
+
+- Added opt-in provisioning for the pinned Jalase-Negar TinyASR model bundle; publish both compressed files together only after SHA-256 verification.
+- Meeting minutes and documents now process transcript blocks a few at a time instead of one by one, and their reduce-round progress bands no longer rewind. Long meetings reach their result faster and the progress bar keeps moving instead of sitting near 70% while the job is still working.
 - Added opt-in automatic ASR shadow scheduling at call ingest, with private audio staging and durable WSS receipt/result recovery for one lab tenant. Active transcription and billing are unchanged.
 - Persisted ASR shadow submissions, remote receipts, and recovered results in the tenant database. The lab worker resumes unfinished jobs after restart without publishing transcript revisions or writing transcript text to Redis.
 - Added opt-in ASR worker lab jobs that reuse a WSS connection and retry interrupted requests. An explicit tenant-scoped call shadow job binds a pre-staged upload to the stored audio checksum and channel count without changing call routing, publishing a revision, or storing transcript text in Redis.

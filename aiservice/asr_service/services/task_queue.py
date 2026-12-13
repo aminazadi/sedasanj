@@ -35,6 +35,8 @@ from asr_service.infrastructure.storage import (
     rows,
 )
 
+from asr_service.domain.catalog import TINYASR_EN_FA_ID
+
 from . import object_storage
 from . import gpu_runtime
 from .audio_compression import decompress_gzip
@@ -51,6 +53,7 @@ from .resources import (
     admission_allowed,
     inference_slot,
 )
+from .tinyasr import InvalidTinyAsrAudio
 from .token_usage import SOURCE_UNAVAILABLE, normalize_usage
 from .text_processing import chat_completion, process_messages, process_response
 from .text_processing import process as process_text
@@ -390,7 +393,7 @@ def _materialize_input(task):
         raise
 
 
-def _diarize_result(local_input, args):
+def _diarize_result(local_input, args, on_progress=None):
     """Run speaker diarization on a materialized input and shape the task result.
 
     Segments carry both the millisecond ids the app reads and the second-based
@@ -403,6 +406,7 @@ def _diarize_result(local_input, args):
         num_speakers=args.get("num_speakers") or -1,
         min_seconds=float(args.get("min_seconds", 0.3)),
         padding_seconds=0.0,
+        progress=on_progress,
     )
     segments = []
     speaker_ids = []
@@ -516,6 +520,7 @@ def public_task(task, include_result=True):
             "max_attempts",
             "duration_seconds",
             "processing_seconds",
+            "progress",
             "error",
         )
     }
@@ -1118,7 +1123,8 @@ class TaskManager:
                 local_silero = (
                     kind == "asr"
                     and supports_silero(model_id)
-                    and json.loads(candidate["input_json"] or "{}").get("segmenter") == "silero_vad"
+                    and (model_id == TINYASR_EN_FA_ID
+                         or json.loads(candidate["input_json"] or "{}").get("segmenter") == "silero_vad")
                 )
                 # Sherpa spans are CPU-only; faster-whisper spans use the normal device choice.
                 cpu_silero = local_silero and silero_cpu_only(model_id)
@@ -1485,7 +1491,7 @@ class TaskManager:
                 raise CancelledError()
             if run.get("device_reason") == GPU_UNAVAILABLE_CODE:
                 raise GPUUnavailableError(GPU_UNAVAILABLE_DETAIL)
-            provider = resolve_settings()
+            provider = None if task["kind"] == "asr" else resolve_settings()
             if task["kind"] == "asr":
                 with (nullcontext() if admitted_slot else inference_slot()):
                     local_input, temporary_input = _materialize_input(task)
@@ -1495,6 +1501,7 @@ class TaskManager:
                             raise AsrModelUnavailableError("Install the selected local Silero model")
                         remote_asr = (
                             not args.get("stream_pipeline")
+                            and run["model_id"] != TINYASR_EN_FA_ID
                             and not (args.get("segmenter") == "silero_vad" and supports_silero(run["model_id"]))
                             and uses_ninerouter("asr", run["model_id"])
                         )
@@ -1506,7 +1513,7 @@ class TaskManager:
 
                         def decode_audio(audio_path):
                             if remote_asr:
-                                return NineRouterClient(provider).transcribe(
+                                return NineRouterClient(resolve_settings()).transcribe(
                                     run["model_id"], audio_path, args.get("prompt")
                                 )
                             decoded_text, decoded_segments, decoded_duration, decoded_vad = transcribe(
@@ -1584,8 +1591,27 @@ class TaskManager:
             elif task["kind"] == "diarize":
                 with (nullcontext() if admitted_slot else inference_slot()):
                     local_input, temporary_input = _materialize_input(task)
+                    last_report = [0.0]
+
+                    def report_progress(value):
+                        # The app polls this task every few seconds; writing on
+                        # every chunk would be noise, so throttle the updates.
+                        moment = time.monotonic()
+                        if value < 1.0 and moment - last_report[0] < 2.0:
+                            return
+                        last_report[0] = moment
+                        try:
+                            with closing(connect()) as db, db:
+                                db.execute(
+                                    "UPDATE tasks SET progress=?,updated_at=? "
+                                    "WHERE task_id=? AND status='running' AND worker_id=?",
+                                    (round(float(value), 4), now(), task_id, run["worker_id"]),
+                                )
+                        except Exception:
+                            logger.warning("Progress write failed for task %s", task_id, exc_info=True)
+
                     try:
-                        result = _diarize_result(local_input, args)
+                        result = _diarize_result(local_input, args, on_progress=report_progress)
                         duration = result.get("duration")
                     finally:
                         if temporary_input:
@@ -1747,7 +1773,7 @@ class TaskManager:
                 current
                 and current["attempts"] < current["max_attempts"]
                 and not (get_task(task_id) or {}).get("cancel_requested")
-                and not isinstance(exc, (NoSpeechDetectedError, AsrModelUnavailableError, GPUUnavailableError, InvalidStreamAudio))
+                and not isinstance(exc, (NoSpeechDetectedError, AsrModelUnavailableError, GPUUnavailableError, InvalidStreamAudio, InvalidTinyAsrAudio))
                 and (not isinstance(exc, NineRouterError) or exc.retryable)
             )
             silero_no_speech = (
@@ -1762,6 +1788,10 @@ class TaskManager:
                 error = "asr_no_speech"
             elif isinstance(exc, GPUUnavailableError) and task["kind"] != "chat_async":
                 error = f"{GPU_UNAVAILABLE_CODE}: {GPU_UNAVAILABLE_DETAIL}"
+            elif isinstance(exc, InvalidTinyAsrAudio):
+                error = str(exc)
+            elif isinstance(exc, AsrModelUnavailableError) and run["model_id"] == TINYASR_EN_FA_ID:
+                error = "ASR-TINYASR-0001: provision the pinned model and ABI 7 library before retrying"
             elif args.get("stream_pipeline"):
                 error = "asr_stream_processing_failed"
             elif task["kind"] == "chat_async":

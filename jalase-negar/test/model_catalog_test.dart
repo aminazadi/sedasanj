@@ -26,15 +26,13 @@ void main() {
           expect(seen.add(hash), isTrue, reason: 'repeated hash: ${file.url}');
         }
       }
-      // Every weight file is covered; only the CED label list is not.
+      // The CED label list is pinned too, because upstream fallback verifies it.
       final missing = [
         for (final spec in ModelCatalog.all)
           for (final file in spec.files)
             if (file.sha256 == null) '${spec.id}/${file.filename}',
       ];
-      expect(missing, [
-        'ced-tiny-audio-tagging-2024-04-19/class_labels_indices.csv',
-      ]);
+      expect(missing, isEmpty);
     });
 
     test('only licences the catalog already states are recorded', () {
@@ -91,7 +89,23 @@ void main() {
       );
     });
 
-    test('only the recommended ASR model is offered; others are retired', () {
+    test('TinyASR uses pinned gzip artifacts outside the Sherpa bundle', () {
+      final spec = ModelCatalog.byId('tinyasr-en-fa-v1');
+      expect(spec.verifyDownload, isTrue);
+      expect(ModelCatalog.asrModels, isNot(contains(spec)));
+      expect(spec.files.map((file) => file.filename), [
+        'en-fa.tzf',
+        'silero_vad.onnx',
+      ]);
+      for (final file in spec.files) {
+        expect(file.url, endsWith('/${spec.id}/${file.filename}.gz'));
+        expect(Uri.parse(file.upstreamUrl!).host, 'raw.githubusercontent.com');
+        expect(file.gzipPayload!.sha256, matches(RegExp(r'^[0-9a-f]{64}$')));
+        expect(file.gzipPayload!.sizeBytes, greaterThan(0));
+      }
+    });
+
+    test('the Sherpa bundle offers only the recommended ASR model', () {
       expect(ModelCatalog.asrModels.map((m) => m.id), [
         'shenava-koochik-v1-5-rnnt',
       ]);

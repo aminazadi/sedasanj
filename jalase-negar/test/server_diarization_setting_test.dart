@@ -8,7 +8,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 void main() {
   setUpAll(sqfliteFfiInit);
 
-  test('server diarization is on by default and remembers opt-out', () async {
+  test('server diarization requires explicit opt-in', () async {
     final db = await AppDatabase.open(
       inMemoryDatabasePath,
       factory: databaseFactoryFfi,
@@ -20,7 +20,13 @@ void main() {
 
     expect(
       await container.read(serverDiarizationEnabledProvider.future),
-      isTrue,
+      isFalse,
+    );
+    await db.setSetting(kServerDiarizationSettingKey, 'unknown');
+    container.invalidate(serverDiarizationEnabledProvider);
+    expect(
+      await container.read(serverDiarizationEnabledProvider.future),
+      isFalse,
     );
 
     await container

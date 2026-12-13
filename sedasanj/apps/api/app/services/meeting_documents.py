@@ -33,7 +33,14 @@ from app.models import (
 )
 from app.services import meeting_ingest, meeting_progress, tenant_ai_instructions
 from app.services.ai_usage import set_ai_feature
-from app.services.meeting_minutes import _digest, format_clock, format_transcript, plan_blocks
+from app.services.meeting_minutes import (
+    _digest,
+    format_clock,
+    format_transcript,
+    map_blocks,
+    plan_blocks,
+    reduce_band,
+)
 from app.services.platform import effective_models, resolve_provider_settings
 from app.services.provider_errors import classify_failure
 from app.services.queue import JOB_MEETING_DOCUMENT, QUEUE_MEETING, get_queue
@@ -314,26 +321,28 @@ async def _summarise_text(ctx: _Context, client: Any, tenant_id: UUID) -> tuple[
     text_in = ctx.transcript
     for level in range(MAX_REDUCE_ROUNDS):
         blocks = plan_blocks(text_in, ctx.block_chars)
-        pieces: list[str] = []
-        for ordinal, block in enumerate(blocks):
-            pieces.append(
-                await _cached_block(
-                    tenant_id,
-                    ctx.meeting_id,
-                    "doc_summary",
-                    level,
-                    ordinal,
-                    block,
-                    ctx.map_instruction,
-                    lambda block=block: client.complete(
-                        ctx.map_instruction, block, json_object=False
-                    ),
-                )
+        start, end = reduce_band(level)
+
+        async def summarise(ordinal: int, block: str, level: int = level) -> str:
+            return await _cached_block(
+                tenant_id,
+                ctx.meeting_id,
+                "doc_summary",
+                level,
+                ordinal,
+                block,
+                ctx.map_instruction,
+                lambda block=block: client.complete(ctx.map_instruction, block, json_object=False),
             )
+
+        async def progress(
+            done: int, total: int = len(blocks), start: int = start, end: int = end
+        ) -> None:
             await _set_progress(
-                tenant_id, ctx.document_id, 10 + int(60 * (ordinal + 1) / len(blocks))
+                tenant_id, ctx.document_id, start + int((end - start) * done / total)
             )
-        text_in = "\n\n".join(pieces)
+
+        text_in = "\n\n".join(await map_blocks(blocks, summarise, progress))
         if len(text_in) <= ctx.block_chars:
             break
     return text_in, True
@@ -345,23 +354,24 @@ async def _transform_text(ctx: _Context, client: Any, tenant_id: UUID) -> str:
     )
     data = user_data_block(ctx.values, ctx.field_labels, ctx.note)
     blocks = plan_blocks(ctx.transcript, ctx.block_chars)
-    pieces: list[str] = []
-    for ordinal, block in enumerate(blocks):
+
+    async def transform(ordinal: int, block: str) -> str:
         message = f"{data}\n\nمتن:\n{block}" if data else f"متن:\n{block}"
-        pieces.append(
-            await _cached_block(
-                tenant_id,
-                ctx.meeting_id,
-                "doc_transform",
-                0,
-                ordinal,
-                block,
-                system + data,
-                lambda message=message: client.complete(system, message, json_object=False),
-            )
+        return await _cached_block(
+            tenant_id,
+            ctx.meeting_id,
+            "doc_transform",
+            0,
+            ordinal,
+            block,
+            system + data,
+            lambda message=message: client.complete(system, message, json_object=False),
         )
-        await _set_progress(tenant_id, ctx.document_id, 10 + int(80 * (ordinal + 1) / len(blocks)))
-    return "\n\n".join(pieces).strip() + "\n"
+
+    async def progress(done: int, total: int = len(blocks)) -> None:
+        await _set_progress(tenant_id, ctx.document_id, 10 + int(80 * done / total))
+
+    return "\n\n".join(await map_blocks(blocks, transform, progress)).strip() + "\n"
 
 
 async def generate_document(

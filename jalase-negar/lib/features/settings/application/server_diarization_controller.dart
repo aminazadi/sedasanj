@@ -7,8 +7,8 @@ const kServerDiarizationSettingKey = 'server_diarization_enabled';
 /// Whether whole-meeting speaker diarization may run on SedaSanj's server.
 ///
 /// The server path is faster than the phone and keeps labels consistent for
-/// long recordings, but it sends the meeting audio to the server. The owner can
-/// turn it off; the app then always diarizes on the device.
+/// long recordings, but it sends meeting audio to the server. It requires
+/// separate opt-in; otherwise permitted speaker analysis stays on the device.
 final serverDiarizationEnabledProvider =
     AsyncNotifierProvider<ServerDiarizationNotifier, bool>(
       ServerDiarizationNotifier.new,
@@ -17,9 +17,13 @@ final serverDiarizationEnabledProvider =
 class ServerDiarizationNotifier extends AsyncNotifier<bool> {
   @override
   Future<bool> build() async {
-    final db = await ref.watch(appDatabaseProvider.future);
-    final raw = await db.getSetting(kServerDiarizationSettingKey);
-    return raw != '0';
+    final database = ref.watch(appDatabaseProvider.future);
+    try {
+      return await (await database).getSetting(kServerDiarizationSettingKey) ==
+          '1';
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<void> setEnabled(bool enabled) async {

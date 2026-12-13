@@ -25,17 +25,25 @@ class ModelFileSpec {
     required this.sizeBytes,
     this.sizeIsEstimate = false,
     this.sha256,
+    this.upstreamUrl,
+    this.gzipPayload,
   });
 
   final String url;
+
+  /// Fixed public asset in the upstream release; tried only after a mirror 404.
+  final String? upstreamUrl;
   final String filename;
   final int sizeBytes;
 
   /// Lowercase hex SHA-256 of the file, copied from the files the benchmark
-  /// used (`docs/asr-benchmark.md`). Recorded only: the downloader does not
-  /// check it yet, and the copy hosted on sedasanj.ir has not been compared
-  /// with it. ⚠ needs lab confirmation before any check is enforced.
+  /// used (`docs/asr-benchmark.md`). Only enforced for bundles with [ModelSpec.verifyDownload].
+  /// Legacy pins need confirmation against the hosted copies.
   final String? sha256;
+
+  /// When present, the URL serves `<filename>.gz` and [filename] is the
+  /// installed name. Size and SHA-256 above describe the compressed bytes.
+  final ({int sizeBytes, String sha256})? gzipPayload;
 
   /// Some upstream release pages do not expose stable byte sizes. Such files
   /// are validated by successful download rather than an invented exact size.
@@ -56,6 +64,7 @@ class ModelSpec {
     this.recommended = false,
     this.asrArchitecture = AsrArchitecture.nemoCtc,
     this.license,
+    this.verifyDownload = false,
   });
 
   final String id;
@@ -70,6 +79,9 @@ class ModelSpec {
   /// SPDX id of the licence, only where the catalog already states it. Null
   /// means "not confirmed", not "unlicensed".
   final String? license;
+
+  /// Requires exact sizes and SHA-256 pins for versioned SedaSanj artifacts.
+  final bool verifyDownload;
 
   int get totalSizeBytes => files.fold(0, (sum, f) => sum + f.sizeBytes);
 }

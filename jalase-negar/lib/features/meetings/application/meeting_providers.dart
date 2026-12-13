@@ -166,6 +166,17 @@ enum PreciseStatus {
   failed,
 }
 
+/// Result of one server diarization attempt. [failure] distinguishes "the
+/// server was not usable" (offline, not paired, disabled) from "the server was
+/// tried and did not deliver", which the caller must not hide behind a very
+/// long on-device fallback.
+class _ServerTurns {
+  const _ServerTurns(this.turns, {this.failure = false});
+
+  final List<SpeakerTurn> turns;
+  final bool failure;
+}
+
 class PreciseOutcome {
   const PreciseOutcome(this.status, {this.changedLines = 0});
 
@@ -337,7 +348,11 @@ class MeetingActions {
         meeting,
         allowServer: allowServer,
       );
-      nextState = outcome.status == PreciseStatus.done ? 'done' : 'failed';
+      nextState = switch (outcome.status) {
+        PreciseStatus.done => 'done',
+        PreciseStatus.disabled => 'skipped',
+        _ => 'failed',
+      };
       return outcome;
     } on PreciseCancelled {
       nextState = 'pending';
@@ -376,6 +391,7 @@ class MeetingActions {
       for (final a in await repo.attendees(meeting.id)) a.personId,
     };
     final PreciseAnalysis analysis;
+    final bool usedServerTurns;
     final progress = ReceivePort();
     final notifier = ref.read(speakerProgressProvider.notifier);
     // sherpa reports progress only while it embeds, not during the (long)
@@ -405,11 +421,30 @@ class MeetingActions {
         advance(value);
       }
     });
+    // The server reports 0..1 of its own diarization; reserve 40..95 of the
+    // bar for it so the user sees real movement instead of the estimator.
+    void serverProgress(double fraction) {
+      if (fraction <= 0) return;
+      advance((40 + 55 * fraction).clamp(40, 95).round());
+    }
+
     try {
-      final serverTurns = allowServer
-          ? await _serverTurns(meeting)
-          : const <SpeakerTurn>[];
+      final server = allowServer
+          ? await _serverTurns(meeting, onProgress: serverProgress)
+          : const _ServerTurns(<SpeakerTurn>[]);
+      final serverTurns = server.turns;
+      usedServerTurns = serverTurns.isNotEmpty;
+      if (!await ref.read(speakerDiarizationEnabledProvider.future) ||
+          (usedServerTurns &&
+              !await ref.read(serverDiarizationEnabledProvider.future))) {
+        return const PreciseOutcome(PreciseStatus.disabled);
+      }
       if (serverTurns.isEmpty) {
+        // A failed server run must not silently become a very long on-device
+        // pass: on a long meeting that looks like the app is stuck.
+        if (server.failure && meeting.duration > kLocalFallbackMaxDuration) {
+          return const PreciseOutcome(PreciseStatus.failed);
+        }
         // The on-device fallback needs the whole waveform in memory.
         if (meeting.duration > kPreciseMaxDuration) {
           return const PreciseOutcome(PreciseStatus.tooLong);
@@ -452,6 +487,11 @@ class MeetingActions {
     }
     // Read the lines only now: the user may have edited while it ran.
     final current = await repo.segments(meetingId);
+    if (!await ref.read(speakerDiarizationEnabledProvider.future) ||
+        (usedServerTurns &&
+            !await ref.read(serverDiarizationEnabledProvider.future))) {
+      return const PreciseOutcome(PreciseStatus.disabled);
+    }
     if (analysis.turns.isEmpty) {
       return const PreciseOutcome(PreciseStatus.failed);
     }
@@ -470,28 +510,38 @@ class MeetingActions {
     return PreciseOutcome(PreciseStatus.done, changedLines: changed);
   }
 
-  /// Whole-recording diarization on the platform, or an empty list when the
-  /// server is off, not reachable, or still busy.
-  Future<List<SpeakerTurn>> _serverTurns(Meeting meeting) async {
-    if (!meeting.sendText) return const [];
+  bool _canUseServerDiarization() =>
+      ref.read(speakerDiarizationEnabledProvider).asData?.value == true &&
+      ref.read(serverDiarizationEnabledProvider).asData?.value == true;
+
+  /// Whole-recording diarization on the platform.
+  ///
+  /// Returns no turns when the server is off, not reachable, or still busy.
+  /// [failure] is true only when the server was actually tried and failed, so
+  /// the caller can decide whether the on-device fallback is still worth it.
+  Future<_ServerTurns> _serverTurns(
+    Meeting meeting, {
+    void Function(double fraction)? onProgress,
+  }) async {
+    if (!meeting.sendText) return const _ServerTurns([]);
     try {
       if (!await ref.read(serverDiarizationEnabledProvider.future)) {
-        return const [];
+        return const _ServerTurns([]);
       }
       final remoteId =
           meeting.remoteMeetingId ??
           await ref
               .read(uploadQueueProvider.notifier)
               .ensureRemoteMeeting(meeting.id);
-      if (remoteId == null) return const [];
+      if (remoteId == null) return const _ServerTurns([]);
       final audio = File(meeting.audioPath);
-      if (!await audio.exists()) return const [];
+      if (!await audio.exists()) return const _ServerTurns([]);
       final connectionStore = await ref.read(connectionStoreProvider.future);
       final connection = await connectionStore.load();
-      if (connection == null) return const [];
+      if (connection == null) return const _ServerTurns([]);
       if (meeting.accountId.isNotEmpty &&
           meeting.accountId != connection.accountId) {
-        return const [];
+        return const _ServerTurns([]);
       }
       final organization = meeting.workspace == kWorkspaceOrg;
       final credential = await connectionStore.workspaceCredential(
@@ -502,12 +552,20 @@ class MeetingActions {
           (meeting.destination != credential.destination &&
               (meeting.workspace != kWorkspacePrimary ||
                   meeting.destination != null))) {
-        return const [];
+        return const _ServerTurns([]);
       }
+      final repo = await ref.read(meetingRepositoryProvider.future);
+      // Every chunk already on the server means the platform can diarize the
+      // assembled audio: no second upload of the whole WAV. A retry after an
+      // analysis failure, or a meeting sent earlier, lands here.
+      final (sentChunks, totalChunks) = await repo.chunkCounts(meeting.id);
+      final assembled =
+          !organization && totalChunks > 0 && sentChunks == totalChunks;
       final endpoint = serverDiarizationEndpoint(
         serverUrl: connection.serverUrl,
         meetingId: remoteId,
         organization: organization,
+        assembled: assembled,
       );
       // Uploading and diarizing a three-hour meeting takes longer than a short
       // one. The estimate is deliberately generous; a connection that is truly
@@ -516,7 +574,6 @@ class MeetingActions {
         minutes: (meeting.duration.inMinutes ~/ 4 + 15).clamp(20, 90),
       );
       final client = ref.read(serverDiarizationClientProvider);
-      final repo = await ref.read(meetingRepositoryProvider.future);
       // A task stored before the app closed is polled again: the server kept
       // working, so the audio is not sent a second time.
       final saved = await repo.diarizationTask(meeting.id);
@@ -529,19 +586,21 @@ class MeetingActions {
           await repo.clearDiarizationTask(meeting.id);
         } else {
           try {
+            if (!_canUseServerDiarization()) return const _ServerTurns([]);
             final turns = await client
                 .wait(
                   saved.toTask(),
                   apiKey: credential.token,
                   timeout: timeout,
+                  onProgress: onProgress,
                 )
                 .timeout(timeout + const Duration(minutes: 1));
             await repo.clearDiarizationTask(meeting.id);
-            return turns;
+            return _ServerTurns(turns);
           } on TimeoutException {
             // The server may still be working on it; keep the task for the
             // next run instead of starting over.
-            return const [];
+            return const _ServerTurns([], failure: true);
           } on Object {
             // Gone or failed on the server: start a fresh task below.
             await repo.clearDiarizationTask(meeting.id);
@@ -551,12 +610,18 @@ class MeetingActions {
       final bytes = await audio.length();
       final elapsed = Stopwatch()..start();
       try {
-        final task = await client.submit(
-          endpoint: endpoint,
-          apiKey: credential.token,
-          audioFile: audio,
-        );
-        if (task.hasTurns) return task.turns;
+        if (!_canUseServerDiarization()) return const _ServerTurns([]);
+        final task = assembled
+            ? await client.submitAssembled(
+                endpoint: endpoint,
+                apiKey: credential.token,
+              )
+            : await client.submit(
+                endpoint: endpoint,
+                apiKey: credential.token,
+                audioFile: audio,
+              );
+        if (task.hasTurns) return _ServerTurns(task.turns);
         final statusUrl = task.statusUrl;
         if (statusUrl != null) {
           await repo.saveDiarizationTask(
@@ -569,11 +634,17 @@ class MeetingActions {
             ),
           );
         }
+        if (!_canUseServerDiarization()) return const _ServerTurns([]);
         final turns = await client
-            .wait(task, apiKey: credential.token, timeout: timeout)
+            .wait(
+              task,
+              apiKey: credential.token,
+              timeout: timeout,
+              onProgress: onProgress,
+            )
             .timeout(timeout + const Duration(minutes: 1));
         await repo.clearDiarizationTask(meeting.id);
-        return turns;
+        return _ServerTurns(turns);
       } finally {
         debugPrint(
           'JN-SPEAKER: server audio bytes=$bytes elapsed_ms=${elapsed.elapsedMilliseconds}',
@@ -582,9 +653,9 @@ class MeetingActions {
     } catch (error) {
       // Do not log request details or credentials.
       debugPrint(
-        'JN-SPEAKER: server diarization failed; using local fallback (${error.runtimeType})',
+        'JN-SPEAKER: server diarization failed (${error.runtimeType})',
       );
-      return const [];
+      return const _ServerTurns([], failure: true);
     }
   }
 

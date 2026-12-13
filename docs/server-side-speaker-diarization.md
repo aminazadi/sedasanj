@@ -253,7 +253,7 @@ class FallbackDiarizer {
 
 **رفتار فعلی اپ:** فقط وقتی کاربر به سرور متصل است و `remoteMeetingId` دارد و تنظیم «تشخیص گوینده روی سرور» روشن است (پیش‌فرض روشن) WAV کامل را به `POST …/diarize/audio` می‌فرستد و تا پایان task صبر می‌کند. هر خطا/تایم‌اوت/نتیجهٔ خالی → بی‌صدا به Sherpa لوکال fallback می‌کند. task پذیرفته‌شده در تنظیمات محلی ذخیره می‌شود؛ اگر برنامه بسته شود، اجرای بعدی همان task را poll می‌کند و صوت دوباره فرستاده نمی‌شود (تا ۶ ساعت؛ پس از آن task تازه ساخته می‌شود). در اندروید یک سرویس foreground از نوع dataSync تا پایان ارسال/تحلیل، فرایند را در پس‌زمینه زنده نگه می‌دارد و کار از وضعیت ذخیره‌شده ادامه می‌یابد.
 
-**طول audio:** مسیر سرور سقف ۴۰ دقیقه‌ای اپ را ندارد؛ فقط برای ساخت voiceprint، بازه‌های کوتاه (حداکثر ۲۰ ثانیه از هر cluster) با `readChannelSamples(fromMs/toMs)` از دیسک خوانده می‌شود. مسیر لوکال همچنان به‌خاطر نگه‌داشتن کل waveform در حافظه سقف ۴۰ دقیقه دارد. مدت انتظار سرور = `(duration/4 + 15)` دقیقه، محدود به ۲۰–۹۰ دقیقه. chunking سمت سرور برای ۳ ساعت هنوز پیاده نشده است (⚠).
+**طول audio:** مسیر سرور سقف ۴۰ دقیقه‌ای اپ را ندارد؛ فقط برای ساخت voiceprint، بازه‌های کوتاه (حداکثر ۲۰ ثانیه از هر cluster) با `readChannelSamples(fromMs/toMs)` از دیسک خوانده می‌شود. مسیر لوکال همچنان به‌خاطر نگه‌داشتن کل waveform در حافظه سقف ۴۰ دقیقه دارد. مدت انتظار سرور = `(duration/4 + 15)` دقیقه، محدود به ۲۰–۹۰ دقیقه. chunking سمت سرور (بازه‌های ۵ دقیقه‌ای با ۱۰ ثانیه overlap و merge سراسری گوینده‌ها) در `aiservice/asr_service/services/speech_segmentation.py` پیاده شده است؛ پیشرفت هر بازه در فیلد `progress` پاسخ `GET /v1/tasks/{id}` گزارش می‌شود و اپ آن را روی نوار پیشرفت نشان می‌دهد. این مسیر با مدل‌های واقعی روی ۶۱۳ ثانیه صوت دو گوینده آزمایش شده است (⚠ با sherpa-onnx 2.0.4 و نه نسخهٔ pin‌شدهٔ 1.12.39، و هنوز روی بودجهٔ CPU استقرار نه).
 
 ---
 
@@ -348,7 +348,7 @@ class FallbackDiarizer {
 ### فاز ۱ — MVP (۲–۳ هفته)
 - [ ] aiservice: task kind `diarize` + endpoint `POST /v1/audio/diarize`
 - [ ] model: pyannote 3.1 on CUDA (با CPU fallback)
-- [ ] chunking (۱۰ min, ۳۰s overlap) + speaker merge
+- [x] chunking (۵ min, ۱۰s overlap) + speaker merge
 - [ ] platform: proxy endpoint `/v1/jalase-negar/meetings/{id}/diarize` (free)
 - [ ] app: `ServerDiarizer` + `FallbackDiarizer` (server first, local fallback)
 - [ ] telemetry: fallback reason logging

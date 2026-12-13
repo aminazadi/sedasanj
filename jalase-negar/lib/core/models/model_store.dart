@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
+
 import '../io/app_paths.dart';
 import 'model_spec.dart';
 
@@ -26,17 +28,29 @@ class ModelStore {
   Future<bool> isInstalled(ModelSpec spec) async {
     if (!await markerFile(spec).exists()) return false;
     for (final file in spec.files) {
-      final f = File(filePath(spec, file));
-      if (!await f.exists() ||
-          (!file.sizeIsEstimate && await f.length() != file.sizeBytes)) {
-        return false;
-      }
+      if (!await hasInstalledFile(spec, file)) return false;
     }
     return true;
   }
 
+  Future<bool> hasInstalledFile(ModelSpec spec, ModelFileSpec file) async {
+    final target = File(filePath(spec, file));
+    final payload = file.gzipPayload;
+    if (!await target.exists() ||
+        (!file.sizeIsEstimate &&
+            await target.length() != (payload?.sizeBytes ?? file.sizeBytes))) {
+      return false;
+    }
+    return !spec.verifyDownload ||
+        (await sha256.bind(target.openRead()).first).toString() ==
+            (payload?.sha256 ?? file.sha256);
+  }
+
   Future<void> markInstalled(ModelSpec spec) async {
-    await markerFile(spec).writeAsString(DateTime.now().toIso8601String());
+    final marker = markerFile(spec);
+    final pending = File('${marker.path}.part');
+    await pending.writeAsString(DateTime.now().toIso8601String(), flush: true);
+    await pending.rename(marker.path);
   }
 
   Future<void> delete(ModelSpec spec) async {
@@ -56,7 +70,9 @@ class ModelStore {
     for (final file in spec.files) {
       final full = File(filePath(spec, file));
       if (await full.exists()) {
-        total += await full.length();
+        total += file.gzipPayload == null
+            ? await full.length()
+            : (await hasInstalledFile(spec, file) ? file.sizeBytes : 0);
         continue;
       }
       final part = File(partPath(spec, file));

@@ -46,6 +46,12 @@ int? _asInt(Object? value) {
 String? _asString(Object? value) =>
     value is String && value.isNotEmpty ? value : null;
 
+double? _asDouble(Object? value) {
+  if (value is num) return value.toDouble();
+  if (value is String) return double.tryParse(value.trim());
+  return null;
+}
+
 Object? _decodeBody(String body) {
   try {
     return jsonDecode(body);
@@ -54,18 +60,23 @@ Object? _decodeBody(String body) {
   }
 }
 
-/// Platform route that accepts a device-recorded WAV for diarization.
+/// Platform route that starts diarization for a meeting.
 ///
 /// Personal meetings use the stand-alone app routes; organization meetings
 /// live in the organization tenant and use the meetings module routes.
+/// [assembled] addresses the audio the server already assembled from the
+/// uploaded chunks (no WAV upload); otherwise the route accepts the
+/// device-recorded WAV.
 Uri serverDiarizationEndpoint({
   required String serverUrl,
   required String meetingId,
   required bool organization,
+  bool assembled = false,
 }) {
   final base = serverUrl.replaceFirst(RegExp(r'/+$'), '');
   final prefix = organization ? '/v1/meetings' : '/v1/jalase-negar/meetings';
-  return Uri.parse('$base$prefix/$meetingId/diarize/audio');
+  final route = assembled ? 'diarize' : 'diarize/audio';
+  return Uri.parse('$base$prefix/$meetingId/$route');
 }
 
 /// A diarizer that prefers a server-side result and falls back to an
@@ -296,6 +307,28 @@ class ServerDiarizationClient {
       contentLength: head.length + await audioFile.length() + tail.length,
       body: _audioBody(head, audioFile, tail),
     );
+    return _taskFromResponse(response, endpoint);
+  }
+
+  /// Starts diarization on the audio the server already has, so a meeting
+  /// whose chunks are uploaded is never sent over the network twice.
+  Future<ServerDiarizationTask> submitAssembled({
+    required Uri endpoint,
+    required String apiKey,
+  }) async {
+    final response = await _transport.post(
+      endpoint,
+      headers: _headers(apiKey),
+      contentLength: 0,
+      body: const Stream<List<int>>.empty(),
+    );
+    return _taskFromResponse(response, endpoint);
+  }
+
+  ServerDiarizationTask _taskFromResponse(
+    DiarizationHttpResponse response,
+    Uri endpoint,
+  ) {
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw HttpException(
         'diarize failed: HTTP ${response.statusCode}',
@@ -321,6 +354,7 @@ class ServerDiarizationClient {
     required String apiKey,
     Duration interval = const Duration(seconds: 2),
     Duration timeout = const Duration(minutes: 30),
+    void Function(double fraction)? onProgress,
   }) async {
     if (task.hasTurns) return task.turns;
     final statusUrl = task.statusUrl;
@@ -347,6 +381,10 @@ class ServerDiarizationClient {
       }
       transientFailures = 0;
       final decoded = _decodeBody(response.body);
+      final fraction = decoded is Map ? _asDouble(decoded['progress']) : null;
+      if (fraction != null && fraction.isFinite) {
+        onProgress?.call(fraction.clamp(0.0, 1.0));
+      }
       final turns = parseServerDiarization(decoded);
       if (turns.isNotEmpty) return turns;
       final status = decoded is Map ? _asString(decoded['status']) : null;

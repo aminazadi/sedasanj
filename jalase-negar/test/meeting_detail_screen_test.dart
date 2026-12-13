@@ -13,6 +13,7 @@ import 'package:jalase_negar/features/meetings/presentation/meetings_screen.dart
 import 'package:jalase_negar/features/models/application/models_controller.dart';
 import 'package:jalase_negar/features/settings/application/connection_controller.dart'
     as connection;
+import 'package:jalase_negar/features/settings/application/speaker_diarization_controller.dart';
 import 'package:jalase_negar/features/upload/upload_controller.dart';
 import 'package:jalase_negar/features/recording/application/recorder_controller.dart';
 import 'package:sqflite/sqflite.dart';
@@ -186,23 +187,30 @@ void main() {
     expect(find.text('گوینده‌ها'), findsOneWidget);
   });
 
-  testWidgets('speakers tab offers extraction when none were found', (
-    tester,
-  ) async {
-    await _openDetail(
-      tester,
-      MeetingDetail(
-        meeting: _meeting(MeetingStatus.recorded),
-        segments: const [
-          Segment(channel: 0, startMs: 0, endMs: 400, text: 'سلام'),
-        ],
-      ),
-    );
-    await tester.tap(find.text('گوینده‌ها'));
-    await tester.pumpAndSettle();
-    expect(find.text('گوینده‌ها هنوز استخراج نشده‌اند'), findsOneWidget);
-    expect(find.text('استخراج گوینده‌ها'), findsOneWidget);
-  });
+  for (final enabled in [false, true]) {
+    testWidgets('speakers tab with analysis enabled=$enabled', (tester) async {
+      await _openDetail(
+        tester,
+        MeetingDetail(
+          meeting: _meeting(MeetingStatus.recorded),
+          segments: const [
+            Segment(channel: 0, startMs: 0, endMs: 400, text: 'سلام'),
+          ],
+        ),
+        enableSpeakers: enabled,
+      );
+      await tester.tap(find.text('گوینده‌ها'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('استخراج گوینده‌ها'),
+        enabled ? findsOneWidget : findsNothing,
+      );
+      expect(
+        find.byTooltip('ویرایش گوینده'),
+        enabled ? findsNothing : findsOneWidget,
+      );
+    });
+  }
 
   testWidgets('an unprocessed meeting keeps the transcript first', (
     tester,
@@ -499,12 +507,15 @@ Future<void> _openDetail(
   WidgetTester tester,
   MeetingDetail detail, {
   bool settle = true,
+  bool enableSpeakers = false,
 }) async {
+  final db = _SettingsDatabase();
+  if (enableSpeakers) db.settings[kSpeakerDiarizationSettingKey] = '1';
   final meeting = detail.meeting;
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
-        appDatabaseProvider.overrideWith((ref) async => _SettingsDatabase()),
+        appDatabaseProvider.overrideWith((ref) async => db),
         meetingDetailProvider(meeting.id).overrideWith((ref) async => detail),
       ],
       child: _detailApp(meeting.id),

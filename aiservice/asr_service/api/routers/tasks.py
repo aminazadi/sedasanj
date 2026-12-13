@@ -24,7 +24,7 @@ from fastapi import (
 )
 from fastapi.responses import PlainTextResponse
 
-from asr_service.domain.catalog import CATALOG
+from asr_service.domain.catalog import CATALOG, TINYASR_EN_FA_ID
 from asr_service.infrastructure.failures import record_failure
 from asr_service.infrastructure.ninerouter import NineRouterError, configured_models
 from asr_service.infrastructure.storage import MODEL_DIR, connect, execute, now, row
@@ -205,22 +205,29 @@ def ordered_models(single, multiple, kind, *, defer_local_availability=False):
         raise HTTPException(400, f"models must contain 1 to {MAX_MODELS} items")
     if any(not item for item in values) or len(set(values)) != len(values):
         raise HTTPException(400, "models must contain unique, non-empty identifiers")
-    try:
-        remote = configured_models(kind)
-    except NineRouterError as error:
-        raise HTTPException(503, str(error))
+    remote = None
     for model_id in values:
+        if kind == "asr" and model_id == TINYASR_EN_FA_ID:
+            if not defer_local_availability and not (MODEL_DIR / model_id / ".complete").is_file():
+                raise HTTPException(503, "ASR-TINYASR-0001: provision the pinned model before retrying")
+            continue
         local_model = CATALOG.get(model_id)
         known_local = local_model is not None and local_model.kind == kind
         if defer_local_availability and known_local:
             continue
         local_available = known_local and (MODEL_DIR / model_id / ".complete").exists()
-        if not local_available and model_id not in remote:
-            raise HTTPException(
-                400,
-                f"{kind.upper()} model '{model_id}' is not installed locally or "
-                "available from the configured 9Router provider",
-            )
+        if not local_available:
+            if remote is None:
+                try:
+                    remote = configured_models(kind)
+                except NineRouterError as error:
+                    raise HTTPException(503, str(error)) from error
+            if model_id not in remote:
+                raise HTTPException(
+                    400,
+                    f"{kind.upper()} model '{model_id}' is not installed locally or "
+                    "available from the configured 9Router provider",
+                )
         if (
             local_available
             and kind == "asr"

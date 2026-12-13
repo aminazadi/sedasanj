@@ -1,6 +1,9 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/asr/live_asr_engine.dart';
+import '../../../core/asr/tinyasr_live_engine_stub.dart'
+    if (dart.library.ffi) '../../../core/asr/tinyasr_live_engine.dart';
 import '../../../core/asr/vad_segment_engine.dart';
 import '../../../core/models/model_catalog.dart';
 import '../../../core/db/app_database.dart';
@@ -62,8 +65,26 @@ final liveEngineBuilderProvider = Provider<LiveEngineBuilder>((ref) {
         await db.setSetting(kLiveTranscriptSettingKey, '1');
       }
     } catch (_) {}
+    if (kDebugMode && tinyAsrLiveLab) {
+      final budget = await ref.read(cpuBudgetProvider.future);
+      final engine = buildTinyAsrLiveLab(budget.recognitionThreads);
+      return engine == null
+          ? const LiveEngineSetup.unavailable(tinyAsrLiveFailure)
+          : LiveEngineSetup.ready(engine: engine, modelId: tinyAsrLiveModelId);
+    }
     final store = await ref.read(modelStoreProvider.future);
     final asrId = await db.getSetting(kAsrModelSettingKey);
+    if (asrId == ModelCatalog.tinyAsrEnFa.id) {
+      if (!hasBundledTinyAsr ||
+          !await store.markerFile(ModelCatalog.tinyAsrEnFa).exists()) {
+        return const LiveEngineSetup.unavailable(tinyAsrLiveFailure);
+      }
+      final budget = await ref.read(cpuBudgetProvider.future);
+      final engine = buildInstalledTinyAsr(store, budget.recognitionThreads);
+      return engine == null
+          ? const LiveEngineSetup.unavailable(tinyAsrLiveFailure)
+          : LiveEngineSetup.ready(engine: engine, modelId: asrId!);
+    }
     if (asrId != ModelCatalog.shenavaKoochikRnnt.id) {
       return const LiveEngineSetup.unavailable(
         'برای متن زنده، ابتدا از بخش «مدل‌ها» گزینهٔ دانلود، نصب و فعال‌سازی را بزنید.',
@@ -163,7 +184,7 @@ Future<_SpeakerSetup> _speakerSetup(
   Set<String> attendeeIds,
 ) async {
   try {
-    if (await db.getSetting(kSpeakerDiarizationSettingKey) == '0') {
+    if (!await ref.read(speakerDiarizationEnabledProvider.future)) {
       return const _SpeakerSetup();
     }
     if (await db.getSetting(kSpeakerIdSettingKey) == '0') {
