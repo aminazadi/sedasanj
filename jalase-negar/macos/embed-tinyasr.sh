@@ -15,7 +15,7 @@ if [ ! -f "$source" ]; then
   exit 1
 fi
 for arch in ${ARCHS:?}; do
-  xcrun lipo -verify_arch "$arch" "$source"
+  xcrun lipo "$source" -verify_arch "$arch"
 done
 mkdir -p "$(dirname "$dest")"
 work=$(mktemp -d "${TARGET_TEMP_DIR:?}/tinyasr.XXXXXX")
