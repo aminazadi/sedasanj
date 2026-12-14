@@ -7,6 +7,7 @@ import 'package:jalase_negar/features/meetings/application/meeting_providers.dar
 import 'package:jalase_negar/features/meetings/data/meeting.dart';
 import 'package:jalase_negar/features/meetings/data/meeting_repository.dart';
 import 'package:jalase_negar/features/recording/application/recorder_controller.dart';
+import 'package:jalase_negar/features/settings/application/speaker_analysis_timing_controller.dart';
 import 'package:jalase_negar/features/settings/application/speaker_diarization_controller.dart';
 import 'package:jalase_negar/features/upload/upload_controller.dart';
 
@@ -60,6 +61,10 @@ void main() {
         dir.deleteSync(recursive: true);
       });
       await db.setSetting(kSpeakerDiarizationSettingKey, '1');
+      await db.setSetting(
+        kSpeakerAnalysisTimingSettingKey,
+        SpeakerAnalysisTiming.afterRecording.storageValue,
+      );
       final repo = MeetingRepository(db);
       await repo.insert(_meeting('m1'));
 
@@ -133,6 +138,47 @@ void main() {
       expect(processed, isEmpty);
       expect((await repo.byId('m1'))?.speakersState, 'skipped');
       // A skipped meeting is not held back from the upload queue.
+      expect(
+        (await repo.uploadableMeetings()).map((meeting) => meeting.id),
+        contains('m1'),
+      );
+    },
+  );
+
+  test(
+    'live analysis releases the meeting without a whole-file pass',
+    () async {
+      final (db, dir) = await openTestDb();
+      addTearDown(() async {
+        await db.db.close();
+        dir.deleteSync(recursive: true);
+      });
+      await db.setSetting(kSpeakerDiarizationSettingKey, '1');
+      final repo = MeetingRepository(db);
+      await repo.insert(_meeting('m1'));
+
+      final processed = <String>[];
+      final container = ProviderContainer(
+        overrides: [
+          appDatabaseProvider.overrideWith((ref) async => db),
+          meetingRepositoryProvider.overrideWith((ref) async => repo),
+          recorderControllerProvider.overrideWith(_IdleRecorder.new),
+          uploadQueueProvider.overrideWith(_IdleUploads.new),
+          meetingActionsProvider.overrideWith(
+            (ref, id) => _FakeActions(ref, id, (name, allowServer) async {
+              processed.add(name);
+            }),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      container.read(speakerAnalysisProvider);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+
+      // The default is during recording: the live pass already did the work.
+      expect(processed, isEmpty);
+      expect((await repo.byId('m1'))?.speakersState, 'done');
       expect(
         (await repo.uploadableMeetings()).map((meeting) => meeting.id),
         contains('m1'),

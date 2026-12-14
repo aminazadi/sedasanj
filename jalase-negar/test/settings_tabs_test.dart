@@ -26,8 +26,8 @@ class _ReadyModels extends ModelsController {
 }
 
 void main() {
-  testWidgets('settings are split into recording, organization, models and app '
-      'tabs', (tester) async {
+  testWidgets('settings are split into recording, speakers, organization, '
+      'models and app tabs', (tester) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -52,6 +52,7 @@ void main() {
 
     for (final label in [
       'ضبط جلسات',
+      'گویندگان',
       'اتصال به سازمان',
       'مدل‌ها',
       'ذخیره‌سازی',
@@ -67,7 +68,10 @@ void main() {
       ),
       findsOneWidget,
     );
-    // Speaker detection has a master switch; its sub-options sit under it.
+    // Speaker detection has its own tab with a master switch; its sub-options
+    // sit under it.
+    await tester.tap(find.widgetWithText(Tab, 'گویندگان'));
+    await tester.pumpAndSettle();
     expect(
       find.ancestor(
         of: find.text('تشخیص گویندگان'),

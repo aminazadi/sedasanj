@@ -14,13 +14,14 @@ import '../application/org_access.dart';
 import '../application/speaker_diarization_controller.dart';
 import 'cpu_limit_card.dart';
 import 'server_diarization_card.dart';
+import 'speaker_analysis_timing_card.dart';
 import 'speaker_diarization_card.dart';
 import 'meeting_upload_card.dart';
 import 'org_link_card.dart' show OrgTabBody;
 
-/// Settings: how and where meetings are recorded and sent, the organization
-/// pairing tab, the local models and the app version. The personal account
-/// lives on its own hub (`/account`), not here.
+/// Settings: how and where meetings are recorded and sent, speaker detection,
+/// the organization pairing tab, the local models and the app version. The
+/// personal account lives on its own hub (`/account`), not here.
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
 
@@ -34,7 +35,7 @@ class SettingsScreen extends ConsumerStatefulWidget {
 /// instead of a hidden tab.
 class _SettingsScreenState extends ConsumerState<SettingsScreen>
     with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(length: 5, vsync: this);
+  late final TabController _tabs = TabController(length: 6, vsync: this);
 
   @override
   void dispose() {
@@ -53,17 +54,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     }
     final requested = switch (uri?.queryParameters['tab']) {
       'recording' => 0,
-      'org' => 1,
-      'models' => 2,
-      'storage' => 3,
-      'app' => 4,
+      'speakers' => 1,
+      'org' => 2,
+      'models' => 3,
+      'storage' => 4,
+      'app' => 5,
       _ =>
         uri == null
             ? null
             : switch (TourStep.fromUri(uri)) {
                 TourStep.upload => 0,
-                TourStep.connection => 1,
-                TourStep.models => 2,
+                TourStep.connection => 2,
+                TourStep.models => 3,
                 _ => null,
               },
     };
@@ -77,7 +79,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     if (router == null) return;
     final uri = GoRouterState.of(context).uri;
     final query = Map<String, String>.of(uri.queryParameters);
-    final tab = ['recording', 'org', 'models', 'storage', 'app'][index];
+    final tab = [
+      'recording',
+      'speakers',
+      'org',
+      'models',
+      'storage',
+      'app',
+    ][index];
     if (query['tab'] == tab) return;
     query['tab'] = tab;
     router.go(uri.replace(queryParameters: query).toString());
@@ -107,19 +116,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     final recording = <Widget>[
       const _SendTranscriptCard(),
       const SizedBox(height: 12),
+      const CpuLimitCard(),
+      const SizedBox(height: 12),
+      const _SoundEventsCard(),
+    ];
+    final speakers = <Widget>[
       const SpeakerDiarizationCard(),
       if (speakerDiarization) ...[
         const SizedBox(height: 12),
         const _SpeakerNameCard(),
-      ],
-      const SizedBox(height: 12),
-      const CpuLimitCard(),
-      if (speakerDiarization) ...[
         const SizedBox(height: 12),
         const ServerDiarizationCard(),
+        const SizedBox(height: 12),
+        const SpeakerAnalysisTimingCard(),
       ],
-      const SizedBox(height: 12),
-      const _SoundEventsCard(),
     ];
     final models = <Widget>[const ModelsBody()];
     final app = <Widget>[
@@ -147,6 +157,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
           onTap: _saveTab,
           tabs: const [
             Tab(text: 'ضبط جلسات'),
+            Tab(text: 'گویندگان'),
             Tab(text: 'اتصال به سازمان'),
             Tab(text: 'مدل‌ها'),
             Tab(text: 'ذخیره‌سازی'),
@@ -166,6 +177,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
               controller: _tabs,
               children: [
                 tab(recording),
+                tab(speakers),
                 const OrgTabBody(),
                 tab(models),
                 tab([

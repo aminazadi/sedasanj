@@ -140,6 +140,15 @@ class LiveDone extends LiveEvent {
   const LiveDone();
 }
 
+/// A live engine that can settle its speaker names when the recording ends:
+/// early utterances and drifting voices may have been labelled "Unknown N"
+/// while the whole meeting's audio is a better witness.
+abstract interface class SpeakerReconcilingEngine {
+  /// The final identity of every live voice label. Available after
+  /// [LiveAsrEngine.stop]; empty when there is nothing to correct.
+  Map<String, SpeakerIdentity> get reconciledSpeakers;
+}
+
 /// A recognizer that turns the microphone stream into text while recording.
 ///
 /// Implementations must never throw into the recording path: [feed], [flush]

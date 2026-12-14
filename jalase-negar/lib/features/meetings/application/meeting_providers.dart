@@ -19,6 +19,7 @@ import '../data/precise_labels.dart';
 import '../data/precise_processor.dart';
 import '../../settings/application/connection_controller.dart';
 import '../../settings/application/server_diarization_controller.dart';
+import '../../settings/application/speaker_analysis_timing_controller.dart';
 import '../../settings/application/speaker_diarization_controller.dart';
 import '../../upload/upload_controller.dart';
 import '../../upload/upload_queue.dart';
@@ -1056,6 +1057,11 @@ class SpeakerAnalysisController extends Notifier<SpeakerAnalysisState> {
     ref.listen(speakerDiarizationEnabledProvider, (previous, next) {
       if (next.value == false) Future.microtask(kick);
     });
+    // A new timing applies at once: waiting meetings are released in live
+    // mode, or analysed when "after recording" is chosen.
+    ref.listen(speakerAnalysisTimingProvider, (previous, next) {
+      if (previous?.value != next.value) Future.microtask(kick);
+    });
     Future.microtask(kick);
     return const SpeakerAnalysisState();
   }
@@ -1090,6 +1096,19 @@ class SpeakerAnalysisController extends Notifier<SpeakerAnalysisState> {
           break;
         }
         // Re-read every pass: meetings that finished meanwhile are included.
+        final timing = await ref.read(speakerAnalysisTimingProvider.future);
+        if (timing == SpeakerAnalysisTiming.live) {
+          // Live identification already named the speakers while recording,
+          // so nothing waits for a whole-file pass. A meeting a manual
+          // re-analysis is working on keeps its progress.
+          final active = ref.read(speakerProgressProvider);
+          for (final meeting in await repo.speakerAnalysisPending()) {
+            if (active.containsKey(meeting.id)) continue;
+            await repo.setSpeakersState(meeting.id, 'done');
+          }
+          ref.invalidate(meetingsProvider);
+          break;
+        }
         for (final meeting in await repo.speakerAnalysisPending()) {
           if (_paused ||
               ref.read(recorderControllerProvider.notifier).isCapturing) {

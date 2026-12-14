@@ -85,6 +85,16 @@ class SpeakerMatcher {
   /// match never gets a high confidence.
   SpeakerIdentity identify(Float32List embedding, {bool reliable = true}) {
     if (embedding.isEmpty) return const SpeakerIdentity(name: 'ناشناس');
+    final enrolled = _matchEnrolled(embedding, reliable: reliable);
+    return enrolled ?? _unknownVoice(embedding, reliable: reliable);
+  }
+
+  /// The best enrolled person for [embedding], or null when nobody is close
+  /// enough (or two people are too similar to choose between).
+  SpeakerIdentity? _matchEnrolled(
+    Float32List embedding, {
+    bool reliable = true,
+  }) {
     EnrolledVoice? best;
     var bestScore = -2.0;
     var bestRaw = -2.0;
@@ -103,18 +113,53 @@ class SpeakerMatcher {
     }
     final leads =
         _enrolled.length < 2 || bestScore - secondScore >= thresholds.margin;
-    if (best != null && bestScore >= thresholds.accept && leads) {
-      var confidence = _confidence(bestRaw, secondScore);
-      if (!reliable && confidence > thresholds.lowConfidenceCap) {
-        confidence = thresholds.lowConfidenceCap;
-      }
-      return SpeakerIdentity(
-        name: best.name,
-        personId: best.personId,
-        confidence: confidence,
-      );
+    if (best == null || bestScore < thresholds.accept || !leads) return null;
+    var confidence = _confidence(bestRaw, secondScore);
+    if (!reliable && confidence > thresholds.lowConfidenceCap) {
+      confidence = thresholds.lowConfidenceCap;
     }
-    return _unknownVoice(embedding, reliable: reliable);
+    return SpeakerIdentity(
+      name: best.name,
+      personId: best.personId,
+      confidence: confidence,
+    );
+  }
+
+  /// Settles the unknown voices of the finished recording: groups the ones the
+  /// whole meeting says are the same voice, and names each group with the best
+  /// identity its accumulated audio supports (an enrolled person when the
+  /// merged voice is close enough, otherwise one stable "Unknown N").
+  ///
+  /// Returns old label -> final identity. The matcher itself is not changed, so
+  /// the caller decides what to rewrite. Empty when there were no unknowns.
+  Map<String, SpeakerIdentity> reconcile() {
+    if (_unknown.isEmpty) return const {};
+    final groups = <List<int>>[];
+    for (var i = 0; i < _unknown.length; i++) {
+      var grouped = false;
+      for (final group in groups) {
+        final representative = centroid([
+          for (final j in group) _unknown[j].$2,
+        ]);
+        if (cosine(_unknown[i].$2, representative) >= thresholds.unknownJoin) {
+          group.add(i);
+          grouped = true;
+          break;
+        }
+      }
+      if (!grouped) groups.add([i]);
+    }
+    final identities = <String, SpeakerIdentity>{};
+    for (final group in groups) {
+      final voice = centroid([for (final j in group) _unknown[j].$2]);
+      final identity =
+          _matchEnrolled(voice) ??
+          SpeakerIdentity(name: _unknown[group.first].$1, confidence: 40);
+      for (final j in group) {
+        identities[_unknown[j].$1] = identity;
+      }
+    }
+    return identities;
   }
 
   /// 0..100 from the score and the lead over the runner-up.

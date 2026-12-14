@@ -1,6 +1,8 @@
 ## 2026-12-14 — AMINAZADI
 
 - Changed the models screen's ready label to «تمامی موارد لازم دانلود شده‌اند» instead of naming the active engine («شنوا آمادهٔ رونویسی است» / «TinyASR آمادهٔ رونویسی است»); widget tests and the design wiki copy table follow.
+- Speaker analysis can now run during recording (the default): the live pass names each speaker as the speech ends, so the meeting is released for upload right away instead of waiting for a whole-file pass. The new «زمان تحلیل گویندگان» setting switches back to «پس از ضبط», and a re-analysis from the meeting details stays available in both modes.
+- The end of a recording now settles the live speaker labels: unknown voices the whole meeting shows are the same voice are merged, and ones the accumulated audio matches to an enrolled person are renamed, before the transcript is merged into turns.
 - A mirror 404 for a legacy model without a SHA-256 pin now reports the missing file (JN-MDL-0001) instead of an integrity error.
 
 ## 2026-12-13 — AMINAZADI

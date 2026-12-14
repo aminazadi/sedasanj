@@ -8,6 +8,7 @@ import '../../../core/audio/channel_ownership.dart';
 import '../../../core/asr/inline_sound_events.dart';
 import '../../../core/asr/live_asr_engine.dart';
 import '../../../core/asr/transcriber.dart' show AsrSegmenter;
+import '../../../core/speaker/speaker_matcher.dart';
 import '../../meetings/data/meeting.dart';
 import '../../meetings/data/transcript_store.dart';
 
@@ -144,6 +145,7 @@ class LiveTranscriptSession {
     } catch (_) {
       // The engine reports its own failures; keep the text that arrived.
     }
+    _settleSpeakers();
     _persistTimer?.cancel();
     await _events?.cancel();
     try {
@@ -266,6 +268,44 @@ class LiveTranscriptSession {
       case LiveDone():
         break;
     }
+  }
+
+  /// Rewrites the live names with the final ones the engine settled when the
+  /// recording ended: unknown voices that turned out to be the same voice are
+  /// merged, and ones the whole meeting supports become an enrolled person.
+  /// Lines whose speaker came from the channel owner are left alone.
+  void _settleSpeakers() {
+    if (engine is! SpeakerReconcilingEngine) return;
+    final identities = (engine as SpeakerReconcilingEngine).reconciledSpeakers;
+    if (identities.isEmpty) return;
+    for (var i = 0; i < _utterances.length; i++) {
+      final u = _utterances[i];
+      if (u.speakerManual) continue;
+      final speaker = _settled(u.speaker, identities);
+      final speaker2 = _settled(u.speaker2, identities);
+      final same =
+          speaker != null && speaker2 != null && speaker.key == speaker2.key;
+      _utterances[i] = LiveUtterance(
+        startMs: u.startMs,
+        endMs: u.endMs,
+        text: u.text,
+        words: u.words,
+        nativeTimestamps: u.nativeTimestamps,
+        speaker: speaker,
+        speaker2: same ? null : speaker2,
+        overlap: same ? false : u.overlap,
+        speakerConfidence: u.speakerConfidence,
+        speakerManual: u.speakerManual,
+      );
+    }
+  }
+
+  SpeakerIdentity? _settled(
+    SpeakerIdentity? identity,
+    Map<String, SpeakerIdentity> identities,
+  ) {
+    if (identity == null || identity.known) return identity;
+    return identities[identity.name] ?? identity;
   }
 
   LiveUtterance _withOwners(LiveUtterance u) {

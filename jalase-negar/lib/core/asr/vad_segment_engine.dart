@@ -108,7 +108,7 @@ class VadSegmentConfig {
 /// Everything native runs in one long-lived isolate. Audio travels to it as
 /// [TransferableTypedData] in ~200 ms batches; the recording path only pays
 /// for one small copy and never waits for recognition.
-class VadSegmentEngine implements LiveAsrEngine {
+class VadSegmentEngine implements LiveAsrEngine, SpeakerReconcilingEngine {
   VadSegmentEngine(this._config);
 
   final VadSegmentConfig _config;
@@ -123,6 +123,12 @@ class VadSegmentEngine implements LiveAsrEngine {
   bool _started = false;
   bool _closed = false;
   bool _stopping = false;
+  Map<String, SpeakerIdentity> _reconciled = const {};
+
+  /// Final names of the live voices, sent by the isolate just before it is
+  /// done. Filled by the time [stop] returns.
+  @override
+  Map<String, SpeakerIdentity> get reconciledSpeakers => _reconciled;
 
   /// ~200 ms of 16 kHz mono PCM16.
   static const int _batchBytes = 6400;
@@ -218,6 +224,8 @@ class VadSegmentEngine implements LiveAsrEngine {
       if (message is LiveDone || (message is LiveFailure && message.fatal)) {
         if (!_done.isCompleted) _done.complete();
       }
+    } else if (message is _SpeakerReconciliation) {
+      _reconciled = message.identities;
     } else if (message is List) {
       // Uncaught error inside the isolate: [error, stackTrace].
       _fail('رونویسی زنده متوقف شد.');
@@ -259,6 +267,14 @@ class _Command {
   final int sentAtMs;
 }
 
+/// Final speaker names from the isolate; not a [LiveEvent] because it is
+/// internal to the engine and only read after [LiveAsrEngine.stop].
+class _SpeakerReconciliation {
+  const _SpeakerReconciliation(this.identities);
+
+  final Map<String, SpeakerIdentity> identities;
+}
+
 const int _lagOnMs = 5000;
 const int _lagOffMs = 2000;
 const int _maxConsecutiveErrors = 5;
@@ -276,6 +292,7 @@ void _liveEntry(_Init init) {
   LivePipeline? pipeline;
   SherpaVoiceEmbedder? embedder;
   SherpaDiarizer? diarizer;
+  SpeakerLabeler? labeler;
   SherpaSoundTagger? soundTagger;
   try {
     sherpa.initBindings();
@@ -305,7 +322,6 @@ void _liveEntry(_Init init) {
       numThreads: math.max(1, config.numThreads),
     );
     recognizer = created;
-    SpeakerLabeler? labeler;
     if (config.identifiesSpeakers) {
       // Speaker identification is optional: if its models do not load the
       // transcript simply has no names.
@@ -392,6 +408,11 @@ void _liveEntry(_Init init) {
   }
 
   void shutdown() {
+    // Every utterance already went through the labeler: settle the unknown
+    // voices before the models go away. The caller applies this to the text.
+    final reconciled =
+        labeler?.reconcile() ?? const <String, SpeakerIdentity>{};
+    labeler = null;
     recognizer?.free();
     recognizer = null;
     embedder?.free();
@@ -401,6 +422,9 @@ void _liveEntry(_Init init) {
     soundTagger?.free();
     soundTagger = null;
     pipeline = null;
+    if (reconciled.isNotEmpty) {
+      out.send(_SpeakerReconciliation(reconciled));
+    }
     out.send(const LiveDone());
     inbox.close();
   }

@@ -97,6 +97,10 @@ class SpeakerLabeler implements UtteranceLabeler {
 
   SpeakerIdentity? _previous;
 
+  /// The final names once the whole recording was heard: old live label ->
+  /// identity. Delegates to the matcher's accumulated unknown voices.
+  Map<String, SpeakerIdentity> reconcile() => matcher.reconcile();
+
   @override
   List<LabeledPart> label(Float32List speech, {required int startMs}) {
     final durationMs = speech.length * 1000 ~/ kAsrSampleRate;

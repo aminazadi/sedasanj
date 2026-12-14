@@ -92,6 +92,28 @@ void main() {
       expect(m.identify(unit([-1, 0, 0])).name, 'ناشناس 2');
     });
 
+    test('the whole meeting can upgrade an unknown voice to a person', () {
+      final m = SpeakerMatcher([enrolled.first]);
+      // Two utterances of the same voice: each one is too weak to name alone,
+      // but together they point at Ali.
+      final first = m.identify(unit([0.45, 0.893, 0]));
+      final second = m.identify(unit([0.45, 0.40, 0.7984]));
+      expect(first.known, isFalse);
+      expect(second.known, isFalse);
+      expect(second.name, first.name);
+      final settled = m.reconcile();
+      expect(settled[first.name]?.personId, 'ali');
+    });
+
+    test('reconcile keeps separate strangers separate', () {
+      final m = SpeakerMatcher(const []);
+      final a = m.identify(unit([1, 0, 0]));
+      final b = m.identify(unit([-1, 0, 0]));
+      final settled = m.reconcile();
+      expect(settled[a.name]?.name, a.name);
+      expect(settled[b.name]?.name, b.name);
+    });
+
     test('two similar enrolled voices are not guessed between', () {
       final twins = [
         EnrolledVoice(
