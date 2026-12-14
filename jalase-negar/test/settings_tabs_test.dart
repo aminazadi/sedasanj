@@ -86,6 +86,6 @@ void main() {
 
     await tester.tap(find.widgetWithText(Tab, 'مدل‌ها'));
     await tester.pumpAndSettle();
-    expect(find.text('شنوا آمادهٔ رونویسی است'), findsOneWidget);
+    expect(find.text('تمامی موارد لازم دانلود شده‌اند'), findsOneWidget);
   });
 }

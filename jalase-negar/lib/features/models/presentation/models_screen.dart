@@ -92,9 +92,7 @@ class _InstallAllCard extends ConsumerWidget {
                       const SizedBox(height: 12),
                       Text(
                         state.ready
-                            ? state.tinyAsrSelected
-                                  ? 'TinyASR آمادهٔ رونویسی است'
-                                  : 'شنوا آمادهٔ رونویسی است'
+                            ? 'تمامی موارد لازم دانلود شده‌اند'
                             : 'دانلود، نصب و فعال‌سازی',
                         textAlign: TextAlign.center,
                         style: theme.textTheme.titleLarge,

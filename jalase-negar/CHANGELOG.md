@@ -1,5 +1,6 @@
 ## 2026-12-14 — AMINAZADI
 
+- Changed the models screen's ready label to «تمامی موارد لازم دانلود شده‌اند» instead of naming the active engine («شنوا آمادهٔ رونویسی است» / «TinyASR آمادهٔ رونویسی است»); widget tests and the design wiki copy table follow.
 - A mirror 404 for a legacy model without a SHA-256 pin now reports the missing file (JN-MDL-0001) instead of an integrity error.
 
 ## 2026-12-13 — AMINAZADI
