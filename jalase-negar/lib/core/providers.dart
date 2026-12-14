@@ -6,6 +6,7 @@ import 'db/app_database.dart';
 import 'io/app_paths.dart';
 import 'models/download_manager.dart';
 import 'models/model_store.dart';
+import 'text/persian_lexicon.dart';
 
 final appPathsProvider = FutureProvider<AppPaths>((ref) => AppPaths.instance());
 
@@ -38,3 +39,8 @@ final meetingRepositoryProvider = FutureProvider<MeetingRepository>((
   await repo.recoverInterruptedRecordings(paths.chunksDir.path);
   return repo;
 });
+
+/// Persian spelling data for autocorrection; parsed once per app run.
+final persianLexiconProvider = FutureProvider<PersianLexicon>(
+  (ref) => PersianLexicon.load(),
+);

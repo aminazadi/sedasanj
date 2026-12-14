@@ -19,6 +19,7 @@ import '../../../core/platform/recording_service.dart';
 import '../../../core/io/app_paths.dart';
 import '../../../core/providers.dart';
 import '../../../core/speaker/speaker_matcher.dart';
+import '../../../core/text/persian_lexicon.dart';
 import '../../meetings/application/meeting_providers.dart';
 import '../../meetings/data/attendee.dart';
 import '../../meetings/data/meeting.dart';
@@ -1031,11 +1032,18 @@ class RecorderController extends Notifier<RecorderState> {
         _setLive(LiveTranscriptState(note: setup.unavailableReason));
         return;
       }
+      PersianLexicon? lexicon;
+      try {
+        lexicon = await ref.read(persianLexiconProvider.future);
+      } catch (_) {
+        // The dictionary only refines the autocorrect; live text works without it.
+      }
       final session = LiveTranscriptSession(
         engine: engine,
         store: repo,
         meetingId: meetingId,
         modelId: setup.modelId,
+        lexicon: lexicon,
         ownership: ChannelOwnership(
           assignments: _assignments,
           log: _activityLog,

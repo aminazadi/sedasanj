@@ -61,6 +61,9 @@ flutter:
 
   assets:
     - assets/images/brand/
+    - assets/dictionaries/fa_IR.aff
+    - assets/dictionaries/fa_IR.dic
+    - assets/dictionaries/fa_50k.txt
     - assets/speaker_prompts_fa.json
     - assets/audio/countdown-beep.wav
     - assets/audio/countdown-final.wav

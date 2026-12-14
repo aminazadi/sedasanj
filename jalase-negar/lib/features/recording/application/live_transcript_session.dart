@@ -7,8 +7,10 @@ import '../../../core/asr/consolidate.dart';
 import '../../../core/audio/channel_ownership.dart';
 import '../../../core/asr/inline_sound_events.dart';
 import '../../../core/asr/live_asr_engine.dart';
-import '../../../core/asr/transcriber.dart' show AsrSegmenter;
+import '../../../core/asr/transcriber.dart'
+    show AsrSegmenter, autoCorrectPersianText;
 import '../../../core/speaker/speaker_matcher.dart';
+import '../../../core/text/persian_lexicon.dart';
 import '../../meetings/data/meeting.dart';
 import '../../meetings/data/transcript_store.dart';
 
@@ -73,6 +75,9 @@ class LiveTranscriptState {
 ///
 /// Nothing here may disturb the recording: engine and database errors only
 /// change [state].
+/// How often a revised partial caption may replace the line already shown.
+const _previewThrottle = Duration(milliseconds: 120);
+
 class LiveTranscriptSession {
   LiveTranscriptSession({
     required this.engine,
@@ -83,11 +88,16 @@ class LiveTranscriptSession {
     this.persistInterval = const Duration(seconds: 2),
     this.persistDelay = const Duration(seconds: 6),
     this.ownership,
+    this.lexicon,
   });
 
   /// Microphone owners. When it names someone for a line, that person is the
   /// speaker and voice recognition is not used for the line.
   final ChannelOwnership? ownership;
+
+  /// Persian spelling data for the autocorrect layer; null keeps the
+  /// dictionary-free rules.
+  final PersianLexicon? lexicon;
 
   final LiveAsrEngine engine;
   final TranscriptStore store;
@@ -107,6 +117,32 @@ class LiveTranscriptSession {
   );
 
   String _preview = '';
+  String _previewPending = '';
+  Timer? _previewTimer;
+
+  /// Coalesces partial captions: a hypothesis that keeps being revised should
+  /// not make the line flicker, so the newest corrected text is applied at
+  /// most once per [_previewThrottle] (the first caption still shows at once).
+  void _showPreview(String text) {
+    _previewPending = autoCorrectPersianText(text, lexicon: lexicon);
+    if (_previewTimer == null) _flushPreview();
+  }
+
+  void _flushPreview() {
+    _previewTimer = null;
+    if (_preview == _previewPending) return;
+    _preview = _previewPending;
+    state.value = state.value.copyWith(lines: _renderLines());
+    _previewTimer = Timer(_previewThrottle, _flushPreview);
+  }
+
+  void _clearPreview() {
+    _previewTimer?.cancel();
+    _previewTimer = null;
+    _previewPending = '';
+    _preview = '';
+  }
+
   final List<LiveUtterance> _utterances = [];
   final List<SoundMark> _marks = [];
 
@@ -188,6 +224,7 @@ class LiveTranscriptSession {
   Future<void> dispose() async {
     _stopped = true;
     _persistTimer?.cancel();
+    _previewTimer?.cancel();
     await _events?.cancel();
     await engine.dispose();
   }
@@ -202,10 +239,9 @@ class LiveTranscriptSession {
           clearNote: true,
         );
       case LivePreview():
-        _preview = event.text;
-        state.value = current.copyWith(lines: _renderLines());
+        _showPreview(event.text);
       case LiveUtterance():
-        _preview = '';
+        _clearPreview();
         _utterances.add(_withOwners(event));
         _unsaved.add((_utterances.length - 1, DateTime.now()));
         state.value = current.copyWith(lines: _renderLines());
@@ -252,7 +288,7 @@ class LiveTranscriptSession {
           clearNote: !event.lagging,
         );
       case LiveFailure():
-        _preview = '';
+        _clearPreview();
         final note =
             '${event.message} برای شنیدن بخش‌های ثبت‌نشده، فایل جلسه را پخش کنید. ($kIncompleteLiveTranscriptCode)';
         if (event.fatal) {
@@ -339,7 +375,7 @@ class LiveTranscriptSession {
     channel: 0,
     startMs: u.startMs,
     endMs: u.endMs,
-    text: text,
+    text: autoCorrectPersianText(text, lexicon: lexicon),
     timestampSource: u.nativeTimestamps
         ? TimestampSource.native
         : TimestampSource.sileroVad,
@@ -368,7 +404,10 @@ class LiveTranscriptSession {
       ));
     }
     for (final loose in placement.loose) {
-      rows.add((loose.startMs, loose.text));
+      rows.add((
+        loose.startMs,
+        autoCorrectPersianText(loose.text, lexicon: lexicon),
+      ));
     }
     rows.sort((a, b) => a.$1.compareTo(b.$1));
     final lines = [
@@ -391,7 +430,7 @@ class LiveTranscriptSession {
           channel: 0,
           startMs: _utterances[i].startMs,
           endMs: _utterances[i].endMs,
-          text: placement.texts[i],
+          text: autoCorrectPersianText(placement.texts[i], lexicon: lexicon),
           timestampSource: _utterances[i].nativeTimestamps
               ? TimestampSource.native
               : TimestampSource.sileroVad,
@@ -408,7 +447,7 @@ class LiveTranscriptSession {
           channel: 0,
           startMs: loose.startMs,
           endMs: loose.endMs,
-          text: loose.text,
+          text: autoCorrectPersianText(loose.text, lexicon: lexicon),
           timestampSource: TimestampSource.sileroVad,
         ),
     ];

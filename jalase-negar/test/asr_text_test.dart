@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jalase_negar/core/asr/transcriber.dart';
+import 'package:jalase_negar/core/text/persian_lexicon.dart';
 
 void main() {
   group('normalizePersianAsrText', () {
@@ -22,6 +23,44 @@ void main() {
     test('keeps an already clean transcript unchanged', () {
       const clean = 'سلام، جلسه از ساعت ۹ شروع شد.';
       expect(normalizePersianAsrText(clean), clean);
+    });
+
+    test('drops invisible formatting characters and normalizes spaces', () {
+      expect(
+        normalizePersianAsrText('س\u200Fلام\u00A0دنیا\u200B'),
+        'سلام دنیا',
+      );
+      expect(normalizePersianAsrText('می\u200C رود'), 'می رود');
+    });
+
+    test('fixes punctuation spacing without touching decimals', () {
+      expect(normalizePersianAsrText('سلام .دنیا'), 'سلام. دنیا');
+      expect(normalizePersianAsrText('عدد ۳.۱۴ است'), 'عدد ۳.۱۴ است');
+      expect(normalizePersianAsrText('خوب!!'), 'خوب!');
+      expect(normalizePersianAsrText('ادامه...'), 'ادامه…');
+    });
+  });
+
+  group('autoCorrectPersianText', () {
+    test('joins می and نمی to the verb that follows', () {
+      expect(autoCorrectPersianText('می شود'), 'می\u200Cشود');
+      expect(autoCorrectPersianText('ما نمی توانیم'), 'ما نمی\u200Cتوانیم');
+    });
+
+    test('keeps می as a word before a non-verb', () {
+      expect(autoCorrectPersianText('می در دست'), 'می در دست');
+    });
+
+    test('attaches the plural suffix', () {
+      expect(autoCorrectPersianText('کتاب ها'), 'کتاب\u200Cها');
+      expect(autoCorrectPersianText('آن های من'), 'آن\u200Cهای من');
+    });
+
+    test('is idempotent', () {
+      for (final sample in ['می شود', 'کتاب ها', 'سلام .دنیا!!', 'نمی توانیم...']) {
+        final once = autoCorrectPersianText(sample);
+        expect(autoCorrectPersianText(once), once);
+      }
     });
   });
 
@@ -79,5 +118,46 @@ void main() {
 
     expect(result.startSample, 1);
     expect(result.samples.toList(), [1, 2, 20, 21, 5, 6]);
+  });
+
+  group('autoCorrectPersianText with a lexicon', () {
+    PersianLexicon lexiconOf(List<String> words) =>
+        PersianLexicon.fromSources(affixes: '', dictionary: words.join('\n'));
+
+    test('joins می with the spelling the dictionary knows', () {
+      final lexicon = lexiconOf(['می‌روم', 'میشود']);
+      expect(autoCorrectPersianText('می روم', lexicon: lexicon), 'می‌روم');
+      expect(autoCorrectPersianText('می شود', lexicon: lexicon), 'میشود');
+    });
+
+    test('leaves می alone when no joined spelling is known', () {
+      final lexicon = lexiconOf(['رفت']);
+      expect(autoCorrectPersianText('می رفت', lexicon: lexicon), 'می رفت');
+    });
+
+    test('attaches ها only when the dictionary knows the attached form', () {
+      final lexicon = lexiconOf(['کتاب‌ها']);
+      expect(autoCorrectPersianText('کتاب ها', lexicon: lexicon), 'کتاب‌ها');
+      expect(autoCorrectPersianText('برنامه ها', lexicon: lexicon), 'برنامه ها');
+    });
+
+    test('repairs a token whose only known spelling differs in the non-joiner', () {
+      final lexicon = lexiconOf(['می‌روم']);
+      expect(autoCorrectPersianText('میروم', lexicon: lexicon), 'می‌روم');
+      final ambiguous = lexiconOf(['می‌روم', 'میروم']);
+      expect(autoCorrectPersianText('میروم', lexicon: ambiguous), 'میروم');
+    });
+
+    test('merges an enclitic when the dictionary knows the attached form', () {
+      final lexicon = lexiconOf(['بزرگ‌تر']);
+      expect(autoCorrectPersianText('بزرگ تر', lexicon: lexicon), 'بزرگ‌تر');
+    });
+
+    test('is idempotent with a lexicon', () {
+      final lexicon = lexiconOf(['می‌روم', 'کتاب‌ها', 'بزرگ‌تر']);
+      const sample = 'می روم و کتاب ها را بزرگ تر می‌خوانم';
+      final once = autoCorrectPersianText(sample, lexicon: lexicon);
+      expect(autoCorrectPersianText(once, lexicon: lexicon), once);
+    });
   });
 }

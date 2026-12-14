@@ -2,9 +2,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/asr/tinyasr_live_engine_stub.dart'
     if (dart.library.ffi) '../../../core/asr/tinyasr_live_engine.dart';
+import '../../../core/asr/transcriber.dart' show autoCorrectPersianText;
 import '../../../core/models/model_catalog.dart';
 import '../../../core/platform/cpu_budget.dart';
 import '../../../core/providers.dart';
+import '../../../core/text/persian_lexicon.dart';
 import '../../models/application/models_controller.dart';
 import '../data/meeting.dart';
 import 'meeting_providers.dart';
@@ -40,12 +42,18 @@ class RecoveringMeeting extends Notifier<String?> {
         return 'جلسه تغییر کرده است؛ صفحه را دوباره باز کنید.';
       }
       final budget = await ref.read(cpuBudgetProvider.future);
+      PersianLexicon? lexicon;
+      try {
+        lexicon = await ref.read(persianLexiconProvider.future);
+      } catch (_) {
+        // A missing dictionary must not block recovery; the base rules still run.
+      }
       final utterances = await recoverTinyAsrWav(store, meeting.audioPath, budget.recognitionThreads);
       if (utterances.isEmpty) return 'گفتاری پیدا نشد؛ فایل صوتی را پخش و بررسی کنید.';
       final saved = await repo.saveRecoveredTranscript(meeting, [
         for (final item in utterances)
           Segment(channel: 0, startMs: item.startMs, endMs: item.endMs,
-            text: item.text, timestampSource: TimestampSource.native),
+            text: autoCorrectPersianText(item.text, lexicon: lexicon), timestampSource: TimestampSource.native),
       ], '${spec.id}|recovery:streaming-pcm16-v1');
       if (!saved) return 'جلسه تغییر کرده است؛ متن موجود دست‌نخورده ماند.';
       ref.invalidate(meetingDetailProvider(meeting.id));

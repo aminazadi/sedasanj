@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import '../text/persian_lexicon.dart';
+
 /// ASR helpers shared by the post-recording transcriber and the live engine.
 
 const int kAsrSampleRate = 16000;
@@ -19,24 +21,163 @@ const int kAsrRecentKeep = 8;
 /// live, gain applied per utterance, no coverage pass and no denoiser.
 const String kLiveSegmentation = 'silero-vad-live';
 
+/// Directional marks, byte-order marks and other invisible formatting
+/// characters that native engines and keyboards leak into the text.
+final _invisibleCharacters = RegExp(
+  r'[\u200B\u200E\u200F\u202A-\u202E\u2066-\u2069\uFEFF]',
+);
+
+/// Control characters that never belong in a transcript (newlines and tabs
+/// are handled separately).
+final _controlCharacters = RegExp(r'[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]');
+
 /// Applies conservative, meaning-preserving cleanup to raw Persian ASR text.
 ///
-/// ASR vocabularies can emit Arabic Yeh/Kaf and combining marks even when the
-/// rest of the app uses Persian Unicode. Keeping this normalization here makes
-/// duplicate detection, live rendering, search and later LLM correction agree
-/// on the same text without inventing punctuation or words.
+/// ASR vocabularies can emit Arabic Yeh/Kaf, combining marks, invisible
+/// formatting characters and stray spaces even when the rest of the app uses
+/// Persian Unicode. Keeping this normalization here makes duplicate detection,
+/// live rendering, search and later LLM correction agree on the same text
+/// without inventing punctuation or words.
 String normalizePersianAsrText(String input) {
-  return input
+  var text = input
+      .replaceAll('\r\n', '\n')
+      .replaceAll('\r', '\n')
       .replaceAll('ي', 'ی')
       .replaceAll('ى', 'ی')
       .replaceAll('ك', 'ک')
       .replaceAll('ۀ', 'هٔ')
       .replaceAll('\u0640', '')
       .replaceAll(RegExp(r'[\u064B-\u065F\u0670]'), '')
-      .replaceAll(RegExp(r'[ \t]+'), ' ')
+      .replaceAll(_invisibleCharacters, '')
+      .replaceAll(_controlCharacters, '')
+      .replaceAll('\u00A0', ' ')
+      .replaceAll('\u200D', '');
+  // A zero-width non-joiner is meaningful only between two letters.
+  text = text
+      .replaceAll(RegExp(r'\u200C+'), '\u200C')
+      .replaceAll(RegExp(r'\u200C(?=\s|$)'), '')
+      .replaceAllMapped(RegExp(r'(^|\s)\u200C'), (match) => match[1]!)
+      .replaceAll(RegExp(r'[ \t]+'), ' ');
+  // Punctuation cleanup: one mark, no space before it, one space after it
+  // when a Persian letter follows (digits keep decimals intact).
+  const marks = r'،؛,.!?؟:…';
+  text = text
+      .replaceAll(RegExp(r'\.{3,}'), '…')
+      .replaceAllMapped(RegExp(r'([!؟?])\1+'), (match) => match[1]!)
+      .replaceAll(RegExp(r'،{2,}'), '،')
+      .replaceAllMapped(RegExp(' +([$marks])'), (match) => match[1]!)
+      .replaceAllMapped(
+        RegExp('([$marks])(?![0-9۰-۹٠-٩])(?=[\\u0600-\\u06FF])'),
+        (match) => '${match[1]} ',
+      )
+      .replaceAllMapped(RegExp(r'([«(\[]) +'), (match) => match[1]!)
+      .replaceAllMapped(RegExp(r' +([»)\]])'), (match) => match[1]!)
       .replaceAll(RegExp(r' *\n *'), '\n')
       .replaceAll(RegExp(r'\n{3,}'), '\n\n')
       .trim();
+  return text;
+}
+
+/// Stems of the Persian verb forms that follow the prefixes «می»/«نمی».
+///
+/// Only these are joined, so «می» as a standalone word (wine, a name) keeps
+/// its space: the list is deliberately about forms that occur in speech.
+const _verbStems = [
+  'آ', 'آمد', 'آی', 'ارز', 'افت', 'اندیش', 'ایست', 'بایست', 'بر', 'بین',
+  'پرس', 'پوش', 'چرخ', 'توان', 'خوان', 'خوا', 'خور', 'دار', 'دان', 'ده', 'دید',
+  'رفت', 'رس', 'رو', 'زن', 'ساز', 'سنج', 'شو', 'شنو', 'فهم', 'کش', 'کن',
+  'گو', 'لرز', 'مان', 'نویس', 'یاب',
+];
+
+/// The Telegram-style layer on top of [normalizePersianAsrText]: joins the
+/// prefixes and suffixes that Persian writes with a zero-width non-joiner.
+///
+/// It never changes a word itself, only the space (or lack of one) between a
+/// word and its prefix/suffix, so names and technical terms stay intact. With
+/// [lexicon] every join is checked against the dictionary first and a word
+/// whose only known spelling uses a different non-joiner is repaired.
+String autoCorrectPersianText(String input, {PersianLexicon? lexicon}) {
+  var text = normalizePersianAsrText(input);
+  // «می»/«نمی» is a prefix, not a word, before a verb: می‌شود، نمی‌توانیم.
+  text = text.replaceAllMapped(
+    RegExp('(^|[\\s،؛.!?؟:«»()\\[\\]\'"])(ن?می) ([\\u0600-\\u06FF]+)'),
+    (match) {
+      final prefix = match[2]!;
+      final next = match[3]!;
+      if (lexicon == null) {
+        final isVerb = _verbStems.any(
+          (stem) => next.startsWith(stem) && next.length > stem.length,
+        );
+        return isVerb ? '${match[1]}$prefix\u200C$next' : match[0]!;
+      }
+      if (lexicon.isKnown('$prefix\u200C$next')) {
+        return '${match[1]}$prefix\u200C$next';
+      }
+      if (lexicon.isKnown('$prefix$next')) {
+        return '${match[1]}$prefix$next';
+      }
+      return match[0]!;
+    },
+  );
+  // The plural suffix attaches to its noun: کتاب‌ها، آن‌های من.
+  text = text.replaceAllMapped(
+    RegExp(
+      r'([\u0600-\u06FF]{2,}) +ها'
+      r'(?=(ی|یی|یم|یت|یش|یمان|یتان|یشان|ست|م|ت|ش)?([\s،؛.!?؟:]|$))',
+    ),
+    (match) {
+      final attached = '${match[1]}\u200Cها${match[2] ?? ''}';
+      if (lexicon == null || lexicon.isKnown(attached)) {
+        return '${match[1]}\u200Cها';
+      }
+      return match[0]!;
+    },
+  );
+  if (lexicon != null) text = _repairNonJoiners(text, lexicon);
+  return text;
+}
+
+/// Enclitics Persian writes attached to the previous word.
+const _clitics = {
+  'ها',
+  'های',
+  'هایی',
+  'تر',
+  'ترین',
+  'ام',
+  'ات',
+  'اش',
+  'مان',
+  'تان',
+  'شان',
+};
+
+final _persianToken = RegExp(r'^[\u0600-\u06FF\u200C]+$');
+
+/// Merges a clitic into its host and fixes a missing or stray non-joiner only
+/// when the dictionary knows exactly one spelling.
+String _repairNonJoiners(String text, PersianLexicon lexicon) {
+  final words = text.split(' ');
+  final merged = <String>[];
+  for (var i = 0; i < words.length; i++) {
+    final word = words[i];
+    if (i + 1 < words.length && _clitics.contains(words[i + 1])) {
+      final attached = '$word\u200C${words[i + 1]}';
+      if (_persianToken.hasMatch(word) && lexicon.isKnown(attached)) {
+        merged.add(attached);
+        i++;
+        continue;
+      }
+    }
+    merged.add(word);
+  }
+  for (var i = 0; i < merged.length; i++) {
+    final token = merged[i];
+    if (!_persianToken.hasMatch(token) || lexicon.isKnown(token)) continue;
+    final variants = lexicon.knownVariants(token);
+    if (variants.length == 1) merged[i] = variants.single;
+  }
+  return merged.join(' ');
 }
 
 bool isDuplicateTranscript({

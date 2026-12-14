@@ -101,6 +101,8 @@ void main() {
     await session.start();
     engine.emit(const LivePreview('پیش‌نمایش اول'));
     engine.emit(const LivePreview('پیش‌نمایش تازه'));
+    // Captions are coalesced, so the last revision lands after the throttle.
+    await Future<void>.delayed(const Duration(milliseconds: 200));
     await settle();
     expect(session.state.value.lines, ['پیش‌نمایش تازه']);
     expect(store.appended, isEmpty);
@@ -169,7 +171,7 @@ void main() {
     );
     await settle();
     expect(session.state.value.lines, [
-      'من فکر می کنم [سرفه] این خیلی جالب است',
+      'من فکر می‌کنم [سرفه] این خیلی جالب است',
     ]);
   });
 

@@ -12,7 +12,7 @@ import 'energy_vad.dart';
 import 'recognizer_factory.dart';
 
 export 'asr_common.dart'
-    show addAsrContext, addAsrPreRoll, normalizePersianAsrText;
+    show addAsrContext, addAsrPreRoll, autoCorrectPersianText, normalizePersianAsrText;
 
 /// One decoded utterance from a single channel.
 class TranscriptSegment {
