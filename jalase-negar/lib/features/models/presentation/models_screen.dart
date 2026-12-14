@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/widgets/brand_illustration.dart';
+import '../../../core/models/model_catalog.dart';
+import '../../../core/models/model_spec.dart';
 import '../../../core/utils/format.dart';
 import '../../onboarding/tour_overlay.dart';
 import '../../onboarding/tour_step.dart';
@@ -58,6 +60,10 @@ class _InstallAllCard extends ConsumerWidget {
         state.items.any((item) => item.download?.error == tinyAsrInstallFailure)
         ? tinyAsrInstallFailure
         : 'دانلود کامل نشد. اینترنت را بررسی و دوباره بزنید.';
+    final asrItems = [
+      for (final item in state.items)
+        if (item.spec.kind == ModelKind.asr) item,
+    ];
 
     return Align(
       alignment: Alignment.topCenter,
@@ -137,6 +143,59 @@ class _InstallAllCard extends ConsumerWidget {
                     TextButton(
                       onPressed: () => controller.installAll(useTinyAsr: false),
                       child: const Text('نصب و فعال‌سازی شنوا'),
+                    ),
+                ],
+                if (!state.installingAll && asrItems.isNotEmpty) ...[
+                  const SizedBox(height: 24),
+                  Text(
+                    'مدل رونویسی فعال',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'مدل انتخاب‌شده برای رونویسی زنده و آفلاین جلسات استفاده می‌شود.',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  for (final item in asrItems)
+                    ListTile(
+                      enabled: !item.selected &&
+                          (item.installed ||
+                              (item.spec.id == ModelCatalog.tinyAsrEnFa.id &&
+                                  state.offersTinyAsr)),
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(
+                        item.selected
+                            ? Icons.radio_button_checked
+                            : Icons.radio_button_unchecked,
+                        color: item.installed
+                            ? theme.colorScheme.primary
+                            : theme.disabledColor,
+                      ),
+                      title: Text(
+                        item.spec.id == ModelCatalog.tinyAsrEnFa.id
+                            ? 'تاینی'
+                            : 'شنوا',
+                      ),
+                      subtitle: Text(
+                        item.installed
+                            ? item.selected
+                                  ? 'فعال'
+                                  : 'نصب شده'
+                            : item.spec.id == ModelCatalog.tinyAsrEnFa.id &&
+                                      state.offersTinyAsr
+                                  ? 'نصب نشده - برای دانلود و نصب ضربه بزنید'
+                                  : 'نصب نشده - ابتدا از دکمهٔ بالا نصب کنید',
+                      ),
+                      onTap: item.selected
+                          ? null
+                          : item.installed
+                                ? () => controller.select(item.spec.id)
+                                : item.spec.id == ModelCatalog.tinyAsrEnFa.id &&
+                                          state.offersTinyAsr
+                                      ? () => controller.installAll(useTinyAsr: true)
+                                      : null,
                     ),
                 ],
               ],
