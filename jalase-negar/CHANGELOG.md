@@ -1,11 +1,12 @@
+## 2026-12-14 — AMINAZADI
+
+- A mirror 404 for a legacy model without a SHA-256 pin now reports the missing file (JN-MDL-0001) instead of an integrity error.
+
 ## 2026-12-13 — AMINAZADI
 
 - Added offline TinyASR recovery for finished mono recordings without existing text, plus optional native packaging inputs for Android, iOS, and Windows.
-
 - Diarization now reuses the audio the server already assembled from uploaded chunks when a meeting is fully sent, instead of uploading the whole WAV a second time; the device upload remains the fallback. `ServerDiarizationClient.submitAssembled` posts no audio body.
-
 - Changed on-device and server speaker diarization to separate opt-ins; pending meetings remain eligible for normal upload when analysis is off.
-
 - Added SHA-256-verified fallback to catalogued upstream model assets when the SedaSanj mirror returns HTTP 404.
 - Added opt-in model download verification with pinned sizes and SHA-256, strict resume checks, no redirects, and bounded gzip installation with installed-file verification.
 - Added an opt-in Dart FFI smoke test for the TinyASR ABI, pinned model payloads, and native Persian word timestamps without switching the app runtime.

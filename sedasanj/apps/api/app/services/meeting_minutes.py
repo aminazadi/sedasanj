@@ -185,13 +185,22 @@ async def map_blocks(
             if on_done is not None:
                 await on_done(finished)
 
-    await asyncio.gather(*(one(ordinal, block) for ordinal, block in enumerate(blocks)))
+    tasks = [asyncio.create_task(one(ordinal, block)) for ordinal, block in enumerate(blocks)]
+    try:
+        await asyncio.gather(*tasks)
+    except BaseException:
+        # gather does not cancel its siblings: a failed block would leave provider calls
+        # running against a client the caller is about to close (and burning quota).
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        raise
     return results
 
 
 def reduce_band(level: int) -> tuple[int, int]:
     """Progress band (percent) of one reduce round; bands never overlap so the bar never rewinds."""
-    start = 10 + level * 22
+    start = min(78, 10 + level * 22)
     return start, min(78, start + 22)
 
 

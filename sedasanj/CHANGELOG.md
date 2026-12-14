@@ -1,7 +1,12 @@
+## 2026-12-14 — AMINAZADI
+
+- Meeting transcript blocks now cancel their siblings when one block fails instead of leaving provider calls running against a client the caller closes, and reduce progress bands stay monotonic past the last round.
+- Every TinyASR call model (not only `tinyasr-en-fa-v1`) runs without the provider fallback list, and TinyASR is selectable in the admin Silero model picker.
+- Added a help migration explaining that TinyASR call models run without the fallback list.
+
 ## 2026-12-13 — AMINAZADI
 
 - Added opt-in `tinyasr-en-fa-v1` call transcription through the internal ASR service, without adding fallback models to that provider's request.
-
 - Added opt-in provisioning for the pinned Jalase-Negar TinyASR model bundle; publish both compressed files together only after SHA-256 verification.
 - Meeting minutes and documents now process transcript blocks a few at a time instead of one by one, and their reduce-round progress bands no longer rewind. Long meetings reach their result faster and the progress bar keeps moving instead of sitting near 70% while the job is still working.
 - Added opt-in automatic ASR shadow scheduling at call ingest, with private audio staging and durable WSS receipt/result recovery for one lab tenant. Active transcription and billing are unchanged.

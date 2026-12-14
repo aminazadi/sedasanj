@@ -37,8 +37,8 @@ const ASSISTANT_TOOLS: Array<[string, string]> = [
   ["visualize_statistics", "نمودارهای آماری"],
   ["export_data", "خروجی گرفتن داده‌ها"],
 ];
-// AISERVICE architectures that can decode Silero-VAD speech spans.
-const SILERO_ARCHITECTURES = new Set(["nemoCtc", "transducer", "fasterWhisper"]);
+// AISERVICE architectures that can decode Silero-VAD speech spans (TinyASR ships its own VAD).
+const SILERO_ARCHITECTURES = new Set(["nemoCtc", "transducer", "fasterWhisper", "tinyasr"]);
 
 function normalizeApiKey(value: string): string {
   let secret = value.trim();
@@ -528,7 +528,7 @@ export default function Settings() {
     () => models.filter((model) => model.kind === "emotion" || /emotion2vec/i.test(model.id)),
     [models],
   );
-  // Silero-VAD spans can be decoded by sherpa (Shenava) and faster-whisper models only.
+  // Silero-VAD spans can be decoded by sherpa (Shenava), faster-whisper and TinyASR models.
   const sileroAsrModels = useMemo(
     () => asrModels.filter((model) => model.architecture !== null && SILERO_ARCHITECTURES.has(model.architecture)),
     [asrModels],

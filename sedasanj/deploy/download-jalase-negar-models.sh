@@ -37,15 +37,19 @@ if [ "${JALASE_NEGAR_PROVISION_TINYASR:-0}" = 1 ]; then
 4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13  silero_vad.onnx.gz
 EOF
   )
-  if [ -d "$bundle" ]; then
-    verify_tinyasr "$bundle"
+  if [ -d "$bundle" ] && verify_tinyasr "$bundle"; then
+    :
   else
+    if [ -d "$bundle" ]; then
+      echo "tinyasr-en-fa-v1 failed verification; moving it aside and downloading it again" >&2
+      mv "$bundle" "$bundle.corrupt.$$"
+    fi
     stage=$(mktemp -d "$root/.tinyasr.XXXXXX")
     trap 'rm -f "$stage/en-fa.tzf.gz" "$stage/silero_vad.onnx.gz"; rmdir "$stage" 2>/dev/null || :' EXIT
     trap 'exit 1' HUP INT TERM
-    curl --fail --proto '=https' --retry 5 --connect-timeout 30 --max-time 300 \
+    curl --fail --proto '=https' --retry 5 --connect-timeout 30 --max-time 1800 \
       --max-filesize 30111631 --output "$stage/en-fa.tzf.gz" "$source/en-fa.tzf.gz"
-    curl --fail --proto '=https' --retry 5 --connect-timeout 30 --max-time 300 \
+    curl --fail --proto '=https' --retry 5 --connect-timeout 30 --max-time 1800 \
       --max-filesize 1936861 --output "$stage/silero_vad.onnx.gz" "$source/silero_vad.onnx.gz"
     verify_tinyasr "$stage"
     chmod 644 "$stage/en-fa.tzf.gz" "$stage/silero_vad.onnx.gz"

@@ -309,9 +309,11 @@ class VoiceSanjEngine(AsrEngine):
             if self._silero
             else settings.voicesanj_asr_model
         )
-        self._tinyasr = self.model_name == "tinyasr-en-fa-v1"
-        # TinyASR failures are visible; rollback changes the configured model explicitly.
-        fallbacks = [] if self._tinyasr else settings.call_asr_fallback_models
+        # The worker has no copy of the AISERVICE catalogue, so the model id is the only
+        # signal: every TinyASR model published so far contains "tinyasr" in its id.
+        tinyasr = "tinyasr" in self.model_name.lower()
+        # TinyASR failures stay visible; rollback changes the configured model explicitly.
+        fallbacks = [] if tinyasr else settings.call_asr_fallback_models
         self._models = list(dict.fromkeys([self.model_name, *fallbacks]))
         self.model_version = "voicesanj"
         self._client = VoiceSanjClient(

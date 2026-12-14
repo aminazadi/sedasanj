@@ -262,9 +262,7 @@ class ModelDownloader {
     } on DioException catch (e) {
       final url = file.upstreamUrl;
       if (e.response?.statusCode != 404 || url == null) rethrow;
-      if (!_sha256Hex.hasMatch(file.sha256 ?? '') || file.sizeBytes <= 0) {
-        throw const FormatException(_integrityError);
-      }
+      if (!_sha256Hex.hasMatch(file.sha256 ?? '') || file.sizeBytes <= 0) rethrow;
       upstream = true;
       resumeFrom = 0;
       try {

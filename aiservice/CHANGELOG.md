@@ -2,7 +2,6 @@
 
 - Added opt-in CPU-only TinyASR en-fa with separately pinned weights and ABI, provision-only installation, load-gated readiness, and windowed WAV transcription with native word timings.
 - Preserved speech on one TinyASR channel when another has none, without assigning speaker identity from channel number.
-
 - Diarized long audio in bounded five-minute chunks with a global speaker merge over per-speaker centroid embeddings, instead of loading the whole waveform at once, and gave the segmentation/embedding ONNX sessions intra-op threads from the service CPU budget. The diarize task now reports chunk progress (`tasks.progress`, exposed by `GET /v1/tasks/{id}`). This removes the whole-file memory spike that made multi-hour jobs die late and cuts diarization wall time on multi-core workers. Tests: `tests/test_speech_segmentation.py` (7 passed) and the diarize cases of `tests/test_task_queue.py`. Smoke-tested on this Mac with real pyannote 3.0 segmentation and CAM++ embedding models (sherpa-onnx 2.0.4 in a throwaway venv, not the pinned 1.12.39): 613 s of two-voice audio in 300 s chunks on 4 threads took 35 s at ~368 MB peak RSS and kept both speakers across the chunk boundary; peak RSS stayed flat as the input grew, so a three-hour meeting extrapolates to roughly ten minutes. ⚠ Not yet run on the deployment's CPU budget or the pinned runtime version.
 
 - Enabled private ASR staging and retrieval without a browser-facing S3 endpoint, and added opt-in backend binding and a private Nginx configuration example.

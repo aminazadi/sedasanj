@@ -249,9 +249,9 @@ class ModelsController extends Notifier<ModelsState> {
     try {
       final store = await ref.read(modelStoreProvider.future);
       final requiredModels = useTiny
-          ? [asr]
+          ? [asr, ...ModelCatalog.speakerModels]
           : hasBundledTinyAsr || state.tinyAsrSelected
-          ? [asr, ModelCatalog.sileroVad]
+          ? [asr, ModelCatalog.sileroVad, ...ModelCatalog.speakerModels]
           : ModelCatalog.all;
       for (final spec in requiredModels) {
         if (_cancelInstall) return;

@@ -97,6 +97,20 @@ async def test_voice_engine_keeps_primary_on_both_channels_and_tracks_fallback(w
     )
 
 
+async def test_tinyasr_models_never_get_fallback_models() -> None:
+    # TinyASR failures must stay visible for every TinyASR model, not only tinyasr-en-fa-v1.
+    for model in ("tinyasr-en-fa-v1", "shenava-rizeh-v1-5-tinyasr"):
+        engine = VoiceSanjEngine(
+            Settings(
+                voicesanj_api_key="fixture",
+                call_asr_mode="vad_segment",
+                call_asr_model=model,
+                call_asr_fallback_models=["fallback"],
+            )
+        )
+        assert engine._models == [model]
+
+
 async def test_silero_mode_runs_the_admin_model_alone(wav_file) -> None:
     # The general ASR model alone: no implicit Shenava primary and no implicit fallback.
     general = VoiceSanjEngine(
