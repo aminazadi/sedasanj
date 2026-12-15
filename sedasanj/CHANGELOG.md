@@ -1,3 +1,7 @@
+## 2026-12-16 — AMINAZADI
+
+- Added the organization ID and a copy action to the organization settings connections tab.
+
 ## 2026-12-15 — AMINAZADI
 
 - Added call deletion from the playlist for organization administrators, using the existing confirmation and permissions.

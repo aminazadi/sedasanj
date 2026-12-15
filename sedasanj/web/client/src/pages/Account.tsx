@@ -348,6 +348,20 @@ export default function Account({ section = "billing" }: { section?: AccountSect
       {isAdmin && section !== "billing" ? (
         <>
           {section === "integrations" ? <>
+          {session?.tenantId ? <div className="card flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 space-y-2">
+              <h2 className="font-bold">شناسه سازمان</h2>
+              <div dir="ltr" className="break-all text-sm">{session.tenantId}</div>
+            </div>
+            <button type="button" className="btn-ghost" onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(session.tenantId);
+                notify("شناسه سازمان کپی شد.");
+              } catch {
+                setError("کپی شناسه سازمان انجام نشد. شناسه را انتخاب و به‌صورت دستی کپی کنید.");
+              }
+            }}>کپی شناسه سازمان</button>
+          </div> : null}
           <ApiKeyManager keys={keys} reload={reload} />
           {keyTotal > limit || keyOffset > 0 ? <Pagination page={Math.floor(keyOffset/limit)+1} hasPrevious={keyOffset>0} hasNext={keyOffset+limit<keyTotal} total={keyTotal} onPrevious={()=>setKeyOffset(Math.max(0,keyOffset-limit))} onNext={()=>setKeyOffset(keyOffset+limit)}/> : null}
           </> : null}
