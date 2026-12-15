@@ -1,3 +1,7 @@
+## 2026-12-15 — AMINAZADI
+
+- Added a Persian technical guide for organization-scoped CRM integration.
+
 ## 2026-12-14 — AMINAZADI
 
 - Meeting transcript blocks now cancel their siblings when one block fails instead of leaving provider calls running against a client the caller closes, and reduce progress bands stay monotonic past the last round.
