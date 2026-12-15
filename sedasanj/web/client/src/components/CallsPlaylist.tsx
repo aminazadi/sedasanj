@@ -165,7 +165,7 @@ function PlaylistAudio({
 }
 
 export default function CallsPlaylist({
-  initialItems, cursor, loadPage, loading, selectedId, onSelect, voicemailOnly = false,
+  initialItems, cursor, loadPage, loading, selectedId, onSelect, onDelete, voicemailOnly = false,
 }: {
   initialItems: CallSummary[];
   cursor: string | null;
@@ -173,6 +173,7 @@ export default function CallsPlaylist({
   loading: boolean;
   selectedId: string | null;
   onSelect: (id: string) => void;
+  onDelete?: (call: CallSummary) => void;
   voicemailOnly?: boolean;
 }) {
   const { session } = useAuth();
@@ -399,6 +400,9 @@ export default function CallsPlaylist({
                     {item.sentiment && <SentimentBadge sentiment={item.sentiment} />}
                   </span>
                 </button>
+                {onDelete && <button type="button" className={`${playlistButtonClass} !px-2 text-rose-600`} disabled={loading} aria-label={`حذف تماس · ${title}`} title="حذف تماس" onClick={() => onDelete(item)}>
+                  <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m5 4v6m4-6v6" /></svg>
+                </button>}
                 <button type="button" className={playlistButtonClass} disabled={loading} aria-label={`مشاهده جزئیات · ${title}`} aria-haspopup={desktop ? undefined : "dialog"} onClick={() => { choose(item); if (!desktop) setDialogOpen(true); }}>
                   <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m14 5-7 7 7 7" /></svg>
                 </button>

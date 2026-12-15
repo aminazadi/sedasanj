@@ -46,6 +46,7 @@ const item = {
 };
 const voicemail = { ...item, id: "removed", call_type: "voicemail", caller_name: "پیام آزمایشی" };
 const initial = Array.from({ length: 25 }, (_, index) => ({ ...item, id: String(index + 1) }));
+const deleted = new Set();
 const audio = Buffer.alloc(8044, 128);
 audio.write("RIFF", 0);
 audio.writeUInt32LE(audio.length - 8, 4);
@@ -68,9 +69,13 @@ const server = createServer(async (req, res) => {
   if (pathname === "/fixture.css") return send("text/css", css);
   if (pathname === "/v1/calls") {
     await delay(800);
-    if (searchParams.has("cursor")) return json({ items: [voicemail], next_cursor: null });
-    if (searchParams.get("status") === "voicemail") return json({ items: [voicemail], next_cursor: null });
-    return json({ items: initial, next_cursor: "more" });
+    if (searchParams.has("cursor")) return json({ items: deleted.has(voicemail.id) ? [] : [voicemail], next_cursor: null });
+    if (searchParams.get("status") === "voicemail") return json({ items: deleted.has(voicemail.id) ? [] : [voicemail], next_cursor: null });
+    return json({ items: initial.filter(call => !deleted.has(call.id)), next_cursor: "more" });
+  }
+  if (req.method === "DELETE" && pathname.startsWith("/v1/calls/")) {
+    deleted.add(pathname.split("/").at(-1));
+    return res.writeHead(204).end();
   }
   if (pathname.endsWith("/operator-score")) {
     await delay(1300);
@@ -209,6 +214,13 @@ try {
   assert.equal(await evaluate("document.querySelectorAll('dialog[open] .call-metric-card').length"), 2);
   await until("document.querySelector('dialog[open]')?.innerText.includes('فایل صوتی از سرور صداسنج حذف شده است')");
   assert.equal(await evaluate("document.querySelector('dialog[open] audio')"), null);
+  await evaluate("document.querySelector('dialog[open] button').click()");
+  await until("!document.querySelector('dialog[open]')");
+  await evaluate("document.querySelector('aside button[aria-label^=حذف]').click()");
+  await until("document.body.innerText.includes('این عملیات قابل بازگشت نیست')");
+  await evaluate("[...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'حذف تماس').click()");
+  await until("document.body.innerText.includes('موردی در فهرست پخش نیست')");
+  assert.equal(await evaluate("new URLSearchParams(location.search).has('call')"), false);
   console.log("PASS: playlist skeletons, audio preparation, pagination, isolated scrolling, autoplay preference, mobile voicemail");
 } finally {
   socket?.close();

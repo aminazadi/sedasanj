@@ -132,13 +132,14 @@ const CallsTableSection = memo(function CallsTableSection({
   onPage: (page: number) => void;
   view: "playlist" | "table";
   callId: string | null;
-  onSelectCall: (id: string) => void;
+  onSelectCall: (id: string | null) => void;
 }) {
   const notify = useToast();
   const [PAGE_SIZE] = useTablePageSize();
   const navigate = useNavigate();
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deleteCandidate, setDeleteCandidate] = useState<CallSummary | null>(null);
+  const [playlistRevision, setPlaylistRevision] = useState(0);
   const [actionError, setActionError] = useState<string | null>(null);
   const appliedKey = JSON.stringify(applied);
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -206,7 +207,11 @@ const CallsTableSection = memo(function CallsTableSection({
       await request<void>(`/v1/calls/${call.id}`, { method: "DELETE" });
       notify("تماس حذف شد.");
       setDeleteCandidate(null);
-      if (items.length === 1 && pageIndex > 0) onPage(pageIndex);
+      if (playlist) {
+        if (callId === call.id) onSelectCall(null);
+        setPlaylistRevision((revision) => revision + 1);
+        calls.reload();
+      } else if (items.length === 1 && pageIndex > 0) onPage(pageIndex);
       else calls.reload();
     } catch (err) {
       setActionError((err as Error).message);
@@ -249,13 +254,14 @@ const CallsTableSection = memo(function CallsTableSection({
         ]} /> : null}
         {view === "playlist" ? (
           <CallsPlaylist
-            key={`${listScope}:${reloadKey}:${calls.data?.next_cursor ?? ""}`}
+            key={`${listScope}:${reloadKey}:${playlistRevision}:${calls.data?.next_cursor ?? ""}`}
             cursor={calls.data?.scope === listScope ? calls.data.next_cursor : null}
             loadPage={loadPlaylistPage}
             initialItems={calls.data?.scope === listScope ? items : []}
             loading={calls.loading || (!calls.error && calls.data?.scope !== listScope)}
             selectedId={callId}
             onSelect={onSelectCall}
+            onDelete={canDelete ? setDeleteCandidate : undefined}
             voicemailOnly={applied.status === "voicemail"}
           />
         ) : calls.loading ? (
@@ -398,10 +404,11 @@ export default function Calls({ voicemailOnly = false }: { voicemailOnly?: boole
     setSearchParams(withCallsView(searchFromFilters(applied, page, pageSizeParam), view));
   }, [applied, pageSizeParam, setSearchParams, view]);
 
-  const selectCall = useCallback((id: string) => {
+  const selectCall = useCallback((id: string | null) => {
     setSearchParams((current) => {
       const next = new URLSearchParams(current);
-      next.set("call", id);
+      if (id) next.set("call", id);
+      else next.delete("call");
       return next;
     }, { preventScrollReset: true });
   }, [setSearchParams]);

@@ -1,5 +1,6 @@
 ## 2026-12-15 — AMINAZADI
 
+- Added call deletion from the playlist for organization administrators, using the existing confirmation and permissions.
 - Added a Persian technical guide for organization-scoped CRM integration.
 
 ## 2026-12-14 — AMINAZADI
