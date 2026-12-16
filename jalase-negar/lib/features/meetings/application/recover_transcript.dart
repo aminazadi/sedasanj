@@ -30,30 +30,55 @@ class RecoveringMeeting extends Notifier<String?> {
     try {
       final db = await ref.read(appDatabaseProvider.future);
       final store = await ref.read(modelStoreProvider.future);
-      const spec = ModelCatalog.tinyAsrEnFa;
-      if (await db.getSetting(kAsrModelSettingKey) != spec.id ||
-          !hasBundledTinyAsr || !await store.isInstalled(spec)) {
+      final spec = ModelCatalog.tinyAsrById(
+        await db.getSetting(kAsrModelSettingKey),
+      );
+      if (spec == null ||
+          !hasBundledTinyAsr ||
+          !await store.isInstalled(spec)) {
         return recoveryFailure;
       }
+      final storedLanguage = await db.getSetting(kAsrLanguageSettingKey);
+      final language = spec.languages.contains(storedLanguage)
+          ? storedLanguage!
+          : (spec.defaultLanguage ?? '');
       final repo = await ref.read(meetingRepositoryProvider.future);
       final current = await repo.byId(meeting.id);
-      if (current != meeting || current?.status != MeetingStatus.recorded ||
-          meeting.textRevision != 0 || (await repo.segments(meeting.id)).isNotEmpty) {
+      if (current != meeting ||
+          current?.status != MeetingStatus.recorded ||
+          meeting.textRevision != 0 ||
+          (await repo.segments(meeting.id)).isNotEmpty) {
         return 'جلسه تغییر کرده است؛ صفحه را دوباره باز کنید.';
       }
       final budget = await ref.read(cpuBudgetProvider.future);
       PersianLexicon? lexicon;
-      try {
-        lexicon = await ref.read(persianLexiconProvider.future);
-      } catch (_) {
-        // A missing dictionary must not block recovery; the base rules still run.
+      if (language == 'fa') {
+        try {
+          lexicon = await ref.read(persianLexiconProvider.future);
+        } catch (_) {
+          // A missing dictionary must not block recovery; the base rules still run.
+        }
       }
-      final utterances = await recoverTinyAsrWav(store, meeting.audioPath, budget.recognitionThreads);
-      if (utterances.isEmpty) return 'گفتاری پیدا نشد؛ فایل صوتی را پخش و بررسی کنید.';
+      final utterances = await recoverTinyAsrWav(
+        store,
+        meeting.audioPath,
+        budget.recognitionThreads,
+        pack: spec,
+        language: language,
+      );
+      if (utterances.isEmpty)
+        return 'گفتاری پیدا نشد؛ فایل صوتی را پخش و بررسی کنید.';
       final saved = await repo.saveRecoveredTranscript(meeting, [
         for (final item in utterances)
-          Segment(channel: 0, startMs: item.startMs, endMs: item.endMs,
-            text: autoCorrectPersianText(item.text, lexicon: lexicon), timestampSource: TimestampSource.native),
+          Segment(
+            channel: 0,
+            startMs: item.startMs,
+            endMs: item.endMs,
+            text: language == 'fa'
+                ? autoCorrectPersianText(item.text, lexicon: lexicon)
+                : item.text,
+            timestampSource: TimestampSource.native,
+          ),
       ], '${spec.id}|recovery:streaming-pcm16-v1');
       if (!saved) return 'جلسه تغییر کرده است؛ متن موجود دست‌نخورده ماند.';
       ref.invalidate(meetingDetailProvider(meeting.id));

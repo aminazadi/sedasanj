@@ -29,7 +29,8 @@ class _Models extends ModelsController {
   );
 
   @override
-  Future<void> installAll({bool? useTinyAsr}) async => installs++;
+  Future<void> installAll({bool? useTinyAsr, String? packId}) async =>
+      installs++;
 
   @override
   Future<void> select(String modelId) async => selects.add(modelId);
@@ -80,8 +81,8 @@ void main() {
     tester,
   ) async {
     final fake = await _open(tester, ready: true, tinyAsrInstalled: true);
-    await tester.ensureVisible(find.text('تاینی'));
-    await tester.tap(find.text('تاینی'));
+    await tester.ensureVisible(find.text('تاینی · فارسی، انگلیسی'));
+    await tester.tap(find.text('تاینی · فارسی، انگلیسی'));
     await tester.pump();
     expect(fake.selects, [ModelCatalog.tinyAsrEnFa.id]);
   });

@@ -2,8 +2,11 @@ import 'model_spec.dart';
 
 /// Static catalog of supported models.
 ///
-/// ASR: only the Shenava Koochik v1.5 RNNT (INT8) is offered; it is the one that the SedaSanj platform's aiservice runs on CPU,
-/// so a local transcript and a server transcript come from the same weights.
+/// ASR: the Shenava Koochik v1.5 RNNT (INT8) is the default; it is the one that
+/// the SedaSanj platform's aiservice runs on CPU, so a local transcript and a
+/// server transcript come from the same weights. TinyASR language packs (the
+/// engine Telegram uses) are listed separately in [tinyAsrModels] because they
+/// are only offered where the native engine is bundled.
 /// VAD: Silero VAD used to segment long meeting audio before decoding.
 abstract final class ModelCatalog {
   static const String vadModelId = 'silero-vad';
@@ -203,49 +206,218 @@ abstract final class ModelCatalog {
     ],
   );
 
-  static const _tinyAsrId = 'tinyasr-en-fa-v1';
-  static const _tinyAsrMirror =
-      'https://sedasanj.ir/jalase-negar-models/v1/$_tinyAsrId';
+  // ── TinyASR (the transcription engine Telegram uses) ─────────────────────
+  //
+  // One bundle per language pack, so a user downloads only the languages they
+  // need. Every bundle also carries the shared Silero VAD file. Sizes and
+  // SHA-256 pins describe the files served at [_tinyAsrSource] (both the gzip
+  // and the unpacked payload); the SedaSanj mirror keeps the same bytes.
   static const _tinyAsrSource =
       'https://raw.githubusercontent.com/dkaraush/tinyasr/5144cc9dc6251fc6f451d59f3431e1664ab07fc3/models';
 
-  static const tinyAsrEnFa = ModelSpec(
-    id: _tinyAsrId,
-    kind: ModelKind.asr,
+  static ModelSpec _tinyAsr({
+    required String id,
+    required String pack,
+    required String nameFa,
+    required List<String> languages,
+    required int sizeBytes,
+    required String sha256,
+    required int payloadSizeBytes,
+    required String payloadSha256,
+  }) {
+    final mirror = 'https://sedasanj.ir/jalase-negar-models/v1/$id';
+    return ModelSpec(
+      id: id,
+      kind: ModelKind.asr,
+      nameFa: nameFa,
+      descriptionFa:
+          'رونویسی آفلاین با موتور TinyASR، همان موتوری که تلگرام برای تبدیل گفتار به متن استفاده می‌کند',
+      repoUrl: 'https://github.com/dkaraush/tinyasr',
+      license: 'GPL-3.0-or-later',
+      verifyDownload: true,
+      languages: languages,
+      files: [
+        ModelFileSpec(
+          url: '$mirror/$pack.tzf.gz',
+          upstreamUrl: '$_tinyAsrSource/$pack.tzf.gz',
+          filename: '$pack.tzf',
+          sizeBytes: sizeBytes,
+          sha256: sha256,
+          gzipPayload: (sizeBytes: payloadSizeBytes, sha256: payloadSha256),
+        ),
+        ModelFileSpec(
+          url: '$mirror/silero_vad.onnx.gz',
+          upstreamUrl: '$_tinyAsrSource/silero_vad.onnx.gz',
+          filename: 'silero_vad.onnx',
+          sizeBytes: 1936861,
+          sha256:
+              '4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13',
+          gzipPayload: (
+            sizeBytes: 2204103,
+            sha256:
+                'f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31',
+          ),
+        ),
+      ],
+    );
+  }
+
+  static final ModelSpec tinyAsrEnFa = _tinyAsr(
+    id: 'tinyasr-en-fa-v1',
+    pack: 'en-fa',
     nameFa: 'رونویسی فارسی و انگلیسی (TinyASR)',
-    descriptionFa: 'رونویسی آفلاین با تشخیص گفتار Silero',
-    repoUrl: 'https://github.com/dkaraush/tinyasr',
-    license: 'GPL-3.0-or-later',
-    verifyDownload: true,
-    files: [
-      ModelFileSpec(
-        url: '$_tinyAsrMirror/en-fa.tzf.gz',
-        upstreamUrl: '$_tinyAsrSource/en-fa.tzf.gz',
-        filename: 'en-fa.tzf',
-        sizeBytes: 30111631,
-        sha256:
-            '026ec5da9f9eede7619f2c18e1fe2766a389dd6368f998572d2edc7cb9e36411',
-        gzipPayload: (
-          sizeBytes: 34619127,
-          sha256:
-              '35464d05b0f542c898a1194fb7d5abcb99f2743760abcf4dc48934e08a0583c8',
-        ),
-      ),
-      ModelFileSpec(
-        url: '$_tinyAsrMirror/silero_vad.onnx.gz',
-        upstreamUrl: '$_tinyAsrSource/silero_vad.onnx.gz',
-        filename: 'silero_vad.onnx',
-        sizeBytes: 1936861,
-        sha256:
-            '4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13',
-        gzipPayload: (
-          sizeBytes: 2204103,
-          sha256:
-              'f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31',
-        ),
-      ),
-    ],
+    languages: ['fa', 'en'],
+    sizeBytes: 30111631,
+    sha256: '026ec5da9f9eede7619f2c18e1fe2766a389dd6368f998572d2edc7cb9e36411',
+    payloadSizeBytes: 34619127,
+    payloadSha256:
+        '35464d05b0f542c898a1194fb7d5abcb99f2743760abcf4dc48934e08a0583c8',
   );
+
+  static final ModelSpec tinyAsrAr = _tinyAsr(
+    id: 'tinyasr-ar-v1',
+    pack: 'ar',
+    nameFa: 'رونویسی عربی (TinyASR)',
+    languages: ['ar'],
+    sizeBytes: 31288207,
+    sha256: '5fe1ead077de58c3ad899b9ca8f25bf64797872ca8f8a380d41a8ed927e8cbb4',
+    payloadSizeBytes: 47732701,
+    payloadSha256:
+        '9d7104277ee5cb5e6e2b66ad135ea1eea841ea43b1eb4108227e1ad47bcfaf41',
+  );
+
+  static final ModelSpec tinyAsrTrAz = _tinyAsr(
+    id: 'tinyasr-tr-az-v1',
+    pack: 'tr-az',
+    nameFa: 'رونویسی ترکی و آذری (TinyASR)',
+    languages: ['tr', 'az'],
+    sizeBytes: 31313514,
+    sha256: '84120b4649fa4d0d44888ef149d03cac9e4cdfd895d3dd17739f07cc63c85f67',
+    payloadSizeBytes: 37020527,
+    payloadSha256:
+        '7026d94521e77c9a85daa14a24a5b255cb27fce9455de2bb4d1c92a3ff2cd3e6',
+  );
+
+  static final ModelSpec tinyAsrEnRuUk = _tinyAsr(
+    id: 'tinyasr-en-ru-uk-v1',
+    pack: 'en-ru-uk',
+    nameFa: 'رونویسی انگلیسی، روسی و اوکراینی (TinyASR)',
+    languages: ['en', 'ru', 'uk'],
+    sizeBytes: 33400935,
+    sha256: '5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53',
+    payloadSizeBytes: 38257705,
+    payloadSha256:
+        '78ab8bfdf294829dcc804ec9403283bb9ce4e69483ea59812c49ea5934b7ee69',
+  );
+
+  static final ModelSpec tinyAsrUz = _tinyAsr(
+    id: 'tinyasr-uz-v1',
+    pack: 'uz',
+    nameFa: 'رونویسی ازبکی (TinyASR)',
+    languages: ['uz'],
+    sizeBytes: 34192850,
+    sha256: '525696fb30a35ca5adb5615faec55553f451b9c2aa5401b33fa15bec2ae833b6',
+    payloadSizeBytes: 39151265,
+    payloadSha256:
+        '1d792a998e99f902e9fb5222efcbf9c0672bcd933f7b547f796dc5e29586058a',
+  );
+
+  static final ModelSpec tinyAsrFrDe = _tinyAsr(
+    id: 'tinyasr-fr-de-v1',
+    pack: 'fr-de',
+    nameFa: 'رونویسی فرانسوی و آلمانی (TinyASR)',
+    languages: ['fr', 'de'],
+    sizeBytes: 32274593,
+    sha256: 'bad824503ae2250abab9004e36e863746e540209e01200a2294314e185a6b226',
+    payloadSizeBytes: 37013290,
+    payloadSha256:
+        '18d414e8063fc51930fde88790432d1072043f8a23962c494371471d3cdbb4dc',
+  );
+
+  static final ModelSpec tinyAsrEnEsItPt = _tinyAsr(
+    id: 'tinyasr-en-es-it-pt-v1',
+    pack: 'en-es-it-pt',
+    nameFa: 'رونویسی انگلیسی، اسپانیایی، ایتالیایی و پرتغالی (TinyASR)',
+    languages: ['en', 'es', 'it', 'pt'],
+    sizeBytes: 32201841,
+    sha256: '7f2dcfcf16abd076769291aff538afa48ae08697c1ec69b90c7b9896f28b2e20',
+    payloadSizeBytes: 36923569,
+    payloadSha256:
+        '93d31b5893148bc52012611ad0075fd84d1b51eee5b32bac8fca39fa1c8afdf3',
+  );
+
+  static final ModelSpec tinyAsrHiMrUr = _tinyAsr(
+    id: 'tinyasr-hi-mr-ur-v1',
+    pack: 'hi-mr-ur',
+    nameFa: 'رونویسی هندی، مراتی و اردو (TinyASR)',
+    languages: ['hi', 'mr', 'ur'],
+    sizeBytes: 31845599,
+    sha256: '5f537351717b1770462a9d5b5c073e02a8f861b7610afcf517f7b7127cff3840',
+    payloadSizeBytes: 42916681,
+    payloadSha256:
+        '8b936c34c4aa1857425c016e5e304db87419129d3509835fd539ade5ddd4a133',
+  );
+
+  static final ModelSpec tinyAsrIdMs = _tinyAsr(
+    id: 'tinyasr-id-ms-v1',
+    pack: 'id-ms',
+    nameFa: 'رونویسی اندونزیایی و مالایی (TinyASR)',
+    languages: ['id', 'ms'],
+    sizeBytes: 31307751,
+    sha256: '6182c427226c7ac59e92690fb86cde8414eba8ecb41af1d048bfb19d0e552756',
+    payloadSizeBytes: 37020915,
+    payloadSha256:
+        '6cf71c6dff66da4e56b82cba4aa1b2042674cd3da3ba599e84e9fdf9b3533b3b',
+  );
+
+  static final ModelSpec tinyAsrZh = _tinyAsr(
+    id: 'tinyasr-zh-v1',
+    pack: 'zh',
+    nameFa: 'رونویسی چینی (TinyASR)',
+    languages: ['zh'],
+    sizeBytes: 37248441,
+    sha256: '5c381dab6ed388ac485c957835e3fe0d67edaebf00c98163b0666dabab478eea',
+    payloadSizeBytes: 49852403,
+    payloadSha256:
+        '77e634e6b16298862169df056b9f279dc9d4fd13f982eccc4f690c86a35e1bdd',
+  );
+
+  static final ModelSpec tinyAsrEnKm = _tinyAsr(
+    id: 'tinyasr-en-km-v1',
+    pack: 'en-km',
+    nameFa: 'رونویسی انگلیسی و خمری (TinyASR)',
+    languages: ['en', 'km'],
+    sizeBytes: 30127841,
+    sha256: '3c967ecf85208ef859f8610084df306b844f01a82f072aeda1413f960774d590',
+    payloadSizeBytes: 34618350,
+    payloadSha256:
+        '5ab914b9d8e694ebfbb97483e732b0988ba2921baf4d36ce65f75182ca8d92d1',
+  );
+
+  /// Every TinyASR language pack, the Persian one first. They stay outside
+  /// [all] because they are only offered where the native engine is bundled.
+  static final List<ModelSpec> tinyAsrModels = [
+    tinyAsrEnFa,
+    tinyAsrAr,
+    tinyAsrTrAz,
+    tinyAsrEnRuUk,
+    tinyAsrUz,
+    tinyAsrFrDe,
+    tinyAsrEnEsItPt,
+    tinyAsrHiMrUr,
+    tinyAsrIdMs,
+    tinyAsrZh,
+    tinyAsrEnKm,
+  ];
+
+  static bool isTinyAsrId(String? id) => tinyAsrModels.any((m) => m.id == id);
+
+  static ModelSpec? tinyAsrById(String? id) {
+    for (final model in tinyAsrModels) {
+      if (model.id == id) return model;
+    }
+    return null;
+  }
 
   static final List<ModelSpec> asrModels = [shenavaKoochikRnnt];
 
@@ -269,6 +441,8 @@ abstract final class ModelCatalog {
     ...asrModels,
   ];
 
-  static ModelSpec byId(String id) =>
-      id == _tinyAsrId ? tinyAsrEnFa : all.firstWhere((m) => m.id == id);
+  static ModelSpec byId(String id) => all.firstWhere(
+    (m) => m.id == id,
+    orElse: () => tinyAsrModels.firstWhere((m) => m.id == id),
+  );
 }

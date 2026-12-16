@@ -65,6 +65,7 @@ class ModelSpec {
     this.asrArchitecture = AsrArchitecture.nemoCtc,
     this.license,
     this.verifyDownload = false,
+    this.languages = const [],
   });
 
   final String id;
@@ -82,6 +83,14 @@ class ModelSpec {
 
   /// Requires exact sizes and SHA-256 pins for versioned SedaSanj artifacts.
   final bool verifyDownload;
+
+  /// Language codes a multilingual ASR bundle recognizes (empty when the
+  /// model has a single implicit language). The first one is the default.
+  final List<String> languages;
+
+  /// The language a new session starts in, or null when the caller should
+  /// leave it to the model.
+  String? get defaultLanguage => languages.isEmpty ? null : languages.first;
 
   int get totalSizeBytes => files.fold(0, (sum, f) => sum + f.sizeBytes);
 }

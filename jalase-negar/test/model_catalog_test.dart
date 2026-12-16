@@ -105,6 +105,60 @@ void main() {
       }
     });
 
+    test('every TinyASR language pack is pinned and addressable', () {
+      expect(ModelCatalog.tinyAsrModels.first, ModelCatalog.tinyAsrEnFa);
+      expect(ModelCatalog.tinyAsrModels.length, greaterThan(1));
+      final ids = <String>{};
+      final urls = <String>{};
+      for (final spec in ModelCatalog.tinyAsrModels) {
+        expect(ids.add(spec.id), isTrue, reason: spec.id);
+        expect(spec.kind, ModelKind.asr);
+        expect(spec.verifyDownload, isTrue);
+        expect(spec.license, 'GPL-3.0-or-later');
+        expect(spec.languages, isNotEmpty);
+        expect(spec.languages.toSet(), hasLength(spec.languages.length));
+        expect(spec.defaultLanguage, spec.languages.first);
+        expect(ModelCatalog.byId(spec.id), same(spec));
+        expect(ModelCatalog.isTinyAsrId(spec.id), isTrue);
+        expect(ModelCatalog.tinyAsrById(spec.id), same(spec));
+        expect(ModelCatalog.all, isNot(contains(spec)));
+        expect(spec.files, hasLength(2));
+        expect(spec.files[0].filename, endsWith('.tzf'));
+        expect(spec.files[1].filename, 'silero_vad.onnx');
+        for (final file in spec.files) {
+          expect(
+            file.url,
+            'https://sedasanj.ir/jalase-negar-models/v1/${spec.id}/${file.filename}.gz',
+          );
+          expect(
+            file.upstreamUrl,
+            startsWith('https://raw.githubusercontent.com/dkaraush/tinyasr/'),
+          );
+          expect(file.sizeBytes, greaterThan(0));
+          expect(file.sha256, matches(RegExp(r'^[0-9a-f]{64}$')));
+          expect(file.gzipPayload!.sizeBytes, greaterThan(0));
+          expect(file.gzipPayload!.sha256, matches(RegExp(r'^[0-9a-f]{64}$')));
+          expect(
+            urls.add(file.url),
+            isTrue,
+            reason: 'repeated URL: ${file.url}',
+          );
+        }
+      }
+      // Every pack ships the same Silero VAD file.
+      final vadPins = {
+        for (final spec in ModelCatalog.tinyAsrModels) spec.files[1].sha256,
+      };
+      expect(vadPins, hasLength(1));
+      expect(ModelCatalog.isTinyAsrId('tinyasr-en-fa-v1'), isTrue);
+      expect(ModelCatalog.isTinyAsrId('shenava-koochik-v1-5-rnnt'), isFalse);
+    });
+
+    test('the Persian pack starts in Persian', () {
+      expect(ModelCatalog.tinyAsrEnFa.defaultLanguage, 'fa');
+      expect(ModelCatalog.tinyAsrAr.defaultLanguage, 'ar');
+    });
+
     test('the Sherpa bundle offers only the recommended ASR model', () {
       expect(ModelCatalog.asrModels.map((m) => m.id), [
         'shenava-koochik-v1-5-rnnt',

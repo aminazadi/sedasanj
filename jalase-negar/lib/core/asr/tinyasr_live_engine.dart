@@ -11,6 +11,7 @@ import 'package:ffi/ffi.dart';
 
 import '../audio/wav.dart';
 import '../models/model_catalog.dart';
+import '../models/model_spec.dart';
 import '../models/model_store.dart';
 import 'inline_sound_events.dart';
 import 'live_asr_engine.dart';
@@ -39,9 +40,13 @@ String? _findBundledLibrary() {
   final executable = File(Platform.resolvedExecutable);
   final String candidate;
   if (Platform.isMacOS) {
-    candidate = executable.parent.parent.uri.resolve('Frameworks/libtinyasr.dylib').toFilePath();
+    candidate = executable.parent.parent.uri
+        .resolve('Frameworks/libtinyasr.dylib')
+        .toFilePath();
   } else if (Platform.isIOS) {
-    candidate = executable.parent.uri.resolve('Frameworks/TinyASR.framework/TinyASR').toFilePath();
+    candidate = executable.parent.uri
+        .resolve('Frameworks/TinyASR.framework/TinyASR')
+        .toFilePath();
   } else if (Platform.isWindows) {
     candidate = executable.parent.uri.resolve('tinyasr.dll').toFilePath();
   } else if (Platform.isAndroid) {
@@ -52,8 +57,12 @@ String? _findBundledLibrary() {
   }
   try {
     final lib = DynamicLibrary.open(candidate);
-    return lib.lookupFunction<Uint32 Function(), int Function()>('tinyasr_version')() == 7
-        ? candidate : null;
+    return lib.lookupFunction<Uint32 Function(), int Function()>(
+              'tinyasr_version',
+            )() ==
+            7
+        ? candidate
+        : null;
   } on ArgumentError {
     return null;
   }
@@ -61,20 +70,36 @@ String? _findBundledLibrary() {
 
 bool get hasBundledTinyAsr => _bundledLibrary != null;
 
-TinyAsrLiveEngine? buildInstalledTinyAsr(ModelStore store, int threads) {
+TinyAsrLiveEngine? buildInstalledTinyAsr(
+  ModelStore store,
+  int threads, {
+  ModelSpec? pack,
+  String? language,
+}) {
   final library = _bundledLibrary;
   if (library == null) return null;
-  const spec = ModelCatalog.tinyAsrEnFa;
+  final spec = pack ?? ModelCatalog.tinyAsrEnFa;
   return TinyAsrLiveEngine(
     library: library,
     asr: store.filePath(spec, spec.files[0]),
     vad: store.filePath(spec, spec.files[1]),
     threads: threads,
+    packId: spec.id,
+    language: language ?? spec.defaultLanguage ?? '',
   );
 }
 
-Future<bool> canLoadInstalledTinyAsr(ModelStore store) async {
-  final engine = buildInstalledTinyAsr(store, 1);
+Future<bool> canLoadInstalledTinyAsr(
+  ModelStore store, {
+  ModelSpec? pack,
+  String? language,
+}) async {
+  final engine = buildInstalledTinyAsr(
+    store,
+    1,
+    pack: pack,
+    language: language,
+  );
   if (engine == null) return false;
   try {
     final event = engine.events.firstWhere(
@@ -90,17 +115,29 @@ Future<bool> canLoadInstalledTinyAsr(ModelStore store) async {
 }
 
 Future<List<LiveUtterance>> recoverTinyAsrWav(
-  ModelStore store, String path, int threads,
-) async {
+  ModelStore store,
+  String path,
+  int threads, {
+  ModelSpec? pack,
+  String? language,
+}) async {
   final info = await readWavInfo(path);
   final file = File(path);
   // Do not infer speakers or silently mix independently recorded channels.
-  if (info.channels != 1 || info.sampleRate < 8000 || info.sampleRate > 48000 ||
-      info.dataBytes <= 0 || info.dataBytes.isOdd ||
+  if (info.channels != 1 ||
+      info.sampleRate < 8000 ||
+      info.sampleRate > 48000 ||
+      info.dataBytes <= 0 ||
+      info.dataBytes.isOdd ||
       info.dataOffset + info.dataBytes > await file.length()) {
     throw const FormatException('Unsupported recovery WAV');
   }
-  final engine = buildInstalledTinyAsr(store, threads);
+  final engine = buildInstalledTinyAsr(
+    store,
+    threads,
+    pack: pack,
+    language: language,
+  );
   if (engine == null) throw StateError('TinyASR is unavailable');
   final utterances = <LiveUtterance>[];
   var completed = false;
@@ -113,12 +150,19 @@ Future<List<LiveUtterance>> recoverTinyAsrWav(
   try {
     await engine.start();
     await for (final chunk in readChannelSamples(
-      path, info: info, channel: 0, targetSampleRate: 16000,
+      path,
+      info: info,
+      channel: 0,
+      targetSampleRate: 16000,
       chunkFrames: info.sampleRate,
     )) {
       final pcm = ByteData(chunk.samples.length * 2);
       for (var i = 0; i < chunk.samples.length; i++) {
-        pcm.setInt16(i * 2, (chunk.samples[i] * 32768).round().clamp(-32768, 32767), Endian.little);
+        pcm.setInt16(
+          i * 2,
+          (chunk.samples[i] * 32768).round().clamp(-32768, 32767),
+          Endian.little,
+        );
       }
       await engine.feedFileChunk(pcm.buffer.asUint8List());
     }
@@ -137,10 +181,20 @@ class TinyAsrLiveEngine implements LiveAsrEngine {
     required this.asr,
     required this.vad,
     required this.threads,
+    this.packId = 'tinyasr-en-fa-v1',
+    this.language = 'fa',
   });
 
   final String library, asr, vad;
   final int threads;
+
+  /// Catalog id of the language pack [asr] belongs to; the isolate re-reads
+  /// its size and hash pins from [ModelCatalog].
+  final String packId;
+
+  /// Comma-separated language codes the session may recognize. Empty lets the
+  /// model use all of its languages (slower: one full pass per language).
+  final String language;
   final _events = StreamController<LiveEvent>();
   final _port = ReceivePort();
   final _done = Completer<void>();
@@ -190,7 +244,7 @@ class TinyAsrLiveEngine implements LiveAsrEngine {
     try {
       await Isolate.spawn(
         _run,
-        (_port.sendPort, library, asr, vad, threads),
+        (_port.sendPort, library, asr, vad, threads, packId, language),
         onError: _port.sendPort,
         onExit: _port.sendPort,
       );
@@ -296,9 +350,11 @@ Future<Uint8List> _readModel(String path, int size, String digest) async {
   }
 }
 
-Future<void> _run((SendPort, String, String, String, int) args) async {
-  final (output, library, asrPath, vadPath, threads) = args;
-  const spec = ModelCatalog.tinyAsrEnFa;
+Future<void> _run(
+  (SendPort, String, String, String, int, String, String) args,
+) async {
+  final (output, library, asrPath, vadPath, threads, packId, language) = args;
+  final spec = ModelCatalog.byId(packId);
   final asrPin = spec.files[0].gzipPayload!;
   final vadPin = spec.files[1].gzipPayload!;
   final asr = await _readModel(asrPath, asrPin.sizeBytes, asrPin.sha256);
@@ -394,7 +450,9 @@ Future<void> _run((SendPort, String, String, String, int) args) async {
           session = using(
             (arena) => create(
               model,
-              'fa'.toNativeUtf8(allocator: arena),
+              language.isEmpty
+                  ? nullptr
+                  : language.toNativeUtf8(allocator: arena),
               nullptr,
               nullptr,
               0,

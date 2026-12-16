@@ -1,12 +1,26 @@
+import '../models/model_spec.dart';
 import '../models/model_store.dart';
 import 'live_asr_engine.dart';
 
 const hasBundledTinyAsr = false;
-LiveAsrEngine? buildInstalledTinyAsr(ModelStore store, int threads) => null;
-Future<bool> canLoadInstalledTinyAsr(ModelStore store) async => false;
+LiveAsrEngine? buildInstalledTinyAsr(
+  ModelStore store,
+  int threads, {
+  ModelSpec? pack,
+  String? language,
+}) => null;
+Future<bool> canLoadInstalledTinyAsr(
+  ModelStore store, {
+  ModelSpec? pack,
+  String? language,
+}) async => false;
 Future<List<LiveUtterance>> recoverTinyAsrWav(
-  ModelStore store, String path, int threads,
-) async => throw UnsupportedError('TinyASR is unavailable');
+  ModelStore store,
+  String path,
+  int threads, {
+  ModelSpec? pack,
+  String? language,
+}) async => throw UnsupportedError('TinyASR is unavailable');
 
 const tinyAsrLiveLab = false;
 const tinyAsrLiveModelId = 'tinyasr-en-fa-lab-v1';

@@ -1,3 +1,8 @@
+## 2026-12-16 — AMINAZADI
+
+- Added the other TinyASR language packs to the models screen (Arabic, Turkish/Azerbaijani, English/Russian/Ukrainian, Uzbek, French/German, English/Spanish/Italian/Portuguese, Hindi/Marathi/Urdu, Indonesian/Malay, Chinese, English/Khmer) next to the Persian-English pack, each with pinned compressed and unpacked sizes and SHA-256 values taken from the upstream files at the integrated commit.
+- Each TinyASR pack now downloads and activates from its own row, a multilingual pack lets the user choose the recognition language next to the active row, and offline recovery uses the active pack and language instead of always the Persian-English one.
+
 ## 2026-12-14 — AMINAZADI
 
 - Changed the models screen's ready label to «تمامی موارد لازم دانلود شده‌اند» instead of naming the active engine («شنوا آمادهٔ رونویسی است» / «TinyASR آمادهٔ رونویسی است»); widget tests and the design wiki copy table follow.

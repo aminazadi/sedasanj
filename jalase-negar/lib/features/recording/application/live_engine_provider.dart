@@ -74,16 +74,25 @@ final liveEngineBuilderProvider = Provider<LiveEngineBuilder>((ref) {
     }
     final store = await ref.read(modelStoreProvider.future);
     final asrId = await db.getSetting(kAsrModelSettingKey);
-    if (asrId == ModelCatalog.tinyAsrEnFa.id) {
-      if (!hasBundledTinyAsr ||
-          !await store.markerFile(ModelCatalog.tinyAsrEnFa).exists()) {
+    final tinySpec = ModelCatalog.tinyAsrById(asrId);
+    if (tinySpec != null) {
+      if (!hasBundledTinyAsr || !await store.markerFile(tinySpec).exists()) {
         return const LiveEngineSetup.unavailable(tinyAsrLiveFailure);
       }
+      final storedLanguage = await db.getSetting(kAsrLanguageSettingKey);
+      final language = tinySpec.languages.contains(storedLanguage)
+          ? storedLanguage
+          : tinySpec.defaultLanguage;
       final budget = await ref.read(cpuBudgetProvider.future);
-      final engine = buildInstalledTinyAsr(store, budget.recognitionThreads);
+      final engine = buildInstalledTinyAsr(
+        store,
+        budget.recognitionThreads,
+        pack: tinySpec,
+        language: language,
+      );
       return engine == null
           ? const LiveEngineSetup.unavailable(tinyAsrLiveFailure)
-          : LiveEngineSetup.ready(engine: engine, modelId: asrId!);
+          : LiveEngineSetup.ready(engine: engine, modelId: tinySpec.id);
     }
     if (asrId != ModelCatalog.shenavaKoochikRnnt.id) {
       return const LiveEngineSetup.unavailable(

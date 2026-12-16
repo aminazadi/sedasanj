@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/widgets/brand_illustration.dart';
+import '../../../core/models/download_manager.dart';
 import '../../../core/models/model_catalog.dart';
 import '../../../core/models/model_spec.dart';
 import '../../../core/utils/format.dart';
@@ -160,10 +161,10 @@ class _InstallAllCard extends ConsumerWidget {
                   ),
                   for (final item in asrItems)
                     ListTile(
-                      enabled: !item.selected &&
+                      enabled:
+                          !item.selected &&
                           (item.installed ||
-                              (item.spec.id == ModelCatalog.tinyAsrEnFa.id &&
-                                  state.offersTinyAsr)),
+                              (item.isTinyAsr && state.offersTinyAsr)),
                       contentPadding: EdgeInsets.zero,
                       leading: Icon(
                         item.selected
@@ -173,29 +174,19 @@ class _InstallAllCard extends ConsumerWidget {
                             ? theme.colorScheme.primary
                             : theme.disabledColor,
                       ),
-                      title: Text(
-                        item.spec.id == ModelCatalog.tinyAsrEnFa.id
-                            ? 'تاینی'
-                            : 'شنوا',
-                      ),
-                      subtitle: Text(
-                        item.installed
-                            ? item.selected
-                                  ? 'فعال'
-                                  : 'نصب شده'
-                            : item.spec.id == ModelCatalog.tinyAsrEnFa.id &&
-                                      state.offersTinyAsr
-                                  ? 'نصب نشده - برای دانلود و نصب ضربه بزنید'
-                                  : 'نصب نشده - ابتدا از دکمهٔ بالا نصب کنید',
-                      ),
+                      title: Text(_asrTitle(item.spec)),
+                      subtitle: Text(_asrStatus(item, state)),
+                      trailing: _asrAction(controller, item, state),
                       onTap: item.selected
                           ? null
                           : item.installed
-                                ? () => controller.select(item.spec.id)
-                                : item.spec.id == ModelCatalog.tinyAsrEnFa.id &&
-                                          state.offersTinyAsr
-                                      ? () => controller.installAll(useTinyAsr: true)
-                                      : null,
+                          ? () => controller.select(item.spec.id)
+                          : item.isTinyAsr && state.offersTinyAsr
+                          ? () => controller.installAll(
+                              useTinyAsr: true,
+                              packId: item.spec.id,
+                            )
+                          : null,
                     ),
                 ],
               ],
@@ -205,4 +196,94 @@ class _InstallAllCard extends ConsumerWidget {
       ),
     );
   }
+}
+
+const _languageNamesFa = {
+  'fa': 'فارسی',
+  'en': 'انگلیسی',
+  'ar': 'عربی',
+  'tr': 'ترکی',
+  'az': 'آذری',
+  'ru': 'روسی',
+  'uk': 'اوکراینی',
+  'uz': 'ازبکی',
+  'fr': 'فرانسوی',
+  'de': 'آلمانی',
+  'es': 'اسپانیایی',
+  'it': 'ایتالیایی',
+  'pt': 'پرتغالی',
+  'hi': 'هندی',
+  'mr': 'مراتی',
+  'ur': 'اردو',
+  'id': 'اندونزیایی',
+  'ms': 'مالایی',
+  'zh': 'چینی',
+  'km': 'خمری',
+};
+
+String _languageNameFa(String code) => _languageNamesFa[code] ?? code;
+
+String _asrTitle(ModelSpec spec) =>
+    spec.id == ModelCatalog.shenavaKoochikRnnt.id
+    ? 'شنوا'
+    : 'تاینی · ${spec.languages.map(_languageNameFa).join('، ')}';
+
+String _asrStatus(ModelItemState item, ModelsState state) {
+  final download = item.download;
+  if (download != null &&
+      download.status == DownloadStatus.downloading &&
+      !state.installingAll) {
+    final percent = toPersianDigits('${(download.progress * 100).floor()}');
+    return 'در حال دانلود $percent٪';
+  }
+  if (item.installed) {
+    if (!item.selected) return 'نصب شده';
+    return item.spec.languages.length > 1
+        ? 'فعال؛ زبان را از کنار انتخاب کنید'
+        : 'فعال';
+  }
+  if (item.isTinyAsr) {
+    return state.offersTinyAsr
+        ? 'نصب نشده - برای دانلود و نصب ضربه بزنید'
+        : 'نصب نشده';
+  }
+  return 'نصب نشده - ابتدا از دکمهٔ بالا نصب کنید';
+}
+
+Widget? _asrAction(
+  ModelsController controller,
+  ModelItemState item,
+  ModelsState state,
+) {
+  if (!item.installed) {
+    if (item.isTinyAsr && !state.offersTinyAsr) return null;
+    return IconButton(
+      tooltip: 'دانلود و نصب',
+      icon: const Icon(Icons.download),
+      onPressed: state.installingAll
+          ? null
+          : () => item.isTinyAsr
+                ? controller.installAll(useTinyAsr: true, packId: item.spec.id)
+                : controller.installAll(useTinyAsr: false),
+    );
+  }
+  if (item.selected && item.spec.languages.length > 1) {
+    return DropdownButton<String>(
+      value: item.language ?? item.spec.defaultLanguage,
+      isDense: true,
+      underline: const SizedBox.shrink(),
+      items: [
+        for (final code in item.spec.languages)
+          DropdownMenuItem(value: code, child: Text(_languageNameFa(code))),
+      ],
+      onChanged: state.installingAll
+          ? null
+          : (code) {
+              if (code != null) {
+                controller.selectLanguage(item.spec.id, code);
+              }
+            },
+    );
+  }
+  return null;
 }
