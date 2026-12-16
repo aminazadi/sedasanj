@@ -50,6 +50,7 @@ class IntegrationCall(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
+    tenant_id: UUID
     asterisk_uniqueid: str
     external_reference: str | None = None
     campaign_id: str | None = None
@@ -145,6 +146,7 @@ async def _build_calls(
         items.append(
             IntegrationCall(
                 id=call.id,
+                tenant_id=tenant_id,
                 asterisk_uniqueid=call.asterisk_uniqueid,
                 external_reference=call.external_reference,
                 campaign_id=call.campaign_id,

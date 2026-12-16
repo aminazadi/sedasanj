@@ -135,7 +135,11 @@ async def test_customer_openapi_documents_integration_routes_with_key_security()
 
     app = create_app()
     route = next(r for r in app.routes if getattr(r, "path", None) == "/v1/openapi/customer.json")
-    paths = json.loads((await route.endpoint()).body)["paths"]
+    spec = json.loads((await route.endpoint()).body)
+    paths = spec["paths"]
+    call_schema = spec["components"]["schemas"]["IntegrationCall"]
+    assert "tenant_id" in call_schema["required"]
+    assert call_schema["properties"]["tenant_id"]["format"] == "uuid"
     assert "/v1/integration/calls" in paths
     assert "/v1/integration/contacts/lookup" in paths
     assert "/v1/crm/outcomes/bulk" in paths
