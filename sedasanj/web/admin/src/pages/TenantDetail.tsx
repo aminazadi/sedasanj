@@ -1,3 +1,4 @@
+import ApiPricing from "../components/ApiPricing";
 import { useToast } from "../components/Toast";
 import { SectionNav, useSection } from "../components/SectionNav";
 import { DataTable } from "../components/DataTable";
@@ -148,7 +149,7 @@ export default function TenantDetailPage() {
 
   return (
     <div className="space-y-4">
-
+      {tenantId && <ApiPricing key={tenantId} tenant={tenantId} />}
       <div className="flex items-center justify-between">
         <h1 className="text-lg font-bold">{tenant.name}</h1>
         <div className="flex gap-2">
@@ -360,7 +361,7 @@ export default function TenantDetailPage() {
               {ledger.map((entry) => (
                 <tr key={entry.id}>
                   <td>{fmt.dateTime(entry.created_at)}</td>
-                  <td>{label(entry.kind)}</td>
+                  <td>{entry.kind === "api_request" ? "درخواست API" : label(entry.kind)}</td>
                   <td dir="ltr">{fmt.int(entry.seconds_delta)}</td>
                   <td dir="ltr">{fmt.int(entry.toman_delta)}</td>
                 </tr>

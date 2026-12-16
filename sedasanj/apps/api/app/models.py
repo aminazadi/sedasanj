@@ -2211,6 +2211,7 @@ class CreditReservation(Base):
 
 class TenantBalanceCache(Base):
     __tablename__ = "tenant_balance_cache"
+    api_change: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default=text("0"))
 
     tenant_id: Mapped[UUID] = mapped_column(
         PgUUID(as_uuid=True), ForeignKey("tenants.id"), primary_key=True

@@ -1,5 +1,6 @@
 ## 2026-12-16 — AMINAZADI
 
+- Added global and organization API rates, prepaid balance charges, exemptions and usage guidance.
 - Add separate CRM scopes for streaming call audio and reading transcripts.
 
 ## 2026-12-16 — AMINAZADI

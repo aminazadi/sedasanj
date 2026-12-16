@@ -372,6 +372,23 @@ async def tenant_session(
         yield session
 
 
+async def metered_session(
+    principal: Annotated[Principal, Depends(current_api_key)],
+) -> AsyncIterator[AsyncSession]:
+    from app.services.api_pricing import charge, rate
+
+    tenant = principal.tenant_id
+    assert tenant
+    async with session_scope(None, staff=True) as control:
+        policy = await rate(control, tenant)
+    async with session_scope(tenant) as session:
+        yield session
+        await charge(session, tenant, policy, principal.id)
+
+
+MeteredSession = Annotated[AsyncSession, Depends(metered_session, scope="function")]
+
+
 async def api_key_session(
     principal: Annotated[Principal, Depends(current_api_key)],
 ) -> AsyncIterator[AsyncSession]:

@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import and_, false, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from app.deps import ApiKeySession, CrmKeyDep, OrgAdminDep, TenantSession, UserDep, client_ip
+from app.deps import MeteredSession, CrmKeyDep, OrgAdminDep, TenantSession, UserDep, client_ip
 from app.errors import ApiError
 from app.models import (
     UNANSWERED_CALL_TYPES,
@@ -535,7 +535,7 @@ async def _upsert_outcome(session: Any, tenant_id: UUID, payload: CrmOutcomeIn) 
 
 @router.post("/crm/outcomes", response_model=CrmOutcomeResult)
 async def upsert_crm_outcome(
-    payload: CrmOutcomeIn, principal: CrmKeyDep, session: ApiKeySession
+    payload: CrmOutcomeIn, principal: CrmKeyDep, session: MeteredSession
 ) -> CrmOutcomeResult:
     """Idempotent per `external_lead_id`: replays and older `occurred_at` values are safe."""
     assert principal.tenant_id is not None
@@ -544,7 +544,7 @@ async def upsert_crm_outcome(
 
 @router.post("/crm/outcomes/bulk", response_model=CrmOutcomeBulkOut)
 async def upsert_crm_outcomes_bulk(
-    payload: CrmOutcomeBulkIn, principal: CrmKeyDep, session: ApiKeySession
+    payload: CrmOutcomeBulkIn, principal: CrmKeyDep, session: MeteredSession
 ) -> CrmOutcomeBulkOut:
     """Each item succeeds or fails on its own; failures never roll back the others."""
     assert principal.tenant_id is not None
@@ -564,7 +564,7 @@ async def upsert_crm_outcomes_bulk(
 @router.get("/crm/outcomes", response_model=CrmOutcomePage)
 async def list_crm_outcomes(
     principal: CrmKeyDep,
-    session: ApiKeySession,
+    session: MeteredSession,
     cursor: Annotated[str | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 25,
     external_lead_id: Annotated[str | None, Query(max_length=200)] = None,

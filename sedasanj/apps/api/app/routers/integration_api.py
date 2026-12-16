@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.deps import ApiKeySession, CallAudioKeyDep, CallTranscriptKeyDep, CallsReadKeyDep, ContactsReadKeyDep
+from app.deps import MeteredSession, CallAudioKeyDep, CallTranscriptKeyDep, CallsReadKeyDep, ContactsReadKeyDep
 from app.errors import ApiError
 from app.models import Call, CallInsight, Contact, CrmOutcome, OperatorCallScore, SalesInsight, Transcript
 from app.routers.calls import _decode_cursor, _encode_cursor, _parse_date_boundary
@@ -209,7 +209,7 @@ def _calls_stmt(tenant_id: UUID) -> Any:
 @router.get("/calls", response_model=IntegrationCallPage)
 async def list_calls(
     principal: CallsReadKeyDep,
-    session: ApiKeySession,
+    session: MeteredSession,
     cursor: Annotated[str | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
     from_: Annotated[str | None, Query(alias="from")] = None,
@@ -260,7 +260,7 @@ async def list_calls(
 
 @router.get("/calls/by-external/{external_reference}", response_model=IntegrationCall)
 async def call_by_external_reference(
-    external_reference: str, principal: CallsReadKeyDep, session: ApiKeySession
+    external_reference: str, principal: CallsReadKeyDep, session: MeteredSession
 ) -> IntegrationCall:
     """Find the call your system registered through `external_reference` at upload time."""
     assert principal.tenant_id is not None
@@ -278,7 +278,7 @@ async def call_by_external_reference(
 
 @router.get("/calls/{call_id}", response_model=IntegrationCall)
 async def get_call(
-    call_id: UUID, principal: CallsReadKeyDep, session: ApiKeySession
+    call_id: UUID, principal: CallsReadKeyDep, session: MeteredSession
 ) -> IntegrationCall:
     assert principal.tenant_id is not None
     rows = (await session.execute(_calls_stmt(principal.tenant_id).where(Call.id == call_id))).all()
@@ -290,7 +290,7 @@ async def get_call(
 @router.get("/contacts/lookup", response_model=ContactLookup)
 async def lookup_contact(
     principal: ContactsReadKeyDep,
-    session: ApiKeySession,
+    session: MeteredSession,
     phone: Annotated[str, Query(min_length=3, max_length=40)],
 ) -> ContactLookup:
     """Phonebook entry, latest calls and latest CRM outcome for one phone number."""
@@ -332,7 +332,18 @@ async def stream_integration_call_audio(
 ) -> Response:
     from app.routers.calls import get_call_audio_content
 
-    return await get_call_audio_content(call_id, request, principal)
+    from app.db import session_scope
+    from app.services.api_pricing import charge, rate
+
+    response = await get_call_audio_content(call_id, request, principal)
+    if response.status_code in (200, 206):
+        tenant = principal.tenant_id
+        assert tenant
+        async with session_scope(None, staff=True) as control:
+            policy = await rate(control, tenant)
+        async with session_scope(tenant) as session:
+            await charge(session, tenant, policy, principal.id)
+    return response
 
 
 class IntegrationTranscript(BaseModel):
@@ -341,7 +352,7 @@ class IntegrationTranscript(BaseModel):
 
 @router.get("/calls/{call_id}/transcript", response_model=IntegrationTranscript)
 async def get_integration_call_transcript(
-    call_id: UUID, principal: CallTranscriptKeyDep, session: ApiKeySession,
+    call_id: UUID, principal: CallTranscriptKeyDep, session: MeteredSession,
 ) -> IntegrationTranscript:
     row = (await session.execute(
         select(Call.id, Transcript.corrected_text, Transcript.full_text)

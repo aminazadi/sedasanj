@@ -104,6 +104,9 @@ async def get_ledger(
         .all()
     )
     items = [LedgerEntryOut.model_validate(row) for row in rows]
+    for item, entry in zip(items, rows, strict=True):
+        if entry.idempotency_key.startswith("api:"):
+            item.kind = "api_request"
     return {
         "items": items,
         "total": total,

@@ -93,6 +93,22 @@ function withOffset(params: URLSearchParams, name: string, value: number): URLSe
 
 export type AccountSection = "billing" | "users" | "integrations";
 
+function ApiCredit() {
+  const [data, setData] = useState<{price:number; mode:string; available:number; count:number; spent:number}>();
+  const [error, setError] = useState("");
+  useEffect(() => {
+    request<NonNullable<typeof data>>("/v1/billing/api-pricing").then(setData).catch(e => setError(e.message));
+  }, []);
+  if (!data) return <ErrorBox message={error} />;
+  return <section className="card space-y-2">
+    <h2 className="font-bold">اعتبار درخواست‌های API</h2>
+    <p>{data.price ? <>هر درخواست موفق اتصال و CRM برابر {fmt.toman(data.price)} است. اعتبار قابل استفاده {fmt.toman(data.available)}، معادل {fmt.int(Math.floor(data.available/data.price))} درخواست است.</> : data.mode === "paid" ? "قبلاً پرداخت شده و هزینه‌ای کسر نمی‌شود." : "درخواست‌ها رایگان هستند."}</p>
+    <p>۳۰ روز گذشته، {fmt.int(data.count)} درخواست به مبلغ {fmt.toman(data.spent)}</p>
+    {data.price > 0 && <p>هر صفحه و بازه صوتی جدا حساب می‌شود. برای افزایش موجودی، <a className="underline" href="/account#credit">اعتبار تحلیل بخرید</a>. هزینه از دقیقه‌های خریداری‌شده با نرخ همان خرید کسر می‌شود.</p>}
+    <a className="underline" href="/help/api-pricing">راهنمای محاسبه و شارژ</a>
+  </section>;
+}
+
 export default function Account({ section = "billing" }: { section?: AccountSection }) {
   const notify = useToast();
   const [limit] = useTablePageSize();
@@ -271,6 +287,7 @@ export default function Account({ section = "billing" }: { section?: AccountSect
 
       {section === "billing" && balance ? <>
       {isAdmin && subscription ? <SubscriptionPanel subscription={subscription} onChanged={reload} onError={setError} /> : null}
+      {isAdmin && <ApiCredit key={balance.toman} />}
       <div className="grid gap-4 md:grid-cols-3">
         <div className="card credit-card credit-balance">
           <h2 className="credit-title">اعتبار</h2>
@@ -300,7 +317,7 @@ export default function Account({ section = "billing" }: { section?: AccountSect
           })()}
         </div>
         <div className="card credit-card md:col-span-2">
-          <h2 className="credit-title">شارژ اعتبار تحلیل</h2>
+          <h2 id="credit" className="credit-title">شارژ اعتبار تحلیل</h2>
           {isAdmin ? (
             <>
               {subscription ? (
@@ -362,6 +379,7 @@ export default function Account({ section = "billing" }: { section?: AccountSect
               }
             }}>کپی شناسه سازمان</button>
           </div> : null}
+          {isAdmin && <ApiCredit />}
           <ApiKeyManager keys={keys} reload={reload} />
           {keyTotal > limit || keyOffset > 0 ? <Pagination page={Math.floor(keyOffset/limit)+1} hasPrevious={keyOffset>0} hasNext={keyOffset+limit<keyTotal} total={keyTotal} onPrevious={()=>setKeyOffset(Math.max(0,keyOffset-limit))} onNext={()=>setKeyOffset(keyOffset+limit)}/> : null}
           </> : null}

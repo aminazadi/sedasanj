@@ -2826,7 +2826,7 @@ async def tenant_ledger(
     items = [
         {
             "id": str(row.id),
-            "kind": row.kind,
+            "kind": "api_request" if row.idempotency_key.startswith("api:") else row.kind,
             "seconds_delta": row.seconds_delta,
             "toman_delta": row.toman_delta,
             "call_id": str(row.call_id) if row.call_id else None,

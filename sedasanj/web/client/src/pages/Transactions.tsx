@@ -11,6 +11,7 @@ const LEDGER_LABELS: Record<string, string> = {
   settlement: "تسویه",
   release: "آزادسازی",
   topup: "شارژ",
+  api_request: "درخواست API",
   adjustment: "اصلاح",
   subscription_credit: "هدیه اشتراک",
   credit_purchase: "خرید اعتبار",
