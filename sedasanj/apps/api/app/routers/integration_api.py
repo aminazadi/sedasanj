@@ -10,14 +10,14 @@ from datetime import datetime
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Request, Response
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.deps import ApiKeySession, CallsReadKeyDep, ContactsReadKeyDep
+from app.deps import ApiKeySession, CallAudioKeyDep, CallTranscriptKeyDep, CallsReadKeyDep, ContactsReadKeyDep
 from app.errors import ApiError
-from app.models import Call, CallInsight, Contact, CrmOutcome, OperatorCallScore, SalesInsight
+from app.models import Call, CallInsight, Contact, CrmOutcome, OperatorCallScore, SalesInsight, Transcript
 from app.routers.calls import _decode_cursor, _encode_cursor, _parse_date_boundary
 from app.services.contacts import phone_key
 from app.services.phone_numbers import normalize_call_number
@@ -324,3 +324,30 @@ async def lookup_contact(
         recent_calls=calls,
         last_crm_outcome=latest,
     )
+
+
+@router.get("/calls/{call_id}/audio", response_class=Response)
+async def stream_integration_call_audio(
+    call_id: UUID, request: Request, principal: CallAudioKeyDep,
+) -> Response:
+    from app.routers.calls import get_call_audio_content
+
+    return await get_call_audio_content(call_id, request, principal)
+
+
+class IntegrationTranscript(BaseModel):
+    text: str | None
+
+
+@router.get("/calls/{call_id}/transcript", response_model=IntegrationTranscript)
+async def get_integration_call_transcript(
+    call_id: UUID, principal: CallTranscriptKeyDep, session: ApiKeySession,
+) -> IntegrationTranscript:
+    row = (await session.execute(
+        select(Call.id, Transcript.corrected_text, Transcript.full_text)
+        .outerjoin(Transcript, Transcript.call_id == Call.id)
+        .where(Call.id == call_id, Call.tenant_id == principal.tenant_id)
+    )).one_or_none()
+    if row is None:
+        raise ApiError("not_found", "call not found")
+    return IntegrationTranscript(text=row.corrected_text or row.full_text)

@@ -38,7 +38,7 @@ async def test_every_key_operation_declares_its_scope_and_error_responses() -> N
         assert {"401", "403", "429"} <= set(op["responses"]), f"{method} {path}"
         assert "Retry-After" in op["responses"]["429"]["headers"]
     scopes = {op["x-required-scope"] for _, _, op in key_operations}
-    assert scopes == {"ingest:write", "module:sync", "crm:write", "calls:read", "contacts:read"}
+    assert scopes == {"ingest:write", "module:sync", "crm:write", "calls:read", "contacts:read", "calls:audio:read", "calls:transcript:read"}
 
 
 async def test_specific_routes_need_the_documented_scope() -> None:

@@ -20,6 +20,8 @@ const SCOPE_OPTIONS: { value: string; label: string }[] = [
   { value: "module:sync", label: "به‌روزرسانی و گزارش ماژول مرکز تلفن" },
   { value: "crm:write", label: "ثبت نتیجه CRM" },
   { value: "calls:read", label: "خواندن تماس‌ها و نتایج تحلیل" },
+  { value: "calls:audio:read", label: "پخش صوت تماس" },
+  { value: "calls:transcript:read", label: "خواندن متن مکالمه" },
   { value: "contacts:read", label: "جست‌وجوی مخاطب با شماره" },
 ];
 const DEFAULT_SCOPES = ["ingest:write", "module:sync"];

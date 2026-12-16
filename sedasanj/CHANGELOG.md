@@ -1,5 +1,9 @@
 ## 2026-12-16 — AMINAZADI
 
+- Add separate CRM scopes for streaming call audio and reading transcripts.
+
+## 2026-12-16 — AMINAZADI
+
 - Return the authenticated organization ID in CRM call responses so integrations can verify their API key and webhook organization during setup.
 - Added the organization ID and a copy action to the organization settings connections tab.
 

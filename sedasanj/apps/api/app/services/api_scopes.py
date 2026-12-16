@@ -9,6 +9,8 @@ API_KEY_SCOPES: tuple[str, ...] = (
     "crm:write",
     "module:sync",
     "calls:read",
+    "calls:audio:read",
+    "calls:transcript:read",
     "contacts:read",
 )
 MEETING_SCOPE = "meetings:write"

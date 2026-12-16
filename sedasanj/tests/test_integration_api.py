@@ -23,12 +23,12 @@ def _routes(prefix: str) -> list[Any]:
 
 def test_integration_routes_need_a_key_scope_and_never_a_user_token() -> None:
     routes = _routes("/v1/integration")
-    assert len(routes) == 4
+    assert len(routes) == 6
     for route in routes:
         calls = dependency_calls(route.dependant)
         assert deps.current_api_key in calls, route.path
         assert deps.current_user not in calls, route.path
-        assert scope_names(route) & {"calls:read", "contacts:read"}, route.path
+        assert scope_names(route) & {"calls:read", "contacts:read", "calls:audio:read", "calls:transcript:read"}, route.path
 
 
 def test_crm_routes_need_crm_scope() -> None:

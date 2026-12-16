@@ -102,7 +102,7 @@ class RefreshRequest(BaseModel):
 ArchiveFormat = Literal["wav", "gzip", "zip"]
 
 
-ApiKeyScope = Literal["ingest:write", "crm:write", "module:sync", "calls:read", "contacts:read"]
+ApiKeyScope = Literal["ingest:write", "crm:write", "module:sync", "calls:read", "contacts:read", "calls:audio:read", "calls:transcript:read"]
 
 
 def _validated_cidrs(values: list[str]) -> list[str]:
