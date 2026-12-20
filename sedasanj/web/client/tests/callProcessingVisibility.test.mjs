@@ -23,6 +23,10 @@ test("ongoing, failed, canceled and restarted analyses keep processing details a
   }
 });
 
+test("a call whose recording has no speech hides processing details", () => {
+  assert.equal(isVisible(true, { status: "no_speech" }), false);
+});
+
 test("calls without audio analysis do not show processing sections", () => {
   for (const status of ["received", "complete", "failed_terminal", "canceled"]) {
     assert.equal(isVisible(false, { status }), false, status);

@@ -69,7 +69,7 @@ TABLE_NAMES = (
 )
 TABLES = {name: Base.metadata.tables[name] for name in TABLE_NAMES}
 TERMINAL = {
-    "calls": {"complete", "failed_terminal", "failed_retryable", "canceled", "missed"},
+    "calls": {"complete", "no_speech", "failed_terminal", "failed_retryable", "canceled", "missed"},
     "meetings": {"complete", "failed_terminal", "failed_retryable", "canceled"},
     "chat_messages": {"succeeded", "failed", "cancelled"},
     "assistant_tool_runs": {"succeeded", "failed", "cancelled"},

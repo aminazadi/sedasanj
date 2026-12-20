@@ -44,6 +44,7 @@ CALL_STATUSES = (
     "billed",
     "notified",
     "complete",
+    "no_speech",
     "failed_retryable",
     "failed_terminal",
     "canceled",

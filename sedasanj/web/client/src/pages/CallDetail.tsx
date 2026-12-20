@@ -635,7 +635,7 @@ export default function CallDetailPage() {
       : (insights?.sentiment_profile?.text ?? insights?.sentiment_profile?.voice);
   const sentimentData = sentimentChartData(activeSentimentProfile);
   const hasAudioAnalysis = call.call_type === "answered" || call.call_type === "voicemail";
-  const showProcessingDetails = hasAudioAnalysis && call.status !== "complete";
+  const showProcessingDetails = hasAudioAnalysis && call.status !== "complete" && call.status !== "no_speech";
   const isAnsweredCall = call.call_type === "answered";
   const callFailed = call.status.startsWith("failed");
   const stateKind: CallStateKind = call.processing ? "processing" : callFailed ? "failed" : "empty";
@@ -816,6 +816,16 @@ export default function CallDetailPage() {
             {STATUS_LABELS[call.call_type] ?? call.call_type} — این تماس پاسخ داده نشده و فایل صوتی یا گفت‌وگویی برای تحلیل ندارد.
           </p>
           {call.error_code || call.error_detail ? <div className="mt-3 border-t border-amber-200 pt-3 text-xs leading-6 text-amber-900">{call.error_code ? <strong dir="ltr">{call.error_code}</strong> : null}{call.error_code && call.error_detail ? " — " : ""}{call.error_detail}</div> : null}
+        </section>
+      ) : null}
+
+      {call.status === "no_speech" ? (
+        <section className="card border-slate-200 bg-slate-50/60">
+          <h2 className="font-bold text-slate-800">در این تماس گفتاری شناسایی نشد</h2>
+          <p className="mt-1 text-sm leading-6 text-slate-600">
+            فایل صوتی این تماس گفتار قابل تشخیصی نداشت، بنابراین تحلیلی برای آن انجام نشد؛ این تماس خطا محسوب نمی‌شود و اعتباری برای تحلیل آن کسر نشده است. اگر مطمئن‌اید مکالمه در فایل ضبط شده، «پردازش مجدد صوت» را بزنید یا فایل را با کیفیت بهتر ارسال کنید.
+          </p>
+          <Link className="mt-3 inline-flex text-sm font-medium text-brand-700 hover:underline" to="/help/errors/asr_no_speech">راهنمای تشخیص گفتار در تماس</Link>
         </section>
       ) : null}
 
@@ -1012,7 +1022,7 @@ export default function CallDetailPage() {
               </div>
             </>
           ) : (
-            <EmptyState icon="conversation" state={stateKind} message={call.processing ? "سهم گفتار پس از پیاده‌سازی محاسبه می‌شود…" : callFailed ? "داده گفتاری تولید نشد. رونویسی مجدد را اجرا کنید." : "داده گفتاری برای این تماس ثبت نشده است."} className="h-64" />
+            <EmptyState icon="conversation" state={stateKind} message={call.processing ? "سهم گفتار پس از پیاده‌سازی محاسبه می‌شود…" : call.status === "no_speech" ? "در این تماس گفتاری شناسایی نشد." : callFailed ? "داده گفتاری تولید نشد. رونویسی مجدد را اجرا کنید." : "داده گفتاری برای این تماس ثبت نشده است."} className="h-64" />
           )}
         </div>
       </section> : null}

@@ -20,6 +20,14 @@ def test_failed_status_keeps_the_last_percent() -> None:
     assert "تلاش مجدد" in str(values_for_status("failed_retryable")["progress_detail"])
 
 
+def test_no_speech_is_a_finished_non_error_state() -> None:
+    values = values_for_status("no_speech")
+    assert values["progress_pct"] == 100
+    assert "گفتاری شناسایی نشد" in str(values["progress_detail"])
+    _, _, processing = resolve("no_speech", None, None)
+    assert processing is False
+
+
 def test_resolve_fills_in_defaults_for_legacy_rows() -> None:
     pct, detail, processing = resolve("transcribing", None, None)
     assert pct == 20

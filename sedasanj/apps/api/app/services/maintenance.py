@@ -115,7 +115,7 @@ JOB_CALL_STATES: dict[str, tuple[str, ...]] = {
     "llm": ("transcribed", "analyzing", "failed_retryable"),
     "notify": ("billed", "notified", "failed_retryable"),
 }
-TERMINAL_STATES = ("complete", "failed_terminal", "canceled", "missed")
+TERMINAL_STATES = ("complete", "no_speech", "failed_terminal", "canceled", "missed")
 
 
 ABANDONED_RESERVATION_AFTER = timedelta(hours=6)
@@ -721,7 +721,7 @@ async def _retire_expired_audio(session: AsyncSession, tenant_id: UUID) -> int:
         select(Call.id)
         .where(
             Call.audio_id == AudioObject.id,
-            Call.status.not_in(("complete", "failed_terminal", "canceled", "missed")),
+            Call.status.not_in(("complete", "no_speech", "failed_terminal", "canceled", "missed")),
             Call.updated_at > active_since,
         )
         .exists()

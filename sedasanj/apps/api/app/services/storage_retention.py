@@ -144,7 +144,7 @@ def _idle_audio(tenant_id: UUID) -> ColumnElement[bool]:
         .where(
             Call.tenant_id == tenant_id,
             Call.audio_id == AudioObject.id,
-            Call.status.not_in(("complete", "failed_terminal", "canceled", "missed")),
+            Call.status.not_in(("complete", "no_speech", "failed_terminal", "canceled", "missed")),
         )
         .exists()
     )

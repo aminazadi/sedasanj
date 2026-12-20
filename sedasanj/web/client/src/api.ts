@@ -252,6 +252,7 @@ export const STATUS_LABELS: Record<string, string> = {
   billed: "محاسبه شد",
   notified: "اطلاع‌رسانی شد",
   complete: "کامل",
+  no_speech: "بدون گفتار",
   failed_retryable: "خطای موقت",
   failed_terminal: "خطای نهایی",
 };

@@ -66,7 +66,7 @@ def _rows(status: str = "failed_terminal") -> tuple[Call, AudioObject, Job, Tena
         tenant_id=tenant_id,
         audio_id=audio_id,
         status=status,
-        error_code="asr_failed",
+        error_code="asr_no_speech" if status == "no_speech" else "asr_failed",
     )
     audio = AudioObject(
         id=audio_id,
@@ -88,10 +88,12 @@ def _rows(status: str = "failed_terminal") -> tuple[Call, AudioObject, Job, Tena
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("call_status", ["failed_terminal", "no_speech"])
 async def test_retry_transcription_creates_a_fresh_job_after_commit(
     monkeypatch: pytest.MonkeyPatch,
+    call_status: str,
 ) -> None:
-    call, audio, previous_job, tenant = _rows()
+    call, audio, previous_job, tenant = _rows(status=call_status)
     session = _Session([call, None, audio, previous_job], tenant)
     events: list[str] = []
 

@@ -282,6 +282,67 @@ async def test_terminal_failure_increments_the_dead_letter_counter(
 
 
 @pytest.mark.asyncio
+async def test_no_speech_ends_the_call_without_a_failure_notice(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tenant_id, call_id = uuid4(), uuid4()
+    job = Job(
+        tenant_id=tenant_id,
+        call_id=call_id,
+        kind="asr",
+        status="running",
+        attempt=0,
+        run_after=datetime.now(UTC),
+    )
+    updates: list[dict[str, object]] = []
+
+    class Session:
+        async def execute(self, statement: object) -> _ScalarResult:
+            values = getattr(statement, "_values", None)
+            if values is not None:
+                updates.append(
+                    {column.key: parameter.value for column, parameter in values.items()}
+                )
+                return _ScalarResult(None)
+            return _ScalarResult(job)
+
+    @asynccontextmanager
+    async def fake_scope(*args: object, **kwargs: object):
+        yield Session()
+
+    async def fake_mark_job(*args: object, **kwargs: object) -> Job:
+        job.status = str(kwargs["status"])
+        return job
+
+    staged = AsyncMock()
+    monkeypatch.setattr(pipeline, "session_scope", fake_scope)
+    monkeypatch.setattr(pipeline, "mark_job", fake_mark_job)
+    monkeypatch.setattr(pipeline.outbox, "stage_job", AsyncMock(return_value=uuid4()))
+    monkeypatch.setattr(pipeline.outbox, "stage", staged)
+    monkeypatch.setattr(pipeline.outbox, "dispatch_one", AsyncMock(return_value=True))
+    monkeypatch.setattr(pipeline.billing, "release", AsyncMock())
+
+    retried = await pipeline.handle_failure(
+        tenant_id=tenant_id,
+        call_id=call_id,
+        kind="asr",
+        error_code="asr_no_speech",
+        error_detail="x",
+        retryable=False,
+    )
+
+    assert retried is False
+    # The job failed, but the call is finished, not broken: no failed-terminal call
+    # state and no `call.failed` webhook for a recording that simply had no speech.
+    assert job.status == "failed_terminal"
+    assert len(updates) == 1
+    assert updates[0]["status"] == "no_speech"
+    assert updates[0]["error_code"] == "asr_no_speech"
+    assert updates[0]["progress_pct"] == 100
+    staged.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_retryable_failure_does_not_increment_the_dead_letter_counter(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

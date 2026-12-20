@@ -26,6 +26,7 @@ STAGE_DEFAULTS: dict[str, tuple[int | None, str]] = {
     "billed": (90, "در حال اطلاع‌رسانی"),
     "notified": (95, "اطلاع‌رسانی شد"),
     "complete": (100, "پردازش کامل شد"),
+    "no_speech": (100, "در این تماس گفتاری شناسایی نشد"),
     "failed_retryable": (None, "خطای موقت؛ تلاش مجدد به‌زودی"),
     "failed_terminal": (None, "پردازش به‌خاطر خطا متوقف شد"),
     "canceled": (None, "لغو شده"),

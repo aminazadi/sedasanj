@@ -762,7 +762,7 @@ async def get_call(call_id: UUID, principal: UserDep, session: TenantSession) ->
     )
     event_rows.reverse()
     latest_failed_job = None
-    if call.status.startswith("failed"):
+    if call.status.startswith("failed") or call.status == "no_speech":
         latest_failed_job = (
             await session.execute(
                 select(Job)
@@ -832,7 +832,7 @@ async def get_call(call_id: UUID, principal: UserDep, session: TenantSession) ->
         can_retry_transcription=(
             transcript is None
             and audio_available
-            and call.status == "failed_terminal"
+            and call.status in ("failed_terminal", "no_speech")
             and latest_failed_job is not None
             and latest_failed_job.kind == "asr"
             and latest_failed_job.status == "failed_terminal"
@@ -956,7 +956,7 @@ async def retry_transcription(
         ).scalar_one_or_none()
         if transcript is not None:
             raise ApiError("invalid_request", "متن تماس قبلاً ایجاد شده است.")
-        if call.status != "failed_terminal":
+        if call.status not in ("failed_terminal", "no_speech"):
             raise ApiError("conflict_idempotency", "این تماس در وضعیت قابل پردازش مجدد نیست.")
         audio = (
             await session.execute(

@@ -123,6 +123,7 @@ const STATUS_TONES: Record<string, string> = {
   billed: "success",
   notified: "success",
   complete: "success",
+  no_speech: "neutral",
   failed_retryable: "orange",
   failed_terminal: "danger",
 };

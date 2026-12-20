@@ -330,8 +330,14 @@ async def handle_failure(
             return False
         if not retry:
             dead_letter_total.labels(kind=kind).inc()
+        # A recording with no speech is not an error the tenant can act on: the call
+        # ends in its own terminal state instead of `failed_terminal`, so operators
+        # and managers do not see it as a broken call. The job itself still fails.
+        no_speech = not retry and kind == "asr" and error_code == "asr_no_speech"
         if touches_call:
-            next_status = "failed_retryable" if retry else "failed_terminal"
+            next_status = (
+                "no_speech" if no_speech else "failed_retryable" if retry else "failed_terminal"
+            )
             await session.execute(
                 update(Call)
                 .where(Call.id == call_id, Call.tenant_id == tenant_id)
@@ -389,7 +395,7 @@ async def handle_failure(
                 event=event,
                 available_at=datetime.now(UTC) + delay,
             )
-        elif touches_call:
+        elif touches_call and not no_speech:
             outbox_id = await outbox.stage(
                 session,
                 tenant_id=tenant_id,
