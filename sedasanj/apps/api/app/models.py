@@ -4271,6 +4271,88 @@ class OrganizationImportReceipt(Base):
     summary: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
 
 
+EXPORT_KINDS = ("calls", "meetings", "reports")
+EXPORT_STATUSES = ("queued", "running", "succeeded", "failed", "canceled", "expired")
+
+
+class ExportJob(Base):
+    """A durable, user-requested data extraction; artifacts live in object storage."""
+
+    __tablename__ = "export_jobs"
+
+    id: Mapped[UUID] = mapped_column(
+        PgUUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    tenant_id: Mapped[UUID] = mapped_column(
+        PgUUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
+    )
+    requested_by: Mapped[UUID] = mapped_column(
+        PgUUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    format: Mapped[str] = mapped_column(
+        String(16), nullable=False, server_default=text("'zip'")
+    )
+    filters: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
+    options: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, server_default=text("'queued'")
+    )
+    progress_done: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    progress_total: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    item_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    size_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    object_key: Mapped[str | None] = mapped_column(Text)
+    filename: Mapped[str | None] = mapped_column(Text)
+    error_code: Mapped[str | None] = mapped_column(Text)
+    error_detail: Mapped[str | None] = mapped_column(Text)
+    issues: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    idempotency_key: Mapped[str | None] = mapped_column(String(128))
+    cancel_requested_at: Mapped[datetime | None] = mapped_column(TSTZ)
+    heartbeat_at: Mapped[datetime | None] = mapped_column(TSTZ)
+    started_at: Mapped[datetime | None] = mapped_column(TSTZ)
+    finished_at: Mapped[datetime | None] = mapped_column(TSTZ)
+    expires_at: Mapped[datetime | None] = mapped_column(TSTZ)
+    created_at: Mapped[datetime] = mapped_column(TSTZ, nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        TSTZ, nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+
+    __table_args__ = (
+        CheckConstraint(f"kind IN {EXPORT_KINDS}", name="export_jobs_kind_check"),
+        CheckConstraint(
+            "format IN ('zip','pdf','xlsx','md','csv','json')", name="export_jobs_format_check"
+        ),
+        CheckConstraint(f"status IN {EXPORT_STATUSES}", name="export_jobs_status_check"),
+        CheckConstraint(
+            "progress_done >= 0 AND progress_total >= 0 AND item_count >= 0",
+            name="export_jobs_progress_check",
+        ),
+        UniqueConstraint(
+            "tenant_id", "requested_by", "idempotency_key", name="export_jobs_idempotency_key"
+        ),
+        Index("idx_export_jobs_tenant_created", "tenant_id", text("created_at DESC")),
+        Index(
+            "idx_export_jobs_active",
+            "status",
+            "created_at",
+            postgresql_where=text("status IN ('queued','running')"),
+        ),
+        Index(
+            "idx_export_jobs_expiry",
+            "expires_at",
+            postgresql_where=text("expires_at IS NOT NULL"),
+        ),
+    )
+
+
 class JalasePushSettings(Base):
     __tablename__ = "jalase_push_settings"
 

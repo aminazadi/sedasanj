@@ -124,6 +124,9 @@ def request_sections(path: str, method: str) -> tuple[str, ...] | None:
         return ()
     if path.startswith("/v1/meetings/devices"):
         return ("integrations",)
+    # The export center spans three domains; each handler still enforces its own role/scope.
+    if path == "/v1/exports" or path.startswith("/v1/exports/"):
+        return ("reports", "meetings", "calls")
     if path == "/v1/module/installations":
         return ("pbx_servers", "setup")
     if path == "/v1/quick-demo/sessions" or path.startswith("/v1/quick-demo/sessions/"):

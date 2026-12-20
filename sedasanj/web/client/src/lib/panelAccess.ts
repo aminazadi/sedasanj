@@ -41,7 +41,9 @@ export function canVisitPanel(session: PanelSession | null | undefined, path: st
   }
   const sections: Array<[string, string]> = [
     ["/", "dashboard"], ["/calls", "calls"], ["/voicemails", "calls"],
-    ["/meetings", "meetings"], ["/jalase-negar-install", "meetings"], ["/contacts", "contacts"], ["/extensions", "extensions"],
+    ["/meetings", "meetings"], ["/jalase-negar-install", "meetings"], ["/exports/reports", "reports"],
+    ["/exports/meetings", "meetings"], ["/exports/calls", "calls"],
+    ["/contacts", "contacts"], ["/extensions", "extensions"],
     ["/tasks", "tasks"], ["/assistant", "assistant"], ["/scheduled-reports", "reports"],
     ["/operator-scores", "scores"], ["/account", "billing"], ["/checkout", "billing"],
     ["/billing", "billing"], ["/payment-result", "billing"], ["/install", "setup"],

@@ -465,6 +465,31 @@ services:
       resources:
         limits: { cpus: "1", memory: 512M }
 
+  worker-export:
+    <<: *hardening
+    build: *api-build
+    image: sedasanj/api-base:${API_TAG:-dev}
+    restart: unless-stopped
+    command: ["arq", "worker_export.main.WorkerSettings"]
+    environment:
+      <<: *python-env
+      SERVICE_NAME: worker-export
+    dns: *external-dns
+    depends_on:
+      redis: { condition: service_healthy }
+      postgres: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:9100/metrics"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    logging: *logging
+    deploy:
+      replicas: 1
+      resources:
+        limits: { cpus: "1", memory: 1G }
+
   worker-llm:
     build: *api-build
     image: sedasanj/api-base:${API_TAG:-dev}

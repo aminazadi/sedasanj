@@ -64,7 +64,7 @@ verify_media_files() {
 
 # Every service that writes to PostgreSQL, Redis or MinIO. Only those defined in the
 # Compose project are touched, so older deployments without a worker still work.
-WRITER_SERVICES="api worker-asr worker-emotion worker-llm worker-llm-continuation worker-assistant worker-notify worker-meeting worker-dispatch worker-provision worker-organization-data worker-tenant-backup"
+WRITER_SERVICES="api worker-asr worker-emotion worker-llm worker-llm-continuation worker-assistant worker-notify worker-meeting worker-export worker-dispatch worker-provision worker-organization-data worker-tenant-backup"
 
 defined_writers() {
   local defined svc

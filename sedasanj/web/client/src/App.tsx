@@ -17,6 +17,7 @@ import Contacts from "./pages/Contacts";
 import Extensions from "./pages/Extensions";
 import MeetingDetailPage from "./pages/MeetingDetail";
 import Meetings from "./pages/Meetings";
+import ExportCenterPage from "./pages/exports/ExportCenterPage";
 import Contact from "./pages/Contact";
 import ChoosePlan from "./pages/ChoosePlan";
 import Checkout from "./pages/Checkout";
@@ -93,6 +94,8 @@ export default function App() {
 
   const operator = isOperator(session.role);
   const orgAdmin = isOrgAdmin(session.role);
+  const exportHome = ["/exports/reports", "/exports/meetings", "/exports/calls"]
+    .find((path) => canVisitPanel(session, path)) ?? panelHome(session);
 
   return (
     <Layout>
@@ -104,6 +107,10 @@ export default function App() {
         <Route path="/calls/:callId" element={<CallDetailPage />} />
         <Route path="/meetings" element={<Meetings />} />
         <Route path="/meetings/:meetingId" element={<MeetingDetailPage />} />
+        <Route path="/exports" element={<Navigate to={exportHome} replace />} />
+        <Route path="/exports/reports" element={<ExportCenterPage kind="reports" />} />
+        <Route path="/exports/meetings" element={<ExportCenterPage kind="meetings" />} />
+        <Route path="/exports/calls" element={<ExportCenterPage kind="calls" />} />
         <Route path="/jalase-negar-install" element={<JalaseNegarInstall />} />
         <Route path="/contacts" element={<Contacts />} />
         <Route path="/extensions" element={<Extensions />} />

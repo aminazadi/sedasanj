@@ -11,6 +11,7 @@ import calendarClockIcon from "@iconify-icons/lucide/calendar-clock";
 import dashboardIcon from "@iconify-icons/lucide/layout-dashboard";
 import downloadIcon from "@iconify-icons/lucide/download";
 import extensionIcon from "@iconify-icons/lucide/phone-forwarded";
+import fileDownIcon from "@iconify-icons/lucide/file-down";
 import rocketIcon from "@iconify-icons/lucide/rocket";
 import volumeOffIcon from "@iconify-icons/lucide/volume-x";
 import volumeOnIcon from "@iconify-icons/lucide/volume-2";
@@ -82,6 +83,14 @@ const NAVIGATION: Array<{ label: string; items: NavigationItem[] }> = [
     items: [
       { to: "/scheduled-reports", label: "گزارش‌های زمان‌بندی‌شده", icon: calendarClockIcon, orgAdminOnly: true },
       { to: "/operator-scores", label: "امتیازها", icon: trophyIcon },
+    ],
+  },
+  {
+    label: "استخراج اطلاعات",
+    items: [
+      { to: "/exports/reports", label: "خروجی گزارش‌ها", icon: fileDownIcon, orgAdminOnly: true },
+      { to: "/exports/meetings", label: "خروجی جلسه‌ها", icon: meetingsIcon },
+      { to: "/exports/calls", label: "خروجی تماس‌ها", icon: phoneIcon },
     ],
   },
   {

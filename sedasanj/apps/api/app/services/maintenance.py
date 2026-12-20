@@ -66,6 +66,7 @@ from app.services import (
     subscription_state,
 )
 from app.services.commerce_settings import get_commerce_settings
+from app.services.export_center import jobs as export_jobs
 
 logger = logging.getLogger(__name__)
 
@@ -697,6 +698,8 @@ async def run_retention() -> int:
                     )
                 )
                 await speaker_profiles.purge_tombstones(session, tenant_id)
+                await export_jobs.reconcile_tenant(session, tenant_id)
+                await export_jobs.expire_for_tenant(session, tenant_id)
             purged = await purge_processing_history(tenant_id)
             if purged:
                 logger.info(

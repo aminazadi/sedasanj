@@ -285,6 +285,16 @@ class Settings(BaseSettings):
     storage_backend: Literal["s3", "memory"] = "s3"
     queue_backend: Literal["redis", "memory"] = "redis"
 
+    # Export center: durable extraction jobs write a temporary bundle to object storage.
+    export_center_enabled: bool = True
+    export_artifact_ttl_days: int = Field(default=7, ge=1, le=90)
+    export_max_calls: int = Field(default=2000, ge=1, le=20000)
+    export_max_meetings: int = Field(default=200, ge=1, le=5000)
+    export_max_report_runs: int = Field(default=500, ge=1, le=5000)
+    export_max_bytes: int = Field(default=10 * 1024**3, ge=1024**2)
+    export_daily_jobs_per_user: int = Field(default=10, ge=1, le=1000)
+    export_active_jobs_per_tenant: int = Field(default=2, ge=1, le=50)
+
     rate_limit_uploads_per_minute: int = 30
     rate_limit_reads_per_minute: int = 120
     rate_limit_meeting_chunks_per_minute: int = Field(default=240, ge=10, le=6000)

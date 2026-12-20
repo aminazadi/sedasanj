@@ -20,6 +20,7 @@ QUEUE_LLM_CONTINUATION = "q:llm:continuation"
 QUEUE_ASSISTANT = "q:assistant"
 QUEUE_NOTIFY = "q:notify"
 QUEUE_MEETING = "q:meeting"
+QUEUE_EXPORT = "q:export"
 
 JOB_ASR = "transcribe_call"
 JOB_EMOTION = "analyze_voice_sentiment"
@@ -34,6 +35,7 @@ JOB_MEETING_CHUNK = "transcribe_meeting_chunk"
 JOB_MEETING_MINUTES = "reanalyze_meeting_minutes"
 JOB_MEETING_AUDIO = "assemble_meeting_audio"
 JOB_MEETING_DOCUMENT = "generate_meeting_document"
+JOB_EXPORT = "run_export"
 
 
 def analysis_continuation_queue() -> str:

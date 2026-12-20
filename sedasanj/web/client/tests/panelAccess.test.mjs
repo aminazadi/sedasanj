@@ -53,6 +53,14 @@ test("empty grants keep profile and help available without granting panel sectio
 });
 
 
+test("export center pages follow the section of their data", () => {
+  assert.equal(canVisitPanel(limited, "/exports/calls"), true);
+  assert.equal(canVisitPanel(limited, "/exports/reports"), false);
+  const meetingsOnly = { role: "operator", panelPermissions: ["meetings"] };
+  assert.equal(canVisitPanel(meetingsOnly, "/exports/meetings"), true);
+  assert.equal(canVisitPanel(meetingsOnly, "/exports/calls"), false);
+});
+
 test("login lands on the first permitted section when dashboard access is absent", () => {
   assert.equal(panelHome(limited), "/calls");
   assert.equal(panelHome({ role: "org_admin", panelPermissions: [] }), "/profile");

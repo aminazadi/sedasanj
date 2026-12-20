@@ -1,3 +1,7 @@
+## 2026-12-20 — AMINAZADI
+
+- Added the «استخراج اطلاعات» export center to the organization panel: durable background jobs (queue `q:export`, outbox delivery, retries, expiry) that bundle call audio and transcripts, meeting transcripts/minutes/documents with optional audio, and scheduled report runs as streaming ZIP archives; the API exposes estimate, create, list, download, cancel, retry and delete endpoints with per-section access (reports remain organization-admin only), and migration `0215_export_jobs` adds the RLS-protected `export_jobs` table. Call audio is read under `protect_tenant_media` so retention cannot delete a recording mid-export, missing audio is reported in `issues.csv` instead of failing the job, and artifacts expire after seven days. Help articles for the new `export_*` error codes ship in `0218_export_center_help`.
+
 ## 2026-12-16 — AMINAZADI
 
 - Added global and organization API rates, prepaid balance charges, exemptions and usage guidance.
