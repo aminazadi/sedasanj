@@ -8,9 +8,24 @@
 **/.ruff_cache
 **/node_modules
 **/dist
+**/.DS_Store
 .env
 deploy/.env
 deploy/backup
 deploy/models
 models
 *.wav
+
+# Not build inputs: keeping them out makes every build context small and fast to send.
+docs
+tests
+test_data
+assets
+CBI
+ml
+CHANGELOG.md
+uv.lock
+models-vm.md
+download_hamcall_audios.py
+prepare_hamcall_audio_titles.py
+upload_hamcall_audios.py

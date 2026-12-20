@@ -1,0 +1,106 @@
+from __future__ import annotations
+
+import os
+import subprocess
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+DEPLOY = REPO / "scripts" / "deploy.sh"
+
+_TREE = (
+    "pyproject.toml",
+    "README.md",
+    "apps/api/app/main.py",
+    "scripts/seed.py",
+    "deploy/Dockerfile.api",
+    "deploy/Dockerfile.web",
+    "deploy/Dockerfile.postgres",
+    "deploy/apt-debian-mirrors.sh",
+    "deploy/postgres/healthcheck.sh",
+    "deploy/web-server.mjs",
+    "web/shared/package.json",
+    "web/client/index.html",
+    "web/admin/index.html",
+    "mcp/log_server/main.py",
+)
+
+
+def _fake_tree(tmp_path: Path) -> Path:
+    root = tmp_path / "repo"
+    for name in _TREE:
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"# {name}\n")
+    scripts = root / "scripts"
+    scripts.mkdir(exist_ok=True)
+    (scripts / "deploy.sh").write_text(DEPLOY.read_text())
+    return root
+
+
+def _stub(bin_dir: Path, name: str, body: str) -> None:
+    path = bin_dir / name
+    path.write_text("#!/bin/sh\n" + body)
+    path.chmod(0o755)
+
+
+def _deploy(root: Path, tmp_path: Path, *args: str, env: dict[str, str] | None = None) -> list[str]:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    log = tmp_path / "docker.log"
+    _stub(
+        bin_dir,
+        "docker",
+        'printf "%s\\n" "$*" >> "$DOCKER_LOG"\n'
+        'case "$*" in\n'
+        '  "image inspect "*) exit 1 ;;\n'
+        '  "compose --profile platform-backup config --format json") echo \'{"services": {}}\' ;;\n'
+        "esac\n"
+        "exit 0\n",
+    )
+    # The database budget checker is fed by the config stub above; skip the real one.
+    _stub(bin_dir, "python3", "cat >/dev/null\n")
+
+    environment = {
+        **os.environ,
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "DOCKER_LOG": str(log),
+        "PLATFORM_BACKUP_SPOOL": str(tmp_path / "backup"),
+    }
+    environment.pop("DEPLOY_PULL_POLICY", None)
+    environment.pop("COMPOSE_BAKE", None)
+    environment.update(env or {})
+
+    result = subprocess.run(
+        ["bash", str(root / "scripts" / "deploy.sh"), *args],
+        capture_output=True,
+        text=True,
+        env=environment,
+    )
+    assert result.returncode == 0, result.stderr
+    return log.read_text().splitlines()
+
+
+def test_deploy_builds_missing_images_and_never_pulls(tmp_path) -> None:
+    root = _fake_tree(tmp_path)
+
+    calls = _deploy(root, tmp_path)
+
+    assert any(call.startswith("compose build ") for call in calls)
+    assert calls[-1] == "compose up -d --no-build --pull never --remove-orphans"
+
+
+def test_deploy_honours_the_pull_policy_override(tmp_path) -> None:
+    root = _fake_tree(tmp_path)
+
+    calls = _deploy(root, tmp_path, env={"DEPLOY_PULL_POLICY": "missing"})
+
+    assert calls[-1] == "compose up -d --no-build --pull missing --remove-orphans"
+
+
+def test_build_only_does_not_start(tmp_path) -> None:
+    root = _fake_tree(tmp_path)
+
+    calls = _deploy(root, tmp_path, "--build-only")
+
+    assert any(call.startswith("compose build ") for call in calls)
+    assert not any(call.startswith("compose up") for call in calls)

@@ -32,7 +32,6 @@ def _install(dependencies: list[str], *, allow_source: bool) -> None:
             "-m",
             "pip",
             "install",
-            "--no-cache-dir",
             "--retries",
             "5",
             "--timeout",
@@ -40,6 +39,10 @@ def _install(dependencies: list[str], *, allow_source: bool) -> None:
             "--index-url",
             index_url,
         ]
+        # Inside the image build PIP_CACHE_DIR points at a BuildKit cache mount, so wheels
+        # survive between builds. Elsewhere keep the cache out to avoid growing the layer.
+        if not os.environ.get("PIP_CACHE_DIR"):
+            command.append("--no-cache-dir")
         if not allow_source:
             command.append("--only-binary=:all:")
 

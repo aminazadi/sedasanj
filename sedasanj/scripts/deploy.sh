@@ -9,6 +9,10 @@
 #   scripts/deploy.sh --build-only    build what is missing, do not start
 #   scripts/deploy.sh --rebuild       ignore existing images and rebuild all of them
 #   scripts/deploy.sh up -d api       any other arguments go to `docker compose up`
+#
+# A deploy never pulls: every image must already be local (the build above covers the project
+# images). Pull a new third-party image yourself with `docker compose pull <service>`, or set
+# DEPLOY_PULL_POLICY=missing to let compose fetch whatever is missing.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -89,6 +93,10 @@ for entry in "${TARGETS[@]}"; do
 done
 
 if [ "${#to_build[@]}" -gt 0 ]; then
+  # Bake builds the shared base once and the remaining targets in parallel.
+  if docker buildx version >/dev/null 2>&1; then
+    export COMPOSE_BAKE="${COMPOSE_BAKE:-true}"
+  fi
   docker compose build "${to_build[@]}"
 fi
 
@@ -97,7 +105,11 @@ fi
 docker compose --profile platform-backup config --format json |
   python3 "$ROOT/scripts/deployment_database_budget.py"
 
+pull_policy="${DEPLOY_PULL_POLICY:-never}"
 if [ "$#" -gt 0 ]; then
+  if [ "$1" = up ]; then
+    exec docker compose "$@" --no-build --pull "$pull_policy"
+  fi
   exec docker compose "$@" --no-build
 fi
-exec docker compose up -d --no-build --remove-orphans
+exec docker compose up -d --no-build --pull "$pull_policy" --remove-orphans

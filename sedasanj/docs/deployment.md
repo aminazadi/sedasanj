@@ -24,9 +24,13 @@ git clone https://github.com/aminazadi/cbi-voice-analytics.git /srv/cbi
 cd /srv/cbi/sedasanj/deploy      # در monorepo پوشهٔ deploy زیر sedasanj/ است
 cp .env.example .env && ${EDITOR:-nano} .env      # همه رمزها و تنظیمات شبکه را پر کنید
 docker compose config --quiet
-docker compose up -d --build --remove-orphans
+../scripts/deploy.sh                    # هر ایمیج را یک‌بار می‌سازد و چیزی pull نمی‌کند
 docker compose logs -f migrate
 ```
+
+`scripts/deploy.sh` هر ایمیج را با تگ هش محتوا می‌سازد: کد تغییرنکرده دوباره ساخته نمی‌شود و
+هنگام `up` هیچ ایمیجی pull نمی‌شود. کش BuildKit را پاک نکنید (`docker builder prune`,
+`docker system prune`) وگرنه اولین دیپلوی بعدی همهٔ وابستگی‌ها را دوباره نصب می‌کند.
 
 ### بررسی APK جلسه‌نگار
 
@@ -36,7 +40,7 @@ docker compose logs -f migrate
 از پوشهٔ `sedasanj/deploy` سرویس را بازسازی کنید و اجرای ابزارها را بررسی کنید.
 
 ```bash
-docker compose up -d --build api
+../scripts/deploy.sh up -d api
 docker compose exec -T api aapt2 version
 docker compose exec -T api apksigner version
 ```
@@ -53,7 +57,7 @@ docker compose exec -T api apksigner version
 
 ```bash
 git pull --ff-only
-docker compose up -d --build --remove-orphans
+../scripts/deploy.sh
 docker compose logs --tail=100 migrate
 docker compose ps -a
 ```

@@ -28,6 +28,7 @@ def test_install_retries_each_index_without_extra_indexes(monkeypatch) -> None:
         "https://fallback.example/simple/",
     )
     monkeypatch.setenv("PIP_EXTRA_INDEX_URL", "https://unsafe.example/simple/")
+    monkeypatch.delenv("PIP_CACHE_DIR", raising=False)
     calls: list[tuple[list[str], dict[str, str]]] = []
 
     def run(command, *, check, env):
@@ -43,6 +44,25 @@ def test_install_retries_each_index_without_extra_indexes(monkeypatch) -> None:
     assert calls[1][0][calls[1][0].index("--index-url") + 1] == ("https://fallback.example/simple/")
     assert all("PIP_EXTRA_INDEX_URL" not in environment for _, environment in calls)
     assert all("--only-binary=:all:" in command for command, _ in calls)
+    assert all("--no-cache-dir" in command for command, _ in calls)
+
+
+def test_install_keeps_the_pip_cache_when_a_cache_directory_is_mounted(monkeypatch) -> None:
+    monkeypatch.setenv("PIP_INDEX_URL", "https://primary.example/simple/")
+    monkeypatch.setenv("PIP_FALLBACK_INDEX_URLS", "")
+    monkeypatch.setenv("PIP_CACHE_DIR", "/root/.cache/pip")
+    calls: list[list[str]] = []
+
+    def run(command, *, check, env):
+        calls.append(command)
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(installer.subprocess, "run", run)
+
+    installer._install(["fastapi>=0.115.0"], allow_source=False)
+
+    assert len(calls) == 1
+    assert "--no-cache-dir" not in calls[0]
 
 
 def test_install_fails_after_all_indexes_fail(monkeypatch, capsys) -> None:

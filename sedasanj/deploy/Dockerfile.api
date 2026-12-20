@@ -1,5 +1,5 @@
 # Pinned by digest for reproducible builds; refresh with `docker pull python:3.12-slim` and update the digest.
-FROM python:3.12-slim@sha256:aa943ce411423c7582288f18707ff66eddcbaeb510502d747a72aeb34f30d159 AS base
+FROM python:3.12-slim@sha256:aa943ce411423c7582288f18707ff66eddcbaeb510502d747a72aeb34f30d159 AS dependencies
 
 ARG PIP_INDEX_URL=https://package-mirror.liara.ir/repository/pypi/simple/
 ARG PIP_FALLBACK_INDEX_URLS="https://mirrors.aliyun.com/pypi/simple/ https://mirrors.ustc.edu.cn/pypi/simple/ https://mirrors.tuna.tsinghua.edu.cn/pypi/web/simple/"
@@ -15,13 +15,17 @@ ENV PYTHONUNBUFFERED=1 \
     PIP_RETRIES=5
 
 COPY deploy/apt-debian-mirrors.sh /usr/local/bin/apt-debian-mirrors
-RUN /usr/local/bin/apt-debian-mirrors ffmpeg curl postgresql-client
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    /usr/local/bin/apt-debian-mirrors ffmpeg curl postgresql-client
 
 WORKDIR /srv/app
+# Only the dependency inputs are copied before the install, so application changes reuse this
+# layer. The pip cache mount keeps wheels between builds: a rebuild installs them from disk
+# instead of downloading every dependency again.
 COPY pyproject.toml README.md ./
-COPY apps ./apps
-COPY scripts ./scripts
-RUN python scripts/install_project_dependencies.py
+COPY scripts/install_project_dependencies.py ./scripts/install_project_dependencies.py
+RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
+    PIP_CACHE_DIR=/root/.cache/pip python scripts/install_project_dependencies.py
 
 ENV PYTHONPATH=/srv/app/apps/api:/srv/app/apps/worker_asr:/srv/app/apps/worker_emotion:/srv/app/apps/worker_llm:/srv/app/apps/worker_notify:/srv/app/apps/worker_meeting:/srv/app/apps/worker_dispatch:/srv/app/apps/worker_provision:/srv/app/apps/worker_export:/srv/app/apps/agent
 
@@ -30,39 +34,56 @@ EXPOSE 8000
 # routing, so multiple workers make polling and websocket upgrades fail with "Invalid session".
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--proxy-headers"]
 
-FROM base AS api
+# Runtime image for the API and every worker. Source is copied last so a code change repeats
+# only the copy, never the dependency install.
+FROM dependencies AS base
+COPY apps ./apps
+COPY scripts ./scripts
+
+FROM dependencies AS api
 # Only the API inspects uploaded Jalase-Negar releases.
-RUN apt-get -o Acquire::Retries=3 -o Acquire::https::Timeout=30 update \
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    apt-get -o Acquire::Retries=3 -o Acquire::https::Timeout=30 update \
     && apt-get install -y --no-install-recommends aapt apksigner default-jre-headless \
     && aapt2 version \
     && apksigner version \
     && rm -rf /var/lib/apt/lists/*
+COPY apps ./apps
+COPY scripts ./scripts
 
-FROM base AS emotion
+FROM dependencies AS emotion
 # The CPU-only torch wheel is published only by PyTorch's own index and its mirrors: no general
 # PyPI mirror carries the "+cpu" build, and the plain PyPI Linux wheel pulls ~2 GB of unused
 # NVIDIA CUDA packages into this CPU image. Mirrors are tried in order, because the Chinese
 # mirrors that reach an Iranian network are slower and drop long transfers more often.
+ARG TORCH_VERSION=2.14.0
 ARG TORCH_INDEX_URLS="https://mirror.sjtu.edu.cn/pytorch-wheels/cpu/ https://download.pytorch.org/whl/cpu"
-RUN mkdir -p /tmp/torch-wheel \
-    && torch_downloaded=0 \
-    && for index in ${TORCH_INDEX_URLS}; do \
-         if python -m pip download --no-cache-dir --no-deps --only-binary=:all: \
-              --retries 5 --timeout 120 --dest /tmp/torch-wheel \
-              --index-url "${index}" "torch==2.14.0"; then \
-           torch_downloaded=1; \
-           break; \
+# The wheel cache is keyed by version, so changing the pin downloads the new wheel instead of
+# reinstalling the old one. Both caches survive later builds.
+RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
+    --mount=type=cache,target=/tmp/torch-wheel,sharing=locked \
+    mkdir -p /tmp/torch-wheel \
+    && if ! ls /tmp/torch-wheel/torch-${TORCH_VERSION}-*.whl >/dev/null 2>&1; then \
+         torch_downloaded=0; \
+         for index in ${TORCH_INDEX_URLS}; do \
+           if python -m pip download --no-deps --only-binary=:all: \
+                --retries 5 --timeout 120 --dest /tmp/torch-wheel \
+                --index-url "${index}" "torch==${TORCH_VERSION}"; then \
+             torch_downloaded=1; \
+             break; \
+           fi; \
+           echo "PyTorch index failed: ${index}" >&2; \
+           rm -f /tmp/torch-wheel/*.whl; \
+         done; \
+         if [ "${torch_downloaded}" -ne 1 ]; then \
+           echo "SS-DEP-0001: PyTorch wheel download failed on all configured indexes. Check connectivity and set TORCH_INDEX_URLS in .env to reachable CPU-wheel mirrors, then rebuild." >&2; \
+           exit 1; \
          fi; \
-         echo "PyTorch index failed: ${index}" >&2; \
-         rm -rf /tmp/torch-wheel && mkdir -p /tmp/torch-wheel; \
-       done \
-    && if [ "${torch_downloaded}" -ne 1 ]; then \
-         echo "SS-DEP-0001: PyTorch wheel download failed on all configured indexes. Check connectivity and set TORCH_INDEX_URLS in .env to reachable CPU-wheel mirrors, then rebuild." >&2; \
-         exit 1; \
        fi \
     && python scripts/install_project_dependencies.py \
         --requirement "setuptools==77.0.3" --requirement "wheel==0.45.1" \
     && python scripts/install_project_dependencies.py --requirement /tmp/torch-wheel/torch-*.whl \
-    && rm -rf /tmp/torch-wheel \
     && python scripts/install_project_dependencies.py \
         --extra emotion --extra-only --exclude torch --allow-source
+COPY apps ./apps
+COPY scripts ./scripts
