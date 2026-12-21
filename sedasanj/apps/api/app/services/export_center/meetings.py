@@ -82,6 +82,8 @@ async def estimate(job: ExportJob, session: AsyncSession) -> tuple[int, int]:
         .subquery()
     )
     items = int(await session.scalar(select(func.count()).select_from(ids)) or 0)
+    if not params.flag(params.mapping(job.filters), "include_audio"):
+        return items, 0
     audio_bytes = int(
         await session.scalar(
             select(func.coalesce(func.sum(AudioObject.bytes), 0))

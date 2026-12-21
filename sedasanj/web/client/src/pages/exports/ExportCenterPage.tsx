@@ -376,7 +376,7 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
           dir={dir}
           maxLength={id === "number" ? 40 : 200}
           value={filters[id]}
-          onChange={(event) => setFilter(id, event.target.value)}
+          onChange={(event) => setFilter(id, fmt.latinDigits(event.target.value))}
           placeholder={placeholder}
         />
       ),
@@ -588,7 +588,7 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
                 <input type="search" className="input" placeholder="جستجو در عنوان یا نام گزارش…"
                   value={filters.q} maxLength={200}
                   onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); }}
-                  onChange={(event) => { setOffset(0); setFilter("q", event.target.value); }} />
+                  onChange={(event) => { setOffset(0); setFilter("q", fmt.latinDigits(event.target.value)); }} />
               </label>
               {selectedRuns.length > 0 && (
                 <div className="flex flex-wrap gap-1">

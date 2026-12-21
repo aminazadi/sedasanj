@@ -160,8 +160,52 @@ async def test_a_hung_call_query_is_reported_as_worker_timeout() -> None:
         sqlstate = "57014"
 
     session = AsyncMock()
-    session.execute.side_effect = [Mock(), DBAPIError("SELECT 1", {}, QueryCanceled())]
+    timeout = QueryCanceled("canceling statement due to statement timeout")
+    session.execute.side_effect = [Mock(), DBAPIError("SELECT 1", {}, timeout)]
     with pytest.raises(ApiError) as error:
         await calls._execute(session, select(1))
     assert error.value.code == "worker_timeout"
     assert "statement_timeout" in str(session.execute.await_args_list[0].args[0])
+
+    canceled = QueryCanceled("canceling statement due to user request")
+    session.execute.side_effect = [Mock(), DBAPIError("SELECT 1", {}, canceled)]
+    with pytest.raises(DBAPIError):
+        await calls._execute(session, select(1))
+
+
+@pytest.mark.parametrize("filters", [{}, {"include_audio": False}, {"include_audio": True}])
+async def test_meeting_estimate_counts_only_requested_audio(filters) -> None:
+    from app.services.export_center import meetings
+
+    job = _job(kind="meetings", options={"requester_role": "org_admin"}, filters=filters)
+    session = AsyncMock()
+    session.scalar.side_effect = [2, 10**12]
+    audio = filters.get("include_audio", False)
+    assert await meetings.estimate(job, session) == (2, 10**12 if audio else 0)
+    assert session.scalar.await_count == (2 if audio else 1)
+
+
+async def test_retention_retries_orphans_without_touching_live_or_unrelated_keys(monkeypatch):
+    storage = MemoryStorage()
+    monkeypatch.setattr(jobs, "get_storage", lambda: storage)
+    job = _job()
+    old, running, published, recent = [jobs.artifact_key(job) for _ in range(4)]
+    other = jobs.artifact_key(_job(tenant_id=uuid4()))
+    assistant = f"exports/{TENANT}/{uuid4()}.json"
+    keys = {old, running, published, recent, other, assistant}
+    for key in keys:
+        await storage.put(key, b"data")
+        if key != recent:
+            storage.modified[key] -= timedelta(days=1)
+    session = AsyncMock()
+    session.scalars.side_effect = [Mock(all=lambda: []), [running, published]] * 2
+    delete = storage.delete
+    storage.delete = AsyncMock(side_effect=OSError())
+    await jobs.expire_for_tenant(session, TENANT)
+    storage.delete.assert_awaited_once_with(old)
+    stmt = session.scalars.await_args.args[0]
+    values = stmt.compile().params.values()
+    assert TENANT in values and ["running", "succeeded"] in values
+    storage.delete = delete
+    await jobs.expire_for_tenant(session, TENANT)
+    assert set(storage.objects) == keys - {old}

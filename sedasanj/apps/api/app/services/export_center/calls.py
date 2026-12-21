@@ -51,9 +51,6 @@ async def _statement(job: ExportJob) -> Select[Any]:
     )
 
 
-_TIMEOUT_SQLSTATES = {"57014"}
-
-
 def timed_out() -> ApiError:
     return ApiError(
         "worker_timeout", "جست‌وجوی داده‌ها بیش از حد طول کشید؛ بازه یا فیلترها را محدودتر کنید."
@@ -62,7 +59,10 @@ def timed_out() -> ApiError:
 
 def _canceled_by_timeout(exc: DBAPIError) -> bool:
     orig = exc.orig
-    return (getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)) in _TIMEOUT_SQLSTATES
+    state = getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)
+    # PostgreSQL also uses 57014 for explicit user cancellation.
+    message = getattr(getattr(orig, "diag", None), "message_primary", None) or str(orig)
+    return state == "57014" and "due to statement timeout" in str(message).partition("\n")[0]
 
 
 async def _execute(session: AsyncSession, statement: Executable) -> Result[Any]:

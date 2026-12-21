@@ -9,6 +9,7 @@ queue deliveries are harmless: `claim` only accepts a `queued` row.
 from __future__ import annotations
 
 import logging
+import re
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal, cast
 from uuid import UUID, uuid4
@@ -429,6 +430,46 @@ async def reconcile_tenant(session: AsyncSession, tenant_id: UUID) -> int:
     return requeued
 
 
+async def _purge_orphans(session: AsyncSession, tenant_id: UUID, limit: int) -> None:
+    # Assistant exports share this prefix. Only attempt-specific ZIPs are disposable.
+    prefix = f"{ARTIFACT_PREFIX}/{tenant_id}/"
+    pattern = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}/[a-f0-9]{32}\.zip")
+    storage = get_storage()
+    cutoff = datetime.now(UTC) - STALE_AFTER
+    try:
+        objects = await storage.list_keys(prefix)
+    except Exception:
+        logger.warning("Export inventory unavailable; retry next retention pass: %s", tenant_id)
+        return
+    candidates = [
+        key
+        for key, modified in objects
+        if modified < cutoff and key.startswith(prefix) and pattern.fullmatch(key[len(prefix) :])
+    ]
+    for start in range(0, len(candidates), 500):
+        batch = candidates[start : start + 500]
+        # Claims commit a fresh key before upload; published keys stay protected until expiry.
+        protected = set(
+            await session.scalars(
+                select(ExportJob.object_key).where(
+                    ExportJob.tenant_id == tenant_id,
+                    ExportJob.status.in_(("running", "succeeded")),
+                    ExportJob.object_key.in_(batch),
+                )
+            )
+        )
+        for key in batch:
+            if key in protected:
+                continue
+            try:
+                await storage.delete(key)
+            except Exception:
+                logger.warning("Export orphan cleanup failed; retry next pass: %s", tenant_id)
+            limit -= 1
+            if limit <= 0:
+                return
+
+
 async def expire_for_tenant(session: AsyncSession, tenant_id: UUID, limit: int = 20) -> int:
     """Delete artifacts past their retention window and mark the rows expired."""
     now = datetime.now(UTC)
@@ -459,4 +500,6 @@ async def expire_for_tenant(session: AsyncSession, tenant_id: UUID, limit: int =
         job.object_key = None
         job.size_bytes = None
         expired_count += 1
+    if limit > 0:
+        await _purge_orphans(session, tenant_id, limit)
     return expired_count
