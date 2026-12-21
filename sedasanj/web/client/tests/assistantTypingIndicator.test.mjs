@@ -9,7 +9,7 @@ const landing = await readFile(new URL("../src/pages/Landing.tsx", import.meta.u
 const indicator = page.match(/export function TypingIndicator[\s\S]*?\n}/)?.[0] ?? "";
 
 test("the indicator leads with the processing mark and the label follows it", () => {
-  assert.ok(indicator, "TypingIndicator is gone");
+  assert.match(indicator, /<div [^>]*dir="rtl"[^>]*role="status"/, "keep the loader on the right even in LTR chat rows");
   const mark = indicator.indexOf("<ConversationProcessingIndicator");
   const text = indicator.indexOf("assistant-thinking-text");
   assert.ok(mark >= 0 && text > mark, "the mark must come before the label");

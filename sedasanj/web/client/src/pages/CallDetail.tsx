@@ -1106,6 +1106,7 @@ export default function CallDetailPage() {
                 const messageDate = new Date(Date.parse(call.started_at) + utterance.t_start_ms).toISOString();
                 return (
                   <ConversationBubble
+                    transcript
                     key={turnId}
                     side={caller ? "user" : "assistant"}
                     ariaLabel={speaker}

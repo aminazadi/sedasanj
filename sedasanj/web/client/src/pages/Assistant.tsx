@@ -1,5 +1,6 @@
 import { useToast } from "@cbi/web-shared/components/Toast";
-import { DataTable } from "../components/DataTable";
+import { Fragment, useId } from "react";
+import { PaginatedTable } from "@cbi/web-shared/components/PaginatedTable";
 import AssistantContextPicker, { AssistantAttachmentChips } from "../components/AssistantContextPicker";
 import ProcessingIndicator from "../components/ProcessingIndicator";
 import { exportFiles } from "../components/assistantExportLinks.mjs";
@@ -188,7 +189,7 @@ export const DEFAULT_TYPING_LABEL = "در حال بررسی درخواست";
 
 export function TypingIndicator({ label = DEFAULT_TYPING_LABEL }: { label?: string }) {
   return (
-    <div className="flex min-h-8 items-center gap-2" role="status" aria-live="polite">
+    <div className="assistant-thinking flex items-center gap-2.5" dir="rtl" role="status" aria-live="polite">
       <ConversationProcessingIndicator active />
       <span className="assistant-thinking-text">{label}<b className="assistant-thinking-dots" aria-hidden="true"><i /><i /><i /></b></span>
     </div>
@@ -223,13 +224,17 @@ function ChevronIcon({ open }: { open: boolean }) {
 }
 
 export function CallSources({ sources, expandedCallId, onToggle }: { sources: AssistantCallSource[]; expandedCallId: string | null; onToggle: (callId: string) => void }) {
-  return <section className="mt-4 border-t border-[color:var(--line)] pt-3" aria-label="تماس‌های استفاده‌شده در پاسخ">
+  const id = useId();
+  const [offset, setOffset] = useState(0);
+  const [size, setSize] = useState(10);
+  const totalDuration = sources.reduce((sum, call) => sum + (call.duration_ms ?? 0), 0);
+  return <section className="hooshyar-calls mt-4 border-t border-[color:var(--line)] pt-3" aria-label="تماس‌های استفاده‌شده در پاسخ">
     <div className="mb-3 flex items-center justify-between gap-3">
       <div className="flex items-center gap-2 text-[var(--color-primary)]"><PhoneIcon /><h3 className="text-sm font-bold">تماس‌های بررسی‌شده</h3></div>
-      <span className="border border-[color:var(--line)] bg-[var(--color-canvas)] px-2 py-1 text-[11px] font-bold text-[var(--color-primary)]">{fmt.int(sources.length)} تماس</span>
+      <span className="call-count">{fmt.int(sources.length)} تماس{totalDuration > 0 && sources.every(call => call.duration_ms != null) ? ` · مجموع ${fmt.duration(totalDuration)}` : ""}</span>
     </div>
-    <div className="max-h-[30rem] overflow-auto border border-[color:var(--line)] bg-canvas">
-      <DataTable tableId="assistant_results" className="w-full min-w-[48rem] table-fixed border-collapse text-[11px]">
+    <div className="call-results max-h-[30rem] overflow-auto border border-[color:var(--line)] bg-canvas">
+      <PaginatedTable hideSinglePage size={size} offset={offset} onOffset={setOffset} onSize={value => { setSize(value); setOffset(0); }} className="w-full border-collapse text-xs" aria-label="تماس‌های بررسی‌شده">
         <thead className="sticky top-0 z-10 bg-[var(--color-canvas)] text-[var(--color-primary)]">
           <tr className="border-b border-[color:var(--line)]">
             <th className="w-9 p-0" aria-label="نمایش جزئیات" />
@@ -241,21 +246,21 @@ export function CallSources({ sources, expandedCallId, onToggle }: { sources: As
             <th className="w-20 px-2 py-2 text-center">وضعیت</th>
           </tr>
         </thead>
-        {sources.map((source) => {
+        <tbody>{sources.map((source) => {
           const open = expandedCallId === source.call_id;
           const callerNumber = source.caller_number ? fmt.digits(source.caller_number) : "شماره نامشخص";
           const dialedNumber = source.dialed_number ? fmt.digits(source.dialed_number) : "شماره نامشخص";
-          const detailsId = `assistant-call-source-${source.call_id}`;
-          return <tbody key={source.call_id} className="border-b border-[color:var(--line)] last:border-b-0">
-            <tr className={`transition hover:bg-[var(--color-canvas)] ${open ? "bg-[var(--color-canvas)]" : "bg-canvas"}`}>
+          const detailsId = `${id}-${source.call_id}`;
+          return <Fragment key={source.call_id}>
+            <tr className="call-result" data-open={open}>
               <td className="p-0">
                 <button type="button" className="flex h-9 w-full items-center justify-center text-[var(--color-primary)]" onClick={() => onToggle(source.call_id)} aria-expanded={open} aria-controls={detailsId} aria-label={open ? "بستن جزئیات تماس" : "نمایش جزئیات تماس"}><ChevronIcon open={open} /></button>
               </td>
               <td className="whitespace-nowrap px-2 py-1.5 text-center text-[color:var(--ink-soft)]">{source.started_at ? fmt.dateTime(source.started_at) : "زمان نامشخص"}</td>
-              <td className="whitespace-nowrap px-2 py-1.5 text-center font-bold text-[var(--color-primary)]" dir="ltr"><span>{callerNumber}</span><span className="px-1.5 text-[var(--color-neutral)]" dir="rtl">←</span><span>{dialedNumber}</span></td>
-              <td className="whitespace-nowrap px-2 py-1.5 text-center" dir="ltr">{source.agent_extension ? fmt.digits(source.agent_extension) : "—"}</td>
-              <td className="px-2 py-1.5 text-center">{source.direction === "inbound" ? "ورودی" : source.direction === "outbound" ? "خروجی" : source.direction === "internal" ? "داخلی" : source.direction || "—"}</td>
-              <td className="whitespace-nowrap px-2 py-1.5 text-center">{source.duration_ms == null ? "—" : fmt.duration(source.duration_ms)}</td>
+              <td className="call-parties text-center font-bold text-[var(--color-primary)]"><bdi dir="ltr">{callerNumber}</bdi><span className="px-1 text-[var(--color-neutral)]">←</span><bdi dir="ltr">{dialedNumber}</bdi></td>
+              <td className="text-center"><span className="call-label">اپراتور </span><bdi dir="ltr">{source.agent_extension ? fmt.digits(source.agent_extension) : "—"}</bdi></td>
+              <td className="text-center">{source.direction === "inbound" ? "ورودی" : source.direction === "outbound" ? "خروجی" : source.direction === "internal" ? "داخلی" : source.direction || "—"}</td>
+              <td className="text-center"><span className="call-label">مدت </span>{source.duration_ms == null ? "—" : fmt.duration(source.duration_ms)}</td>
               <td className="px-2 py-1.5 text-center">{source.status ? <StatusBadge status={source.status} /> : "—"}</td>
             </tr>
             {open ? <tr id={detailsId}>
@@ -277,9 +282,9 @@ export function CallSources({ sources, expandedCallId, onToggle }: { sources: As
                 </div>
               </td>
             </tr> : null}
-          </tbody>;
-        })}
-      </DataTable>
+          </Fragment>;
+        })}</tbody>
+      </PaginatedTable>
     </div>
   </section>;
 }
@@ -330,11 +335,9 @@ function TypingPromptGuide() {
 function AssistantBubbleSkeleton({ side, lines }: { side: "user" | "assistant"; lines: number[] }) {
   return (
     <div className="flex w-full items-end gap-4" dir="ltr" style={{ justifyContent: side === "user" ? "flex-end" : "flex-start" }}>
-      {side === "assistant" ? <Skeleton style={{ width: "2.25rem", height: "2.25rem" }} /> : null}
-      <div className="flex max-w-[calc(85%_-_2.75rem)] w-full flex-col gap-2 border border-[color:var(--line)] bg-canvas px-4 py-3 sm:w-[28rem]" dir="rtl">
+      <div className="hooshyar-message flex max-w-[85%] w-full flex-col gap-2 border border-[color:var(--line)] bg-canvas px-4 py-3 sm:w-[28rem]" dir="rtl">
         {lines.map((width, index) => <Skeleton key={index} className="skeleton--line" style={{ width: `${width}%` }} />)}
       </div>
-      {side === "user" ? <Skeleton style={{ width: "2.25rem", height: "2.25rem" }} /> : null}
     </div>
   );
 }
@@ -1463,7 +1466,6 @@ export default function Assistant() {
           const actionClass = "inline-flex h-7 w-7 items-center justify-center text-[var(--color-neutral)] transition hover:bg-canvas hover:text-[var(--color-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-primary)] disabled:opacity-50";
           if (!user && message.status === "running" && !message.content) {
             return <div key={message.id} className="flex w-full items-end justify-start gap-4" dir="ltr">
-              <span className="assistant-message-avatar flex h-9 w-9 shrink-0 items-center justify-center" aria-hidden="true"><AssistantMark className="h-9 w-9" animated={false} /></span>
               <TypingIndicator label={phases[message.id]} />
             </div>;
           }
@@ -1475,7 +1477,7 @@ export default function Assistant() {
             </span>
             <time className="px-1 text-[10px] leading-none text-[var(--color-neutral)]" dateTime={message.created_at} title={fmt.dateTime(message.created_at)}>{fmt.time(message.created_at)}</time>
           </>;
-          return <ConversationBubble key={message.id} side={user ? "user" : "assistant"} wide={Boolean(message.sources?.length || charts.length)} actions={messageEdit?.message.id === message.id ? null : actions} aiAvatar>
+          return <ConversationBubble key={message.id} side={user ? "user" : "assistant"} wide={Boolean(message.sources?.length || charts.length)} actions={messageEdit?.message.id === message.id ? null : actions}>
               {user && messageEdit?.message.id === message.id ? <div className="space-y-2">
                 <textarea autoFocus rows={3} className="input min-h-24 resize-y bg-canvas text-slate-900" value={messageEdit.value} onChange={(event) => setMessageEdit({ message, value: event.target.value })} onKeyDown={(event) => { if (event.key === "Escape") setMessageEdit(null); }} aria-label="ویرایش پیام" />
                 <div className="flex justify-end gap-2"><button type="button" className="border border-[color:var(--line)] bg-transparent px-3 py-1.5 text-xs font-bold text-[var(--color-canvas)] transition hover:bg-[var(--color-accent)] hover:text-[var(--color-primary)]" onClick={() => setMessageEdit(null)}>انصراف</button><button type="button" className="border border-[var(--color-canvas)] bg-[var(--color-canvas)] px-3 py-1.5 text-xs font-bold text-[var(--color-primary)] transition hover:border-canvas hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-50" disabled={!messageEdit.value.trim() || sending} onClick={requestMessageEdit}>ثبت و دریافت پاسخ جدید</button></div>

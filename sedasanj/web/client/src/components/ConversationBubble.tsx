@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import AssistantMark from "./AssistantMark";
+
 
 type ConversationBubbleProps = {
   side: "user" | "assistant";
@@ -10,8 +10,7 @@ type ConversationBubbleProps = {
   actions?: ReactNode;
   /** Distinguishes more than two speakers: tints the avatar (and the outline of the answering side). */
   accentColor?: string;
-  /** True AI-assistant chats (Hooshyar): shows the Hooshyar mark instead of the generic bot icon. Never set for call-transcript turns, where the "assistant" side is a human participant. */
-  aiAvatar?: boolean;
+  transcript?: boolean;
 };
 
 function readableOn(hex: string): string {
@@ -21,17 +20,9 @@ function readableOn(hex: string): string {
   return (red * 299 + green * 587 + blue * 114) / 1000 > 150 ? "#000000" : "#f7f4f1";
 }
 
-function ConversationAvatar({ side, ariaLabel, accentColor, aiAvatar }: Pick<ConversationBubbleProps, "side" | "ariaLabel" | "accentColor" | "aiAvatar">) {
+function ConversationAvatar({ side, ariaLabel, accentColor }: Pick<ConversationBubbleProps, "side" | "ariaLabel" | "accentColor">) {
   const user = side === "user";
   const label = ariaLabel ?? (user ? "کاربر" : "دستیار");
-
-  if (!user && aiAvatar) {
-    return (
-      <span className="assistant-message-avatar flex h-9 w-9 shrink-0 items-center justify-center" aria-label={label} title={label}>
-        <AssistantMark className="h-9 w-9" animated={false} />
-      </span>
-    );
-  }
 
   return (
     <span
@@ -47,25 +38,27 @@ function ConversationAvatar({ side, ariaLabel, accentColor, aiAvatar }: Pick<Con
   );
 }
 
-export default function ConversationBubble({ side, children, header, ariaLabel, wide = false, actions, accentColor, aiAvatar }: ConversationBubbleProps) {
+export default function ConversationBubble({ side, children, header, ariaLabel, wide = false, actions, accentColor, transcript }: ConversationBubbleProps) {
   const user = side === "user";
-  const avatar = <ConversationAvatar side={side} ariaLabel={ariaLabel} accentColor={accentColor} aiAvatar={aiAvatar} />;
+  const avatar = transcript && <ConversationAvatar side={side} ariaLabel={ariaLabel} accentColor={accentColor} />;
+  const speaker = avatar && actions ? <span className="mb-8">{avatar}</span> : avatar;
 
   return (
     <div className={`flex w-full items-end gap-4 ${user ? "justify-end" : "justify-start"}`} dir="ltr">
-      {!user ? actions ? <span className="mb-8">{avatar}</span> : avatar : null}
-      <div className={`flex max-w-[calc(85%_-_2.75rem)] flex-col ${wide ? "w-full" : "w-fit"} ${user ? "items-end" : "items-start"}`}>
+      {!user && speaker}
+      <div className={`flex flex-col ${transcript ? "max-w-[calc(85%_-_2.75rem)]" : wide ? "max-w-full" : "max-w-[85%]"} ${wide ? "w-full" : "w-fit"} ${user ? "items-end" : "items-start"}`}>
         <div
           dir="rtl"
           style={accentColor && !user ? { borderColor: accentColor } : undefined}
-          className={`assistant-message-bubble relative w-full break-words rounded-2xl border px-4 py-3 leading-8 shadow-sm ${user ? "assistant-message-bubble-user border-[var(--color-primary)] bg-[var(--color-primary)] text-white" : "assistant-message-bubble-ai border-[color:var(--line)] bg-canvas text-[color:var(--ink)]"}`}
+          className={`${transcript ? "assistant-message-bubble shadow-sm" : "hooshyar-message"} relative w-full break-words border px-4 py-3 leading-8 ${user ? "assistant-message-bubble-user border-[var(--color-primary)] bg-[var(--color-primary)] text-white" : "assistant-message-bubble-ai border-[color:var(--line)] bg-canvas text-[color:var(--ink)]"}`}
         >
+          {!transcript && <span className="sr-only">{user ? "کاربر: " : "هوشیار: "}</span>}
           {header}
           {children}
         </div>
         {actions ? <div className="mt-1 flex min-h-7 w-full items-center justify-between gap-3" dir="ltr">{actions}</div> : null}
       </div>
-      {user ? actions ? <span className="mb-8">{avatar}</span> : avatar : null}
+      {user && speaker}
     </div>
   );
 }
