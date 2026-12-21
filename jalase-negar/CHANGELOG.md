@@ -1,3 +1,10 @@
+## 2026-12-21 — AMINAZADI
+
+- Fixed live speaker identification in Shenava and bundled TinyASR, including anonymous voices, analysis timing, CPU limits, and the last speaker indicator.
+- Stopped marking recordings without speaker labels as successfully analyzed.
+- Kept capture independent of Android playback focus, enabled iOS audio mixing, and serialized microphone and processing service transitions.
+- Added a waveform clock with pause and resume in the recording header and Android notification, plus branded private push notifications.
+
 ## 2026-12-16 — AMINAZADI
 
 - Added the other TinyASR language packs to the models screen (Arabic, Turkish/Azerbaijani, English/Russian/Ukrainian, Uzbek, French/German, English/Spanish/Italian/Portuguese, Hindi/Marathi/Urdu, Indonesian/Malay, Chinese, English/Khmer) next to the Persian-English pack, each with pinned compressed and unpacked sizes and SHA-256 values taken from the upstream files at the integrated commit.

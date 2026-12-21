@@ -157,6 +157,17 @@ void main() {
       final repo = MeetingRepository(db);
       await repo.insert(_meeting('m1'));
 
+      await repo.insert(_meeting('unlabelled'));
+      await repo.appendSegments('m1', const [
+        Segment(
+          channel: 0,
+          startMs: 0,
+          endMs: 1500,
+          text: 'سلام',
+          speaker: 'ناشناس ۱',
+        ),
+      ]);
+
       final processed = <String>[];
       final container = ProviderContainer(
         overrides: [
@@ -179,6 +190,7 @@ void main() {
       // The default is during recording: the live pass already did the work.
       expect(processed, isEmpty);
       expect((await repo.byId('m1'))?.speakersState, 'done');
+      expect((await repo.byId('unlabelled'))?.speakersState, 'skipped');
       expect(
         (await repo.uploadableMeetings()).map((meeting) => meeting.id),
         contains('m1'),

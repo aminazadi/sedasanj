@@ -173,3 +173,9 @@ abstract interface class LiveAsrEngine {
   /// Frees resources immediately without waiting for pending audio.
   Future<void> dispose();
 }
+
+const kLiveSpeakersUnavailableCode = 'JN-ASR-0005';
+
+class LiveSpeakersUnavailable extends LiveEvent {
+  const LiveSpeakersUnavailable();
+}

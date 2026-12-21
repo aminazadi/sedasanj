@@ -388,6 +388,9 @@ class LivePipeline {
     final endSample = startSample + samples.length;
     final startMs = startSample * 1000 ~/ kAsrSampleRate;
     final parts = _labelSpan(samples, startMs);
+    if (_labeler != null && parts == null) {
+      events.add(const LiveSpeakersUnavailable());
+    }
     if (parts == null || parts.length <= 1) {
       final decoded = _decodeSpan(samples, startSample, endSample);
       _emit(
@@ -425,11 +428,11 @@ class LivePipeline {
     }
   }
 
-  /// Speaker parts of a span, or null when identification is off, shed to
-  /// keep up, or failed (the text is then shown without a name).
+  /// Speaker parts of a span, or null when identification is off
+  /// or failed (the text is then shown without a name).
   List<LabeledPart>? _labelSpan(Float32List samples, int startMs) {
     final labeler = _labeler;
-    if (labeler == null || lightMode) return null;
+    if (labeler == null) return null;
     try {
       return labeler.label(samples, startMs: startMs);
     } catch (_) {

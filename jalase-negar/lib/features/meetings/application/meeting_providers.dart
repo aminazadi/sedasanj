@@ -1104,7 +1104,7 @@ class SpeakerAnalysisController extends Notifier<SpeakerAnalysisState> {
           final active = ref.read(speakerProgressProvider);
           for (final meeting in await repo.speakerAnalysisPending()) {
             if (active.containsKey(meeting.id)) continue;
-            await repo.setSpeakersState(meeting.id, 'done');
+            await repo.settleLiveSpeakers(meeting.id);
           }
           ref.invalidate(meetingsProvider);
           break;

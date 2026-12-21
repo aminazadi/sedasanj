@@ -37,6 +37,7 @@ class LiveTranscriptState {
     this.speaking = false,
     this.note,
     this.skipped = 0,
+    this.lastSpeaker,
   });
 
   final LivePhase phase;
@@ -52,6 +53,7 @@ class LiveTranscriptState {
 
   /// Speech spans left out because decoding fell behind.
   final int skipped;
+  final String? lastSpeaker;
 
   LiveTranscriptState copyWith({
     LivePhase? phase,
@@ -60,12 +62,14 @@ class LiveTranscriptState {
     String? note,
     bool clearNote = false,
     int? skipped,
+    String? lastSpeaker,
   }) => LiveTranscriptState(
     phase: phase ?? this.phase,
     lines: lines ?? this.lines,
     speaking: speaking ?? this.speaking,
     note: clearNote ? null : (note ?? this.note),
     skipped: skipped ?? this.skipped,
+    lastSpeaker: lastSpeaker ?? this.lastSpeaker,
   );
 }
 
@@ -244,7 +248,10 @@ class LiveTranscriptSession {
         _clearPreview();
         _utterances.add(_withOwners(event));
         _unsaved.add((_utterances.length - 1, DateTime.now()));
-        state.value = current.copyWith(lines: _renderLines());
+        state.value = current.copyWith(
+          lines: _renderLines(),
+          lastSpeaker: _utterances.last.speaker?.name ?? '',
+        );
       case LiveSoundEvent():
         // A sound is written inside the line of whoever was speaking, at the
         // word where it happened; only a sound far from any speech gets a line
@@ -257,6 +264,11 @@ class LiveTranscriptSession {
           ),
         );
         state.value = current.copyWith(lines: _renderLines());
+      case LiveSpeakersUnavailable():
+        state.value = current.copyWith(
+          note:
+              'ضبط ادامه دارد. برای تفکیک گویندگان مدل شناسایی صدا را در بخش «مدل‌ها» بررسی کنید. ($kLiveSpeakersUnavailableCode)',
+        );
       case LiveSoundEventsUnavailable():
         state.value = current.copyWith(
           note:

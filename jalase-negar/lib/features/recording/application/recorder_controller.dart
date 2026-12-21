@@ -16,6 +16,7 @@ import '../../../core/audio/multichannel_capture.dart';
 import '../../../core/audio/pcm_channels.dart';
 import '../../../core/audio/wav.dart';
 import '../../../core/platform/recording_service.dart';
+import '../../../core/platform/recording_notice.dart';
 import '../../../core/io/app_paths.dart';
 import '../../../core/providers.dart';
 import '../../../core/speaker/speaker_matcher.dart';
@@ -286,6 +287,26 @@ class RecorderController extends Notifier<RecorderState> {
   @override
   RecorderState build() {
     ref.onDispose(_disposeResources);
+    listenSelf((previous, next) {
+      if (next.status != RecorderStatus.recording &&
+          next.status != RecorderStatus.paused) {
+        return;
+      }
+      if (previous?.status == next.status &&
+          previous?.interrupted == next.interrupted &&
+          previous?.elapsed.inSeconds == next.elapsed.inSeconds) {
+        return;
+      }
+      unawaited(
+        RecordingService.update(
+          RecordingNotice(
+            next.elapsed,
+            paused: next.status == RecorderStatus.paused,
+            interrupted: next.interrupted,
+          ),
+        ),
+      );
+    });
     ref.onDispose(() {
       for (final w in _waveformPool) {
         if (w != waveform) w.dispose();
@@ -605,7 +626,7 @@ class RecorderController extends Notifier<RecorderState> {
         meetingId,
         attendeeIds: {for (final a in attendees) a.personId},
       );
-      final warning = await RecordingService.start();
+      final warning = await RecordingService.start(_notificationAction);
       _clearWaveforms();
       channelWaveforms.value = _waveformsFor(channelCount);
       mutedChannels.value = const {};
@@ -640,7 +661,18 @@ class RecorderController extends Notifier<RecorderState> {
             autoGain: true,
             noiseSuppress: true,
             echoCancel: false,
-            audioInterruption: AudioInterruptionMode.pauseResume,
+            // Android playback focus loss does not imply microphone loss.
+            audioInterruption: Platform.isAndroid
+                ? AudioInterruptionMode.none
+                : AudioInterruptionMode.pauseResume,
+            iosConfig: const IosRecordConfig(
+              categoryOptions: [
+                IosAudioCategoryOption.defaultToSpeaker,
+                IosAudioCategoryOption.allowBluetooth,
+                IosAudioCategoryOption.allowBluetoothA2DP,
+                IosAudioCategoryOption.mixWithOthers,
+              ],
+            ),
           ),
         );
         _recorder = recorder;
@@ -832,20 +864,45 @@ class RecorderController extends Notifier<RecorderState> {
     });
   }
 
-  Future<void> pause() async {
-    if (state.status != RecorderStatus.recording) return;
-    _userPaused = true;
-    _clearWaveforms();
-    await _recorder?.pause();
-    _live?.pause();
-    state = state.copyWith(status: RecorderStatus.paused);
+  bool _changingPause = false;
+  void _notificationAction(Object action) {
+    if (!ref.mounted || state.interrupted) return;
+    if (action == 'pause') unawaited(pause());
+    if (action == 'resume') unawaited(resume());
   }
 
-  Future<void> resume() async {
-    if (state.status != RecorderStatus.paused) return;
-    await _recorder?.resume();
-    _userPaused = false;
-    state = state.copyWith(status: RecorderStatus.recording);
+  Future<void> pause() => _changePause(true);
+  Future<void> resume() => _changePause(false);
+
+  Future<void> _changePause(bool paused) async {
+    final expected = paused ? RecorderStatus.recording : RecorderStatus.paused;
+    if (_changingPause || state.status != expected) return;
+    _changingPause = true;
+    final id = _meetingId;
+    try {
+      if (paused) {
+        _userPaused = true;
+        _clearWaveforms();
+        await _recorder?.pause();
+      } else {
+        await _recorder?.resume();
+      }
+      if (!ref.mounted || id != _meetingId || state.status != expected) return;
+      _userPaused = paused;
+      if (paused) _live?.pause();
+      state = state.copyWith(
+        status: paused ? RecorderStatus.paused : RecorderStatus.recording,
+      );
+    } catch (_) {
+      if (!ref.mounted || id != _meetingId || state.status != expected) return;
+      _userPaused = !paused;
+      state = state.copyWith(
+        error:
+            'وضعیت ضبط تغییر نکرد. از صفحهٔ ضبط دوباره تلاش کنید. (JN-REC-0009)',
+      );
+    } finally {
+      _changingPause = false;
+    }
   }
 
   /// Stops the recording and throws it away: the meeting row, the recording
@@ -1001,6 +1058,7 @@ class RecorderController extends Notifier<RecorderState> {
   }
 
   void _disposeResources() {
+    if (_meetingId != null) unawaited(RecordingService.stop());
     _ticker?.cancel();
     _diskTimer?.cancel();
     _subscription?.cancel();

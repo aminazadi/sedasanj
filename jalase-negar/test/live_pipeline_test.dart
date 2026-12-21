@@ -449,6 +449,7 @@ void main() {
             ScriptedSpan(at: 48000, start: 32000, length: 4000),
             ScriptedSpan(at: 112000, start: 80000, length: 16000),
           ]),
+          labeler: FakeLabeler(['اول', 'دوم']),
           decoder: decoder,
           nowMicros: () => clock[0],
         );
@@ -460,7 +461,7 @@ void main() {
         expect(decoder.inputLengths, hasLength(1));
         // Long speech is still decoded in light mode.
         final third = pipeline.feed(pcmSeconds(4));
-        expect(third.single, isA<LiveUtterance>());
+        expect((third.single as LiveUtterance).speaker?.name, 'دوم');
         expect(decoder.inputLengths, hasLength(2));
       },
     );

@@ -11,6 +11,8 @@ import '../../../core/models/model_spec.dart';
 import '../../../core/models/model_store.dart';
 import '../../../core/platform/cpu_budget.dart';
 import '../../../core/providers.dart';
+import '../../../core/speaker/live_speakers.dart';
+import '../../settings/application/speaker_analysis_timing_controller.dart';
 import '../../models/application/models_controller.dart';
 import '../../people/application/people_providers.dart';
 import '../../settings/application/speaker_diarization_controller.dart';
@@ -24,7 +26,7 @@ const String kLiveTranscriptSettingKey = 'live_transcript_enabled';
 const String kSendTranscriptSettingKey = 'send_transcript_enabled';
 
 /// Settings key: name the speakers in the live transcript (absent means on
-/// whenever people are enrolled and the speaker model is installed).
+/// when the speaker model is installed, even without enrolled voices).
 const String kSpeakerIdSettingKey = 'speaker_id_enabled';
 
 /// Settings key: write laughter, crying, coughs and similar sounds into the
@@ -87,6 +89,13 @@ final liveEngineBuilderProvider = Provider<LiveEngineBuilder>((ref) {
       final engine = buildInstalledTinyAsr(
         store,
         budget.recognitionThreads,
+        speakers: await _speakerSetup(
+          ref,
+          db,
+          store,
+          attendeeIds,
+          budget.liveSpeakerThreads,
+        ),
         pack: tinySpec,
         language: language,
       );
@@ -108,7 +117,7 @@ final liveEngineBuilderProvider = Provider<LiveEngineBuilder>((ref) {
       );
     }
     final transducer = asrSpec.asrArchitecture == AsrArchitecture.transducer;
-    final speakers = await _speakerSetup(ref, db, store, attendeeIds);
+
     final sounds = await _soundEventSetup(db, store);
     final budget = await ref.read(cpuBudgetProvider.future);
     final engine = VadSegmentEngine(
@@ -132,9 +141,13 @@ final liveEngineBuilderProvider = Provider<LiveEngineBuilder>((ref) {
         joinerPath: transducer
             ? store.filePath(asrSpec, asrSpec.files[2])
             : null,
-        speakerEmbeddingPath: speakers.embeddingPath,
-        speakerSegmentationPath: speakers.segmentationPath,
-        enrolled: speakers.enrolled,
+        speakers: await _speakerSetup(
+          ref,
+          db,
+          store,
+          attendeeIds,
+          budget.liveSpeakerThreads,
+        ),
         soundEventModelPath: sounds.modelPath,
         soundEventLabelsPath: sounds.labelsPath,
       ),
@@ -171,55 +184,48 @@ Future<_SoundEventSetup> _soundEventSetup(
   }
 }
 
-class _SpeakerSetup {
-  const _SpeakerSetup({
-    this.embeddingPath = '',
-    this.segmentationPath = '',
-    this.enrolled = const [],
-  });
-
-  final String embeddingPath;
-  final String segmentationPath;
-  final List<Map<String, Object?>> enrolled;
-}
-
-/// Models and enrolled people for naming speakers, or nothing when the switch
-/// is off, no model is installed or nobody is enrolled for it. Never throws:
-/// a recording must start without names rather than not at all.
-Future<_SpeakerSetup> _speakerSetup(
+Future<LiveSpeakerConfig?> _speakerSetup(
   Ref ref,
   AppDatabase db,
   ModelStore store,
   Set<String> attendeeIds,
+  int threads,
 ) async {
   try {
-    if (!await ref.read(speakerDiarizationEnabledProvider.future)) {
-      return const _SpeakerSetup();
-    }
-    if (await db.getSetting(kSpeakerIdSettingKey) == '0') {
-      return const _SpeakerSetup();
+    if (!await ref.read(speakerDiarizationEnabledProvider.future) ||
+        await ref.read(speakerAnalysisTimingProvider.future) !=
+            SpeakerAnalysisTiming.live ||
+        await db.getSetting(kSpeakerIdSettingKey) == '0') {
+      return null;
     }
     const embedding = ModelCatalog.speakerEmbedding;
-    if (!await store.isInstalled(embedding)) return const _SpeakerSetup();
-    final people = await ref.read(peopleRepositoryProvider.future);
-    final voices = await people.enrolledVoices(
-      modelId: embedding.id,
-      modelVersion: ModelCatalog.speakerEmbeddingVersion,
-    );
-    if (voices.isEmpty) return const _SpeakerSetup();
+    if (!await store.isInstalled(embedding)) return const LiveSpeakerConfig();
     const segmentation = ModelCatalog.speakerSegmentation;
-    return _SpeakerSetup(
+    final enrolled = <Map<String, Object?>>[];
+    try {
+      final people = await ref.read(peopleRepositoryProvider.future);
+      final voices = await people.enrolledVoices(
+        modelId: embedding.id,
+        modelVersion: ModelCatalog.speakerEmbeddingVersion,
+      );
+      for (final voice in voices) {
+        enrolled.add(
+          voice.asPreferred(attendeeIds.contains(voice.personId)).toMap(),
+        );
+      }
+    } catch (_) {
+      // Local voice separation does not require the address book.
+    }
+    return LiveSpeakerConfig(
+      threads: threads,
       embeddingPath: store.filePath(embedding, embedding.files[0]),
       segmentationPath: await store.isInstalled(segmentation)
           ? store.filePath(segmentation, segmentation.files[0])
           : '',
-      enrolled: [
-        for (final v in voices)
-          v.asPreferred(attendeeIds.contains(v.personId)).toMap(),
-      ],
+      enrolled: enrolled,
     );
   } catch (_) {
-    return const _SpeakerSetup();
+    return const LiveSpeakerConfig();
   }
 }
 

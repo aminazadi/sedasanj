@@ -7,10 +7,8 @@ import 'dart:typed_data';
 import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa;
 
 import '../models/model_spec.dart';
-import '../speaker/sherpa_speaker.dart';
-import '../speaker/speaker_labeler.dart';
+import '../speaker/live_speakers.dart';
 import '../speaker/speaker_matcher.dart';
-import '../../features/people/data/person.dart';
 import 'live_asr_engine.dart';
 import 'live_pipeline.dart';
 import 'recognizer_factory.dart';
@@ -50,9 +48,7 @@ class VadSegmentConfig {
     this.soundEventThreads = 1,
     this.minSilenceSeconds = kSileroMinSilenceSeconds,
     this.maxBacklogMs = 60000,
-    this.speakerEmbeddingPath = '',
-    this.speakerSegmentationPath = '',
-    this.enrolled = const [],
+    this.speakers,
     this.soundEventModelPath = '',
     this.soundEventLabelsPath = '',
   });
@@ -83,11 +79,7 @@ class VadSegmentConfig {
   final double minSilenceSeconds;
   final int maxBacklogMs;
 
-  /// Speaker identification: the embedding model, the optional overlap-aware
-  /// segmentation model, and the people to recognise. Empty means off.
-  final String speakerEmbeddingPath;
-  final String speakerSegmentationPath;
-  final List<Map<String, Object?>> enrolled;
+  final LiveSpeakerConfig? speakers;
 
   /// Non-speech sounds (laughter, crying, cough, ...) written into the text
   /// as a bracketed laughter marker. Empty paths mean off.
@@ -96,9 +88,6 @@ class VadSegmentConfig {
 
   bool get detectsSoundEvents =>
       soundEventModelPath.isNotEmpty && soundEventLabelsPath.isNotEmpty;
-
-  bool get identifiesSpeakers =>
-      speakerEmbeddingPath.isNotEmpty && enrolled.isNotEmpty;
 }
 
 /// Live transcription with the same models as the post-recording transcript:
@@ -112,6 +101,7 @@ class VadSegmentEngine implements LiveAsrEngine, SpeakerReconcilingEngine {
   VadSegmentEngine(this._config);
 
   final VadSegmentConfig _config;
+  VadSegmentConfig get config => _config;
   final _controller = StreamController<LiveEvent>.broadcast();
   final _early = <Object>[];
   final _batch = BytesBuilder();
@@ -290,9 +280,7 @@ void _liveEntry(_Init init) {
 
   sherpa.OfflineRecognizer? recognizer;
   LivePipeline? pipeline;
-  SherpaVoiceEmbedder? embedder;
-  SherpaDiarizer? diarizer;
-  SpeakerLabeler? labeler;
+  LiveSpeakers? speakers;
   SherpaSoundTagger? soundTagger;
   try {
     sherpa.initBindings();
@@ -322,30 +310,7 @@ void _liveEntry(_Init init) {
       numThreads: math.max(1, config.numThreads),
     );
     recognizer = created;
-    if (config.identifiesSpeakers) {
-      // Speaker identification is optional: if its models do not load the
-      // transcript simply has no names.
-      embedder = SherpaVoiceEmbedder.tryCreate(
-        config.speakerEmbeddingPath,
-        numThreads: math.max(1, config.speakerThreads),
-      );
-      if (embedder != null) {
-        diarizer = config.speakerSegmentationPath.isEmpty
-            ? null
-            : SherpaDiarizer.tryCreate(
-                segmentationModelPath: config.speakerSegmentationPath,
-                embeddingModelPath: config.speakerEmbeddingPath,
-                numThreads: math.max(1, config.speakerThreads),
-              );
-        labeler = SpeakerLabeler(
-          diarizer: diarizer,
-          embedder: embedder,
-          matcher: SpeakerMatcher([
-            for (final e in config.enrolled) EnrolledVoice.fromMap(e),
-          ]),
-        );
-      }
-    }
+    speakers = config.speakers?.open(bindingsReady: true);
     SoundEventDetector? soundEvents;
     var soundEventsFailed = false;
     if (config.detectsSoundEvents) {
@@ -374,10 +339,13 @@ void _liveEntry(_Init init) {
       ),
       decoder: SherpaLiveDecoder(created),
       maxBacklogMs: config.maxBacklogMs,
-      labeler: labeler,
+      labeler: speakers?.labeler,
       soundEvents: soundEvents,
     );
     out.send(const LiveReady());
+    if (config.speakers != null && speakers == null) {
+      out.send(const LiveSpeakersUnavailable());
+    }
     if (soundEventsFailed) out.send(const LiveSoundEventsUnavailable());
   } catch (_) {
     out.send(
@@ -388,10 +356,8 @@ void _liveEntry(_Init init) {
     );
     recognizer?.free();
     recognizer = null;
-    embedder?.free();
-    embedder = null;
-    diarizer?.free();
-    diarizer = null;
+    speakers?.free();
+    speakers = null;
     soundTagger?.free();
     soundTagger = null;
     pipeline = null;
@@ -411,14 +377,11 @@ void _liveEntry(_Init init) {
     // Every utterance already went through the labeler: settle the unknown
     // voices before the models go away. The caller applies this to the text.
     final reconciled =
-        labeler?.reconcile() ?? const <String, SpeakerIdentity>{};
-    labeler = null;
+        speakers?.labeler.reconcile() ?? const <String, SpeakerIdentity>{};
     recognizer?.free();
     recognizer = null;
-    embedder?.free();
-    embedder = null;
-    diarizer?.free();
-    diarizer = null;
+    speakers?.free();
+    speakers = null;
     soundTagger?.free();
     soundTagger = null;
     pipeline = null;

@@ -89,6 +89,21 @@ void main() {
     );
   });
 
+  test(
+    'speaker failure keeps transcription available and actionable',
+    () async {
+      await session.start();
+      engine.emit(const LiveReady());
+      engine.emit(const LiveSpeakersUnavailable());
+      engine.emit(const LiveUtterance(startMs: 0, endMs: 500, text: 'سلام'));
+      await settle();
+      expect(session.state.value.phase, LivePhase.listening);
+      expect(session.state.value.note, contains('JN-ASR-0005'));
+      expect(session.state.value.lines, ['سلام']);
+      await session.dispose();
+    },
+  );
+
   test('starts preparing and becomes live when the model is ready', () async {
     await session.start();
     expect(session.state.value.phase, LivePhase.preparing);

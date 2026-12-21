@@ -18,6 +18,7 @@ void main() {
   final messenger = binding.defaultBinaryMessenger;
   late Directory root;
   late String pcmChannel;
+  var rejectPause = false;
 
   Future<void> sendAudio() async {
     final pcm = Uint8List(kRecordSampleRate ~/ 50 * 2);
@@ -53,6 +54,8 @@ void main() {
           return true;
         case 'listInputDevices':
           return <Object>[];
+        case 'pause':
+          if (rejectPause) throw PlatformException(code: 'pause_failed');
         case 'stop':
           await sendAudio();
       }
@@ -81,6 +84,21 @@ void main() {
       (_) async => const StandardMessageCodec().encodeMessage([null]),
     );
     addTearDown(() => messenger.setMockMessageHandler(wakeLock, null));
+  });
+
+  test('a rejected pause keeps capture active and reports recovery', () async {
+    final container = _container(_Meetings());
+    addTearDown(container.dispose);
+    final recorder = container.read(recorderControllerProvider.notifier);
+    await recorder.start();
+    rejectPause = true;
+    addTearDown(() => rejectPause = false);
+    await recorder.pause();
+    final current = container.read(recorderControllerProvider);
+    expect(current.status, RecorderStatus.recording);
+    expect(current.error, contains('JN-REC-0009'));
+    await sendAudio();
+    await recorder.stop();
   });
 
   test('saves the WAV and publishes the ID when a chunk row fails', () async {

@@ -1,11 +1,10 @@
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 
 import 'distribution.dart';
+import 'recording_notice.dart';
 import 'processing_service.dart';
 
-/// No-op task handler: audio capture runs in the main isolate through the
-/// `record` plugin. The foreground service exists only to keep the process
-/// (and the microphone) alive while the screen is off.
+/// Forward notification controls to the isolate that owns audio capture.
 @pragma('vm:entry-point')
 void recordingServiceCallback() {
   FlutterForegroundTask.setTaskHandler(_KeepAliveHandler());
@@ -17,6 +16,11 @@ class _KeepAliveHandler extends TaskHandler {
 
   @override
   void onRepeatEvent(DateTime timestamp) {}
+
+  @override
+  void onNotificationButtonPressed(String id) {
+    FlutterForegroundTask.sendDataToMain(id);
+  }
 
   @override
   Future<void> onDestroy(DateTime timestamp, bool isTimeout) async {}
@@ -34,6 +38,7 @@ class RecordingService {
         channelName: 'ضبط جلسه',
         channelDescription: 'این اعلان تا پایان ضبط جلسه نمایش داده می‌شود.',
         onlyAlertOnce: true,
+        visibility: NotificationVisibility.VISIBILITY_PRIVATE,
       ),
       iosNotificationOptions: const IOSNotificationOptions(
         showNotification: false,
@@ -42,56 +47,97 @@ class RecordingService {
       foregroundTaskOptions: ForegroundTaskOptions(
         eventAction: ForegroundTaskEventAction.nothing(),
         allowWakeLock: true,
-        // Keep the service (and its notification) when the app is swiped away.
-        stopWithTask: false,
+        // The microphone belongs to the UI engine. Do not leave a phantom
+        // recording when Android destroys that engine on task removal.
+        stopWithTask: true,
       ),
     );
   }
 
-  /// Returns a Persian warning when the notification permission is denied
-  /// (recording still works, but Android may stop it in the background).
-  static Future<String?> start() async {
+  static const _failure =
+      'ضبط پس‌زمینه فعال نشد. برنامه را باز نگه دارید و مجوز میکروفون را بررسی کنید. (JN-REC-0008)';
+  static void Function(Object)? _listener;
+  static bool _connected = false;
+  static bool _active = false;
+
+  static Future<String?> start(void Function(Object) listener) async {
     if (!hasForegroundService) return null;
-    _init();
-    String? warning;
-    final permission =
-        await FlutterForegroundTask.checkNotificationPermission();
-    if (permission != NotificationPermission.granted) {
-      final result =
-          await FlutterForegroundTask.requestNotificationPermission();
-      if (result != NotificationPermission.granted) {
-        warning =
-            'اجازه‌ی اعلان داده نشد؛ برای ضبط پایدار با صفحه‌ی خاموش، اجازه‌ی اعلان را در تنظیمات گوشی فعال کنید.';
-      }
+    try {
+      return await ForegroundSlot.run(() async {
+        _init();
+        String? warning;
+        if (ProcessingService.supported) {
+          if (!_connected) {
+            FlutterForegroundTask.initCommunicationPort();
+            _connected = true;
+          }
+          if (await FlutterForegroundTask.checkNotificationPermission() !=
+                  NotificationPermission.granted &&
+              await FlutterForegroundTask.requestNotificationPermission() !=
+                  NotificationPermission.granted) {
+            warning =
+                'برای دسترسی به کنترل ضبط، اعلان‌های صداسنج را در تنظیمات گوشی فعال کنید.';
+          }
+        }
+        if (await FlutterForegroundTask.isRunningService) {
+          await FlutterForegroundTask.stopService();
+        }
+        const notice = RecordingNotice(Duration.zero);
+        final result = await FlutterForegroundTask.startService(
+          serviceId: 4201,
+          serviceTypes: [ForegroundServiceTypes.microphone],
+          notificationTitle: notice.title,
+          notificationText: notice.text,
+          notificationIcon: waveIcon,
+          notificationButtons: notice.buttons,
+          callback: recordingServiceCallback,
+        );
+        if (result is ServiceRequestFailure) return _failure;
+        ForegroundSlot.recording = true;
+        if (ProcessingService.supported) {
+          _active = true;
+          _listener = listener;
+          FlutterForegroundTask.addTaskDataCallback(listener);
+        }
+        await FlutterForegroundTask.saveData(
+          key: ProcessingService.purposeKey,
+          value: 'recording',
+        );
+        return warning;
+      });
+    } catch (_) {
+      return _failure;
     }
-    // Only one foreground service runs at a time: processing yields to the
-    // recording (its work resumes from the stored queue afterwards).
-    if (await FlutterForegroundTask.isRunningService) {
-      await FlutterForegroundTask.stopService();
-    }
-    final result = await FlutterForegroundTask.startService(
-      serviceId: 4201,
-      serviceTypes: [ForegroundServiceTypes.microphone],
-      notificationTitle: 'جلسه‌نگار در حال ضبط است',
-      notificationText: 'برای بازگشت به برنامه ضربه بزنید',
-      callback: recordingServiceCallback,
-    );
-    if (result is ServiceRequestFailure) {
-      warning ??=
-          'سرویس ضبط پس‌زمینه شروع نشد؛ صفحه را روشن نگه دارید یا برنامه را دوباره باز کنید.';
-    } else {
-      await FlutterForegroundTask.saveData(
-        key: ProcessingService.purposeKey,
-        value: 'recording',
+  }
+
+  static Future<void> update(RecordingNotice notice) async {
+    if (!_active) return;
+    await ForegroundSlot.run(() async {
+      if (!_active || !ForegroundSlot.recording) return;
+      await FlutterForegroundTask.updateService(
+        notificationTitle: notice.title,
+        notificationText: notice.text,
+        notificationIcon: waveIcon,
+        notificationButtons: notice.buttons,
       );
-    }
-    return warning;
+    });
   }
 
   static Future<void> stop() async {
     if (!hasForegroundService) return;
-    if (await FlutterForegroundTask.isRunningService) {
-      await FlutterForegroundTask.stopService();
+    _active = false;
+    final listener = _listener;
+    if (listener != null) {
+      FlutterForegroundTask.removeTaskDataCallback(listener);
     }
+    _listener = null;
+    await ForegroundSlot.run(() async {
+      if (!ForegroundSlot.recording) return;
+      try {
+        await FlutterForegroundTask.stopService();
+      } finally {
+        ForegroundSlot.recording = false;
+      }
+    });
   }
 }

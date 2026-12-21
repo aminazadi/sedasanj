@@ -12,7 +12,10 @@ import 'package:ffi/ffi.dart';
 import '../audio/wav.dart';
 import '../models/model_catalog.dart';
 import '../models/model_spec.dart';
+import '../speaker/live_speakers.dart';
 import '../models/model_store.dart';
+import '../speaker/speaker_matcher.dart';
+import 'timed_speaker_window.dart';
 import 'inline_sound_events.dart';
 import 'live_asr_engine.dart';
 
@@ -73,6 +76,7 @@ bool get hasBundledTinyAsr => _bundledLibrary != null;
 TinyAsrLiveEngine? buildInstalledTinyAsr(
   ModelStore store,
   int threads, {
+  LiveSpeakerConfig? speakers,
   ModelSpec? pack,
   String? language,
 }) {
@@ -84,6 +88,7 @@ TinyAsrLiveEngine? buildInstalledTinyAsr(
     asr: store.filePath(spec, spec.files[0]),
     vad: store.filePath(spec, spec.files[1]),
     threads: threads,
+    speakers: speakers,
     packId: spec.id,
     language: language ?? spec.defaultLanguage ?? '',
   );
@@ -175,18 +180,22 @@ Future<List<LiveUtterance>> recoverTinyAsrWav(
   }
 }
 
-class TinyAsrLiveEngine implements LiveAsrEngine {
+class TinyAsrLiveEngine implements LiveAsrEngine, SpeakerReconcilingEngine {
   TinyAsrLiveEngine({
     required this.library,
     required this.asr,
     required this.vad,
     required this.threads,
+    this.speakers,
     this.packId = 'tinyasr-en-fa-v1',
     this.language = 'fa',
   });
 
   final String library, asr, vad;
   final int threads;
+  final LiveSpeakerConfig? speakers;
+  @override
+  Map<String, SpeakerIdentity> reconciledSpeakers = const {};
 
   /// Catalog id of the language pack [asr] belongs to; the isolate re-reads
   /// its size and hash pins from [ModelCatalog].
@@ -229,6 +238,8 @@ class TinyAsrLiveEngine implements LiveAsrEngine {
           _fileChunk?.complete();
           _fileChunk = null;
           _pump();
+        case Map<String, SpeakerIdentity> names:
+          reconciledSpeakers = names;
         case LiveDone event:
           _events.add(event);
           if (!_done.isCompleted) _done.complete();
@@ -244,7 +255,16 @@ class TinyAsrLiveEngine implements LiveAsrEngine {
     try {
       await Isolate.spawn(
         _run,
-        (_port.sendPort, library, asr, vad, threads, packId, language),
+        (
+          _port.sendPort,
+          library,
+          asr,
+          vad,
+          threads,
+          packId,
+          language,
+          speakers,
+        ),
         onError: _port.sendPort,
         onExit: _port.sendPort,
       );
@@ -351,9 +371,19 @@ Future<Uint8List> _readModel(String path, int size, String digest) async {
 }
 
 Future<void> _run(
-  (SendPort, String, String, String, int, String, String) args,
+  (SendPort, String, String, String, int, String, String, LiveSpeakerConfig?)
+  args,
 ) async {
-  final (output, library, asrPath, vadPath, threads, packId, language) = args;
+  final (
+    output,
+    library,
+    asrPath,
+    vadPath,
+    threads,
+    packId,
+    language,
+    speakers,
+  ) = args;
   final spec = ModelCatalog.byId(packId);
   final asrPin = spec.files[0].gzipPayload!;
   final vadPin = spec.files[1].gzipPayload!;
@@ -439,10 +469,15 @@ Future<void> _run(
   Pointer<Void> session = nullptr;
   var samples = 0;
   var base = 0;
+  final models = speakers?.open();
+  final window = models == null ? null : TimedSpeakerWindow(models.labeler);
   try {
     setThreads(model, threads.clamp(1, 4));
     output.send(commands.sendPort);
     output.send(const LiveReady());
+    if (speakers != null && models == null) {
+      output.send(const LiveSpeakersUnavailable());
+    }
     await for (final command in commands) {
       if (command is TransferableTypedData) {
         final data = command.materialize().asByteData();
@@ -471,13 +506,14 @@ Future<void> _run(
           for (var i = 0; i < count; i++) {
             values[i] = data.getInt16(i * 2, Endian.little) / 32768;
           }
-          _publish(output, push(session, pcm, count), base, samples);
+          window?.append(values);
+          _publish(output, push(session, pcm, count), base, samples, window);
         });
         output.send(data.lengthInBytes);
       } else {
         if (command == 'abort') return;
         if (session != nullptr) {
-          _publish(output, finish(session), base, samples);
+          _publish(output, finish(session), base, samples, window);
           freeSession(session);
           session = nullptr;
           base = samples;
@@ -487,7 +523,9 @@ Future<void> _run(
         output.send(0);
       }
     }
+    if (models != null) output.send(models.labeler.reconcile());
   } finally {
+    models?.free();
     commands.close();
     if (session != nullptr) freeSession(session);
     free(model);
@@ -495,7 +533,13 @@ Future<void> _run(
   output.send(const LiveDone());
 }
 
-void _publish(SendPort port, Pointer<Utf8> json, int base, int samples) {
+void _publish(
+  SendPort port,
+  Pointer<Utf8> json,
+  int base,
+  int samples,
+  TimedSpeakerWindow? window,
+) {
   if (json == nullptr) throw const FormatException('TinyASR output');
   // The next native call invalidates this string.
   final events = (jsonDecode(json.toDartString()) as List)
@@ -504,6 +548,7 @@ void _publish(SendPort port, Pointer<Utf8> json, int base, int samples) {
     final type = event['type'];
     if (type != 'commit' && type != 'partial') continue;
     final words = <TimedWord>[];
+    final joined = <bool>[];
     final text = StringBuffer();
     int? end;
     final raw = type == 'commit'
@@ -527,11 +572,26 @@ void _publish(SendPort port, Pointer<Utf8> json, int base, int samples) {
       final start = (base / 16 + a * 1000).round().clamp(0, samples ~/ 16);
       end = (base / 16 + b * 1000).round().clamp(start, samples ~/ 16);
       words.add(TimedWord(token, start));
+      joined.add(word['join'] == true);
     }
     if (type == 'partial') {
       port.send(LivePreview(text.toString()));
     } else if (words.isNotEmpty) {
       port.send(const LivePreview(''));
+      if (window != null) {
+        try {
+          final turns = window.split(words, joined, end!);
+          if (turns.isNotEmpty) {
+            for (final turn in turns) {
+              port.send(turn);
+            }
+            continue;
+          }
+        } catch (_) {
+          // A speaker model failure must not discard committed text.
+        }
+        port.send(const LiveSpeakersUnavailable());
+      }
       port.send(
         LiveUtterance(
           startMs: words.first.startMs,

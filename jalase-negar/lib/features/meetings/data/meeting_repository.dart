@@ -137,16 +137,21 @@ class MeetingRepository implements UploadStore, TranscriptStore {
 
   /// Recovery is insert-only: never replace an edit or a concurrent result.
   Future<bool> saveRecoveredTranscript(
-    Meeting meeting, List<Segment> segments, String identity,
+    Meeting meeting,
+    List<Segment> segments,
+    String identity,
   ) => _db.db.transaction((txn) async {
     if (segments.isEmpty) return false;
-    final updated = await txn.rawUpdate('''
+    final updated = await txn.rawUpdate(
+      '''
       UPDATE meetings SET status = 'transcribed', asr_identity = ?
       WHERE id = ? AND account_id = ? AND audio_path = ?
         AND status = 'recorded' AND recording_state = 'finished'
         AND text_revision = 0 AND text_sync_pending = 0
         AND NOT EXISTS (SELECT 1 FROM segments WHERE meeting_id = meetings.id)
-    ''', [identity, meeting.id, meeting.accountId, meeting.audioPath]);
+    ''',
+      [identity, meeting.id, meeting.accountId, meeting.audioPath],
+    );
     if (updated != 1) return false;
     final batch = txn.batch();
     for (final segment in segments) {
@@ -567,6 +572,18 @@ class MeetingRepository implements UploadStore, TranscriptStore {
     );
     return rows.map(Meeting.fromRow).toList();
   }
+
+  /// Resolve only pending rows. A timing change cannot turn an unlabelled
+  /// transcript into a successful speaker analysis.
+  Future<void> settleLiveSpeakers(String id) => _db.db.rawUpdate(
+    """
+    UPDATE meetings SET speakers_state = CASE WHEN EXISTS (
+      SELECT 1 FROM segments WHERE meeting_id = meetings.id AND COALESCE(speaker, '') != ''
+    ) THEN 'done' ELSE 'skipped' END
+    WHERE id = ? AND speakers_state IN ('pending', 'analyzing')
+  """,
+    [id],
+  );
 
   Future<void> setSpeakersState(String id, String state) => _db.db.update(
     'meetings',

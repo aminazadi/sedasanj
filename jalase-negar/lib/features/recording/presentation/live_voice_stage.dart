@@ -205,7 +205,11 @@ class _LiveStatus extends StatelessWidget {
     if (status != RecorderStatus.recording) {
       return 'آمادهٔ ضبط';
     }
-    if (state.note != null) {
+    if (state.phase == LivePhase.listening &&
+        (state.lastSpeaker?.isNotEmpty ?? false)) {
+      return 'آخرین گوینده  ·  ${state.lastSpeaker}';
+    }
+    if (state.note != null && state.phase != LivePhase.listening) {
       return 'فقط ضبط صدا';
     }
     return switch (state.phase) {

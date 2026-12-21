@@ -39,12 +39,12 @@ const pushRoutes = {
 
 const _sound = AndroidNotificationChannel(
   'jalase_push_sound',
-  'پوش جلسه‌نگار',
+  'اعلان‌های صداسنج',
   importance: Importance.high,
 );
 const _quiet = AndroidNotificationChannel(
   'jalase_push_quiet',
-  'پوش بی‌صدای جلسه‌نگار',
+  'اعلان‌های بی‌صدای صداسنج',
   playSound: false,
   enableVibration: false,
 );
@@ -180,7 +180,7 @@ Future<FlutterLocalNotificationsPlugin> _notifications({
   final plugin = FlutterLocalNotificationsPlugin();
   await plugin.initialize(
     const InitializationSettings(
-      android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+      android: AndroidInitializationSettings('ic_sedasanj_wave'),
     ),
     onDidReceiveNotificationResponse: onTap,
   );
@@ -322,6 +322,9 @@ Future<void> receivePush(RemoteMessage incoming) async {
       android: AndroidNotificationDetails(
         channel.id,
         channel.name,
+        icon: 'ic_sedasanj_wave',
+        color: const Color(0xff563d5c),
+        visibility: NotificationVisibility.private,
         importance: channel.importance,
         playSound: channel.playSound,
         enableVibration: channel.enableVibration,

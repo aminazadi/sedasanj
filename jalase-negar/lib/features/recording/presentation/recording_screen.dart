@@ -26,6 +26,7 @@ import '../application/pending_meeting_type.dart';
 import '../application/recorder_controller.dart';
 import 'live_voice_stage.dart';
 import 'meeting_illustration.dart';
+import 'recording_clock.dart';
 import 'recording_start_sound.dart';
 import 'recording_tour.dart';
 import 'send_recording_dialog.dart';
@@ -450,10 +451,14 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
           title: const Text('ضبط جلسه'),
           actions: [
             if (isActive)
-              _HeaderTimer(
+              RecordingClock(
                 elapsed: state.elapsed,
-                status: state.status,
-                interrupted: state.interrupted,
+                paused: isPaused,
+                onToggle: isSaving || state.interrupted
+                    ? null
+                    : isPaused
+                    ? controller.resume
+                    : controller.pause,
               ),
             IconButton(
               tooltip: 'راهنمای صفحه',
@@ -816,131 +821,6 @@ class _CountdownNumber extends StatelessWidget {
             fontSize: 96,
             fontWeight: FontWeight.w700,
           ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Compact recording clock shown in the app bar, opposite the title, while a
-/// recording is running or paused. The dot pulses with the session.
-class _HeaderTimer extends StatefulWidget {
-  const _HeaderTimer({
-    required this.elapsed,
-    required this.status,
-    required this.interrupted,
-  });
-
-  final Duration elapsed;
-  final RecorderStatus status;
-  final bool interrupted;
-
-  @override
-  State<_HeaderTimer> createState() => _HeaderTimerState();
-}
-
-class _HeaderTimerState extends State<_HeaderTimer>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _blink = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1200),
-  );
-  bool _reduce = false;
-
-  bool get _live =>
-      widget.status == RecorderStatus.recording && !widget.interrupted;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _reduce = MediaQuery.disableAnimationsOf(context);
-    _sync();
-  }
-
-  @override
-  void didUpdateWidget(_HeaderTimer oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.status != widget.status ||
-        oldWidget.interrupted != widget.interrupted) {
-      _sync();
-    }
-  }
-
-  void _sync() {
-    if (_live && !_reduce) {
-      if (!_blink.isAnimating) _blink.repeat(reverse: true);
-    } else {
-      _blink.stop();
-      _blink.value = 1;
-    }
-  }
-
-  @override
-  void dispose() {
-    _blink.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = SsColors.of(context);
-    final saving = widget.status == RecorderStatus.saving;
-    final color = widget.interrupted
-        ? colors.warning
-        : _live
-        ? colors.danger
-        : colors.neutral;
-    return Semantics(
-      label: 'زمان ضبط ${formatDuration(widget.elapsed)}',
-      excludeSemantics: true,
-      child: Container(
-        margin: const EdgeInsetsDirectional.only(start: 4),
-        padding: const EdgeInsetsDirectional.fromSTEB(9, 5, 10, 5),
-        decoration: BoxDecoration(
-          color: colors.canvas.withValues(alpha: 0.72),
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: colors.line),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (saving)
-              SsProcessingMark(size: 13)
-            else
-              AnimatedBuilder(
-                animation: _blink,
-                builder: (context, _) => Container(
-                  width: 7,
-                  height: 7,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: color.withValues(
-                      alpha: _live ? 0.35 + 0.65 * _blink.value : 1,
-                    ),
-                    boxShadow: _live
-                        ? [
-                            BoxShadow(
-                              color: color.withValues(alpha: 0.35),
-                              blurRadius: 6,
-                            ),
-                          ]
-                        : null,
-                  ),
-                ),
-              ),
-            const SizedBox(width: 6),
-            Text(
-              formatDuration(widget.elapsed),
-              textDirection: TextDirection.ltr,
-              style: TextStyle(
-                fontFamily: 'YekanBakh',
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-                fontFeatures: const [FontFeature.tabularFigures()],
-                color: _live ? colors.ink : colors.neutral,
-              ),
-            ),
-          ],
         ),
       ),
     );

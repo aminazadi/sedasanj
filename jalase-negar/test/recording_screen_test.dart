@@ -325,6 +325,22 @@ void main() {
     await tester.pump();
     expect(tester.widget<VoiceOrb>(orb).active, isTrue);
 
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump(const Duration(seconds: 2));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(tester.widget<VoiceOrb>(orb).active, isTrue);
+    expect(recorder.startCount, 1);
+    await tester.tap(timer);
+    await tester.pump();
+    expect(tester.widget<VoiceOrb>(orb).active, isFalse);
+    await tester.tap(find.byIcon(Icons.play_arrow_rounded));
+    await tester.pump();
+    expect(tester.widget<VoiceOrb>(orb).active, isTrue);
     await tester.tap(find.byIcon(Icons.pause));
     await tester.pump();
     expect(tester.widget<VoiceOrb>(orb).active, isFalse);

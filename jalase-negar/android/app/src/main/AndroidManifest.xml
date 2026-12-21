@@ -21,6 +21,7 @@
         android:label="SedaSanj"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
+        <meta-data android:name="sedasanj.wave" android:resource="@drawable/ic_sedasanj_wave" />
         <activity
             android:name=".MainActivity"
             android:exported="true"
