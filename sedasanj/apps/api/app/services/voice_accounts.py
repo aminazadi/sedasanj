@@ -1,14 +1,16 @@
+import asyncio
+import logging
 import re
 import secrets
 from uuid import UUID
 
 from pydantic import SecretStr
 from redis.asyncio import Redis
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 
 from app import db
 from app.config import get_settings
-from app.models import PbxExtension, Tenant, User
+from app.models import ApiKey, ModuleInstallation, PbxExtension, Tenant, User
 from app.services import pbx_bridge, ratelimit, voice_gateway
 
 
@@ -49,14 +51,45 @@ async def active_account(
     return None
 
 
+async def _installations() -> list[tuple[UUID, UUID, UUID]]:
+    async with db.control_session_scope() as control:
+        rows = await control.execute(
+            select(ModuleInstallation.tenant_id, ModuleInstallation.host_uuid, ApiKey.id)
+            .join(ApiKey, ApiKey.id == ModuleInstallation.api_key_id)
+            .join(Tenant, Tenant.id == ModuleInstallation.tenant_id)
+            .where(
+                Tenant.status == "active",
+                ModuleInstallation.product == "freepbx-recuploader",
+                ApiKey.tenant_id == Tenant.id,
+                ApiKey.kind == "integration",
+                ApiKey.revoked_at.is_(None),
+                or_(ApiKey.expires_at.is_(None), ApiKey.expires_at > func.now()),
+            )
+            .order_by(ModuleInstallation.id)
+        )
+        return [
+            (t, UUID(h), k)
+            for t, h, k in rows
+            if re.fullmatch(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", h)
+        ]
+
+
 async def inventory(redis: Redis, key: SecretStr) -> tuple[str, str, dict[str, dict[str, str]]]:
-    peers, routes = [], []
-    targets: dict[str, dict[str, str]] = {}
-    for tenant in await db.operational_tenant_ids():
-        async with db.session_scope(tenant) as session:
-            host = await session.scalar(select(Tenant.pbx_host_uuid).where(Tenant.id == tenant))
-            if not host or not await redis.get(pbx_bridge.presence_key(tenant, host)):
-                continue
+    installations = await _installations()
+    if not installations:
+        return "", "", {}
+    leases = await redis.mget([pbx_bridge.presence_key(t, h) for t, h, _ in installations])
+    limit = asyncio.Semaphore(8)
+
+    async def render(
+        tenant: UUID, host: UUID, module_key: UUID
+    ) -> tuple[str, str, str, dict[str, str]] | None:
+        async with limit, asyncio.timeout(5), db.session_scope(tenant) as session:
+            if (
+                await session.scalar(select(Tenant.pbx_host_uuid).where(Tenant.id == tenant))
+                != host
+            ):
+                return None
             rows = await session.execute(
                 select(PbxExtension.extension, User.id)
                 .join(User, User.id == PbxExtension.user_id)
@@ -69,28 +102,46 @@ async def inventory(redis: Redis, key: SecretStr) -> tuple[str, str, dict[str, d
                 )
                 .order_by(PbxExtension.extension)
             )
-        trunk = voice_gateway.trunk_name(tenant, host)
+        trunk = voice_gateway.trunk_name(tenant, host, module_key)
+        valid = [
+            (ext, user, account_key(tenant, host, user))
+            for ext, user in rows
+            if re.fullmatch(r"[1-9][0-9]{1,7}", ext) and ext not in voice_gateway.EMERGENCY
+        ]
+        if not valid:
+            return None
+        generations = await redis.mget([name for _, _, name in valid])
         operators = {}
-        for extension, user in rows:
-            if (
-                not re.fullmatch(r"[1-9][0-9]{1,7}", extension)
-                or extension in voice_gateway.EMERGENCY
-            ):
-                continue
-            name = account_key(tenant, host, user)
-            generation = await redis.get(name)
-            if not generation:
-                generation = secrets.token_hex(16)
-                await redis.set(name, generation, ex=60)
-            else:
-                await redis.expire(name, 60)
-            username, secret = account(key, tenant, host, user, generation)
-            operators[extension] = (user, secret)
-            targets.setdefault(trunk, {})[name + ":ready"] = f"{extension}:{username}"
-        if operators:
-            fragment, dialplan = voice_gateway.render_gateway(
-                tenant, host, voice_gateway.password(key, trunk, "trunk"), operators
-            )
+        bindings = {}
+        async with redis.pipeline() as pipe:
+            for (extension, user, name), value in zip(valid, generations, strict=True):
+                generation = value or secrets.token_hex(16)
+                pipe.set(name, generation, ex=60)
+                username, secret = account(key, tenant, host, user, generation)
+                operators[extension] = (user, secret)
+                bindings[name + ":ready"] = f"{extension}:{username}"
+            await pipe.execute()
+        fragment, dialplan = voice_gateway.render_gateway(
+            tenant,
+            host,
+            voice_gateway.password(key, trunk, "trunk"),
+            operators,
+            module_key=module_key,
+        )
+        return fragment, dialplan, trunk, bindings
+
+    results = await asyncio.gather(
+        *(render(*item) for item, live in zip(installations, leases, strict=True) if live),
+        return_exceptions=True,
+    )
+    peers, routes = [], []
+    targets: dict[str, dict[str, str]] = {}
+    for result in results:
+        if isinstance(result, BaseException):
+            logging.error("SS-VOICE-0003: check tenant database and voice account configuration")
+        elif result:
+            fragment, dialplan, trunk, bindings = result
             peers.append(fragment)
             routes.append(dialplan)
+            targets[trunk] = bindings
     return "\n".join(peers), "\n".join(routes), targets

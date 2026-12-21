@@ -7,12 +7,12 @@ from pydantic import SecretStr
 EMERGENCY = frozenset({"110", "112", "115", "125", "911"})
 
 
-def trunk_name(tenant: UUID, host: UUID) -> str:
-    return f"t{uuid5(tenant, host.hex).hex}"
+def trunk_name(tenant: UUID, host: UUID, module_key: UUID) -> str:
+    return f"t{uuid5(tenant, host.hex + module_key.hex).hex}"
 
 
 def browser_name(tenant: UUID, host: UUID, user: UUID, secret: SecretStr) -> str:
-    scope = trunk_name(tenant, host) + user.hex + secret.get_secret_value()
+    scope = host.hex + user.hex + secret.get_secret_value()
     return f"b{uuid5(tenant, scope).hex}"
 
 
@@ -47,10 +47,11 @@ def render_gateway(
     trunk_secret: SecretStr,
     operators: dict[str, tuple[UUID, SecretStr]],
     *,
+    module_key: UUID,
     domestic: bool = False,
 ) -> tuple[str, str]:
     """Return private PJSIP and dialplan fragments for one bound PBX."""
-    trunk = trunk_name(tenant, host)
+    trunk = trunk_name(tenant, host, module_key)
     peers = [_peer(trunk, "trunk", trunk_secret)]
     routes = [f"[from-{trunk}]"]
     outgoing = []

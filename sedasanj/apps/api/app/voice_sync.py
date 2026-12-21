@@ -32,12 +32,11 @@ def cli(command: str) -> str:
 
 
 def apply(peers: str, routes: str) -> None:
-    replace("voice-routes.conf", "")
+    # Publish only complete contexts. New endpoints cannot route until explicitly loaded.
+    replace("voice-routes.conf", routes)
     cli("dialplan reload")
     replace("voice-peers.conf", peers)
     cli("module reload res_pjsip.so")
-    replace("voice-routes.conf", routes)
-    cli("dialplan reload")
 
 
 async def main() -> None:

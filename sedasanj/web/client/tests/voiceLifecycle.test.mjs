@@ -1,0 +1,131 @@
+import assert from 'node:assert/strict';
+import { getEventListeners } from 'node:events';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import test from 'node:test';
+import * as sip from 'sip.js';
+import ts from 'typescript';
+
+const require = createRequire(import.meta.url);
+function load(file, mocks = {}) {
+  const source = readFileSync(new URL(`../src/components/voice/${file}`, import.meta.url), 'utf8');
+  const js = ts.transpile(source, { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX });
+  const exports = {};
+  Function('exports', 'require', js)(exports, name => mocks[name] ?? (name === 'sip.js' ? sip : require(name)));
+  return exports;
+}
+
+test('real SIP.js managers release only their own window listeners', async t => {
+  globalThis.window = new EventTarget();
+  t.after(() => { delete globalThis.window; });
+  const { createManager } = load('sessionManager.ts');
+  const original = window.addEventListener;
+  window.addEventListener('online', () => {});
+  const create = () => createManager('wss://example.invalid', { userAgentOptions: { logBuiltinEnabled: false, logConfiguration: false } });
+  const one = create(), two = create();
+  assert.equal(window.addEventListener, original);
+  await one.disconnect();
+  assert.equal(getEventListeners(window, 'online').length, 2);
+  assert.equal(getEventListeners(window, 'beforeunload').length, 1);
+  await two.disconnect();
+  assert.equal(getEventListeners(window, 'online').length, 1);
+  assert.equal(getEventListeners(window, 'beforeunload').length, 0);
+});
+
+function renderComponent(file, name, mocks) {
+  let index;
+  const slots = [];
+  const react = {
+    ...require('react'),
+    useState(initial) {
+      const i = index++;
+      if (!(i in slots)) slots[i] = initial;
+      return [slots[i], value => { slots[i] = typeof value === 'function' ? value(slots[i]) : value; }];
+    },
+    useRef(initial) { return slots[index++] ??= { current: initial }; },
+    useEffect(fn, deps) {
+      const i = index++;
+      if (!slots[i] || deps.some((v, n) => v !== slots[i].deps[n])) {
+        slots[i]?.stop?.();
+        slots[i] = { deps, stop: fn() };
+      }
+    },
+  };
+  const component = load(file, { react, './phone': load('phone.ts'), ...mocks })[name];
+  return props => { index = 0; return component(props); };
+}
+
+function nodes(node) {
+  if (Array.isArray(node)) return node.flatMap(nodes);
+  if (!node?.props) return [];
+  return [node, ...nodes(node.props.children)];
+}
+
+test('pending ICE locks destination; cancelled INVITE cannot change or hang up next call', async t => {
+  globalThis.AudioContext = class { async resume() {} };
+  t.after(() => { delete globalThis.AudioContext; });
+  let delegate, resolveIce;
+  const calls = [], hungUp = [];
+  const phone = {
+    async connect() {}, async register() { delegate.onRegistered(); },
+    call(uri, _, { requestDelegate }) {
+      const call = { uri, requestDelegate };
+      calls.push(call);
+      delegate.onCallCreated(call);
+      return new Promise((_, reject) => { call.reject = reject; });
+    },
+    async hangup(call) { hungUp.push(call); delegate.onCallHangup(call); },
+  };
+  const render = renderComponent('Softphone.tsx', 'default', {
+    './phone': { ...load('phone.ts'), tone: () => null },
+    './sessionManager': { createManager(_, options) { delegate = options.delegate; return { phone }; } },
+    '../../api': { request: async path => path.endsWith('ice') ? new Promise(resolve => { resolveIce = resolve; }) :
+      { username: 'test', domain: 'test.sedasanj.ir', password: 'dummy', emergency: [] } },
+  });
+  let target = { number: '101' };
+  const ui = () => nodes(render({ target }));
+  const click = text => ui().find(n => n.type === 'button' && [n.props.children].flat().some(child => typeof child === 'string' && child.trim() === text)).props.onClick();
+  await click('فعال‌سازی صدا و اتصال');
+  const pending = click('تماس');
+  target = { number: '202' };
+  ui();
+  assert.equal(ui().find(n => n.type === 'input').props.value, '101');
+  resolveIce([{}]);
+  await new Promise(setImmediate);
+  assert.match(calls[0].uri, /^sip:101@/);
+  await click('قطع');
+  const next = { remoteIdentity: { uri: { user: '303' } } };
+  delegate.onCallCreated(next);
+  delegate.onCallReceived(next);
+  calls[0].requestDelegate.onReject({ message: { statusCode: 487 } });
+  calls[0].reject(Error('cancelled'));
+  await pending;
+  assert.deepEqual(hungUp, [calls[0]]);
+  assert.ok(ui().some(n => n.type === 'button' && n.props.children.includes?.(' پاسخ')));
+});
+
+test('operator status recovers, retains call on network error and closes on denied permission', async () => {
+  let poll, result;
+  class ApiError extends Error { status = 403; }
+  const render = renderComponent('VoiceCallButton.tsx', 'VoiceProvider', {
+    '../../auth': { useAuth: () => ({ session: { role: 'operator', tenantId: 't', userId: 'u' } }) },
+    '../../api': { ApiError, request: async () => { if (result instanceof Error) throw result; return result; } },
+    './bridge': { watchBridge(load, update, _, pause) {
+      assert.equal(pause, false);
+      poll = async value => { result = value; update(await load().catch(() => null)); };
+    } },
+  });
+  const ui = () => render({}).props;
+  assert.equal(ui().value, null);
+  await poll({ enabled: true, ready: false });
+  ui().value('101');
+  assert.equal(ui().children[1].type, 'div');
+  await poll({ enabled: true, ready: true, extension: '100' });
+  assert.equal(ui().children[1].props.children.key, 't:u:100');
+  await poll(Error('offline'));
+  assert.equal(ui().children[1].props.children.key, 't:u:100');
+  await poll(new ApiError());
+  assert.equal(ui().value, null);
+  await poll({ enabled: true, ready: true });
+  assert.equal(ui().children[1].type, 'button');
+});

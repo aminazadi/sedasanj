@@ -24,7 +24,12 @@ async def test_gateway_inventory_and_access(monkeypatch, tmp_path):
     )
     monkeypatch.setattr(accounts, "get_settings", lambda: settings)
     redis = AsyncMock()
-    redis.get.side_effect = ["online", None, None]
+    module_key = uuid4()
+    redis.mget.side_effect = [["online"], [None]]
+    redis.pipeline = MagicMock()
+    pipe = MagicMock()
+    pipe.execute = AsyncMock()
+    redis.pipeline.return_value.__aenter__.return_value = pipe
     monkeypatch.setattr(accounts.ratelimit, "redis_connection", lambda: redis)
     session = AsyncMock()
     session.scalar.return_value = host
@@ -32,9 +37,12 @@ async def test_gateway_inventory_and_access(monkeypatch, tmp_path):
     scope = MagicMock()
     scope.return_value.__aenter__.return_value = session
     monkeypatch.setattr(accounts.db, "session_scope", scope)
-    monkeypatch.setattr(accounts.db, "operational_tenant_ids", AsyncMock(return_value=[tenant]))
+    monkeypatch.setattr(
+        accounts, "_installations", AsyncMock(return_value=[(tenant, host, module_key)])
+    )
     peers, routes, targets = await accounts.inventory(redis, settings.voice_gateway_secret)
-    generation = redis.set.await_args.args[1]
+    generation = pipe.set.call_args.args[1]
+    redis.mget.side_effect = None
     binding = next(iter(next(iter(targets.values())).values()))
     redis.mget.return_value = ["online", generation, binding]
     monkeypatch.setattr(voice_sync, "ROOT", tmp_path)
@@ -42,7 +50,7 @@ async def test_gateway_inventory_and_access(monkeypatch, tmp_path):
     monkeypatch.setattr(voice_sync, "cli", commands.append)
     voice_sync.apply(peers, routes)
     assert (tmp_path / "voice-peers.conf").stat().st_mode & 0o077 == 0
-    assert commands == ["dialplan reload", "module reload res_pjsip.so", "dialplan reload"]
+    assert commands == ["dialplan reload", "module reload res_pjsip.so"]
     app = FastAPI()
     app.include_router(voice.router)
     install_error_handlers(app)
@@ -65,7 +73,27 @@ async def test_gateway_inventory_and_access(monkeypatch, tmp_path):
     for values in [[None, generation, binding], ["online", "rotated", binding]]:
         redis.mget.return_value = values
         assert client.post("/v1/voice/credentials").status_code == 503
+    redis.mget.return_value = [None]
     assert await accounts.inventory(redis, settings.voice_gateway_secret) == ("", "", {})
+    bad = uuid4()
+    monkeypatch.setattr(
+        accounts,
+        "_installations",
+        AsyncMock(return_value=[(bad, uuid4(), uuid4()), (tenant, host, module_key)]),
+    )
+
+    def scoped(t):
+        if t == bad:
+            raise RuntimeError("tenant offline")
+        return scope(t)
+
+    monkeypatch.setattr(accounts.db, "session_scope", scoped)
+    redis.mget.side_effect = [["live", "live"], [generation]]
+    assert await accounts.inventory(redis, settings.voice_gateway_secret) == (
+        peers,
+        routes,
+        targets,
+    )
 
 
 @pytest.mark.asyncio
@@ -104,7 +132,8 @@ async def test_module_trunk_requires_bound_installation_and_live_gateway(monkeyp
     redis.mget.return_value = ["sid", "1"]
     result = await voice.module_trunk(host, principal, session, response)
     assert response.headers["cache-control"] == "no-store"
-    trunk = voice.voice_gateway.trunk_name(tenant, host)
+    trunk = voice.voice_gateway.trunk_name(tenant, host, principal.id)
+    assert voice.voice_gateway.trunk_name(tenant, host, uuid4()) != trunk
     assert result["username"] == trunk
     assert SecretStr(result["password"]) == voice.voice_gateway.password(
         settings.voice_gateway_secret, trunk, "trunk"

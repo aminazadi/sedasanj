@@ -57,7 +57,7 @@ async def module_trunk(
         .limit(1)
     ):
         raise denied
-    trunk = voice_gateway.trunk_name(tenant, host)
+    trunk = voice_gateway.trunk_name(tenant, host, principal.id)
     settings = get_settings()
     key = settings.voice_gateway_secret
     unavailable = ApiError("SS-VOICE-0003", "اتصال زنده ماژول و درگاه تماس را بررسی کنید.")

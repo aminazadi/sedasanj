@@ -17,27 +17,36 @@ def secret():
 
 
 def test_gateway_isolation():
-    tenant, host, user = uuid4(), uuid4(), uuid4()
+    tenant, host, user, module_key = uuid4(), uuid4(), uuid4(), uuid4()
     operators = {"101": (user, secret())}
-    peers, routes = render_gateway(tenant, host, secret(), operators)
+    peers, routes = render_gateway(tenant, host, secret(), operators, module_key=module_key)
     assert "callerid=<101>" in peers and "password=" not in routes
     assert "exten => 101," in routes and "_0" not in routes
     for other in [(uuid4(), host), (tenant, uuid4())]:
-        _, other_routes = render_gateway(*other, secret(), operators)
+        _, other_routes = render_gateway(*other, secret(), operators, module_key=module_key)
         contexts = {line for line in routes.splitlines() if line.startswith("[")}
         assert contexts.isdisjoint(other_routes.splitlines())
     for number in ["110", "112", "115", "125", "911", "00", "101\n[default]", "*21"]:
         with pytest.raises(ValueError):
-            render_gateway(tenant, host, secret(), {number: (user, secret())})
+            render_gateway(
+                tenant, host, secret(), {number: (user, secret())}, module_key=module_key
+            )
     with pytest.raises(ValueError):
-        render_gateway(tenant, host, SecretStr("bad\ncontext=default"), operators)
+        render_gateway(
+            tenant, host, SecretStr("bad\ncontext=default"), operators, module_key=module_key
+        )
 
 
 @pytest.mark.skipif(not os.getenv("VOICE_LAB"), reason="requires Docker Asterisk 20")
 def test_gateway_asterisk():
     trunk_secret = secret()
     peers, routes = render_gateway(
-        uuid4(), uuid4(), trunk_secret, {"101": (uuid4(), secret())}, domestic=True
+        uuid4(),
+        uuid4(),
+        trunk_secret,
+        {"101": (uuid4(), secret())},
+        module_key=uuid4(),
+        domestic=True,
     )
     trunk = peers.split("]", 1)[0][1:]
     source = Path(__file__).parents[2] / "module-engine/src/VoiceTrunk.php"
@@ -100,8 +109,11 @@ def test_gateway_asterisk():
     asterisk -rx 'dialplan show'
     asterisk -rx 'http show status'
     sleep 2
+    asterisk -rx 'pjsip qualify sedasanj-voice'
+    sleep 2
     asterisk -rx 'pjsip show registrations'
     asterisk -rx 'pjsip show contacts'
+    asterisk -rx 'pjsip show aor sedasanj-voice'
     grep -q "Transport 'sedasanj-voice-tls'.* - OK" /tmp/boot
     """
     result = subprocess.run(
@@ -129,6 +141,11 @@ def test_gateway_asterisk():
     assert "voice-wss" in output and "voice-tls" in output and "/ws" in output
     assert output.count("Objects found: 3") >= 2
     assert "Registered" in output and f"{trunk}/sip:" in output
+    assert any(
+        line.strip().startswith("Contact:  sedasanj-voice/sip:127.0.0.1:5061;")
+        and "Avail" in line.split()
+        for line in output.splitlines()
+    )
     fields = [line.split(":", 1)[-1].strip() for line in output.splitlines()]
     assert "dtls" in fields and "sdes" in fields
     for field in ("allow_transfer", "direct_media"):

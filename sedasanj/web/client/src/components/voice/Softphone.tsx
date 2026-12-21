@@ -11,7 +11,8 @@ import phoneIcon from '@iconify-icons/lucide/phone';
 import phoneIncomingIcon from '@iconify-icons/lucide/phone-incoming';
 import phoneOffIcon from '@iconify-icons/lucide/phone-off';
 import playIcon from '@iconify-icons/lucide/play';
-import { request } from '../../api';
+import { fmt, request } from '../../api';
+import { createManager } from './sessionManager';
 import { blockedDestination, dialNumber, labels, progress, rejection, tone, type Phase } from './phone';
 
 type Credentials = {
@@ -45,23 +46,23 @@ export default function Softphone({ target, close }: { target: { number: string 
   const [error, setError] = useState('');
   const audio = useRef<HTMLAudioElement>(null);
   const context = useRef<AudioContext>();
-  const manager = useRef<Web.SessionManager>();
+  const manager = useRef<ReturnType<typeof createManager>>();
   const session = useRef<Session>();
   const credentials = useRef<Credentials>();
   const generation = useRef(0);
   const ice = useRef<RTCIceServer[]>([]);
   const mediaAttempt = useRef(0);
 
-  async function prepareMedia() {
+  async function prepareMedia(attempt: number) {
     const servers = await request<RTCIceServer[]>('/v1/voice/ice', { method: 'POST' });
     if (!servers.length) throw new Error();
-    ice.current = servers;
+    if (attempt === mediaAttempt.current) ice.current = servers;
   }
   const active = ['incoming', 'answering', 'dialing', 'ringing', 'earlyMedia', 'connected', 'held', 'ending'].includes(phase);
   const answered = phase === 'connected' || phase === 'held';
 
   useEffect(() => {
-    if (!session.current) setNumber(target.number);
+    if (!active && !session.current) setNumber(target.number);
   }, [target]);
   useEffect(() => () => {
     generation.current++;
@@ -98,13 +99,17 @@ export default function Softphone({ target, close }: { target: { number: string 
     try {
       context.current ??= new AudioContext();
       await context.current.resume();
+      if (id !== generation.current) return;
       await manager.current?.disconnect();
+      if (id !== generation.current) return;
+      manager.current = undefined;
+      credentials.current = undefined;
       const config = await request<Credentials>('/v1/voice/credentials', { method: 'POST' });
       if (id !== generation.current) return;
       if (!/^[a-z0-9.-]+\.sedasanj\.ir$/i.test(config.domain) || !/^[\w-]+$/.test(config.username) || !config.password || !Array.isArray(config.emergency)) throw new Error();
       credentials.current = config;
       const createHandler = Web.defaultSessionDescriptionHandlerFactory();
-      const phone = new Web.SessionManager(`wss://${config.domain}`, {
+      const client = createManager(`wss://${config.domain}`, {
         aor: `sip:${config.username}@${config.domain}`, maxSimultaneousSessions: 1,
         reconnectionAttempts: 6, reconnectionDelay: 3, registrationRetry: true,
         sendDTMFUsingSessionDescriptionHandler: true,
@@ -148,18 +153,21 @@ export default function Softphone({ target, close }: { target: { number: string 
           },
         },
       });
-      manager.current = phone;
-      await phone.connect();
-      if (id !== generation.current) return void phone.disconnect().catch(() => undefined);
-      await phone.register();
+      manager.current = client;
+      await client.phone.connect();
+      if (id !== generation.current) return void client.disconnect().catch(() => undefined);
+      await client.phone.register();
     } catch {
-      if (id === generation.current) setConnection('failed');
+      if (id !== generation.current) return;
+      generation.current++;
+      void manager.current?.disconnect().catch(() => undefined);
+      setConnection('failed');
     }
   }
 
   async function dial() {
     const config = credentials.current;
-    const phone = manager.current;
+    const phone = manager.current?.phone;
     if (!config || !phone || session.current || connection !== 'ready') return;
     const destination = dialNumber(number);
     if (blockedDestination(destination, config.emergency)) {
@@ -167,39 +175,41 @@ export default function Softphone({ target, close }: { target: { number: string 
       return;
     }
     const attempt = ++mediaAttempt.current;
+    const current = () => attempt === mediaAttempt.current && manager.current?.phone === phone;
+    setError('');
     setPhase('dialing');
     try {
-      await prepareMedia();
-    } catch {
-      if (attempt === mediaAttempt.current && !session.current) setPhase('failed');
-      return;
-    }
-    try {
-      if (attempt !== mediaAttempt.current || session.current || manager.current !== phone) return;
+      await prepareMedia(attempt);
+      if (!current() || session.current) return;
       await phone.call(`sip:${destination}@${config.domain}`, { earlyMedia: true }, { requestDelegate: {
-        onProgress: response => setPhase(old => progress(old, response.message.statusCode ?? 0, audio.current?.paused === false)),
-        onReject: response => setPhase(rejection(response.message.statusCode ?? 0)),
+        onProgress: response => {
+          if (current()) setPhase(old => progress(old, response.message.statusCode ?? 0, audio.current?.paused === false));
+        },
+        onReject: response => {
+          if (current()) setPhase(rejection(response.message.statusCode ?? 0));
+        },
       } });
     } catch {
-      if (session.current) await phone.hangup(session.current).catch(() => undefined);
+      if (!current()) return;
+      // SIP.js terminates the failed Inviter before rejecting call().
       setPhase('failed');
     }
   }
 
   async function action(kind: string) {
-    const phone = manager.current;
+    const phone = manager.current?.phone;
     const call = session.current;
     if (kind === 'end') {
       mediaAttempt.current++;
       if (!call) setPhase('ended');
     }
     if (!phone || !call) return;
+    const attempt = kind === 'answer' ? ++mediaAttempt.current : mediaAttempt.current;
     setError('');
     try {
       if (kind === 'answer') {
-        const attempt = ++mediaAttempt.current;
         setPhase('answering');
-        await prepareMedia();
+        await prepareMedia(attempt);
         if (attempt === mediaAttempt.current && session.current === call) await phone.answer(call);
       } else if (kind === 'end') {
         setPhase('ending');
@@ -211,7 +221,8 @@ export default function Softphone({ target, close }: { target: { number: string 
         setMuted(phone.isMuted(call));
       } else if (/^[0-9*#]$/.test(kind)) await phone.sendDTMF(call, kind);
     } catch {
-      if (session.current === call) setPhase(phase);
+      if (attempt !== mediaAttempt.current || session.current !== call) return;
+      if (kind === 'answer' || kind === 'end') setPhase(phase);
       setError('عملیات انجام نشد؛ اتصال و مجوز میکروفون را بررسی و دوباره تلاش کنید.');
     }
   }
@@ -244,7 +255,7 @@ export default function Softphone({ target, close }: { target: { number: string 
             className="min-w-0 flex-1 bg-transparent text-left text-2xl font-semibold tracking-[0.08em] text-ink outline-none placeholder:font-normal placeholder:tracking-normal placeholder:text-ink-soft/50"
             dir="ltr" type="tel" inputMode="tel" placeholder="شماره مقصد"
             aria-label="شماره مقصد" value={number} readOnly={active}
-            onChange={event => setNumber(event.target.value)}
+            onChange={event => setNumber(fmt.latinDigits(event.target.value))}
           />
           {!active && number && (
             <button type="button" aria-label="پاک کردن آخرین رقم" onClick={() => setNumber(number.slice(0, -1))} className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-ink-soft transition hover:bg-accent/20 hover:text-ink">

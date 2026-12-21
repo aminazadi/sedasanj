@@ -13,6 +13,7 @@ export function watchBridge<T>(
   load: (signal: AbortSignal) => Promise<T>,
   update: (status: T | null | undefined) => void,
   interval = 15000,
+  pauseWhenHidden = true,
 ) {
   let current: AbortController | undefined;
   let timer: number;
@@ -24,7 +25,7 @@ export function watchBridge<T>(
   async function refresh() {
     if (current && !document.hidden) update(null);
     cancel();
-    if (document.hidden) return update(undefined);
+    if (pauseWhenHidden && document.hidden) return update(undefined);
     timer = window.setTimeout(refresh, interval);
     const controller = new AbortController();
     current = controller;
