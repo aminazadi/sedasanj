@@ -1,7 +1,63 @@
+import { useState } from "react";
 import JalaliDatePicker from "@cbi/web-shared/components/JalaliDatePicker";
+import { fmt } from "../api";
+import FormDialog from "./FormDialog";
 
 const PRESETS = [{ value: "7", label: "۷ روز" }, { value: "30", label: "۳۰ روز" }, { value: "90", label: "۹۰ روز" }];
 
-export function DateRangePicker({ range, from, to, onChange, compact = false }: { range: string; from: string; to: string; onChange: (value: { range: string; from?: string; to?: string }) => void; compact?: boolean }) {
-  return <div className={`flex flex-wrap items-center gap-2 ${compact ? "justify-end" : "p-5"}`}><div className="flex rounded-xl border border-slate-200 bg-slate-50 p-1">{PRESETS.map((item) => <button key={item.value} type="button" className={`rounded-lg border px-3 py-2 text-sm transition ${range === item.value ? "border-brand-200 bg-canvas font-bold text-brand-700" : "border-transparent text-slate-600 hover:border-slate-200 hover:bg-canvas"}`} onClick={() => onChange({ range: item.value })}>{item.label}</button>)}<button type="button" className={`rounded-lg border px-3 py-2 text-sm transition ${range === "custom" ? "border-brand-200 bg-canvas font-bold text-brand-700" : "border-transparent text-slate-600 hover:border-slate-200 hover:bg-canvas"}`} onClick={() => onChange({ range: "custom", from, to })}>بازه دلخواه</button></div>{range === "custom" ? <div className="grid w-full gap-2 sm:grid-cols-2"><JalaliDatePicker value={from} onChange={(value) => onChange({ range: "custom", from: value, to })} placeholder="تاریخ شروع" /><JalaliDatePicker value={to} onChange={(value) => onChange({ range: "custom", from, to: value })} placeholder="تاریخ پایان" /></div> : null}</div>;
+type Range = { from: string; to: string };
+
+export function DateRangePicker({ range, from, to, onChange, compact = false }: Range & {
+  range: string;
+  onChange: (value: { range: string; from?: string; to?: string }) => void;
+  compact?: boolean;
+}) {
+  const [draft, setDraft] = useState<Range | null>(null);
+  const complete = draft?.from && draft.to && draft.from <= draft.to;
+
+  function buttonClass(value: string) {
+    return `rounded-lg border px-3 py-2 text-sm transition ${range === value ? "border-brand-200 bg-canvas font-bold text-brand-700" : "border-transparent text-slate-600 hover:border-slate-200 hover:bg-canvas"}`;
+  }
+
+  return (
+    <div className={`flex flex-wrap items-center gap-2 ${compact ? "justify-end" : "p-5"}`}>
+      <div className="flex rounded-xl border border-slate-200 bg-slate-50 p-1">
+        {PRESETS.map(({ value, label }) => (
+          <button key={value} type="button" className={buttonClass(value)} aria-pressed={range === value} onClick={() => onChange({ range: value })}>
+            {label}
+          </button>
+        ))}
+        <button type="button" className={buttonClass("custom")} aria-haspopup="dialog" aria-pressed={range === "custom"} onClick={() => setDraft({ from, to })}>
+          بازه دلخواه
+        </button>
+      </div>
+      <FormDialog
+        open={draft !== null}
+        title="انتخاب بازه زمانی"
+        description="ابتدا روز شروع و سپس روز پایان را انتخاب کنید."
+        submitLabel="اعمال بازه"
+        submitDisabled={!complete}
+        onClose={() => setDraft(null)}
+        onSubmit={() => {
+          if (!draft || !complete) return;
+          onChange({ range: "custom", ...draft });
+          setDraft(null);
+        }}
+      >
+        {draft && <>
+          <div className="date-range-summary flex justify-between gap-2 text-sm" aria-live="polite">
+            <span>شروع: {draft.from ? fmt.calendarDate(draft.from) : "—"}</span>
+            <span>پایان: {draft.to ? fmt.calendarDate(draft.to) : "—"}</span>
+          </div>
+          <JalaliDatePicker
+            value={draft.from}
+            inlineRangeEnd={draft.to}
+            onChange={(day) => setDraft(!draft.from || draft.to || day < draft.from
+              ? { from: day, to: "" }
+              : { from: draft.from, to: day })}
+          />
+        </>}
+      </FormDialog>
+    </div>
+  );
 }

@@ -19,3 +19,21 @@
 .demo-dialog .demo-phone-form fieldset {
   min-inline-size: 0;
 }
+
+.demo-dialog:has(.date-range-summary) {
+  width: min(94vw, 400px);
+  padding: 16px 16px 0;
+}
+
+.demo-phone-form:has(.date-range-summary) {
+  gap: 10px;
+}
+
+.demo-dialog:has(.date-range-summary) .demo-dialog-actions {
+  margin-inline: -16px;
+  padding: 10px 16px;
+}
+
+.demo-dialog:has(.date-range-summary) .demo-button {
+  padding-block: 9px;
+}

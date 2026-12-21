@@ -32,6 +32,7 @@ interface JalaliDatePickerProps {
   value: string;
   onChange: (value: string) => void;
   includeTime?: boolean;
+  inlineRangeEnd?: string;
   square?: boolean;
   placeholder?: string;
 }
@@ -79,6 +80,7 @@ function displayValue(value: string, includeTime: boolean): string {
 export default function JalaliDatePicker({
   value,
   onChange,
+  inlineRangeEnd,
   includeTime = false,
   square = false,
   placeholder = "انتخاب تاریخ",
@@ -179,6 +181,49 @@ export default function JalaliDatePicker({
     }
   }
 
+  const inline = inlineRangeEnd !== undefined;
+  const calendar = (inline || open) && (
+    <>
+          <div className={`flex items-center justify-between border-b border-[color:var(--line)] bg-canvas ${inline ? "py-1.5" : "px-4 py-3"}`}>
+            <button type="button" className="flex h-9 w-9 items-center justify-center rounded-xl border border-[color:var(--line)] bg-canvas text-primary-dark outline-none transition hover:bg-brand-500 hover:text-canvas focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500" aria-label="ماه بعد" onClick={() => moveMonth(1)}>
+              <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2"><path d="m9 18 6-6-6-6" /></svg>
+            </button>
+            <div className="text-base font-extrabold text-primary-dark">{MONTHS[viewMonth - 1]} {persianNumber.format(viewYear)}</div>
+            <button type="button" className="flex h-9 w-9 items-center justify-center rounded-xl border border-[color:var(--line)] bg-canvas text-primary-dark outline-none transition hover:bg-brand-500 hover:text-canvas focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500" aria-label="ماه قبل" onClick={() => moveMonth(-1)}>
+              <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2"><path d="m15 18-6-6 6-6" /></svg>
+            </button>
+          </div>
+
+          <div className={`grid grid-cols-7 text-center text-xs ${inline ? "gap-0.5 pt-1" : "gap-1 p-4 pt-3"}`}>
+            {WEEKDAYS.map((weekday) => <span key={weekday} className="py-1.5 font-bold text-neutral-400">{weekday}</span>)}
+            {Array.from({ length: offset }, (_, index) => <span key={`empty-${index}`} />)}
+            {Array.from({ length: monthLength }, (_, index) => {
+              const day = index + 1;
+              const iso = inline ? serialize({ ...draft, year: viewYear, month: viewMonth, day }) : "";
+              const selected = inline ? iso === value || iso === inlineRangeEnd
+                : hasDraftSelection && draft.year === viewYear && draft.month === viewMonth && draft.day === day;
+              const between = inline && iso > value && iso < inlineRangeEnd;
+              const isToday = today.year === viewYear && today.month === viewMonth && today.day === day;
+              return (
+                <button
+                  key={day}
+                  type="button"
+                  aria-label={`${persianNumber.format(day)} ${MONTHS[viewMonth - 1]} ${persianNumber.format(viewYear)}`}
+                  aria-current={isToday ? "date" : undefined}
+                  aria-pressed={selected || between}
+                  className={`flex h-10 items-center justify-center rounded-xl text-sm font-semibold outline-none transition hover:bg-brand-500 hover:text-canvas focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500 ${selected ? "bg-brand-500 text-canvas" : between ? "bg-brand-500/15 text-primary-dark" : isToday ? "border border-brand-500 text-primary-dark" : "text-primary-dark hover:text-canvas"}`}
+                  onClick={() => chooseDay(day)}
+                >
+                  {persianNumber.format(day)}
+                </button>
+              );
+            })}
+          </div>
+
+    </>
+  );
+  if (inline) return <div dir="rtl" className="bg-canvas text-primary-dark">{calendar}</div>;
+
   return (
     <div ref={root} className="relative">
       <button
@@ -208,39 +253,7 @@ export default function JalaliDatePicker({
           className="fixed z-[10000] max-h-[calc(100vh-1rem)] overflow-y-auto rounded-2xl border border-[color:var(--line)] bg-canvas text-primary-dark shadow-2xl"
           style={{ top: panelPosition.top, left: panelPosition.left, width: panelPosition.width }}
         >
-          <div className="flex items-center justify-between border-b border-[color:var(--line)] bg-canvas px-4 py-3">
-            <button type="button" className="flex h-9 w-9 items-center justify-center rounded-xl border border-[color:var(--line)] bg-canvas text-primary-dark outline-none transition hover:bg-brand-500 hover:text-canvas focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500" aria-label="ماه بعد" onClick={() => moveMonth(1)}>
-              <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2"><path d="m9 18 6-6-6-6" /></svg>
-            </button>
-            <div className="text-base font-extrabold text-primary-dark">{MONTHS[viewMonth - 1]} {persianNumber.format(viewYear)}</div>
-            <button type="button" className="flex h-9 w-9 items-center justify-center rounded-xl border border-[color:var(--line)] bg-canvas text-primary-dark outline-none transition hover:bg-brand-500 hover:text-canvas focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500" aria-label="ماه قبل" onClick={() => moveMonth(-1)}>
-              <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2"><path d="m15 18-6-6 6-6" /></svg>
-            </button>
-          </div>
-
-          <div className="grid grid-cols-7 gap-1 p-4 pt-3 text-center text-xs">
-            {WEEKDAYS.map((weekday) => <span key={weekday} className="py-1.5 font-bold text-neutral-400">{weekday}</span>)}
-            {Array.from({ length: offset }, (_, index) => <span key={`empty-${index}`} />)}
-            {Array.from({ length: monthLength }, (_, index) => {
-              const day = index + 1;
-              const selected = hasDraftSelection && draft.year === viewYear && draft.month === viewMonth && draft.day === day;
-              const isToday = today.year === viewYear && today.month === viewMonth && today.day === day;
-              return (
-                <button
-                  key={day}
-                  type="button"
-                  aria-label={`${persianNumber.format(day)} ${MONTHS[viewMonth - 1]} ${persianNumber.format(viewYear)}`}
-                  aria-current={isToday ? "date" : undefined}
-                  aria-pressed={selected}
-                  className={`flex h-10 items-center justify-center rounded-xl text-sm font-semibold outline-none transition hover:bg-brand-500 hover:text-canvas focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500 ${selected ? "bg-brand-500 text-canvas" : isToday ? "border border-brand-500 text-primary-dark" : "text-primary-dark hover:text-canvas"}`}
-                  onClick={() => chooseDay(day)}
-                >
-                  {persianNumber.format(day)}
-                </button>
-              );
-            })}
-          </div>
-
+          {calendar}
           {includeTime ? (
             <div className="border-t border-[color:var(--line)] bg-canvas px-4 py-3">
               <div className="mb-3 flex items-center gap-2">
