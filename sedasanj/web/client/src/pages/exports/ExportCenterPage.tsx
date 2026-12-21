@@ -1,8 +1,20 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { downloadFile, query, request } from "../../api";
+import ToggleSwitch from "@cbi/web-shared/components/ToggleSwitch";
+import { FilterSelect, useFilterBar, type FilterBarField } from "@cbi/web-shared/components/FilterBar";
+import {
+  downloadFile,
+  fmt,
+  INTENT_LABELS,
+  MEETING_STATUS_LABELS,
+  query,
+  request,
+  SENTIMENT_LABELS,
+  STATUS_LABELS,
+} from "../../api";
 import { DateRangePicker } from "../../components/DateRangePicker";
 import { PageHeader } from "../../components/PageHeader";
-import { ErrorBox, Pagination } from "../../components/Widgets";
+import { Empty, ErrorBox, Pagination } from "../../components/Widgets";
+import { SkeletonTable } from "@cbi/web-shared/components/Skeleton";
 import { exportErrorMessage } from "../../lib/exportErrors.mjs";
 import {
   downloadName,
@@ -38,6 +50,28 @@ type Job = {
 type JobList = { items: Job[]; total: number; page: number; page_size: number };
 type Estimate = { items: number; bytes: number; truncated: boolean; max_items: number; max_bytes: number };
 
+type FilterState = {
+  q: string;
+  number: string;
+  direction: string;
+  intent: string;
+  sentiment: string;
+  status: string;
+  outputType: string;
+  reportId: string;
+};
+
+const EMPTY_FILTERS: FilterState = {
+  q: "",
+  number: "",
+  direction: "",
+  intent: "",
+  sentiment: "",
+  status: "",
+  outputType: "",
+  reportId: "",
+};
+
 const META: Record<ExportKind, { title: string; description: string }> = {
   calls: {
     title: "خروجی تماس‌ها",
@@ -59,30 +93,49 @@ const DOCUMENT_FORMATS = [
   { value: "docx", label: "DOCX" },
 ];
 
-const STATUS_TONE: Record<string, string> = {
-  queued: "bg-slate-100 text-slate-600",
-  running: "bg-sky-50 text-sky-700",
-  succeeded: "bg-emerald-50 text-emerald-700",
-  failed: "bg-rose-50 text-rose-700",
-  canceled: "bg-amber-50 text-amber-700",
-  expired: "bg-slate-100 text-slate-500",
+const REPORT_FORMATS = [
+  { value: "pdf", label: "PDF" },
+  { value: "xlsx", label: "XLSX" },
+  { value: "md", label: "Markdown" },
+];
+
+const JOB_COLUMNS = ["تاریخ درخواست", "وضعیت", "پیشرفت", "موارد", "حجم", "نگهداری", "عملیات"].map((label) => ({ label }));
+
+const STATUS_BADGE: Record<string, string> = {
+  queued: "badge-neutral",
+  running: "badge-info",
+  succeeded: "badge-success",
+  failed: "badge-danger",
+  canceled: "badge-warning",
+  expired: "badge-neutral",
 };
 
-function Checkbox({
-  checked,
-  onChange,
-  label,
-}: {
-  checked: boolean;
-  onChange: (value: boolean) => void;
-  label: string;
-}) {
-  return (
-    <label className="flex items-center gap-2 text-sm">
-      <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} />
-      {label}
-    </label>
-  );
+const ISSUE_LABELS: Record<string, string> = {
+  no_audio: "بدون فایل صوتی",
+  audio_missing: "فایل صوتی ناموجود",
+  audio_expired: "فایل صوتی منقضی",
+  audio_unreadable: "فایل صوتی ناخوانا",
+};
+
+const TEHRAN_DATE = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Tehran",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+function isoToday(): string {
+  return TEHRAN_DATE.format(new Date());
+}
+
+function isoDaysAgo(days: number): string {
+  return TEHRAN_DATE.format(new Date(Date.now() - days * 86_400_000));
+}
+
+/** The range picker keeps presets as a number of days; the API needs real dates. */
+function rangeValues(range: string, from: string, to: string): { from: string; to: string } {
+  if (range === "custom") return { from, to };
+  return { from: isoDaysAgo(Number(range) - 1), to: isoToday() };
 }
 
 export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
@@ -92,11 +145,7 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
   const [range, setRange] = useState("30");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  const [q, setQ] = useState("");
-  const [number, setNumber] = useState("");
-  const [direction, setDirection] = useState("");
-  const [outputType, setOutputType] = useState("");
-  const [reportId, setReportId] = useState("");
+  const [filters, setFilters] = useState<FilterState>(EMPTY_FILTERS);
   const [format, setFormat] = useState("pdf");
   const [includeAudio, setIncludeAudio] = useState(false);
   const [includeTranscript, setIncludeTranscript] = useState(true);
@@ -109,31 +158,52 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
   const [jobs, setJobs] = useState<JobList | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
+  const span = rangeValues(range, from, to);
+
+  function setFilter<K extends keyof FilterState>(key: K, value: FilterState[K]) {
+    setFilters((current) => ({ ...current, [key]: value }));
+    setEstimate(null);
+  }
+
   function buildFilters(): Record<string, unknown> {
-    const filters: Record<string, unknown> = {};
-    if (from) filters.from = from;
-    if (to) filters.to = to;
-    if (q.trim()) filters.q = q.trim();
+    const next: Record<string, unknown> = {};
+    if (span.from) next.from = span.from;
+    if (span.to) next.to = span.to;
+    if (filters.q.trim()) next.q = filters.q.trim();
     if (kind === "calls") {
-      if (number.trim()) filters.number = number.trim();
-      if (direction) filters.direction = direction;
+      if (filters.number.trim()) next.number = filters.number.trim();
+      if (filters.direction) next.direction = filters.direction;
+      if (filters.intent) next.intent = filters.intent;
+      if (filters.sentiment) next.sentiment = filters.sentiment;
+      if (filters.status) next.status = filters.status;
+      next.include_transcript = includeTranscript;
     }
     if (kind === "meetings") {
-      if (outputType.trim()) filters.output_type = outputType.trim();
-      filters.include_audio = includeAudio;
-      filters.include_transcript = includeTranscript;
-      filters.include_minutes = includeMinutes;
-      filters.include_documents = includeDocuments;
-      if (includeDocuments) filters.document_formats = documentFormats;
+      if (filters.status) next.status = filters.status;
+      if (filters.outputType.trim()) next.output_type = filters.outputType.trim();
+      next.include_audio = includeAudio;
+      next.include_transcript = includeTranscript;
+      next.include_minutes = includeMinutes;
+      next.include_documents = includeDocuments;
+      if (includeDocuments) next.document_formats = documentFormats;
     }
     if (kind === "reports") {
-      if (reportId.trim()) filters.report_id = reportId.trim();
-      filters.format = format;
+      if (filters.reportId.trim()) next.report_id = filters.reportId.trim();
+      next.format = format;
     }
-    return filters;
+    return next;
   }
+
+  useEffect(() => {
+    setPage(1);
+    setJobs(null);
+    setLoadError(null);
+    setEstimate(null);
+    setFilters(EMPTY_FILTERS);
+  }, [kind]);
 
   useEffect(() => {
     let stopped = false;
@@ -146,6 +216,10 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
           `/v1/exports${query({ kind, page, page_size: pageSize })}`,
         );
         if (!stopped) {
+          if (!data.items.length && page > 1) {
+            setPage(Math.max(1, Math.ceil(data.total / pageSize)));
+            return;
+          }
           setJobs(data);
           setLoadError(null);
         }
@@ -168,11 +242,12 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
   async function estimateSize() {
     setEstimating(true);
     setActionError(null);
+    setNotice(null);
     try {
       setEstimate(
         await request<Estimate>("/v1/exports/estimate", {
           method: "POST",
-          body: { kind, filters: buildFilters(), options: {} },
+          body: { kind, filters: buildFilters() },
         }),
       );
     } catch (cause) {
@@ -187,17 +262,14 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
     event.preventDefault();
     setCreating(true);
     setActionError(null);
+    setNotice(null);
     try {
       await request("/v1/exports", {
         method: "POST",
-        body: {
-          kind,
-          filters: buildFilters(),
-          options: {},
-          idempotency_key: crypto.randomUUID(),
-        },
+        body: { kind, filters: buildFilters(), idempotency_key: crypto.randomUUID() },
       });
       setEstimate(null);
+      setNotice("خروجی در صف قرار گرفت و پس از آماده‌شدن در فهرست پایین قابل دانلود است.");
       setPage(1);
       setReloadKey((value) => value + 1);
     } catch (cause) {
@@ -209,6 +281,7 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
 
   async function act(job: Job, action: "cancel" | "retry") {
     setActionError(null);
+    setNotice(null);
     try {
       await request(`/v1/exports/${job.id}/${action}`, { method: "POST" });
       setReloadKey((value) => value + 1);
@@ -220,6 +293,7 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
   async function remove(job: Job) {
     if (!window.confirm("این خروجی و فایل آماده‌شدهٔ آن حذف شود؟")) return;
     setActionError(null);
+    setNotice(null);
     try {
       await request(`/v1/exports/${job.id}`, { method: "DELETE" });
       setReloadKey((value) => value + 1);
@@ -237,112 +311,261 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
     }
   }
 
+  function textField(id: keyof FilterState, label: string, placeholder: string, dir?: "ltr"): FilterBarField {
+    return {
+      id,
+      label,
+      active: Boolean(filters[id]),
+      onRemove: () => setFilter(id, ""),
+      control: (
+        <input
+          className="input"
+          dir={dir}
+          value={filters[id]}
+          onChange={(event) => setFilter(id, event.target.value)}
+          placeholder={placeholder}
+        />
+      ),
+    };
+  }
+
+  const filterFields: FilterBarField[] = [
+    { ...textField("q", "جستجو", "عنوان یا متن"), pinned: true },
+    ...(kind === "calls"
+      ? [
+          textField("number", "شماره تماس", "مثلاً 09121234567", "ltr"),
+          {
+            id: "direction",
+            label: "جهت تماس",
+            active: Boolean(filters.direction),
+            onRemove: () => setFilter("direction", ""),
+            control: (
+              <FilterSelect
+                value={filters.direction}
+                onChange={(value) => setFilter("direction", value)}
+                options={[
+                  { value: "inbound", label: "ورودی" },
+                  { value: "outbound", label: "خروجی" },
+                  { value: "internal", label: "داخلی" },
+                ]}
+              />
+            ),
+          } satisfies FilterBarField,
+          {
+            id: "intent",
+            label: "قصد تماس",
+            active: Boolean(filters.intent),
+            onRemove: () => setFilter("intent", ""),
+            control: (
+              <FilterSelect
+                value={filters.intent}
+                onChange={(value) => setFilter("intent", value)}
+                options={Object.entries(INTENT_LABELS).map(([value, label]) => ({ value, label }))}
+              />
+            ),
+          } satisfies FilterBarField,
+          {
+            id: "sentiment",
+            label: "احساس",
+            active: Boolean(filters.sentiment),
+            onRemove: () => setFilter("sentiment", ""),
+            control: (
+              <FilterSelect
+                value={filters.sentiment}
+                onChange={(value) => setFilter("sentiment", value)}
+                options={Object.entries(SENTIMENT_LABELS).map(([value, label]) => ({ value, label }))}
+              />
+            ),
+          } satisfies FilterBarField,
+          {
+            id: "status",
+            label: "وضعیت تماس",
+            active: Boolean(filters.status),
+            onRemove: () => setFilter("status", ""),
+            control: (
+              <FilterSelect
+                value={filters.status}
+                onChange={(value) => setFilter("status", value)}
+                options={Object.entries(STATUS_LABELS).map(([value, label]) => ({ value, label }))}
+              />
+            ),
+          } satisfies FilterBarField,
+        ]
+      : []),
+    ...(kind === "meetings"
+      ? [
+          textField("outputType", "نوع خروجی جلسه", "مثلاً counseling"),
+          {
+            id: "status",
+            label: "وضعیت جلسه",
+            active: Boolean(filters.status),
+            onRemove: () => setFilter("status", ""),
+            control: (
+              <FilterSelect
+                value={filters.status}
+                onChange={(value) => setFilter("status", value)}
+                options={Object.entries(MEETING_STATUS_LABELS).map(([value, label]) => ({ value, label }))}
+              />
+            ),
+          } satisfies FilterBarField,
+        ]
+      : []),
+    ...(kind === "reports" ? [textField("reportId", "شناسه گزارش", "اختیاری", "ltr")] : []),
+  ];
+
+  const filterBar = useFilterBar({
+    fields: filterFields,
+    hasActive: Object.values(filters).some(Boolean),
+    onClear: () => {
+      setFilters(EMPTY_FILTERS);
+      setEstimate(null);
+    },
+  });
+
   const hasPrevious = page > 1;
   const hasNext = jobs ? page * pageSize < jobs.total : false;
 
   return (
-    <div className="space-y-4" dir="rtl">
-      <PageHeader title={meta.title} description={meta.description} />
+    <div className="space-y-4">
+      <PageHeader
+        title={meta.title}
+        description={meta.description}
+        actions={
+          <div className="flex flex-wrap items-end justify-end gap-3">
+            {filterBar.toolbar}
+            <DateRangePicker
+              range={range}
+              from={from}
+              to={to}
+              onChange={(value) => {
+                setRange(value.range);
+                setFrom(value.from ?? "");
+                setTo(value.to ?? "");
+                setEstimate(null);
+              }}
+              compact
+            />
+          </div>
+        }
+      />
 
-      <form className="card space-y-4 p-5" onSubmit={submit}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-sm font-bold">درخواست خروجی جدید</h2>
-          <DateRangePicker
-            range={range}
-            from={from}
-            to={to}
-            onChange={(value) => {
-              setRange(value.range);
-              setFrom(value.from ?? "");
-              setTo(value.to ?? "");
-              setEstimate(null);
-            }}
-            compact
-          />
+      {filterBar.fields}
+
+      <form className="card space-y-5 p-5" onSubmit={submit}>
+        <div>
+          <h2 className="text-base font-bold">درخواست خروجی جدید</h2>
+          <p className="mt-1 text-sm text-slate-500">
+            فایل در پس‌زمینه آماده می‌شود و در فهرست پایین می‌ماند.
+          </p>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <label className="space-y-1 text-sm">
-            <span>جستجو</span>
-            <input className="input" value={q} onChange={(event) => setQ(event.target.value)} placeholder="عنوان یا متن" />
-          </label>
+        <section className="space-y-3">
+          <h3 className="text-sm font-bold">محتوای باندل</h3>
           {kind === "calls" ? (
-            <>
-              <label className="space-y-1 text-sm">
-                <span>شماره</span>
-                <input className="input" value={number} onChange={(event) => setNumber(event.target.value)} placeholder="شماره تماس" />
-              </label>
-              <label className="space-y-1 text-sm">
-                <span>جهت تماس</span>
-                <select className="input" value={direction} onChange={(event) => setDirection(event.target.value)}>
-                  <option value="">همه</option>
-                  <option value="inbound">ورودی</option>
-                  <option value="outbound">خروجی</option>
-                </select>
-              </label>
-            </>
+            <div className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4 sm:grid-cols-2">
+              <ToggleSwitch
+                checked={includeTranscript}
+                onChange={setIncludeTranscript}
+                label="متن گفتگو"
+                labelClassName="text-sm"
+              />
+              <p className="text-xs text-slate-500 sm:col-span-2">
+                فایل صوتی همهٔ تماس‌های انتخاب‌شده به‌همراه متادیتای آن‌ها در باندل قرار می‌گیرد.
+              </p>
+            </div>
           ) : null}
           {kind === "meetings" ? (
-            <label className="space-y-1 text-sm">
-              <span>نوع خروجی جلسه</span>
-              <input className="input" value={outputType} onChange={(event) => setOutputType(event.target.value)} placeholder="مثلاً counseling" />
-            </label>
+            <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <ToggleSwitch
+                  checked={includeTranscript}
+                  onChange={setIncludeTranscript}
+                  label="متن جلسه"
+                  labelClassName="text-sm"
+                />
+                <ToggleSwitch
+                  checked={includeMinutes}
+                  onChange={setIncludeMinutes}
+                  label="صورت‌جلسه‌ها"
+                  labelClassName="text-sm"
+                />
+                <ToggleSwitch
+                  checked={includeDocuments}
+                  onChange={setIncludeDocuments}
+                  label="اسناد"
+                  labelClassName="text-sm"
+                />
+                <ToggleSwitch
+                  checked={includeAudio}
+                  onChange={setIncludeAudio}
+                  label="فایل صوتی (حجم زیاد)"
+                  labelClassName="text-sm"
+                />
+              </div>
+              {includeDocuments ? (
+                <div className="grid gap-3 border-t border-slate-200 pt-3 sm:grid-cols-3">
+                  {DOCUMENT_FORMATS.map((item) => (
+                    <ToggleSwitch
+                      key={item.value}
+                      checked={documentFormats.includes(item.value)}
+                      onChange={(checked) =>
+                        setDocumentFormats((current) =>
+                          checked
+                            ? [...new Set([...current, item.value])]
+                            : current.filter((value) => value !== item.value),
+                        )
+                      }
+                      label={`اسناد ${item.label}`}
+                      labelClassName="text-sm"
+                    />
+                  ))}
+                </div>
+              ) : null}
+            </div>
           ) : null}
           {kind === "reports" ? (
-            <>
-              <label className="space-y-1 text-sm">
-                <span>شناسه گزارش</span>
-                <input className="input" value={reportId} onChange={(event) => setReportId(event.target.value)} placeholder="اختیاری" />
-              </label>
-              <label className="space-y-1 text-sm">
-                <span>فرمت</span>
-                <select className="input" value={format} onChange={(event) => setFormat(event.target.value)}>
-                  <option value="pdf">PDF</option>
-                  <option value="xlsx">XLSX</option>
-                  <option value="md">Markdown</option>
-                </select>
-              </label>
-            </>
-          ) : null}
-        </div>
-
-        {kind === "meetings" ? (
-          <fieldset className="space-y-2">
-            <legend className="text-sm font-bold">محتوای باندل</legend>
-            <div className="flex flex-wrap gap-x-6 gap-y-2">
-              <Checkbox checked={includeTranscript} onChange={setIncludeTranscript} label="متن جلسه" />
-              <Checkbox checked={includeMinutes} onChange={setIncludeMinutes} label="صورت‌جلسه‌ها" />
-              <Checkbox checked={includeDocuments} onChange={setIncludeDocuments} label="اسناد" />
-              <Checkbox checked={includeAudio} onChange={setIncludeAudio} label="فایل صوتی (حجم زیاد)" />
+            <div className="flex flex-wrap items-center justify-end gap-2 rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+              <span className="me-auto text-sm text-slate-600">قالب خروجی:</span>
+              {REPORT_FORMATS.map((item) => (
+                <button
+                  key={item.value}
+                  type="button"
+                  className={format === item.value ? "btn h-9 px-3 py-0 text-xs" : "btn-ghost h-9 px-3 py-0 text-xs"}
+                  aria-pressed={format === item.value}
+                  onClick={() => {
+                    setFormat(item.value);
+                    setEstimate(null);
+                  }}
+                >
+                  {item.label}
+                </button>
+              ))}
             </div>
-            {includeDocuments ? (
-              <div className="flex flex-wrap gap-x-6 gap-y-2 pt-1">
-                {DOCUMENT_FORMATS.map((item) => (
-                  <Checkbox
-                    key={item.value}
-                    checked={documentFormats.includes(item.value)}
-                    onChange={(checked) =>
-                      setDocumentFormats((current) =>
-                        checked ? [...new Set([...current, item.value])] : current.filter((value) => value !== item.value),
-                      )
-                    }
-                    label={item.label}
-                  />
-                ))}
-              </div>
-            ) : null}
-          </fieldset>
-        ) : null}
+          ) : null}
+        </section>
 
         {estimate ? (
-          <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">
-            تخمین: {estimate.items.toLocaleString("fa-IR")} مورد · {formatBytes(estimate.bytes)}
-            {estimate.truncated ? " · بیش از سقف مجاز، بازه را کوتاه‌تر کنید" : ""}
-          </p>
+          <div className="grid gap-3 rounded-xl border border-brand-100 bg-brand-50/40 p-4 text-sm sm:grid-cols-3">
+            <div>
+              <span className="block text-xs text-slate-500">تعداد موارد</span>
+              <strong>{fmt.int(estimate.items)}</strong>
+            </div>
+            <div>
+              <span className="block text-xs text-slate-500">حجم تقریبی</span>
+              <strong>{formatBytes(estimate.bytes)}</strong>
+            </div>
+            <div className={estimate.truncated ? "text-amber-700" : "text-slate-500"}>
+              {estimate.truncated
+                ? "بیش از سقف مجاز؛ بازه یا فیلترها را محدودتر کنید."
+                : `سقف هر خروجی ${formatBytes(estimate.max_bytes)} است.`}
+            </div>
+          </div>
         ) : null}
-        <ErrorBox message={actionError} />
 
-        <div className="flex flex-wrap gap-2">
+        <ErrorBox message={actionError} />
+        {notice ? <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{notice}</p> : null}
+
+        <div className="flex flex-wrap items-center justify-end gap-2">
           <button className="btn" type="submit" disabled={creating}>
             {creating ? "در حال ثبت…" : "ایجاد خروجی"}
           </button>
@@ -352,83 +575,98 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
         </div>
       </form>
 
-      <section className="card p-5">
-        <h2 className="mb-3 text-sm font-bold">خروجی‌های من</h2>
-        <ErrorBox message={loadError} />
-        {jobs && jobs.items.length === 0 ? (
-          <p className="py-6 text-center text-sm text-slate-500">هنوز خروجی‌ای ساخته نشده است.</p>
-        ) : null}
-        <div className="space-y-3">
-          {jobs?.items.map((job) => (
-            <article key={job.id} className="rounded-xl border border-slate-200 p-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-sm">
-                  <span className={`rounded-full px-2 py-0.5 text-xs ${STATUS_TONE[job.status] ?? "bg-slate-100 text-slate-600"}`}>
-                    {statusLabel(job.status)}
-                  </span>
-                  <span className="text-slate-500">{new Date(job.created_at).toLocaleString("fa-IR")}</span>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {job.can_download ? (
-                    <button className="btn-ghost text-xs" type="button" onClick={() => void download(job)}>
-                      دانلود
-                    </button>
-                  ) : null}
-                  {job.can_cancel ? (
-                    <button className="btn-ghost text-xs" type="button" onClick={() => void act(job, "cancel")}>
-                      لغو
-                    </button>
-                  ) : null}
-                  {job.can_retry ? (
-                    <button className="btn-ghost text-xs" type="button" onClick={() => void act(job, "retry")}>
-                      تلاش مجدد
-                    </button>
-                  ) : null}
-                  {!isActive(job) ? (
-                    <button className="btn-ghost text-xs" type="button" onClick={() => void remove(job)}>
-                      حذف
-                    </button>
-                  ) : null}
-                </div>
-              </div>
-              {job.status === "running" || job.status === "queued" ? (
-                <div className="mt-2 space-y-1">
-                  <div className="h-2 overflow-hidden rounded bg-slate-100">
-                    <div className="h-2 rounded bg-brand-500 transition-all" style={{ width: `${progressPercent(job)}%` }} />
-                  </div>
-                  <p className="text-xs text-slate-500">
-                    {job.progress_total
-                      ? `${job.progress_done.toLocaleString("fa-IR")} از ${job.progress_total.toLocaleString("fa-IR")}`
-                      : "در انتظار شروع"}
-                  </p>
-                </div>
-              ) : null}
-              <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
-                {job.size_bytes !== null ? <span>حجم: {formatBytes(job.size_bytes)}</span> : null}
-                {job.item_count ? <span>{job.item_count.toLocaleString("fa-IR")} مورد</span> : null}
-                {job.expires_at ? <span>نگهداری: {expiryLabel(job.expires_at)}</span> : null}
-                {Object.entries(job.issues ?? {}).map(([key, count]) => (
-                  <span key={key} className="text-amber-700">
-                    {key}: {count.toLocaleString("fa-IR")}
-                  </span>
-                ))}
-              </div>
-              {job.error_code ? (
-                <p className="mt-2 text-xs text-rose-600">
-                  {exportErrorMessage(job.error_code, job.error_detail ?? "")}
-                </p>
-              ) : null}
-            </article>
-          ))}
+      <section className="card overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-4">
+          <h2 className="text-base font-bold">خروجی‌های من</h2>
         </div>
-        <Pagination
-          page={page}
-          hasPrevious={hasPrevious}
-          hasNext={hasNext}
-          total={jobs?.total}
-          onPrevious={() => setPage((value) => Math.max(1, value - 1))}
-          onNext={() => setPage((value) => value + 1)}
-        />
+        <ErrorBox message={loadError} />
+        <div className="overflow-x-auto">
+          {!jobs ? (
+            loadError ? null : <SkeletonTable columns={JOB_COLUMNS} rows={6} />
+          ) : !jobs.items.length ? (
+            loadError ? null : <Empty>هنوز خروجی‌ای ساخته نشده است.</Empty>
+          ) : <table className="table">
+            <thead>
+              <tr>{JOB_COLUMNS.map(({ label }) => <th key={label}>{label}</th>)}</tr>
+            </thead>
+            <tbody>
+              {jobs.items.map((job) => (
+                <tr key={job.id}>
+                  <td className="whitespace-nowrap text-sm">{fmt.dateTime(job.created_at)}</td>
+                  <td>
+                    <span className={`badge ${STATUS_BADGE[job.status] ?? "badge-neutral"}`}>
+                      {statusLabel(job.status)}
+                    </span>
+                  </td>
+                  <td className="min-w-32">
+                    <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
+                      <span>{progressPercent(job)}٪</span>
+                      {job.progress_total ? (
+                        <span>
+                          {fmt.int(job.progress_done)} از {fmt.int(job.progress_total)}
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100">
+                      <div
+                        className="h-full rounded-full bg-[var(--color-primary)] transition-all"
+                        style={{ width: `${progressPercent(job)}%` }}
+                      />
+                    </div>
+                  </td>
+                  <td className="text-sm">
+                    {job.item_count ? fmt.int(job.item_count) : "—"}
+                    {Object.keys(job.issues ?? {}).length ? (
+                      <span className="mt-1 block text-xs text-amber-700">
+                        {Object.entries(job.issues)
+                          .map(([key, count]) => `${ISSUE_LABELS[key] ?? key}: ${fmt.int(count)}`)
+                          .join(" · ")}
+                      </span>
+                    ) : null}
+                  </td>
+                  <td className="whitespace-nowrap text-sm">
+                    {job.size_bytes !== null ? formatBytes(job.size_bytes) : "—"}
+                  </td>
+                  <td className="whitespace-nowrap text-xs text-slate-500">
+                    {job.expires_at ? expiryLabel(job.expires_at) : "—"}
+                  </td>
+                  <td>
+                    <div className="flex flex-wrap gap-1">
+                      {job.can_download ? (
+                        <button className="btn-ghost text-xs" type="button" onClick={() => void download(job)}>
+                          دانلود
+                        </button>
+                      ) : null}
+                      {job.can_cancel ? (
+                        <button className="btn-ghost text-xs" type="button" onClick={() => void act(job, "cancel")}>
+                          لغو
+                        </button>
+                      ) : null}
+                      {job.can_retry ? (
+                        <button className="btn-ghost text-xs" type="button" onClick={() => void act(job, "retry")}>
+                          تلاش مجدد
+                        </button>
+                      ) : null}
+                      {!isActive(job) ? (
+                        <button className="btn-ghost text-xs" type="button" onClick={() => void remove(job)}>
+                          حذف
+                        </button>
+                      ) : null}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>}
+          {jobs && <Pagination
+            page={page}
+            hasPrevious={hasPrevious}
+            hasNext={hasNext}
+            total={jobs.total}
+            onPrevious={() => setPage((value) => Math.max(1, value - 1))}
+            onNext={() => setPage((value) => value + 1)}
+          />}
+        </div>
       </section>
     </div>
   );

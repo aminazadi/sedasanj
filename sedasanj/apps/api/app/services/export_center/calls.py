@@ -98,6 +98,9 @@ async def build(
     on_item: Callable[[int, int], Awaitable[None]] | None = None,
 ) -> BuildResult:
     settings = get_settings()
+    include_transcript = params.flag(
+        params.mapping(job.filters), "include_transcript", default=True
+    )
     stmt = await _statement(job)
     rows = (await session.execute(stmt.limit(settings.export_max_calls + 1))).all()
     if len(rows) > settings.export_max_calls:
@@ -117,7 +120,7 @@ async def build(
                 metadata.append(_metadata_row(call, transcript, audio))
                 if on_item is not None:
                     await on_item(index, len(rows))
-                if transcript is not None and transcript.full_text:
+                if include_transcript and transcript is not None and transcript.full_text:
                     bundle.add_text(
                         f"transcripts/{call.id}.txt",
                         transcript.corrected_text or transcript.full_text,
