@@ -679,6 +679,27 @@
     "variants": []
   },
   {
+    "path": "sedasanj/web/client/src/assets/social/bale.svg",
+    "width": 32,
+    "height": 32,
+    "bytes": 5875,
+    "variants": []
+  },
+  {
+    "path": "sedasanj/web/client/src/assets/social/rubika.svg",
+    "width": 544,
+    "height": 544,
+    "bytes": 4715,
+    "variants": []
+  },
+  {
+    "path": "sedasanj/web/client/src/assets/social/telegram.svg",
+    "width": 128,
+    "height": 128,
+    "bytes": 1698,
+    "variants": []
+  },
+  {
     "path": "sedasanj/web/client/src/assets/social/bale.webp",
     "width": 48,
     "height": 48,

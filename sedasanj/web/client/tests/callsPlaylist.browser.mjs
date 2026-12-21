@@ -165,9 +165,9 @@ try {
   await cdp("Runtime.enable");
   await cdp("Emulation.setDeviceMetricsOverride", { width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false });
   await cdp("Page.navigate", { url: host + "/calls" });
-  await until("document.querySelector('aside li .skeleton') && document.querySelectorAll('.call-metric-card').length === 5");
+  await until("document.querySelector('aside li .skeleton') && document.querySelectorAll('.call-metric-card').length >= 5");
   await until("document.querySelectorAll('aside li.playlist-status-row').length === 25 && document.querySelector('.call-metric-card .skeleton')");
-  await until("document.body.innerText.includes('خلاصهٔ آزمایشی') && document.querySelector('.call-metric-card:last-child .skeleton')");
+  await until("document.body.innerText.includes('خلاصهٔ آزمایشی') && document.querySelector('section > .call-metric-card:last-child .skeleton')");
   await until("document.querySelector('audio') && document.querySelector('aside audio + div .skeleton') && !document.querySelector('aside summary[aria-label]')");
   const layout = await evaluate(`(() => {
     const shape = element => {
@@ -222,7 +222,7 @@ try {
   await until("document.querySelector('aside button[aria-haspopup=dialog]')");
   await evaluate("document.querySelector('aside button[aria-haspopup=dialog]').click()");
   await until("document.querySelector('dialog[open] .call-metric-card .skeleton')");
-  assert.equal(await evaluate("document.querySelectorAll('dialog[open] .call-metric-card').length"), 2);
+  assert.equal(await evaluate("document.querySelectorAll('dialog[open] .call-metric-card:not(.call-identity-card)').length"), 2);
   await until("document.querySelector('dialog[open]')?.innerText.includes('فایل صوتی از سرور صداسنج حذف شده است')");
   assert.equal(await evaluate("document.querySelector('dialog[open] audio')"), null);
   await evaluate("document.querySelector('dialog[open] button').click()");

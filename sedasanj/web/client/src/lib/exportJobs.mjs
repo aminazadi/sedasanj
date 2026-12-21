@@ -1,3 +1,14 @@
+import { exportErrorMessage } from "./exportErrors.mjs";
+
+const tehranDate = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Asia/Tehran", year: "numeric", month: "2-digit", day: "2-digit",
+});
+
+export function rangeValues({ range, from = "", to = "" }, now = Date.now()) {
+  if (range === "custom") return { from, to };
+  return { from: tehranDate.format(now - (Number(range) - 1) * 86_400_000), to: tehranDate.format(now) };
+}
+
 export const EXPORT_STATUS_LABELS = {
   queued: "در صف",
   running: "در حال آماده‌سازی",
@@ -13,6 +24,23 @@ export function statusLabel(status) {
 
 export function isActive(job) {
   return job.status === "queued" || job.status === "running";
+}
+
+export function jobState(job) {
+  if (job.status === "running" && !job.can_cancel) {
+    return { label: "در انتظار لغو", cancelPending: true };
+  }
+  if (job.status === "queued" && job.error_code) {
+    return { label: "در صف تلاش مجدد", hint: "تلاش قبلی ناموفق بود؛ سامانه خودکار دوباره تلاش می‌کند." };
+  }
+  if (job.status === "failed") {
+    return { label: statusLabel(job.status), hint: exportErrorMessage(job.error_code) };
+  }
+  if (job.status === "expired" || (job.status === "succeeded" && !job.can_download)) {
+    return { label: job.status === "expired" ? "منقضی" : "دانلود در دسترس نیست",
+      hint: job.can_retry ? "برای ساخت دوبارهٔ فایل، «تلاش مجدد» را بزنید." : "خروجی جدید بسازید." };
+  }
+  return { label: statusLabel(job.status) };
 }
 
 /** Never show 100% before the artifact exists; a succeeded job is the only full bar. */
@@ -47,8 +75,10 @@ export function expiryLabel(expiresAt, now = new Date()) {
   if (!expiresAt) return "";
   const end = new Date(expiresAt);
   if (Number.isNaN(end.getTime())) return "";
-  const hours = Math.round((end.getTime() - now.getTime()) / 3_600_000);
-  if (hours <= 0) return "منقضی";
+  const remaining = end.getTime() - now.getTime();
+  if (remaining <= 0) return "منقضی";
+  const hours = Math.floor(remaining / 3_600_000);
+  if (!hours) return "کمتر از یک ساعت";
   if (hours < 24) return `${hours} ساعت`;
   return `${Math.floor(hours / 24)} روز`;
 }

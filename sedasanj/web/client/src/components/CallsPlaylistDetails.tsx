@@ -6,7 +6,7 @@ import timerIcon from "@iconify-icons/lucide/timer";
 import { Link } from "react-router-dom";
 import { Skeleton } from "@cbi/web-shared/components/Skeleton";
 import { useResource } from "@cbi/web-shared/lib/useResource";
-import { buildConversationTurns, CallMetrics, CallMetricsSkeleton, SectionTitle } from "./CallAnalysis";
+import { buildConversationTurns, CallMetrics, CallMetricsSkeleton, MetricCard, SectionTitle } from "./CallAnalysis";
 import FollowUpTaskCard from "./FollowUpTaskCard";
 import OperatorCoachSection, { OperatorCoachSkeleton } from "./OperatorCoachSection";
 import { CallStateArt } from "./CallStateArt";
@@ -17,15 +17,6 @@ import { SENTIMENT_EMOJI, SentimentBadge, StatusBadge, TrajectoryBadge } from ".
 export const playlistButtonClass = "inline-flex min-h-10 items-center justify-center gap-2 border border-[color:var(--line)] bg-canvas px-3 text-sm text-ink hover:bg-[var(--color-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-primary)] disabled:cursor-not-allowed disabled:opacity-40";
 export const playlistHeaderClass = "sticky top-0 z-10 flex h-16 shrink-0 items-center justify-between gap-2 border-b border-[color:var(--line)] bg-canvas px-4";
 const metricsClass = "grid gap-3 sm:grid-cols-2 2xl:grid-cols-5";
-
-function Party({ number, name }: { number: string | null; name?: string | null }) {
-  return (
-    <>
-      <bdi dir="ltr" className="inline-block max-w-full break-all tabular-nums">{number ? fmt.digits(number) : "—"}</bdi>
-      {name && name.trim() !== number?.trim() && <span className="mt-0.5 block break-words text-xs font-normal text-[var(--color-neutral)]"><bdi>{name}</bdi></span>}
-    </>
-  );
-}
 
 function PlaylistEmptyState({ section, message, processing = false }: { section: "summary" | "tasks"; message: string; processing?: boolean }) {
   return (
@@ -105,26 +96,44 @@ export default function CallsPlaylistDetails({
             <button type="button" className={playlistButtonClass} onClick={onRetry}>تلاش دوباره</button>
           </div>
         )}
-        <dl className="grid grid-cols-2 gap-px border border-[color:var(--line)] bg-[color:var(--line)] bg-clip-padding xl:grid-cols-4">
-          {[
-            { label: "تماس‌گیرنده", icon: phoneIncomingIcon, value: call && <Party number={call.caller_number} name={call.caller_name} />, width: "w-24" },
-            { label: "شماره مقصد", icon: phoneOutgoingIcon, value: call && <Party number={call.dialed_number} name={call.dialed_name} />, width: "w-24" },
-            { label: "زمان", icon: calendarClockIcon, value: call && fmt.dateTime(call.started_at), width: "w-32" },
-            { label: "مدت", icon: timerIcon, value: call && fmt.duration(call.duration_ms), width: "w-10" },
-          ].map(({ label, icon, value, width }) => (
-            <div key={label} className="flex min-w-0 items-start gap-3 bg-canvas px-3 py-5 sm:px-5">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center border border-[color:var(--line)] text-[var(--color-primary)]" aria-hidden="true">
-                <Icon icon={icon} className="h-4 w-4" />
-              </span>
-              <div className="min-w-0 flex-1">
-                <dt className="text-xs leading-5 text-[var(--color-neutral)]">{label}</dt>
-                <dd className="mt-1 min-w-0 break-words text-base font-medium leading-6 text-ink tabular-nums">
-                  {call ? value : <Skeleton className={`h-6 max-w-full ${width}`} />}
-                </dd>
-              </div>
-            </div>
-          ))}
-        </dl>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <MetricCard
+            interactive={false}
+            className="call-identity-card"
+            label="تماس‌گیرنده"
+            icon={<Icon icon={phoneIncomingIcon} className="h-9 w-9 text-[var(--color-primary)]" />}
+            value={call ? <bdi dir="ltr" className="inline-block max-w-full break-all tabular-nums">{call.caller_number ? fmt.digits(call.caller_number) : "—"}</bdi> : <Skeleton className="h-8 w-24 max-w-full" />}
+            hint={call
+              ? call.caller_name && call.caller_name.trim() !== call.caller_number?.trim() && <bdi>{call.caller_name}</bdi>
+              : <Skeleton className="h-5 w-16" />}
+          />
+          <MetricCard
+            interactive={false}
+            className="call-identity-card"
+            label="شماره مقصد"
+            icon={<Icon icon={phoneOutgoingIcon} className="h-9 w-9 text-[var(--color-primary)]" />}
+            value={call ? <bdi dir="ltr" className="inline-block max-w-full break-all tabular-nums">{call.dialed_number ? fmt.digits(call.dialed_number) : "—"}</bdi> : <Skeleton className="h-8 w-24 max-w-full" />}
+            hint={call
+              ? call.dialed_name && call.dialed_name.trim() !== call.dialed_number?.trim() && <bdi>{call.dialed_name}</bdi>
+              : <Skeleton className="h-5 w-16" />}
+          />
+          <MetricCard
+            interactive={false}
+            className="call-identity-card"
+            label="زمان"
+            icon={<Icon icon={calendarClockIcon} className="h-9 w-9 text-[var(--color-primary)]" />}
+            value={call ? fmt.time(call.started_at) : <Skeleton className="h-8 w-16 max-w-full" />}
+            hint={call ? fmt.date(call.started_at) : <Skeleton className="h-5 w-24" />}
+          />
+          <MetricCard
+            interactive={false}
+            className="call-identity-card"
+            label="مدت"
+            icon={<Icon icon={timerIcon} className="h-9 w-9 text-[var(--color-primary)]" />}
+            value={call ? fmt.duration(call.duration_ms) : <Skeleton className="h-8 w-12" />}
+            hint={null}
+          />
+        </div>
         <div className="flex flex-wrap items-center gap-2">
           {call ? (
             <>

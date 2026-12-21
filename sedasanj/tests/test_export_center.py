@@ -148,3 +148,20 @@ def test_view_exposes_download_only_for_a_live_artifact() -> None:
     failed = jobs.view(_job(status="failed", object_key=None))
     assert failed["can_retry"] is True
     assert failed["can_download"] is False
+
+
+async def test_a_hung_call_query_is_reported_as_worker_timeout() -> None:
+    from sqlalchemy import select
+    from sqlalchemy.exc import DBAPIError
+
+    from app.services.export_center import calls
+
+    class QueryCanceled(Exception):
+        sqlstate = "57014"
+
+    session = AsyncMock()
+    session.execute.side_effect = [Mock(), DBAPIError("SELECT 1", {}, QueryCanceled())]
+    with pytest.raises(ApiError) as error:
+        await calls._execute(session, select(1))
+    assert error.value.code == "worker_timeout"
+    assert "statement_timeout" in str(session.execute.await_args_list[0].args[0])

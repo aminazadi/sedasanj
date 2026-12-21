@@ -10,8 +10,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import Select, func, select
+from sqlalchemy import Result, Select, func, select, text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql import Executable
 
 from app.config import get_settings
 from app.errors import ApiError
@@ -49,6 +51,32 @@ async def _statement(job: ExportJob) -> Select[Any]:
     )
 
 
+_TIMEOUT_SQLSTATES = {"57014"}
+
+
+def timed_out() -> ApiError:
+    return ApiError(
+        "worker_timeout", "جست‌وجوی داده‌ها بیش از حد طول کشید؛ بازه یا فیلترها را محدودتر کنید."
+    )
+
+
+def _canceled_by_timeout(exc: DBAPIError) -> bool:
+    orig = exc.orig
+    return (getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)) in _TIMEOUT_SQLSTATES
+
+
+async def _execute(session: AsyncSession, statement: Executable) -> Result[Any]:
+    """Run a listing query under statement_timeout so a hung query fails as worker_timeout."""
+    seconds = int(get_settings().export_query_timeout_seconds)
+    await session.execute(text(f"SET LOCAL statement_timeout = '{seconds}s'"))
+    try:
+        return await session.execute(statement)
+    except DBAPIError as exc:
+        if _canceled_by_timeout(exc):
+            raise timed_out() from exc
+        raise
+
+
 async def estimate(job: ExportJob, session: AsyncSession) -> tuple[int, int]:
     stmt = await _statement(job)
     ids = (
@@ -56,14 +84,17 @@ async def estimate(job: ExportJob, session: AsyncSession) -> tuple[int, int]:
         .order_by(None)
         .subquery()
     )
-    items = int(await session.scalar(select(func.count()).select_from(ids)) or 0)
+    items = int((await _execute(session, select(func.count()).select_from(ids))).scalar_one() or 0)
     audio_bytes = int(
-        await session.scalar(
-            select(func.coalesce(func.sum(AudioObject.bytes), 0))
-            .select_from(ids)
-            .outerjoin(AudioObject, AudioObject.id == ids.c.audio_id)
-            .where(AudioObject.deleted_at.is_(None))
-        )
+        (
+            await _execute(
+                session,
+                select(func.coalesce(func.sum(AudioObject.bytes), 0))
+                .select_from(ids)
+                .outerjoin(AudioObject, AudioObject.id == ids.c.audio_id)
+                .where(AudioObject.deleted_at.is_(None)),
+            )
+        ).scalar_one()
         or 0
     )
     return items, audio_bytes
@@ -102,7 +133,7 @@ async def build(
         params.mapping(job.filters), "include_transcript", default=True
     )
     stmt = await _statement(job)
-    rows = (await session.execute(stmt.limit(settings.export_max_calls + 1))).all()
+    rows = (await _execute(session, stmt.limit(settings.export_max_calls + 1))).all()
     if len(rows) > settings.export_max_calls:
         raise too_large()
     if not rows:

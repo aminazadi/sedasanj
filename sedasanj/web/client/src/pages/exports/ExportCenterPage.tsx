@@ -26,7 +26,9 @@ import {
   expiryLabel,
   formatBytes,
   isActive,
+  jobState,
   progressPercent,
+  rangeValues,
   statusLabel,
 } from "../../lib/exportJobs.mjs";
 import { useTablePageSize } from "../../lib/useTablePagination";
@@ -128,26 +130,10 @@ const ISSUE_LABELS: Record<string, string> = {
   audio_unreadable: "فایل صوتی ناخوانا",
 };
 
-const TEHRAN_DATE = new Intl.DateTimeFormat("en-CA", {
-  timeZone: "Asia/Tehran",
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-});
-
-function isoToday(): string {
-  return TEHRAN_DATE.format(new Date());
-}
-
-function isoDaysAgo(days: number): string {
-  return TEHRAN_DATE.format(new Date(Date.now() - days * 86_400_000));
-}
-
 type DateSelection = { range: string; from?: string; to?: string };
 
-function rangeValues({ range, from = "", to = "" }: DateSelection) {
-  if (range === "custom") return { from, to };
-  return { from: isoDaysAgo(Number(range) - 1), to: isoToday() };
+function actionMessage(cause: unknown) {
+  return exportErrorMessage((cause as { code?: string })?.code, "درخواست انجام نشد؛ اتصال را بررسی کنید و دوباره تلاش کنید.");
 }
 
 export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
@@ -176,6 +162,8 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
   const [actionError, setActionError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [busyJob, setBusyJob] = useState<string | null>(null);
+  const listUrl = `/v1/exports${query({ kind, page, page_size: pageSize, status: jobStatus, ...historySpan })}`;
 
   const span = rangeValues(source);
   const [selectedRuns, setSelectedRuns] = useState<ReportRun[]>([]);
@@ -224,7 +212,7 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
     if (span.to) next.to = span.to;
     if (filters.q.trim() && (kind !== "reports" || !selectedRuns.length)) next.q = filters.q.trim();
     if (kind === "calls") {
-      if (filters.number.trim()) next.number = filters.number.trim();
+      if (filters.number.trim()) next.number = fmt.latinDigits(filters.number.trim());
       if (filters.direction) next.direction = filters.direction;
       if (filters.intent) next.intent = filters.intent;
       if (filters.sentiment) next.sentiment = filters.sentiment;
@@ -258,11 +246,14 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
     setNotice(null);
     setActionError(null);
     setPage(1);
-    setJobs(null);
-    setLoadError(null);
     setEstimate(null);
     setFilters(EMPTY_FILTERS);
   }, [kind]);
+
+  useEffect(() => {
+    setJobs(null);
+    setLoadError(null);
+  }, [listUrl]);
 
   useEffect(() => {
     let stopped = false;
@@ -271,9 +262,7 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
       if (pending) return;
       pending = true;
       try {
-        const data = await request<JobList>(
-          `/v1/exports${query({ kind, page, page_size: pageSize, status: jobStatus, ...historySpan })}`,
-        );
+        const data = await request<JobList>(listUrl);
         if (!stopped) {
           if (!data.items.length && page > 1) {
             setPage(Math.max(1, Math.ceil(data.total / pageSize)));
@@ -282,8 +271,8 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
           setJobs(data);
           setLoadError(null);
         }
-      } catch (cause) {
-        if (!stopped) setLoadError((cause as Error).message);
+      } catch {
+        if (!stopped) setLoadError("به‌روزرسانی فهرست ناموفق بود. اتصال را بررسی کنید و «تازه‌سازی» را بزنید.");
       } finally {
         pending = false;
       }
@@ -296,7 +285,7 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
       stopped = true;
       window.clearInterval(timer);
     };
-  }, [kind, page, pageSize, reloadKey, jobStatus, historySpan.from, historySpan.to]);
+  }, [listUrl, page, pageSize, reloadKey]);
 
   async function estimateSize() {
     setEstimating(true);
@@ -311,13 +300,14 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
       );
     } catch (cause) {
       setEstimate(null);
-      setActionError(exportErrorMessage((cause as { code?: string }).code, (cause as Error).message));
+      setActionError(actionMessage(cause));
     } finally {
       setEstimating(false);
     }
   }
 
   async function submit() {
+    if (creating || cannotSubmit) return;
     setCreating(true);
     setActionError(null);
     setNotice(null);
@@ -328,36 +318,40 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
       });
       setEstimate(null);
       setDialogOpen(false);
-      setNotice("خروجی در صف قرار گرفت. اگر در جدول دیده نمی‌شود، فیلتر وضعیت و بازهٔ تاریخ درخواست را بررسی کنید.");
-      setPage(1);
+      setNotice("درخواست ثبت شد. پس از آماده شدن، فایل را از جدول دانلود کنید.");
+      setHistory({ range: "30" });
+      filterStatus("");
       setReloadKey((value) => value + 1);
     } catch (cause) {
-      setActionError(exportErrorMessage((cause as { code?: string }).code, (cause as Error).message));
+      setActionError(actionMessage(cause));
     } finally {
       setCreating(false);
     }
   }
 
-  async function act(job: Job, action: "cancel" | "retry") {
+  async function act(job: Job, action: "cancel" | "retry" | "delete") {
+    if (action === "delete" && !window.confirm("این خروجی و فایل آماده‌شدهٔ آن حذف شود؟")) return;
+    setBusyJob(job.id);
     setActionError(null);
     setNotice(null);
     try {
-      await request(`/v1/exports/${job.id}/${action}`, { method: "POST" });
-      setReloadKey((value) => value + 1);
+      const url = `/v1/exports/${job.id}`;
+      const updated = action === "delete"
+        ? await request<null>(url, { method: "DELETE" })
+        : await request<Job>(`${url}/${action}`, { method: "POST" });
+      if (action === "retry") setJobStatus("");
+      setJobs((current) => current && ({
+        ...current,
+        items: current.items.flatMap((item) => item.id !== job.id ? [item] : updated ? [updated] : []),
+      }));
+      setNotice(action === "delete" ? "خروجی حذف شد." : action === "retry"
+        ? "خروجی با همان فیلترها دوباره در صف قرار گرفت."
+        : updated?.status === "running" ? "درخواست لغو ثبت شد." : "خروجی لغو شد.");
     } catch (cause) {
-      setActionError(exportErrorMessage((cause as { code?: string }).code, (cause as Error).message));
-    }
-  }
-
-  async function remove(job: Job) {
-    if (!window.confirm("این خروجی و فایل آماده‌شدهٔ آن حذف شود؟")) return;
-    setActionError(null);
-    setNotice(null);
-    try {
-      await request(`/v1/exports/${job.id}`, { method: "DELETE" });
+      setActionError(actionMessage(cause));
+    } finally {
+      setBusyJob(null);
       setReloadKey((value) => value + 1);
-    } catch (cause) {
-      setActionError(exportErrorMessage((cause as { code?: string }).code, (cause as Error).message));
     }
   }
 
@@ -366,7 +360,7 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
     try {
       await downloadFile(`/v1/exports/${job.id}/download`, downloadName(job, kind));
     } catch (cause) {
-      setActionError(exportErrorMessage((cause as { code?: string }).code, (cause as Error).message));
+      setActionError(actionMessage(cause));
     }
   }
 
@@ -380,6 +374,7 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
         <input
           className="input"
           dir={dir}
+          maxLength={id === "number" ? 40 : 200}
           value={filters[id]}
           onChange={(event) => setFilter(id, event.target.value)}
           placeholder={placeholder}
@@ -510,6 +505,9 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
   });
 
   const noReportResults = kind === "reports" && !selectedRuns.length && !runs?.length;
+  const missingFormat = kind === "meetings" && includeDocuments && !documentFormats.length;
+  const cannotEstimate = estimating || noReportResults || missingFormat;
+  const cannotSubmit = cannotEstimate || estimate?.items === 0 || Boolean(estimate?.truncated);
   const hasPrevious = page > 1;
   const hasNext = jobs ? page * pageSize < jobs.total : false;
 
@@ -557,9 +555,9 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
         title={`درخواست ${meta.title}`}
         submitLabel="ایجاد خروجی"
         busy={creating}
-        submitDisabled={estimating || noReportResults}
+        submitDisabled={cannotSubmit}
         secondaryAction={
-          <button className="btn-ghost whitespace-nowrap" type="button" onClick={estimateSize} disabled={creating || estimating || noReportResults}>
+          <button className="btn-ghost whitespace-nowrap" type="button" onClick={estimateSize} disabled={creating || cannotEstimate}>
             {estimating ? "در حال تخمین…" : "تخمین حجم"}
           </button>
         }
@@ -723,8 +721,9 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
         </section>
         </fieldset>
 
-        {estimate ? (
-          <div className="grid gap-3 rounded-xl border border-brand-100 bg-brand-50/40 p-4 text-sm sm:grid-cols-3">
+        {missingFormat && <p role="alert" className="text-sm text-rose-700">حداقل یک قالب برای اسناد انتخاب کنید یا گزینهٔ «اسناد» را خاموش کنید.</p>}
+        {estimate?.items === 0 ? <p role="status" className="text-sm">{exportErrorMessage("export_empty")}</p> : estimate ? (
+          <div role="status" className="grid gap-3 rounded-xl border border-brand-100 bg-brand-50/40 p-4 text-sm sm:grid-cols-3">
             <div>
               <span className="block text-xs text-slate-500">تعداد موارد</span>
               <strong>{fmt.int(estimate.items)}</strong>
@@ -750,41 +749,49 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
       <section className="card overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-4">
           <h2 className="text-base font-bold">خروجی‌های من</h2>
+          {!loadError && jobs?.items.some(isActive) && (
+            <span role="status" className="text-xs text-slate-500">وضعیت هر ۴ ثانیه به‌روز می‌شود. با بستن صفحه پردازش ادامه دارد.</span>
+          )}
+          <button type="button" className="btn-ghost text-xs" onClick={() => setReloadKey((value) => value + 1)}>تازه‌سازی</button>
         </div>
-        <ErrorBox message={loadError} />
+        <ErrorBox message={loadError && jobs ? `${loadError} اطلاعات نمایش‌داده‌شده ممکن است قدیمی باشد.` : loadError} />
         <div className="overflow-x-auto">
           {!jobs ? (
             loadError ? null : <SkeletonTable columns={JOB_COLUMNS} rows={6} />
           ) : !jobs.items.length ? (
-            loadError ? null : <Empty>خروجی‌ای پیدا نشد. بازهٔ تاریخ درخواست یا وضعیت خروجی را تغییر دهید.</Empty>
+            loadError ? null : <Empty>{jobStatus
+              ? "با این وضعیت خروجی‌ای پیدا نشد. فیلتر وضعیت را پاک کنید یا بازهٔ درخواست را تغییر دهید."
+              : "در این بازه درخواستی ثبت نشده است. «خروجی جدید» را بزنید یا بازهٔ درخواست را تغییر دهید."}</Empty>
           ) : <table className="table">
             <thead>
               <tr>{JOB_COLUMNS.map(({ label }) => <th key={label}>{label}</th>)}</tr>
             </thead>
             <tbody>
-              {jobs.items.map((job) => (
-                <tr key={job.id}>
+              {jobs.items.map((job) => {
+                const state = jobState(job);
+                const running = job.status === "running" && !state.cancelPending;
+                const showProgress = job.can_download || (running && job.progress_total > 0);
+                return <tr key={job.id} aria-busy={busyJob === job.id}>
                   <td className="whitespace-nowrap text-sm">{fmt.dateTime(job.created_at)}</td>
                   <td>
-                    <span className={`badge ${STATUS_BADGE[job.status] ?? "badge-neutral"}`}>
-                      {statusLabel(job.status)}
+                    <span className={`badge ${state.cancelPending ? "badge-warning" : STATUS_BADGE[job.status] ?? "badge-neutral"}`}>
+                      {state.label}
                     </span>
+                    {state.hint && <p className="mt-1 min-w-48 max-w-xs whitespace-normal text-xs leading-6 text-slate-600">{state.hint}</p>}
                   </td>
                   <td className="min-w-32">
-                    <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
-                      <span>{progressPercent(job)}٪</span>
-                      {job.progress_total ? (
-                        <span>
-                          {fmt.int(job.progress_done)} از {fmt.int(job.progress_total)}
-                        </span>
-                      ) : null}
-                    </div>
-                    <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100">
-                      <div
-                        className="h-full rounded-full bg-[var(--color-primary)] transition-all"
-                        style={{ width: `${progressPercent(job)}%` }}
-                      />
-                    </div>
+                    {showProgress ? <>
+                      <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
+                        <span>{fmt.int(progressPercent(job))}٪</span>
+                        {job.progress_total > 0 && <span>{fmt.int(job.progress_done)} از {fmt.int(job.progress_total)}</span>}
+                      </div>
+                      <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100">
+                        <div
+                          className="h-full rounded-full bg-[var(--color-primary)] transition-all"
+                          style={{ width: `${progressPercent(job)}%` }}
+                        />
+                      </div>
+                    </> : running ? "در حال پردازش…" : "—"}
                   </td>
                   <td className="text-sm">
                     {job.item_count ? fmt.int(job.item_count) : "—"}
@@ -803,7 +810,8 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
                     {job.expires_at ? expiryLabel(job.expires_at) : "—"}
                   </td>
                   <td>
-                    <div className="flex flex-wrap gap-1">
+                    <fieldset disabled={busyJob !== null || Boolean(loadError)} className="flex flex-wrap gap-1">
+                      {busyJob === job.id && <span role="status" className="text-xs">در حال ثبت…</span>}
                       {job.can_download ? (
                         <button className="btn-ghost text-xs" type="button" onClick={() => void download(job)}>
                           دانلود
@@ -820,14 +828,14 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
                         </button>
                       ) : null}
                       {!isActive(job) ? (
-                        <button className="btn-ghost text-xs" type="button" onClick={() => void remove(job)}>
+                        <button className="btn-ghost text-xs" type="button" onClick={() => void act(job, "delete")}>
                           حذف
                         </button>
                       ) : null}
-                    </div>
+                    </fieldset>
                   </td>
-                </tr>
-              ))}
+                </tr>;
+              })}
             </tbody>
           </table>}
           {jobs && <Pagination

@@ -73,14 +73,18 @@ export function MetricCard({
   value,
   hint,
   icon,
+  interactive = true,
+  className = "",
 }: {
   label: ReactNode;
   value: ReactNode;
   hint: ReactNode;
   icon: ReactNode;
+  interactive?: boolean;
+  className?: string;
 }) {
   return (
-    <div className="call-metric-card p-4 transition duration-300 hover:-translate-y-0.5">
+    <div className={`call-metric-card p-4 ${interactive ? "transition duration-300 hover:-translate-y-0.5" : ""} ${className}`}>
       <div className="relative z-10 mb-3 flex items-start justify-between gap-3">
         <span className="text-xs font-medium text-slate-600">{label}</span>
         <span className="flex h-14 w-14 items-center justify-center" aria-hidden="true">

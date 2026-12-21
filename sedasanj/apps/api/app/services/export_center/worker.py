@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import tempfile
 from pathlib import Path
+from time import monotonic
 from typing import Any
 from uuid import UUID
 
@@ -21,66 +23,106 @@ PROGRESS_EVERY = 20
 
 
 async def run_export(ctx: dict[str, Any], payload: dict[str, Any]) -> str:
-    tenant_id = UUID(str(payload["tenant_id"]))
-    export_id = UUID(str(payload["export_id"]))
-    log_context(tenant_id=str(tenant_id))
-    job = await jobs.claim(tenant_id, export_id)
-    if job is None:
-        return "skipped"
-    kind = KINDS.get(job.kind)
-    if kind is None:
-        await jobs.fail(
-            tenant_id,
-            export_id,
-            ApiError("export_unsupported_format", "نوع خروجی پشتیبانی نمی‌شود."),
-        )
-        return "unsupported"
-    storage = get_storage()
+    started = monotonic()
+    fields: dict[str, Any] = {"stage": "payload", "outcome": "failed"}
+    level = logging.INFO
     try:
-        if await jobs.cancel_requested(tenant_id, export_id):
-            await jobs.canceled(tenant_id, export_id)
-            return "canceled"
+        tenant_id = UUID(str(payload["tenant_id"]))
+        export_id = UUID(str(payload["export_id"]))
+        log_context(tenant_id=str(tenant_id))
+        fields.update(export_id=str(export_id), stage="claim")
+        job = await jobs.claim(tenant_id, export_id)
+        if job is None:
+            fields["outcome"] = "skipped"
+            return "skipped"
+        kind = KINDS.get(job.kind)
+        fields.update(
+            kind=job.kind if kind else "unsupported",
+            attempt=job.attempts,
+            max_attempts=jobs.MAX_ATTEMPTS,
+            stage="prepare",
+        )
+        key = job.object_key
+        uploading = False
+        error: ApiError | None = None
+        response = "failed"
+        try:
+            if kind is None:
+                raise ApiError("export_unsupported_format", "نوع دیگری انتخاب کنید.")
+            if not key:
+                raise jobs.unavailable()
+            storage = get_storage()
+            await jobs.progress(job, 0, 0)
 
-        async def on_item(done: int, total: int) -> None:
-            if done % PROGRESS_EVERY and done != total:
-                return
-            await jobs.progress(tenant_id, export_id, done, total)
-            if await jobs.cancel_requested(tenant_id, export_id):
-                raise jobs.ExportCanceled
+            async def on_item(done: int, total: int) -> None:
+                fields.update(progress_done=done, progress_total=total)
+                if done % PROGRESS_EVERY == 0 or done == total:
+                    await jobs.progress(job, done, total)
 
-        with tempfile.TemporaryDirectory(prefix="export-") as tmp:
-            path = Path(tmp) / "bundle.zip"
-            async with session_scope(tenant_id) as session:
-                result = await kind.build(
-                    job, storage=storage, session=session, path=path, on_item=on_item
+            with tempfile.TemporaryDirectory(prefix="export-") as tmp:
+                path = Path(tmp) / "bundle.zip"
+                fields["stage"] = "build"
+                before = monotonic()
+                try:
+                    async with session_scope(tenant_id) as session:
+                        result = await kind.build(
+                            job, storage=storage, session=session, path=path, on_item=on_item
+                        )
+                finally:
+                    fields["build_ms"] = round((monotonic() - before) * 1000)
+                size = path.stat().st_size
+                fields.update(size_bytes=size, item_count=result.items, stage="pre_upload")
+                await jobs.progress(
+                    job, fields.get("progress_done", 0), fields.get("progress_total", 0)
                 )
-            if await jobs.cancel_requested(tenant_id, export_id):
-                await jobs.canceled(tenant_id, export_id)
-                return "canceled"
-            assert job.object_key is not None
-            await storage.put_path(job.object_key, path, "application/zip")
-            size = path.stat().st_size
-        await jobs.succeed(
-            tenant_id,
-            export_id,
-            object_key=job.object_key,
-            filename=job.filename or f"sedasanj-{job.kind}-{export_id.hex[:8]}.zip",
-            size_bytes=size,
-            item_count=result.items,
-            issues=result.issues,
-        )
-        return "succeeded"
-    except jobs.ExportCanceled:
-        await jobs.canceled(tenant_id, export_id)
-        return "canceled"
-    except ApiError as exc:
-        logger.warning(
-            "export failed",
-            extra={"extra_fields": {"export_id": str(export_id), "code": exc.code}},
-        )
-        await jobs.fail(tenant_id, export_id, exc)
-        return exc.code
-    except Exception:
-        logger.exception("export crashed: %s", export_id)
-        await jobs.fail(tenant_id, export_id, jobs.unavailable())
-        return "failed"
+                fields["stage"] = "upload"
+                uploading = True
+                before = monotonic()
+                try:
+                    await storage.put_path(key, path, "application/zip")
+                finally:
+                    fields["upload_ms"] = round((monotonic() - before) * 1000)
+            fields["stage"] = "finalize"
+            outcome = await jobs.succeed(
+                job,
+                filename=job.filename or jobs.default_filename(job),
+                size_bytes=size,
+                item_count=result.items,
+                issues=result.issues,
+            )
+        except Exception as exc:
+            if not isinstance(exc, jobs.ExportCanceled):
+                error = exc if isinstance(exc, ApiError) else jobs.unavailable()
+                fields.update(
+                    code=error.code, error_type=type(exc).__name__, retryable=error.retryable
+                )
+                if exc.__cause__ is not None:
+                    fields["cause_type"] = type(exc.__cause__).__name__
+                if isinstance(exc, ApiError):
+                    response = exc.code if kind else "unsupported"
+                level = logging.WARNING if isinstance(exc, ApiError) else logging.ERROR
+            fields["failure_stage"] = fields["stage"]
+            fields["stage"] = "record_failure"
+            outcome = await jobs.fail(job, error)
+            # A lost commit acknowledgement may mean the artifact is already published.
+            if fields["failure_stage"] == "finalize" and outcome == "superseded":
+                uploading = False
+        fields["outcome"] = outcome
+        if outcome != "succeeded" and uploading and key:
+            try:
+                await storage.delete(key)
+            except Exception as exc:
+                level = max(level, logging.WARNING)
+                fields.update(cleanup_error_type=type(exc).__name__, cleanup_failed=True)
+                fields.setdefault("code", "export_storage_unavailable")
+        return response if outcome in ("queued", "failed") else outcome
+    except asyncio.CancelledError:
+        fields.update(outcome="interrupted", error_type="CancelledError")
+        raise
+    except Exception as exc:
+        level = logging.ERROR
+        fields.update(code="export_storage_unavailable", error_type=type(exc).__name__)
+        raise jobs.unavailable() from None
+    finally:
+        fields["duration_ms"] = round((monotonic() - started) * 1000)
+        logger.log(level, "export worker finished", extra={"extra_fields": fields})

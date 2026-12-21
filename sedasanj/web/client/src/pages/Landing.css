@@ -149,6 +149,56 @@
 .marketing-site .site-assistant-sub { max-width: 34em; margin: 16px 0 0; color: var(--site-muted); font-size: 16px; line-height: 2; text-align: start; }
 .site-assistant-actions { display: flex; justify-content: flex-start; margin-top: 28px; }
 .site-assistant-actions .site-button { gap: 10px; }
+.site-messenger-logos {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 144px));
+  justify-content: center;
+  gap: clamp(10px, 2vw, 26px);
+  margin: 0;
+  padding: 32px 6px 12px;
+  list-style: none;
+}
+#messenger-bots li {
+  --brand: #229ed9;
+  --yaw: -24deg;
+  --roll: 10deg;
+  display: grid;
+  justify-items: center;
+  gap: 32px;
+  font-weight: 700;
+  perspective: 460px;
+}
+#messenger-bots li:nth-child(2) { --brand: #00b894; --yaw: 0deg; --roll: -5deg; translate: 0 -24px; }
+#messenger-bots li:last-child { --brand: #9561ce; --yaw: 24deg; --roll: -10deg; }
+#messenger-bots li span {
+  display: grid;
+  place-items: center;
+  width: 90%;
+  aspect-ratio: 1;
+  border-radius: 28%;
+  background: linear-gradient(145deg, white 8%, color-mix(in srgb, var(--brand) 32%, white));
+  box-shadow: inset 3px 4px 5px white, inset -3px -4px 8px #0001,
+    0 3px 0 color-mix(in srgb, var(--brand) 40%, white), 0 7px 0 var(--brand),
+    0 10px 0 color-mix(in srgb, var(--brand) 75%, black),
+    0 24px 24px -8px color-mix(in srgb, var(--brand) 42%, transparent);
+  transform-style: preserve-3d;
+  transform: rotateX(18deg) rotateY(var(--yaw)) rotateZ(var(--roll));
+}
+#messenger-bots img {
+  position: absolute;
+  width: 180%;
+  max-width: none;
+  height: auto;
+  transform: translateZ(14px) scale(.333333);
+  filter: drop-shadow(0 2px 0 white) drop-shadow(0 7px 5px #17244040);
+}
+@media (prefers-reduced-motion: no-preference) {
+  #messenger-bots li span { animation: messenger-float 4s ease-in-out infinite alternate; transition: transform .4s; }
+  #messenger-bots li:nth-child(2) span { animation-delay: -2s; }
+  #messenger-bots li:last-child span { animation-delay: -4s; }
+  #messenger-bots li:hover span { transform: translateZ(32px) rotateX(5deg); }
+}
+@keyframes messenger-float { to { translate: 0 -10px; } }
 .marketing-site .site-assistant-demo { width: 100%; border: 1px solid var(--site-border); border-radius: 16px; background: var(--color-canvas); box-shadow: 0 24px 60px rgb(0 0 0 / .1); overflow: hidden; }
 @media (max-width: 760px) {
   .site-assistant-copy { text-align: center; }
@@ -269,8 +319,13 @@
 .site-plan li { display: flex; align-items: baseline; gap: 8px; }
 .site-plan li > svg { flex: none; align-self: start; margin-top: 4px; color: var(--site-primary); }
 .site-plan li b { font-weight: 650; color: var(--site-text); }
-.site-plan-action { margin-top: auto; padding-top: 16px; border-top: 1px solid var(--site-border); }
-.site-plan .site-button { width: 100%; padding-inline: 10px; gap: 8px; justify-content: space-between; }
+.site-plan-action { display: flex; margin-top: auto; padding-top: 16px; border-top: 1px solid var(--site-border); }
+.site-plan-icon-button { display: inline-flex; align-items: center; justify-content: center; width: 48px; height: 48px; margin-inline-start: auto; border: 1px solid var(--color-primary-solid); border-radius: 12px !important; background: var(--color-primary-solid); color: #fff; transition: background-color .2s ease, border-color .2s ease, color .2s ease; }
+.marketing-site .site-plan-icon-button { color: #fff; }
+.site-plan-icon-button:focus-visible { outline: 2px solid var(--site-primary); outline-offset: 2px; }
+.site-plan-icon-button-outline { background: transparent; color: var(--site-primary); border-color: var(--site-border); }
+.marketing-site .site-plan-icon-button-outline { color: var(--site-primary); }
+.marketing-site :is(.site-plan-icon-button, .site-plan-icon-button-outline):hover { background: #47304d; border-color: #47304d; color: #fff; }
 .site-pricing-note { text-align: center; color: var(--site-muted); margin-top: 32px !important; font-size: 12px; }
 .site-pricing-note a { text-decoration: underline; text-underline-offset: 4px; }
 .site-security .site-benefits { gap: 0; }

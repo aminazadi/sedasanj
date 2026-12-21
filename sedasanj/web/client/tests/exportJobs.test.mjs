@@ -5,10 +5,32 @@ import {
   expiryLabel,
   formatBytes,
   isActive,
+  jobState,
   progressPercent,
+  rangeValues,
   statusLabel,
 } from "../src/lib/exportJobs.mjs";
 import { exportErrorMessage } from "../src/lib/exportErrors.mjs";
+
+test("presets count inclusive Tehran calendar days; custom dates stay ISO", () => {
+  const midnight = Date.parse("2026-12-31T20:30:00Z");
+  assert.deepEqual(rangeValues({ range: "7" }, midnight), { from: "2026-12-26", to: "2027-01-01" });
+  assert.equal(rangeValues({ range: "30" }, midnight - 1).from, "2026-12-02");
+  const dates = { from: "2026-05-10", to: "2026-05-10" };
+  assert.deepEqual(rangeValues({ range: "custom", ...dates }), dates);
+});
+
+test("job state distinguishes pending cancellation, automatic retry and terminal failures", () => {
+  assert.equal(jobState({ status: "running", can_cancel: false }).cancelPending, true);
+  assert.equal(jobState({ status: "running", can_cancel: true }).label, "در حال آماده‌سازی");
+  assert.equal(jobState({ status: "canceled", can_cancel: false }).label, "لغوشده");
+  assert.match(jobState({ status: "queued", error_code: "export_storage_unavailable" }).hint, /خودکار/);
+  assert.match(jobState({ status: "failed", error_code: "worker_timeout" }).hint, /بازه.*جستجو/);
+  assert.match(jobState({ status: "failed", error_code: "export_empty" }).hint, /فیلتر/);
+  assert.doesNotMatch(jobState({ status: "failed", error_detail: "internal detail" }).hint, /internal/);
+  assert.doesNotMatch(jobState({ status: "succeeded", can_download: false }).label, /آماده/);
+  assert.match(jobState({ status: "expired", can_retry: true }).hint, /تلاش مجدد/);
+});
 
 test("status labels fall back to the raw status", () => {
   assert.equal(statusLabel("running"), "در حال آماده‌سازی");
@@ -41,6 +63,7 @@ test("byte sizes are human readable", () => {
 test("retention label is empty without a date and relative with one", () => {
   const now = new Date("2026-12-20T12:00:00Z");
   assert.equal(expiryLabel(null, now), "");
+  assert.equal(expiryLabel("2026-12-20T12:01:00Z", now), "کمتر از یک ساعت");
   assert.equal(expiryLabel("2026-12-20T18:00:00Z", now), "6 ساعت");
   assert.equal(expiryLabel("2026-12-23T12:00:00Z", now), "3 روز");
   assert.equal(expiryLabel("2026-12-19T12:00:00Z", now), "منقضی");

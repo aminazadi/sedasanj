@@ -28,6 +28,9 @@ import QuickDemoEntry from "../components/QuickDemoEntry";
 import WhyVideoButton, { WhyVideoDialog, WhyVideoPlay, useWhyVideo } from "../components/WhyVideoButton";
 import { Icon, type IconName } from "../components/SiteIcon";
 import ThemeToggleButton from "../components/ThemeToggleButton";
+import telegramLogo from "../assets/social/telegram.svg";
+import baleLogo from "../assets/social/bale.svg";
+import rubikaLogo from "../assets/social/rubika.svg";
 import AssistantMark from "../components/AssistantMark";
 import ConversationBubble from "../components/ConversationBubble";
 import { AssistantCharts } from "../components/AssistantCharts";
@@ -1378,6 +1381,19 @@ export default function Landing() {
         </div>
       </section>
       <AssistantShowcase/>
+      <section className="site-section" id="messenger-bots" aria-labelledby="messenger-title">
+        <div className="site-container site-split">
+          <div className="site-assistant-copy">
+            <h2 id="messenger-title">هوشیار در پیام‌رسان شما</h2>
+            <p className="site-assistant-sub">با ربات‌های پیام‌رسان صداسنج، دربارهٔ تماس‌ها از هوشیار بپرسید و گزارش‌های زمان‌بندی‌شده را در همان گفت‌وگو دریافت کنید.</p>
+          </div>
+          <ul className="site-messenger-logos" aria-label="پیام‌رسان‌های پشتیبانی‌شده">
+            <li><span><img src={telegramLogo} alt="" width={48} height={48}/></span>تلگرام</li>
+            <li><span><img src={baleLogo} alt="" width={48} height={48}/></span>بله</li>
+            <li><span><img src={rubikaLogo} alt="" width={48} height={48}/></span>روبیکا</li>
+          </ul>
+        </div>
+      </section>
       <section className="site-awareness" id="awareness">
         <svg className="awareness-launch-edge" style={{ overflow: "visible" }} viewBox="0 0 1440 180" preserveAspectRatio="xMaxYMin slice" fill="none" aria-hidden="true" focusable="false">
           <path fill="var(--site-canvas)" d="M0 0H1440V68C1360 98 1300 54 1236 68C1160 84 1134 136 1040 132C920 126 864 50 732 58C590 66 552 142 408 130C260 118 180 48 0 92Z"/>
@@ -1448,9 +1464,9 @@ export default function Landing() {
               <li><Icon name="check" size={15}/><span>هر دقیقه اضافه {fmt.toman(plan.overage_price_per_minute_toman)}</span></li>
               {plan.allows_extra_operators && extra != null && <li><Icon name="check" size={15}/><span>اپراتور اضافه: {fmt.toman(extra)} / سال</span></li>}
             </ul>
-            <div className="site-plan-action">{buyable ? <Link className={`site-button${plan.featured ? "" : " site-button-outline"}`} to={`/signup?plan=${encodeURIComponent(plan.code)}`}>
-              {trial ? "شروع آزمایش رایگان" : `انتخاب پلن ${plan.name}`}<Icon name="arrow" size={18}/>
-            </Link> : <Link className="site-button site-button-outline" to="/contact">تماس با فروش<Icon name="arrow" size={18}/></Link>}</div>
+            <div className="site-plan-action">{buyable ? <Link className={`site-plan-icon-button${plan.featured ? "" : " site-plan-icon-button-outline"}`} to={`/signup?plan=${encodeURIComponent(plan.code)}`} aria-label={trial ? "شروع آزمایش رایگان" : `انتخاب پلن ${plan.name}`} title={trial ? "شروع آزمایش رایگان" : `انتخاب پلن ${plan.name}`}>
+              <Icon name="arrow" size={22}/>
+            </Link> : <Link className="site-plan-icon-button site-plan-icon-button-outline" to="/contact" aria-label="تماس با فروش" title="تماس با فروش"><Icon name="arrow" size={22}/></Link>}</div>
           </article>;
         })}</div>
         <p className="site-pricing-note">نصب اولیه رایگان است. برای استقرار اختصاصی <Link to="/contact">با ما تماس بگیرید.</Link></p>

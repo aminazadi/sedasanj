@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal, cast
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -90,7 +90,8 @@ def principal_for(job: ExportJob) -> Principal:
 
 
 def artifact_key(job: ExportJob) -> str:
-    return f"{ARTIFACT_PREFIX}/{job.tenant_id}/{job.id}/bundle.zip"
+    # A reclaimed worker must never overwrite or delete its successor's upload.
+    return f"{ARTIFACT_PREFIX}/{job.tenant_id}/{job.id}/{uuid4().hex}.zip"
 
 
 def default_filename(job: ExportJob) -> str:
@@ -182,7 +183,6 @@ async def create(
     )
     session.add(job)
     await session.flush()
-    job.object_key = artifact_key(job)
     job.filename = default_filename(job)
     await stage_outbox(
         session,
@@ -199,12 +199,17 @@ async def claim(tenant_id: UUID, export_id: UUID) -> ExportJob | None:
         job = await session.scalar(
             select(ExportJob)
             .where(ExportJob.id == export_id, ExportJob.tenant_id == tenant_id)
-            .with_for_update(skip_locked=True)
+            .with_for_update()
         )
         if job is None or job.status != "queued":
             return None
         now = datetime.now(UTC)
+        if job.cancel_requested_at is not None:
+            _cancel(job)
+            return None
         job.status = "running"
+        job.object_key = artifact_key(job)
+        job.progress_done = job.progress_total = 0
         job.started_at = now
         job.heartbeat_at = now
         job.attempts += 1
@@ -213,50 +218,62 @@ async def claim(tenant_id: UUID, export_id: UUID) -> ExportJob | None:
         return job
 
 
-async def progress(tenant_id: UUID, export_id: UUID, done: int, total: int | None = None) -> None:
-    values: dict[str, Any] = {
-        "progress_done": done,
-        "heartbeat_at": datetime.now(UTC),
-        "updated_at": datetime.now(UTC),
-    }
-    if total is not None:
-        values["progress_total"] = total
-    async with session_scope(tenant_id) as session:
-        await session.execute(
+def _cancel(job: ExportJob) -> None:
+    job.status = "canceled"
+    job.finished_at = datetime.now(UTC)
+    job.error_code = job.error_detail = None
+
+
+async def progress(attempt: ExportJob, done: int, total: int) -> None:
+    async with session_scope(attempt.tenant_id) as session:
+        updated = await session.scalar(
             update(ExportJob)
-            .where(ExportJob.id == export_id, ExportJob.tenant_id == tenant_id)
-            .values(**values)
-        )
-
-
-async def cancel_requested(tenant_id: UUID, export_id: UUID) -> bool:
-    async with session_scope(tenant_id) as session:
-        value = await session.scalar(
-            select(ExportJob.cancel_requested_at).where(
-                ExportJob.id == export_id, ExportJob.tenant_id == tenant_id
+            .where(
+                ExportJob.id == attempt.id,
+                ExportJob.tenant_id == attempt.tenant_id,
+                ExportJob.status == "running",
+                ExportJob.object_key == attempt.object_key,
+                ExportJob.cancel_requested_at.is_(None),
             )
+            .values(progress_done=done, progress_total=total, heartbeat_at=datetime.now(UTC))
+            .returning(ExportJob.id)
         )
-        return value is not None
+        if updated is None:
+            raise ExportCanceled
+
+
+async def _running(session: AsyncSession, attempt: ExportJob) -> ExportJob | None:
+    job: ExportJob | None = await session.scalar(
+        select(ExportJob)
+        .where(
+            ExportJob.id == attempt.id,
+            ExportJob.tenant_id == attempt.tenant_id,
+            ExportJob.status == "running",
+            ExportJob.object_key == attempt.object_key,
+        )
+        .with_for_update()
+    )
+    return job
 
 
 async def succeed(
-    tenant_id: UUID,
-    export_id: UUID,
+    attempt: ExportJob,
     *,
-    object_key: str,
     filename: str,
     size_bytes: int,
     item_count: int,
     issues: dict[str, Any],
-) -> None:
+) -> str:
     settings = get_settings()
     now = datetime.now(UTC)
-    async with session_scope(tenant_id) as session:
-        job = await session.get(ExportJob, export_id, with_for_update=True)
+    async with session_scope(attempt.tenant_id) as session:
+        job = await _running(session, attempt)
         if job is None:
-            return
+            return "superseded"
+        if job.cancel_requested_at is not None:
+            _cancel(job)
+            return job.status
         job.status = "succeeded"
-        job.object_key = object_key
         job.filename = filename
         job.size_bytes = size_bytes
         job.item_count = item_count
@@ -266,16 +283,30 @@ async def succeed(
         job.error_detail = None
         job.finished_at = now
         job.expires_at = now + timedelta(days=settings.export_artifact_ttl_days)
+        return job.status
 
 
-async def fail(tenant_id: UUID, export_id: UUID, error: ApiError) -> None:
+_FAILURE_DETAILS = {
+    "worker_timeout": "زمان جست‌وجو تمام شد؛ بازه را کوتاه‌تر کنید و دوباره تلاش کنید.",
+    "export_empty": "داده‌ای پیدا نشد؛ فیلترها یا بازه را تغییر دهید.",
+    "export_too_large": "حجم یا تعداد داده‌ها زیاد است؛ بازه را کوتاه‌تر کنید.",
+    "export_unsupported_format": "نوع خروجی پشتیبانی نمی‌شود؛ نوع دیگری انتخاب کنید.",
+    "panel_access_denied": "دسترسی کافی ندارید؛ با مدیر سازمان تماس بگیرید.",
+}
+
+
+async def fail(attempt: ExportJob, error: ApiError | None) -> str:
     now = datetime.now(UTC)
+    tenant_id, export_id = attempt.tenant_id, attempt.id
     async with session_scope(tenant_id) as session:
-        job = await session.get(ExportJob, export_id, with_for_update=True)
-        if job is None or job.status not in ACTIVE:
-            return
+        job = await _running(session, attempt)
+        if job is None:
+            return "superseded"
+        if job.cancel_requested_at is not None or error is None:
+            _cancel(job)
+            return job.status
         job.error_code = error.code
-        job.error_detail = error.message
+        job.error_detail = _FAILURE_DETAILS.get(error.code, unavailable().message)
         if error.retryable and job.attempts < MAX_ATTEMPTS:
             delay = RETRY_MINUTES[min(job.attempts, len(RETRY_MINUTES)) - 1]
             job.status = "queued"
@@ -291,28 +322,27 @@ async def fail(tenant_id: UUID, export_id: UUID, error: ApiError) -> None:
         else:
             job.status = "failed"
             job.finished_at = now
+        return job.status
 
 
-async def canceled(tenant_id: UUID, export_id: UUID) -> None:
-    async with session_scope(tenant_id) as session:
-        job = await session.get(ExportJob, export_id, with_for_update=True)
-        if job is None or job.status not in ACTIVE:
-            return
-        job.status = "canceled"
-        job.finished_at = datetime.now(UTC)
+async def _lock(session: AsyncSession, job: ExportJob) -> None:
+    current = await session.get(ExportJob, job.id, populate_existing=True, with_for_update=True)
+    if current is None:
+        raise not_found()
 
 
 async def request_cancel(session: AsyncSession, job: ExportJob) -> None:
+    await _lock(session, job)
     if job.status == "queued":
-        job.status = "canceled"
-        job.finished_at = datetime.now(UTC)
+        _cancel(job)
         return
     if job.status != "running":
-        raise ApiError("export_canceled", "این خروجی دیگر قابل لغو نیست.")
-    job.cancel_requested_at = datetime.now(UTC)
+        raise ApiError("export_canceled", "لغو ممکن نیست؛ فهرست را تازه کنید.")
+    job.cancel_requested_at = job.cancel_requested_at or datetime.now(UTC)
 
 
 async def retry(session: AsyncSession, job: ExportJob) -> ExportJob:
+    await _lock(session, job)
     if job.status not in ("failed", "canceled", "expired"):
         raise ApiError("export_not_ready", "فقط خروجی ناموفق یا لغوشده قابل تکرار است.")
     settings = get_settings()
@@ -348,6 +378,7 @@ async def retry(session: AsyncSession, job: ExportJob) -> ExportJob:
 
 
 async def delete(session: AsyncSession, job: ExportJob) -> None:
+    await _lock(session, job)
     if job.status in ACTIVE:
         raise ApiError("export_not_ready", "خروجی در حال اجراست؛ اول آن را لغو کنید.")
     if job.object_key:
@@ -376,6 +407,9 @@ async def reconcile_tenant(session: AsyncSession, tenant_id: UUID) -> int:
         )
     ).all()
     for job in rows:
+        if job.cancel_requested_at is not None:
+            _cancel(job)
+            continue
         if job.attempts >= MAX_ATTEMPTS:
             job.status = "failed"
             job.error_code = "export_storage_unavailable"
