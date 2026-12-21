@@ -1,3 +1,9 @@
+## 2026-12-21 — AMINAZADI
+
+- Replaced inline custom date inputs across the panel with a single Jalali range calendar in a dialog. Only confirmed ranges update the page.
+- Kept the export filter menu and date range in the page header, placed search and selected fields below it, and aligned export history loading, empty states and pagination with other panel tables.
+- Fixed trust seals in the public footer staying blank: they rendered inside a sandboxed `srcdoc` iframe that sends no Referer, and e-namad answers 400 without one. The footer now renders the seal HTML inline after DOMPurify (links and images only), so the logo loads and the seal link opens.
+
 ## 2026-12-20 — AMINAZADI
 
 - Calls whose recording has no speech now end in a dedicated `no_speech` status («بدون گفتار») instead of `failed_terminal`, so operators and managers no longer see them as errors; the ASR job still records `asr_no_speech`, the credit hold is released, no `call.failed` webhook is sent, and retrying transcription stays available from the call detail. Migration `0216_no_speech_call_status` updates the status constraint and the `asr_no_speech` help article, with tests for the pipeline, progress and the retry endpoint.
