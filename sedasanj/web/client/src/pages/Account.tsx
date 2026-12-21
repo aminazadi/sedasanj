@@ -2,6 +2,9 @@ import { PasswordInput } from "@cbi/web-shared/components/PasswordInput";
 import { useToast } from "@cbi/web-shared/components/Toast";
 import { useTablePageSize, useTableOffset } from "../lib/useTablePagination";
 import { Icon } from "@iconify/react";
+import arrowLeftIcon from "@iconify-icons/lucide/arrow-left";
+import checkIcon from "@iconify-icons/lucide/check";
+import clipboardIcon from "@iconify-icons/lucide/copy";
 import walletIcon from "@iconify-icons/lucide/wallet";
 import webhookIcon from "@iconify-icons/lucide/webhook";
 import xIcon from "@iconify-icons/lucide/x";
@@ -100,12 +103,35 @@ function ApiCredit() {
     request<NonNullable<typeof data>>("/v1/billing/api-pricing").then(setData).catch(e => setError(e.message));
   }, []);
   if (!data) return <ErrorBox message={error} />;
-  return <section className="card space-y-2">
-    <h2 className="font-bold">اعتبار درخواست‌های API</h2>
-    <p>{data.price ? <>هر درخواست موفق اتصال و CRM برابر {fmt.toman(data.price)} است. اعتبار قابل استفاده {fmt.toman(data.available)}، معادل {fmt.int(Math.floor(data.available/data.price))} درخواست است.</> : data.mode === "paid" ? "قبلاً پرداخت شده و هزینه‌ای کسر نمی‌شود." : "درخواست‌ها رایگان هستند."}</p>
-    <p>۳۰ روز گذشته، {fmt.int(data.count)} درخواست به مبلغ {fmt.toman(data.spent)}</p>
-    {data.price > 0 && <p>هر صفحه و بازه صوتی جدا حساب می‌شود. برای افزایش موجودی، <a className="underline" href="/account#credit">اعتبار تحلیل بخرید</a>. هزینه از دقیقه‌های خریداری‌شده با نرخ همان خرید کسر می‌شود.</p>}
-    <a className="underline" href="/help/api-pricing">راهنمای محاسبه و شارژ</a>
+  const paid = data.price > 0;
+  return <section className="card integ-shell" aria-labelledby="api-credit-title">
+    <header className="integ-head">
+      <div className="integ-head-copy">
+        <h2 id="api-credit-title" className="integ-title">اعتبار درخواست‌های API</h2>
+        <p className="integ-subtitle">مصرف و هزینهٔ درخواست‌های اتصال و CRM</p>
+      </div>
+      <div className="integ-head-actions">
+        <span className={`integ-status ${paid ? "is-idle" : "is-online"}`}>{paid ? "کسر از اعتبار" : data.mode === "paid" ? "پرداخت‌شده" : "رایگان"}</span>
+      </div>
+    </header>
+    <div className="integ-body">
+      <dl className="integ-metrics">
+        <div className="integ-metric"><dt>درخواست‌ها (۳۰ روز گذشته)</dt><dd>{fmt.int(data.count)}</dd></div>
+        <div className="integ-metric"><dt>هزینه (۳۰ روز گذشته)</dt><dd>{fmt.toman(data.spent)}</dd></div>
+        {paid ? <>
+          <div className="integ-metric"><dt>اعتبار قابل استفاده</dt><dd>{fmt.toman(data.available)}</dd></div>
+          <div className="integ-metric"><dt>معادل</dt><dd>{fmt.int(Math.floor(data.available / data.price))}<small>درخواست</small></dd></div>
+        </> : null}
+      </dl>
+      <p className="key-note">
+        {paid
+          ? <>هر درخواست موفق اتصال و CRM برابر {fmt.toman(data.price)} است. هر صفحه و بازه صوتی جدا حساب می‌شود و هزینه از دقیقه‌های خریداری‌شده با نرخ همان خرید کسر می‌شود. برای افزایش موجودی، <Link className="underline" to="/account#credit">اعتبار تحلیل بخرید</Link>.</>
+          : data.mode === "paid" ? "قبلاً پرداخت شده و هزینه‌ای کسر نمی‌شود." : "درخواست‌های اتصال و CRM در حال حاضر رایگان هستند."}
+      </p>
+      <div className="integ-panel-foot">
+        <Link className="pair-help-link" to="/help/api-pricing">راهنمای محاسبه و شارژ<Icon icon={arrowLeftIcon} className="h-4 w-4" aria-hidden="true" /></Link>
+      </div>
+    </div>
   </section>;
 }
 
@@ -128,6 +154,7 @@ export default function Account({ section = "billing" }: { section?: AccountSect
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [hookSecret, setHookSecret] = useState<string | null>(null);
+  const [tenantIdCopied, setTenantIdCopied] = useState(false);
   const [subscription, setSubscription] = useState<SubscriptionInfo | null>(null);
   const [orders, setOrders] = useState<Array<{ id: string; number: string; kind: string; status: string; amount_toman: number; created_at: string }>>([]);
   const [params, setParams] = useSearchParams();
@@ -202,6 +229,24 @@ export default function Account({ section = "billing" }: { section?: AccountSect
   useEffect(() => {
     void reload();
   }, [limit, hookOffset, isAdmin, keyOffset, orderOffset, section, userOffset]);
+
+  useEffect(() => {
+    if (!tenantIdCopied) return;
+    const timer = window.setTimeout(() => setTenantIdCopied(false), 2500);
+    return () => window.clearTimeout(timer);
+  }, [tenantIdCopied]);
+
+  async function copyTenantId() {
+    const tenantId = session?.tenantId;
+    if (!tenantId) return;
+    try {
+      await navigator.clipboard.writeText(tenantId);
+      notify("شناسه سازمان کپی شد.");
+      setTenantIdCopied(true);
+    } catch {
+      setError("کپی شناسه سازمان انجام نشد. شناسه را انتخاب و به‌صورت دستی کپی کنید.");
+    }
+  }
 
   async function createUser() {
     setUserDialogBusy(true);
@@ -365,20 +410,23 @@ export default function Account({ section = "billing" }: { section?: AccountSect
       {isAdmin && section !== "billing" ? (
         <>
           {section === "integrations" ? <>
-          {session?.tenantId ? <div className="card flex flex-wrap items-center justify-between gap-3">
-            <div className="min-w-0 space-y-2">
-              <h2 className="font-bold">شناسه سازمان</h2>
-              <div dir="ltr" className="break-all text-sm">{session.tenantId}</div>
+          {session?.tenantId ? <section className="card integ-shell" aria-labelledby="org-identity-title">
+            <header className="integ-head">
+              <div className="integ-head-copy">
+                <h2 id="org-identity-title" className="integ-title">شناسه سازمان</h2>
+                <p className="integ-subtitle">برای اتصال CRM یا سامانه‌های بیرونی، این شناسه را در سامانهٔ مقصد ثبت کنید.</p>
+              </div>
+            </header>
+            <div className="integ-body">
+              <div className="integ-identity">
+                <code className="integ-identity-code" dir="ltr" data-keep-latin-digits>{session.tenantId}</code>
+                <button type="button" className="pair-copy" onClick={() => void copyTenantId()} aria-label={tenantIdCopied ? "شناسه سازمان کپی شد" : "کپی شناسه سازمان"}>
+                  <Icon icon={tenantIdCopied ? checkIcon : clipboardIcon} className="h-4 w-4" aria-hidden="true" />
+                </button>
+                <span className="sr-only" role="status" aria-live="polite">{tenantIdCopied ? "شناسه سازمان کپی شد" : ""}</span>
+              </div>
             </div>
-            <button type="button" className="btn-ghost" onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(session.tenantId);
-                notify("شناسه سازمان کپی شد.");
-              } catch {
-                setError("کپی شناسه سازمان انجام نشد. شناسه را انتخاب و به‌صورت دستی کپی کنید.");
-              }
-            }}>کپی شناسه سازمان</button>
-          </div> : null}
+          </section> : null}
           {isAdmin && <ApiCredit />}
           <ApiKeyManager keys={keys} reload={reload} />
           {keyTotal > limit || keyOffset > 0 ? <Pagination page={Math.floor(keyOffset/limit)+1} hasPrevious={keyOffset>0} hasNext={keyOffset+limit<keyTotal} total={keyTotal} onPrevious={()=>setKeyOffset(Math.max(0,keyOffset-limit))} onNext={()=>setKeyOffset(keyOffset+limit)}/> : null}

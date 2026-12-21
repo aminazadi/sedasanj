@@ -1,5 +1,6 @@
 ## 2026-12-21 — AMINAZADI
 
+- Redesigned the organization ID and API credit panels on the integrations tab: the ID is shown as a monospace code with an icon-only copy action, and API usage is summarized as metric tiles with a status chip and a help link.
 - Isolated voice inventory failures by organization, batched live installations and bound SIP trunks to module key IDs without clearing routes during normal updates.
 - Fixed browser call cancellation, stale SIP events, connection cleanup and access refresh.
 - Fixed export retention for unreferenced archives, text-only meeting estimates and query cancellation classification.
