@@ -20,28 +20,27 @@ MIGRATION = ROOT / "apps/api/alembic/versions/0141_tenant_database_help.py"
 ALERTS = ROOT / "deploy/prometheus/alerts.yml"
 
 
-@pytest.fixture(scope="module")
-def migration() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("tenant_database_help", MIGRATION)
+def _load(path: Path) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(path.stem, path)
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
+@pytest.fixture(scope="module")
+def migration() -> ModuleType:
+    return _load(MIGRATION)
+
+
 def test_every_code_has_exactly_one_help_row(migration: ModuleType) -> None:
     codes = [row[0] for row in migration.ERRORS]
+    safety = _load(MIGRATION.with_name("0198_tenant_db_safety_help.py"))
+    storage = _load(MIGRATION.with_name("0200_storage_plans.py"))
+    codes.extend(code for code in safety.ARTICLES if code != "tenant_database_maintenance")
+    codes.extend(code for code in storage.ERRORS if code.startswith("TENANT_"))
     assert len(codes) == len(set(codes))
-    path = MIGRATION.with_name("0198_tenant_db_safety_help.py")
-    spec = importlib.util.spec_from_file_location("tenant_db_safety_help", path)
-    assert spec and spec.loader
-    new_help = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(new_help)
-    additional_codes = set(new_help.ARTICLES) - {"tenant_database_maintenance"}
-    assert not set(codes).intersection(additional_codes)
-    assert set(codes) | additional_codes == (
-        set(MIGRATION_ERRORS) | set(BACKUP_ERRORS) | set(RESTORE_ERRORS)
-    )
+    assert set(codes) == (set(MIGRATION_ERRORS) | set(BACKUP_ERRORS) | set(RESTORE_ERRORS))
     assert all(re.fullmatch(r"[A-Za-z0-9_.-]{2,40}", code) for code in codes)
 
 

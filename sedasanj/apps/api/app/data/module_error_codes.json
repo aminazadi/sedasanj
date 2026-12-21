@@ -294,6 +294,13 @@
         "action": "Keep the recording. Update Seda Sanj to accept audio for the same call ID, then retry the upload."
     },
     {
+        "code": "SS-UPL-1006",
+        "severity": "warning",
+        "retryable": true,
+        "title": "Cloud audio storage is full",
+        "action": "Free cloud space or buy capacity. The recording stays queued and retries automatically."
+    },
+    {
         "code": "SS-UPL-2001",
         "severity": "error",
         "retryable": true,

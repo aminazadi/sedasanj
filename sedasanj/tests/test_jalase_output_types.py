@@ -123,7 +123,6 @@ async def test_seed_has_a_published_builtin_minutes_type_and_draft_categories(
     assert "counseling" not in {item["code"] for item in catalog}
 
 
-@requires_postgres
 def test_menu_icon_is_limited_to_the_allowed_list() -> None:
     assert admin._checked_icon("brain") == "brain"
     assert types.DEFAULT_MENU_ICON in types.MENU_ICONS
@@ -132,6 +131,7 @@ def test_menu_icon_is_limited_to_the_allowed_list() -> None:
     assert caught.value.code == "output_type_icon_invalid"
 
 
+@requires_postgres
 async def test_create_draft_publish_new_version_and_archive(
     cleanup: list[str], admin_staff: SimpleNamespace
 ) -> None:

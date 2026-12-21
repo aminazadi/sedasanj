@@ -15,7 +15,8 @@ def test_call_details_returns_processing_events_in_chronological_order() -> None
 
     assert ".order_by(ProcessingEvent.created_at.desc(), ProcessingEvent.id.desc())" in calls_source
     assert "event_rows.reverse()" in calls_source
-    assert "{events.map((event) => {" in timeline_source
+    assert "const orderedEvents = orderProcessingEvents(events);" in timeline_source
+    assert "{orderedEvents.map((event, index) => {" in timeline_source
     assert "{[...events].reverse().map((event) => {" not in timeline_source
 
 

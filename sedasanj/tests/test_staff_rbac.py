@@ -77,9 +77,15 @@ def test_admin_route_scan_finds_routes() -> None:
 def test_every_mutating_admin_route_requires_super_admin_or_is_allowlisted() -> None:
     offenders: list[str] = []
     for method, path, dependant in _admin_mutating_routes():
+        names = _dependency_names(dependant)
+        if (method, path) in {
+            ("POST", "/v1/admin/auth/social-links"),
+            ("POST", "/v1/admin/auth/social-links/{provider}/disconnect"),
+        }:
+            assert "current_staff" in names, path
+            continue
         if (method, path) in SUPPORT_ALLOWED:
             continue
-        names = _dependency_names(dependant)
         if not any("require_staff_roles" in name for name in names):
             offenders.append(f"{method} {path}")
     assert offenders == [], "mutating admin routes without a staff-role check"
