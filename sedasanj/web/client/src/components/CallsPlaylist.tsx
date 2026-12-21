@@ -40,7 +40,6 @@ function PlayIcon({ playing = false }: { playing?: boolean }) {
 function PlaylistRowsSkeleton({ count, canHear }: { count: number; canHear: boolean }) {
   return Array.from({ length: count }, (_, index) => (
     <li key={index} aria-hidden="true" className={`${rowClass} border-transparent bg-canvas`}>
-      {canHear && <Skeleton className="h-8 w-8 shrink-0" />}
       <div className={rowContentClass}>
         <div className="flex h-6 items-center gap-1.5">
           <Skeleton className={`h-3.5 ${index % 2 ? "w-20" : "w-28"}`} />
@@ -53,6 +52,7 @@ function PlaylistRowsSkeleton({ count, canHear }: { count: number; canHear: bool
           <Skeleton className="h-3 w-24" />
         </div>
       </div>
+      {canHear && <Skeleton className="h-8 w-8 shrink-0" />}
       <Skeleton className="h-8 w-8 shrink-0" />
     </li>
   ));
@@ -373,11 +373,6 @@ export default function CallsPlaylist({
               <Fragment key={item.id}>
               {firstOfDay && <li className="sticky top-0 z-10 bg-canvas px-3 py-1 text-center text-xs leading-5 text-[var(--color-neutral)]">{day}</li>}
               <li className={`playlist-status-row ${rowClass} transition-colors hover:bg-[var(--color-selected)] ${selected ? "border-s-[color:var(--color-primary)] bg-[var(--color-selected)]" : "border-s-transparent bg-canvas"}`}>
-                {hasAudio ? (
-                  <button type="button" className={`${rowButtonClass} !h-8 !rounded-full ${playing ? "bg-[var(--color-primary)] text-white" : "bg-[var(--color-selected)] text-[var(--color-primary)]"}`} disabled={loading} onClick={() => choose(item, true)} aria-label={`${playing ? "مکث" : "پخش"} · ${title}`}>
-                    <PlayIcon playing={playing} />
-                  </button>
-                ) : canHear ? <span className="h-8 w-8 shrink-0" aria-hidden="true" /> : null}
                 <button
                   type="button"
                   className={`${rowContentClass} text-start text-ink focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--color-primary)]`}
@@ -408,6 +403,11 @@ export default function CallsPlaylist({
                     {item.sentiment && <SentimentBadge sentiment={item.sentiment} />}
                   </span>
                 </button>
+                {hasAudio && (
+                  <button type="button" className={`${rowButtonClass} ${playing ? "text-[var(--color-primary)]" : "text-[var(--color-neutral)] hover:text-ink"}`} disabled={loading} onClick={() => choose(item, true)} aria-label={`${playing ? "مکث" : "پخش"} · ${title}`}>
+                    <PlayIcon playing={playing} />
+                  </button>
+                )}
                 {onDelete && <button type="button" className={`${rowButtonClass} text-[var(--color-neutral)] hover:text-rose-600 focus-visible:text-rose-600`} disabled={loading} aria-label={`حذف تماس · ${title}`} title="حذف تماس" onClick={() => onDelete(item)}>
                   <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m5 4v6m4-6v6" /></svg>
                 </button>}

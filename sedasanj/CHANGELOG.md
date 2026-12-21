@@ -1,5 +1,6 @@
 ## 2026-12-21 — AMINAZADI
 
+- Moved playlist playback beside the left-side actions, matching their borderless, transparent style.
 - Hid the player footer when the call or voicemail playlist is empty.
 - Compacted call and voicemail playlist rows with sticky Persian dates, inline status indicators and an animated playback control.
 - Fixed low contrast in the public Hooshyar header in dark mode.

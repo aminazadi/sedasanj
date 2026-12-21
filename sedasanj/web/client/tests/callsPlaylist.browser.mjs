@@ -201,9 +201,12 @@ try {
   assert.equal(await evaluate("document.querySelector('audio').currentTime"), 0);
   assert.equal(await evaluate(`(() => {
     const row = document.querySelector("aside li.playlist-status-row");
-    const play = row.querySelector("button[aria-label^=پخش]").getBoundingClientRect();
+    const play = row.querySelector("button[aria-label^=پخش]");
+    const style = getComputedStyle(play);
     const details = row.querySelector("button[aria-label^=مشاهده]").getBoundingClientRect();
-    return play.left > details.left;
+    return play.getBoundingClientRect().right <= row.querySelector('button[aria-current]').getBoundingClientRect().left
+      && play.getBoundingClientRect().left >= details.right
+      && style.backgroundColor === 'rgba(0, 0, 0, 0)' && style.borderWidth === '0px';
   })()`), true);
   await evaluate("document.querySelector('aside li.playlist-status-row button[aria-label^=پخش]').click()");
   await until("document.querySelector('audio')?.currentTime > 0");
