@@ -53,7 +53,7 @@ export default function SiteContactSettings() {
       <fieldset disabled={busy} className="space-y-5">
         <label className="block"><span className="label">شماره تماس فوتر</span><input className="input" type="tel" inputMode="tel" dir="ltr" required minLength={10} maxLength={15} value={value.phone} onChange={(event) => setValue({ ...value, phone: fmt.digits(fmt.latinDigits(event.target.value).replace(/\D/g, "")) })}/></label>
         <label className="block"><span className="label">کد HTML نمادهای اعتماد</span><textarea className="input min-h-48 font-mono text-left" dir="ltr" spellCheck={false} maxLength={20000} value={value.trust_html} onChange={(event) => setValue({ ...value, trust_html: event.target.value })} placeholder="کد HTML نمادهای اعتماد را اینجا قرار دهید"/></label>
-        <p className="text-xs leading-6 text-slate-500">محتوای نماد در صفحات عمومی داخل قاب ایزوله نمایش داده می‌شود و به بخش‌های دیگر سایت دسترسی ندارد.</p>
+        <p className="text-xs leading-6 text-slate-500">فقط تصویر و لینک مجاز است؛ اسکریپت و رویدادها پیش از نمایش در فوتر عمومی حذف می‌شوند.</p>
         <FooterSettingsEditor value={value.footer} onChange={(footer) => setValue({ ...value, footer })}/>
         <div className="flex flex-wrap items-center gap-3">
           <button className="btn" disabled={busy || !dirty}>{busy ? "در حال ذخیره…" : "ذخیره تنظیمات سایت"}</button>

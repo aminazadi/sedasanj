@@ -52,10 +52,11 @@ function contentSecurityPolicy(request) {
       }
     : {
         "default-src": "'self'",
-        // Admin-authored trust seals (enamad etc.) run in a sandboxed srcdoc iframe that inherits
-        // this policy, so third-party https scripts stay allowed; inline scripts remain blocked.
+        // Admin-configured site scripts load from https origins (see SiteScripts), so third-party
+        // https scripts stay allowed; inline scripts remain blocked.
         "script-src": "'self' https:",
         "style-src": "'self' 'unsafe-inline'",
+        // Trust seals (e-namad etc.) render inline and load their logo over https.
         "img-src": "'self' data: blob: https:",
         "font-src": "'self' data:",
         "media-src": `'self' blob: ${media}`,

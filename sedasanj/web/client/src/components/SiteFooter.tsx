@@ -1,11 +1,21 @@
-import { useEffect, useState } from "react";
+import DOMPurify from "dompurify";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { defaultFooter, isSafeFooterUrl, type FooterLink, type SiteContactSettingsValue } from "../../../shared/lib/siteFooter";
+import { defaultFooter, isSafeFooterUrl, trustHtmlAllowedAttributes, trustHtmlAllowedTags, trustHtmlAllowedUri, type FooterLink, type SiteContactSettingsValue } from "../../../shared/lib/siteFooter";
 import { request } from "../api";
 import logo from "../assets/sedasanj-refined-master.webp";
 import eshareLogoLight from "../assets/eshare-logo-light.webp";
 import eshareLogoDark from "../assets/eshare-logo-dark.webp";
 import FooterSocialLinks from "./FooterSocialLinks";
+
+/** Second layer after the admin editor: trust seals may only keep links and images. */
+function sanitizeTrustHtml(html: string): string {
+  return DOMPurify.sanitize(html, {
+    ALLOWED_TAGS: trustHtmlAllowedTags,
+    ALLOWED_ATTR: trustHtmlAllowedAttributes,
+    ALLOWED_URI_REGEXP: trustHtmlAllowedUri,
+  });
+}
 
 export default function SiteFooter() {
   const [siteContact, setSiteContact] = useState<SiteContactSettingsValue>({ phone: "09399093062", trust_html: "", footer: defaultFooter });
@@ -15,6 +25,7 @@ export default function SiteFooter() {
       .catch(() => undefined);
   }, []);
   const footer = siteContact.footer;
+  const trustHtml = useMemo(() => sanitizeTrustHtml(siteContact.trust_html), [siteContact.trust_html]);
   function renderLink(link: FooterLink, index: number) {
     if (!isSafeFooterUrl(link.url)) return null;
     return link.url.startsWith("/")
@@ -38,7 +49,7 @@ export default function SiteFooter() {
         </div>
         <nav className="site-footer-links" aria-label={footer.links_title || "لینک‌های پرکاربرد"}>{footer.links_title && <strong>{footer.links_title}</strong>}{footer.links.map(renderLink)}</nav>
         <nav className="site-footer-legal" aria-label="قوانین و حریم خصوصی">{footer.legal_links.map(renderLink)}</nav>
-        <div className="site-footer-trust" aria-label="نمادهای اعتماد"><strong>{footer.trust_title}</strong>{siteContact.trust_html ? <iframe className="site-footer-trust-frame" title="نمادهای اعتماد صداسنج" sandbox="allow-scripts" srcDoc={siteContact.trust_html}/> : <div className="site-footer-trust-slots"><span aria-hidden="true">جایگاه نماد</span><span aria-hidden="true">جایگاه نماد</span></div>}</div>
+        <div className="site-footer-trust" aria-label="نمادهای اعتماد"><strong>{footer.trust_title}</strong>{trustHtml ? <div className="site-footer-trust-badges" dangerouslySetInnerHTML={{ __html: trustHtml }}/> : <div className="site-footer-trust-slots"><span aria-hidden="true">جایگاه نماد</span><span aria-hidden="true">جایگاه نماد</span></div>}</div>
       </div>
       <div className="site-container site-footer-partner" dir="rtl">
         <a className="site-footer-partner-logo" href="https://eshare.ir/" title="اشاره | eshare.ir" aria-label="اشاره، eshare.ir">

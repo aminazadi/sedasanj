@@ -60,3 +60,9 @@ export function isSafeFooterUrl(url: string): boolean {
 export function isSafeFooterSocialUrl(url: string): boolean {
   return url.startsWith("https://") && isSafeFooterUrl(url);
 }
+
+// Trust seals (e-namad etc.) are plain links around images. They render inline because a
+// sandboxed iframe sends no Referer and e-namad answers 400; DOMPurify keeps only this allowlist.
+export const trustHtmlAllowedTags = ["a", "img", "div", "span", "p", "br"];
+export const trustHtmlAllowedAttributes = ["href", "src", "alt", "title", "width", "height", "loading", "referrerpolicy", "target"];
+export const trustHtmlAllowedUri = /^(?:(?:https?):|\/(?!\/)|#)/i;
