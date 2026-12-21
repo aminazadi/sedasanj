@@ -2,6 +2,14 @@ from __future__ import annotations
 
 import unicodedata
 
+# Persian (۰-۹) and Arabic-Indic (٠-٩) digits, mapped to ASCII digits.
+_DIGITS_TO_LATIN = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+
+
+def latin_digits(value: str) -> str:
+    """Convert Persian and Arabic-Indic digits to ASCII while keeping other characters."""
+    return value.translate(_DIGITS_TO_LATIN)
+
 
 def _ascii_digits(value: str) -> str:
     digits: list[str] = []

@@ -5,8 +5,13 @@ export interface SearchSelectOption {
   keywords?: string;
 }
 
+/** Converts Persian/Arabic-Indic digits to ASCII so typed numbers match stored ones. */
+export function latinDigits(text: string): string {
+  return text.replace(/[۰-۹٠-٩]/g, (digit) => String(digit.charCodeAt(0) & 15));
+}
+
 function normalize(text: string): string {
-  return text.toLocaleLowerCase().replace(/ي/g, "ی").replace(/ك/g, "ک");
+  return latinDigits(text).toLocaleLowerCase().replace(/ي/g, "ی").replace(/ك/g, "ک");
 }
 
 export function searchSelectOptions(options: SearchSelectOption[], term: string, {

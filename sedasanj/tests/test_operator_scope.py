@@ -15,6 +15,24 @@ from app.services import operator_scope as scope
 def test_digits_only_strips_iranian_mobile_formatting() -> None:
     assert scope.digits_only("+98 912 123 4567") == "989121234567"
     assert scope.digits_only("0912-123-4567") == "09121234567"
+    assert scope.digits_only("۰۹۱۲ ۱۲۳ ۴۵۶۷") == "09121234567"
+    assert scope.digits_only("٠٩١٢١٢٣٤٥٦٧") == "09121234567"
+
+
+def test_operator_numbers_accept_persian_and_arabic_digits() -> None:
+    assert scope.identities_of(mobile_number="۰۹۱۲۱۲۳۴۵۶۷", extension="۱۰۱") == [
+        "09121234567",
+        "101",
+    ]
+    user = UserCreate(
+        email="operator@example.com",
+        password="correct horse battery staple",
+        role="operator",
+        mobile_number="۰۹۱۲۱۲۳۴۵۶۷",
+        extension="١٠١",
+    )
+    assert user.mobile_number == "09121234567"
+    assert user.extension == "101"
 
 
 def test_operator_does_not_gain_call_access_from_customer_mobile() -> None:

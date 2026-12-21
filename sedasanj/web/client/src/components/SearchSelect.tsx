@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { SelectChevron } from "@cbi/web-shared/components/SelectChevron";
 import { selectPosition } from "../lib/selectPosition";
 
-import { searchSelectOptions, type SearchSelectOption } from "../lib/searchSelectOptions";
+import { latinDigits, searchSelectOptions, type SearchSelectOption } from "../lib/searchSelectOptions";
 export type { SearchSelectOption } from "../lib/searchSelectOptions";
 
 interface Props {
@@ -146,8 +146,9 @@ export default function SearchSelect({ options, value, onChange, emptyLabel = "�
             aria-label={searchPlaceholder}
             value={term}
             onChange={(event) => {
-              setTerm(event.target.value);
-              onSearchChange?.(event.target.value);
+              const value = latinDigits(event.target.value);
+              setTerm(value);
+              onSearchChange?.(value);
             }}
           />
           {loading ? <p role="status" className="px-3 py-2 text-sm">در حال دریافت…</p> : error ? <div role="alert" className="px-3 py-2 text-sm text-rose-700">{error}{onRetry ? <button type="button" className="btn-ghost mt-2" onClick={onRetry}>تلاش دوباره</button> : null}</div> : null}

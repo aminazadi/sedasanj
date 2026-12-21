@@ -78,6 +78,7 @@ from app.services.gateways.bazaarpay import BazaarPayClient
 from app.services.gateways.registry import GATEWAYS, build_gateway
 from app.services.gateways.torobpay import TorobPayGateway
 from app.services.phone_identity import normalize_mobile as _mobile
+from app.services.phone_numbers import latin_digits
 from app.services.signup import create_account
 from app.services.site_footer import FooterSettings
 
@@ -1820,7 +1821,7 @@ async def admin_leads(
             or_(
                 ContactLead.name.ilike(term),
                 ContactLead.organization.ilike(term),
-                ContactLead.mobile.ilike(term),
+                ContactLead.mobile.ilike(latin_digits(term)),
                 ContactLead.email.ilike(term),
             )
         )

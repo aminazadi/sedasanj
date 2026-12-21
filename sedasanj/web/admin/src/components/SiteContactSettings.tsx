@@ -15,7 +15,7 @@ export default function SiteContactSettings() {
   useEffect(() => {
     request<SiteContactSettingsValue>("/v1/admin/site-contact-settings")
       .then((settings) => {
-        const loaded = { ...settings, footer: settings.footer ?? defaultFooter, phone: fmt.digits(settings.phone) };
+        const loaded = { ...settings, footer: settings.footer ?? defaultFooter, phone: fmt.latinDigits(settings.phone) };
         setValue(loaded);
         setBaseline(loaded);
       })
@@ -31,7 +31,7 @@ export default function SiteContactSettings() {
         method: "PATCH",
         body: { ...value, phone: fmt.latinDigits(value.phone) },
       });
-      const normalized = { ...saved, footer: saved.footer ?? defaultFooter, phone: fmt.digits(saved.phone) };
+      const normalized = { ...saved, footer: saved.footer ?? defaultFooter, phone: fmt.latinDigits(saved.phone) };
       setValue(normalized);
       setBaseline(normalized);
       notify("تنظیمات سایت ذخیره شد.");
@@ -51,7 +51,7 @@ export default function SiteContactSettings() {
     <div><h2 id="site-contact-heading" className="text-lg font-bold">فوتر صفحات عمومی</h2><p className="mt-1 text-sm text-slate-500">متن‌ها، لینک‌ها، شماره تماس و نمادهای اعتماد فوتر تمام صفحات عمومی را مدیریت کنید.</p></div>
     <form className="space-y-5" onSubmit={save}>
       <fieldset disabled={busy} className="space-y-5">
-        <label className="block"><span className="label">شماره تماس فوتر</span><input className="input" type="tel" inputMode="tel" dir="ltr" required minLength={10} maxLength={15} value={value.phone} onChange={(event) => setValue({ ...value, phone: fmt.digits(fmt.latinDigits(event.target.value).replace(/\D/g, "")) })}/></label>
+        <label className="block"><span className="label">شماره تماس فوتر</span><input className="input" type="tel" inputMode="tel" dir="ltr" required minLength={10} maxLength={15} value={value.phone} onChange={(event) => setValue({ ...value, phone: fmt.latinDigits(event.target.value).replace(/\D/g, "") })}/></label>
         <label className="block"><span className="label">کد HTML نمادهای اعتماد</span><textarea className="input min-h-48 font-mono text-left" dir="ltr" spellCheck={false} maxLength={20000} value={value.trust_html} onChange={(event) => setValue({ ...value, trust_html: event.target.value })} placeholder="کد HTML نمادهای اعتماد را اینجا قرار دهید"/></label>
         <p className="text-xs leading-6 text-slate-500">فقط تصویر و لینک مجاز است؛ اسکریپت و رویدادها پیش از نمایش در فوتر عمومی حذف می‌شوند.</p>
         <FooterSettingsEditor value={value.footer} onChange={(footer) => setValue({ ...value, footer })}/>

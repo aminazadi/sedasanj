@@ -598,7 +598,7 @@ export default function Account({ section = "billing" }: { section?: AccountSect
         <PanelAccessEditor role={userForm.role} value={userForm.panel_permissions} disabled={userDialogBusy}
           onChange={panel_permissions => setUserForm({ ...userForm, panel_permissions })} />
         {userForm.role === "operator" ? <>
-          <label><span>شماره موبایل اپراتور</span><input dir="ltr" inputMode="tel" value={userForm.mobile_number} onChange={(event) => setUserForm({ ...userForm, mobile_number: event.target.value })} /></label>
+          <label><span>شماره موبایل اپراتور</span><input dir="ltr" inputMode="tel" value={userForm.mobile_number} onChange={(event) => setUserForm({ ...userForm, mobile_number: fmt.latinDigits(event.target.value) })} /></label>
           <OperatorExtensionInput value={userForm.extension} disabled={userDialogBusy}
             onChange={extension => setUserForm({ ...userForm, extension })} />
           <p>برای اپراتور حداقل یکی از شماره موبایل یا شماره داخلی لازم است. اپراتور فقط تماس‌هایی را می‌بیند که خودش یک سمت آن باشد.</p>

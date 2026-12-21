@@ -121,7 +121,7 @@ export default function JalaseCustomers() {
       <p className="mt-1 text-sm text-slate-500">هر حساب شخصی با پلن، مصرف، اعتبار اضافه، سفارش‌ها و پرداخت‌هایش. برای بررسی «پول گرفته شد ولی ساعت اضافه نشد» از همین‌جا شروع کنید.</p>
     </div>
     <form className="card flex flex-wrap items-end gap-3" onSubmit={(event) => { event.preventDefault(); setApplied(query); }}>
-      <label className="flex-1"><span className="label">نام یا موبایل</span><input className="input" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="۰۹۱۲…" /></label>
+      <label className="flex-1"><span className="label">نام یا موبایل</span><input className="input" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="0912…" /></label>
       <button className="btn">جست‌وجو</button>
       {applied ? <button type="button" className="btn-ghost" onClick={() => { setQuery(""); setApplied(""); }}>پاک‌کردن</button> : null}
     </form>

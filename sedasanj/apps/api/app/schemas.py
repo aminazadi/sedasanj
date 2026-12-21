@@ -22,6 +22,7 @@ from app.config import AI_PROVIDER
 from app.sentiment import delta_and_trajectory, normalize_sentiment, valence
 from app.services.api_scopes import DEFAULT_NEW_KEY_SCOPES, MAX_ALLOWED_CIDRS, normalize_cidrs
 from app.services.panel_access import PanelSection, effective_sections
+from app.services.phone_numbers import latin_digits
 
 Sentiment = Literal["angry", "sad", "neutral", "satisfied", "happy"]
 SentimentTrajectory = Literal["improved", "worsened", "stable"]
@@ -223,6 +224,18 @@ class MissedCallIngest(BaseModel):
     campaign_id: str | None = Field(default=None, max_length=120)
     source: str | None = Field(default=None, max_length=120)
     external_reference: str | None = Field(default=None, max_length=255)
+
+    @field_validator(
+        "caller_number",
+        "dialed_number",
+        "agent_extension",
+        "caller_extension",
+        "dialed_extension",
+        mode="before",
+    )
+    @classmethod
+    def _latin_phone_numbers(cls, value: object) -> object:
+        return latin_digits(value) if isinstance(value, str) else value
 
     @model_validator(mode="after")
     def _validate_window(self) -> MissedCallIngest:
@@ -1202,7 +1215,8 @@ class UserCreate(BaseModel):
     @field_validator("mobile_number", "extension", mode="before")
     @classmethod
     def _optional_number(cls, value: object) -> object:
-        return _blank_to_none(value)
+        cleaned = _blank_to_none(value)
+        return latin_digits(cleaned) if isinstance(cleaned, str) else cleaned
 
     @model_validator(mode="after")
     def _operator_needs_a_number(self) -> UserCreate:
@@ -1235,7 +1249,8 @@ class UserUpdate(BaseModel):
     @field_validator("mobile_number", "extension", mode="before")
     @classmethod
     def _optional_number(cls, value: object) -> object:
-        return _blank_to_none(value)
+        cleaned = _blank_to_none(value)
+        return latin_digits(cleaned) if isinstance(cleaned, str) else cleaned
 
 
 class UserOut(BaseModel):
@@ -1278,6 +1293,11 @@ class ProfileUpdate(BaseModel):
     @classmethod
     def _trim_profile_values(cls, value: object) -> object:
         return _blank_to_none(value)
+
+    @field_validator("mobile_number", "extension", mode="after")
+    @classmethod
+    def _latin_profile_numbers(cls, value: str | None) -> str | None:
+        return latin_digits(value) if value else value
 
 
 class TenantCreate(BaseModel):
@@ -1930,6 +1950,11 @@ class ExtensionSyncItem(BaseModel):
 
     extension: str = Field(min_length=1, max_length=20)
     name: str | None = Field(default=None, max_length=200)
+
+    @field_validator("extension", mode="before")
+    @classmethod
+    def _latin_extension(cls, value: object) -> object:
+        return latin_digits(value) if isinstance(value, str) else value
 
 
 class ExtensionSyncIn(BaseModel):

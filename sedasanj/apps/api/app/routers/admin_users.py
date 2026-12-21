@@ -19,6 +19,7 @@ from app.models import JalaseAccountLink, Plan, PlanVersion, SmsTemplate, Subscr
 from app.routers import admin
 from app.services import assistant_export_renderers, audit, billing, jalase_accounts, sms_notify
 from app.services.call_export import to_jalali
+from app.services.phone_numbers import latin_digits
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/v1/admin/users", tags=["admin"])
@@ -130,7 +131,7 @@ def users_query(filters: UserFilters) -> Select[Any]:
         like = f"%{_escape_like(filters.q.strip())}%"
         stmt = stmt.where(
             or_(
-                User.mobile_number.ilike(like, escape="\\"),
+                User.mobile_number.ilike(latin_digits(like), escape="\\"),
                 User.display_name.ilike(like, escape="\\"),
                 User.email.ilike(like, escape="\\"),
                 Tenant.name.ilike(like, escape="\\"),

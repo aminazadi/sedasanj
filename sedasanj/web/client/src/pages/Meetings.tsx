@@ -408,7 +408,7 @@ export default function Meetings() {
             maxLength={200}
             placeholder="جست‌وجو در عنوان، متن و صورت‌جلسه"
             aria-label="جست‌وجو در جلسات"
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={(event) => setSearch(fmt.latinDigits(event.target.value))}
           />
         </div>
         <div ref={setRefreshTarget} className="flex shrink-0 items-center" />

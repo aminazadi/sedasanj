@@ -1,6 +1,6 @@
 import { ErrorToast, useOptionalToast } from "@cbi/web-shared/components/Toast";
 import { useEffect, useState } from "react";
-import { ApiError, request } from "../api";
+import { ApiError, fmt, request } from "../api";
 import type { User } from "../types";
 import FormDialog from "./FormDialog";
 import OperatorExtensionInput from "./OperatorExtensionInput";
@@ -140,7 +140,7 @@ export default function EditOrganizationUser({ userId, onClose, onSaved }: {
           <span>شماره موبایل</span>
           <input value={fields.mobile_number ?? ""} dir="ltr" inputMode="tel" disabled={busy}
             aria-invalid={Boolean(numberError)} aria-describedby={numberError ? "edit-member-number-error" : undefined}
-            onChange={(event) => edit("mobile_number", event.target.value)} />
+            onChange={(event) => edit("mobile_number", fmt.latinDigits(event.target.value))} />
         </label>
         <OperatorExtensionInput value={fields.extension ?? ""} disabled={busy}
           invalid={Boolean(numberError)} errorId={numberError ? "edit-member-number-error" : undefined}

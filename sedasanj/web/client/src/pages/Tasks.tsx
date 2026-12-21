@@ -123,7 +123,7 @@ export default function Tasks() {
     <label className="relative block">
         <span className="sr-only">جست‌وجو در کارها</span>
         <svg className="pointer-events-none absolute right-3 top-1/2 h-5 w-5 -translate-y-1/2 text-neutral-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m16 16 5 5" /></svg>
-      <input className="input min-h-[42px] pr-10" type="search" placeholder="جست‌وجوی عنوان، توضیحات یا شماره تماس" maxLength={200} value={search} onChange={(e) => setSearch(e.target.value)} />
+      <input className="input min-h-[42px] pr-10" type="search" placeholder="جست‌وجوی عنوان، توضیحات یا شماره تماس" maxLength={200} value={search} onChange={(e) => setSearch(fmt.latinDigits(e.target.value))} />
     </label>
     {filterBar.fields}
     <ErrorBox message={error} />

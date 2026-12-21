@@ -38,7 +38,7 @@ from app.services import (
     token_quota,
 )
 from app.services.audio import probe_wav_bytes, probe_wav_file
-from app.services.phone_numbers import normalize_call_number
+from app.services.phone_numbers import latin_digits, normalize_call_number
 from app.services.platform import capability_model, effective_models
 from app.services.storage import get_storage
 
@@ -137,6 +137,12 @@ async def accept_upload(
     raw_caller, raw_dialed = caller_number, dialed_number
     caller_number = normalize_call_number(caller_number or "") or None
     dialed_number = normalize_call_number(dialed_number)
+    if agent_extension is not None:
+        agent_extension = latin_digits(agent_extension.strip()) or None
+    if caller_extension is not None:
+        caller_extension = latin_digits(caller_extension.strip()) or None
+    if dialed_extension is not None:
+        dialed_extension = latin_digits(dialed_extension.strip()) or None
     if not dialed_number and pbx_evidence:
         dialed_number = raw_dialed.strip()
     issues = call_number_issues(

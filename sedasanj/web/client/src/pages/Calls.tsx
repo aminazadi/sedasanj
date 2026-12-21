@@ -425,7 +425,7 @@ export default function Calls({ voicemailOnly = false }: { voicemailOnly?: boole
       label: "شماره",
       active: Boolean(filters.number),
       onRemove: () => resetField("number"),
-      control: <input className="input" dir="ltr" value={fmt.digits(filters.number)} onChange={(event) => setFilters({ ...filters, number: fmt.latinDigits(event.target.value) })} />,
+      control: <input className="input" dir="ltr" value={filters.number} onChange={(event) => setFilters({ ...filters, number: fmt.latinDigits(event.target.value) })} />,
     },
     {
       id: "intent",
@@ -499,7 +499,7 @@ export default function Calls({ voicemailOnly = false }: { voicemailOnly?: boole
             maxLength={200}
             placeholder={voicemailOnly ? "جست‌وجو در متن پیام، خلاصه، شماره و نام مخاطب" : "جست‌وجو در متن مکالمه، خلاصه، شماره و نام مخاطب"}
             aria-label={voicemailOnly ? "جست‌وجو در پیام‌های صوتی" : "جست‌وجو در تماس‌ها"}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={(event) => setSearch(fmt.latinDigits(event.target.value))}
           />
         </div>
         <div className="segmented-control inline-flex min-h-[42px] shrink-0 border border-[color:var(--line)] bg-canvas" role="group" aria-label="حالت نمایش">

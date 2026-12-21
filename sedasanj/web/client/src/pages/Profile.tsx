@@ -28,8 +28,7 @@ const EMPTY_PROFILE: ProfileForm = {
 
 /** UI-only comparison; the server decides whether the number really changed. */
 function sameMobile(a: string, b: string): boolean {
-  const digits = (value: string) => value
-    .replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))
+  const digits = (value: string) => fmt.latinDigits(value)
     .replace(/\D/g, "")
     .replace(/^0098/, "0")
     .replace(/^98/, "0")
@@ -171,11 +170,11 @@ export default function Profile() {
             </label>
             <label>
               <span className="label">شماره موبایل</span>
-              <input className="input" value={form.mobile_number} onChange={(event) => setForm({ ...form, mobile_number: event.target.value })} dir="ltr" inputMode="tel" autoComplete="tel" />
+              <input className="input" value={form.mobile_number} onChange={(event) => setForm({ ...form, mobile_number: fmt.latinDigits(event.target.value) })} dir="ltr" inputMode="tel" autoComplete="tel" />
             </label>
             <label>
               <span className="label">شماره داخلی</span>
-              <input className="input" value={form.extension} readOnly={account.user.role === "operator"} onChange={(event) => setForm({ ...form, extension: event.target.value })} dir="ltr" inputMode="numeric" />
+              <input className="input" value={form.extension} readOnly={account.user.role === "operator"} onChange={(event) => setForm({ ...form, extension: fmt.latinDigits(event.target.value) })} dir="ltr" inputMode="numeric" />
             </label>
           </div>
           {mobileChanged ? (

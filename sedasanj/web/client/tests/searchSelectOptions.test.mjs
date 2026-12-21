@@ -7,7 +7,7 @@ const source = await readFile(new URL("../src/lib/searchSelectOptions.ts", impor
 const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ES2022 },
 }).outputText;
-const { searchSelectOptions } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`);
+const { latinDigits, searchSelectOptions } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`);
 const calls = [{ value: "call-1", label: "09120000000 · 1405/08/10" }];
 
 test("server search retains calls matched through transcript text absent from the label", () => {
@@ -31,4 +31,11 @@ test("local assignment search still matches keywords and Arabic letter variants"
   const options = [{ value: "user-1", label: "کیان", keywords: "agent@example.test" }];
   assert.deepEqual(searchSelectOptions(options, "كيان"), options);
   assert.deepEqual(searchSelectOptions(options, "AGENT@EXAMPLE"), options);
+});
+
+test("local search matches phone numbers typed with Persian or Arabic digits", () => {
+  const options = [{ value: "contact-1", label: "علی رضایی", keywords: "09121234567" }];
+  assert.deepEqual(searchSelectOptions(options, "۰۹۱۲۱۲۳۴۵۶۷"), options);
+  assert.deepEqual(searchSelectOptions(options, "٠٩١٢١٢٣٤٥٦٧"), options);
+  assert.equal(latinDigits("۰۹۱۲ ٠١٢٣"), "0912 0123");
 });

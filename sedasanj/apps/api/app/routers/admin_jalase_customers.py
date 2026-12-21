@@ -24,6 +24,7 @@ from app.models import (
     User,
 )
 from app.services import jalase_billing
+from app.services.phone_numbers import latin_digits
 
 router = APIRouter(prefix="/v1/admin/jalase/customers", tags=["admin"])
 
@@ -48,7 +49,7 @@ async def list_customers(
         where.append(
             or_(
                 User.display_name.ilike(like, escape="\\"),
-                User.mobile_number.ilike(like, escape="\\"),
+                User.mobile_number.ilike(latin_digits(like), escape="\\"),
                 Tenant.name.ilike(like, escape="\\"),
             )
         )

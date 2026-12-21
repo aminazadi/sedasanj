@@ -333,7 +333,7 @@ export default function Contacts() {
       <div className="card">
         <label className="block max-w-sm">
           <span className="sr-only">جست‌وجو در دفترچه تلفن</span>
-          <input className="input" type="search" placeholder="جست‌وجوی نام، شماره، شرکت، ایمیل، استان یا شهر" value={search} onChange={(event) => setSearch(event.target.value)} />
+          <input className="input" type="search" placeholder="جست‌وجوی نام، شماره، شرکت، ایمیل، استان یا شهر" value={search} onChange={(event) => setSearch(fmt.latinDigits(event.target.value))} />
         </label>
       </div>
       <ErrorBox message={contacts.error} />
@@ -406,7 +406,7 @@ export default function Contacts() {
         onSubmit={() => void save()}
       >
         <label><span>نام یا عنوان</span><input className="input" value={form.name} maxLength={200} onChange={(event) => setForm({ ...form, name: event.target.value })} required autoFocus /></label>
-        <label><span>شماره تلفن</span><input className="input" dir="ltr" inputMode="tel" value={form.phone_number} maxLength={30} onChange={(event) => setForm({ ...form, phone_number: event.target.value })} required /></label>
+        <label><span>شماره تلفن</span><input className="input" dir="ltr" inputMode="tel" value={form.phone_number} maxLength={30} onChange={(event) => setForm({ ...form, phone_number: fmt.latinDigits(event.target.value) })} required /></label>
         <div className="grid gap-[18px] sm:grid-cols-2">
           <label><span>شرکت</span><input className="input" value={form.company} maxLength={200} onChange={(event) => setForm({ ...form, company: event.target.value })} /></label>
           <label><span>ایمیل</span><input className="input" dir="ltr" type="email" value={form.email} maxLength={254} onChange={(event) => setForm({ ...form, email: event.target.value })} /></label>

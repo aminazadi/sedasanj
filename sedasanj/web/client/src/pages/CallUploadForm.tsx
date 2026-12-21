@@ -154,7 +154,7 @@ export default function CallUploadForm({ onUploaded }: { onUploaded: () => void 
                 <input
                   className="input"
                   dir="ltr"
-                  value={fmt.digits(form.caller)}
+                  value={form.caller}
                   onChange={(event) => setForm({ ...form, caller: fmt.latinDigits(event.target.value) })}
                   required
                 />
@@ -164,7 +164,7 @@ export default function CallUploadForm({ onUploaded }: { onUploaded: () => void 
                 <input
                   className="input"
                   dir="ltr"
-                  value={fmt.digits(form.dialed)}
+                  value={form.dialed}
                   onChange={(event) => setForm({ ...form, dialed: fmt.latinDigits(event.target.value) })}
                   required
                 />
@@ -186,7 +186,7 @@ export default function CallUploadForm({ onUploaded }: { onUploaded: () => void 
                 <input
                   className="input"
                   dir="ltr"
-                  value={fmt.digits(form.extension)}
+                  value={form.extension}
                   onChange={(event) => setForm({ ...form, extension: fmt.latinDigits(event.target.value) })}
                 />
               </div>

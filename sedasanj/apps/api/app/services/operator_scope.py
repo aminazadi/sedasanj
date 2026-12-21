@@ -15,6 +15,7 @@ from app.config import get_settings
 from app.errors import ApiError
 from app.models import Call, CallOperatorAssignment, User
 from app.services import entitlements
+from app.services.phone_numbers import latin_digits
 
 if TYPE_CHECKING:
     from app.deps import Principal
@@ -26,7 +27,7 @@ _MOBILE_MIN_DIGITS = 10
 def digits_only(value: str | None) -> str:
     if not value:
         return ""
-    return _NON_DIGITS.sub("", value)
+    return _NON_DIGITS.sub("", latin_digits(value))
 
 
 def identities_of(*, mobile_number: str | None, extension: str | None) -> list[str]:

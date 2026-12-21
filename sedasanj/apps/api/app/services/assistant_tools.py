@@ -12,7 +12,7 @@ from typing import Any, Literal, cast
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import Select, false, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -38,6 +38,7 @@ from app.services import (
     operator_scope,
     org_knowledge,
 )
+from app.services.phone_numbers import latin_digits
 
 logger = logging.getLogger(__name__)
 
@@ -76,6 +77,11 @@ class SearchCallsArguments(WindowArguments):
     campaign_id: str | None = Field(default=None, max_length=120)
     limit: int = Field(default=10, ge=1, le=MAX_RESULTS)
     offset: int = Field(default=0, ge=0, le=10_000)
+
+    @field_validator("phone", "extension", mode="before")
+    @classmethod
+    def _latin_numbers(cls, value: object) -> object:
+        return latin_digits(value) if isinstance(value, str) else value
 
 
 class CallIdsArguments(ToolArguments):

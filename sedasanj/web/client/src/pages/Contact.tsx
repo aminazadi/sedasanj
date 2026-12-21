@@ -1,6 +1,6 @@
 import { Icon } from "../components/SiteIcon";
 import { useState, type FormEvent } from "react";
-import { ApiError, request } from "../api";
+import { ApiError, fmt, request } from "../api";
 import PublicPageFrame from "../components/PublicPageFrame";
 import { HeroArt, PageStatus, SafeLink } from "../components/SitePageParts";
 import { RichTitle, useSitePage, type ContactContent, type ContactMethod } from "../lib/sitePages";
@@ -22,6 +22,7 @@ export default function Contact() {
   const { state, reload } = useSitePage<ContactContent>("contact");
   const [status, setStatus] = useState<"idle" | "busy" | "done">("idle");
   const [error, setError] = useState("");
+  const [phone, setPhone] = useState("");
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -33,7 +34,7 @@ export default function Contact() {
       await request("/v1/contact-leads", { method: "POST", retry: false, body: {
         name: String(form.get("name") ?? "").trim(),
         organization: String(form.get("organization") ?? "").trim(),
-        mobile: String(form.get("phone") ?? "").trim(),
+        mobile: fmt.latinDigits(String(form.get("phone") ?? "").trim()),
         email: String(form.get("email") ?? "").trim(),
         message: String(form.get("message") ?? "").trim(),
         website: String(form.get("website") ?? ""),
@@ -41,6 +42,7 @@ export default function Contact() {
       }});
       setStatus("done");
       formElement.reset();
+      setPhone("");
     } catch (reason) {
       setError(reason instanceof ApiError ? reason.message : "ارسال درخواست انجام نشد. کمی بعد دوباره تلاش کنید.");
       setStatus("idle");
@@ -72,7 +74,7 @@ export default function Contact() {
             <div className="contact-fields">
               <label><span>نام و نام خانوادگی</span><input name="name" autoComplete="name" required placeholder="نام شما"/></label>
               <label><span>نام سازمان</span><input name="organization" autoComplete="organization" required placeholder="نام مجموعه یا شرکت"/></label>
-              <label><span>شماره تماس</span><input name="phone" type="tel" inputMode="tel" autoComplete="tel" required placeholder="۰۹۱۲۱۲۳۴۵۶۷" dir="ltr"/></label>
+              <label><span>شماره تماس</span><input name="phone" type="tel" inputMode="tel" autoComplete="tel" required placeholder="09121234567" dir="ltr" value={phone} onChange={(event) => setPhone(fmt.latinDigits(event.target.value))}/></label>
               <label><span>ایمیل سازمانی</span><input name="email" type="email" autoComplete="email" required placeholder="name@company.com" dir="ltr"/></label>
               <label className="contact-message"><span>موضوع و نیاز شما</span><textarea name="message" required rows={5} placeholder={page.form_message_placeholder}/></label>
             </div>
