@@ -7,6 +7,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -47,6 +48,16 @@ def _statement(job: ExportJob) -> Select[tuple[ScheduledReportRun]]:
         ScheduledReportRun.status == "succeeded",
         ScheduledReportRun.content.is_not(None),
     )
+    if "run_ids" in filters:
+        ids = filters["run_ids"]
+        if not isinstance(ids, list) or not ids or not all(isinstance(i, str) for i in ids):
+            raise params.invalid("گزارش‌ها را دوباره از فهرست انتخاب کنید.")
+        if len(ids) > get_settings().export_max_report_runs:
+            raise too_large()
+        try:
+            stmt = stmt.where(ScheduledReportRun.id.in_([UUID(i) for i in ids]))
+        except ValueError as exc:
+            raise params.invalid("گزارش‌ها را دوباره از فهرست انتخاب کنید.") from exc
     if (report_id := params.text(filters, "report_id", max_length=40)) is not None:
         try:
             stmt = stmt.where(ScheduledReportRun.report_id == UUID(report_id))
@@ -68,6 +79,13 @@ def _statement(job: ExportJob) -> Select[tuple[ScheduledReportRun]]:
             )
         )
     return stmt.order_by(ScheduledReportRun.created_at.desc(), ScheduledReportRun.id.desc())
+
+
+async def search_runs(job: ExportJob, session: AsyncSession, offset: int) -> list[dict[str, Any]]:
+    run = ScheduledReportRun
+    stmt = _statement(job).with_only_columns(run.id, run.title, run.name, run.created_at)
+    rows = await session.execute(stmt.offset(offset).limit(21))
+    return [dict(row) for row in rows.mappings()]
 
 
 def _window(run: ScheduledReportRun) -> tuple[str, str]:

@@ -825,7 +825,7 @@ async def get_call(call_id: UUID, principal: UserDep, session: TenantSession) ->
     task_pairs = await follow_up_tasks.list_for_call(
         session, call, insight.action_items if insight else None
     )
-    task_today, _ = await follow_up_tasks.tenant_today(session, call.tenant_id)
+    task_today, task_tz = await follow_up_tasks.tenant_today(session, call.tenant_id)
     return CallDetail(
         **summary_payload,
         audio_available=audio_available,
@@ -912,7 +912,7 @@ async def get_call(call_id: UUID, principal: UserDep, session: TenantSession) ->
             else None
         ),
         tasks=[
-            follow_up_tasks.serialize(task, related, today=task_today)
+            follow_up_tasks.serialize(task, related, today=task_today, tz_name=task_tz)
             for task, related in task_pairs
         ],
         analysis_run_id=run.id if run else None,

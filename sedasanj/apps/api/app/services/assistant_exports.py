@@ -238,9 +238,9 @@ async def _load_tasks(
         )
     ).all()
     assert principal.tenant_id is not None
-    today, _ = await follow_up_tasks.tenant_today(session, principal.tenant_id)
+    today, tz_name = await follow_up_tasks.tenant_today(session, principal.tenant_id)
     return [
-        follow_up_tasks.serialize(task, call, today=today).model_dump(mode="json")
+        follow_up_tasks.serialize(task, call, today=today, tz_name=tz_name).model_dump(mode="json")
         for task, call in task_rows
     ]
 

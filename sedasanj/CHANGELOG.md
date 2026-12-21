@@ -1,7 +1,14 @@
 ## 2026-12-21 — AMINAZADI
 
+- Hid the player footer when the call or voicemail playlist is empty.
+- Compacted call and voicemail playlist rows with sticky Persian dates, inline status indicators and an animated playback control.
+- Fixed low contrast in the public Hooshyar header in dark mode.
+- Added a one-time public and panel loading animation that guides users from a larger Hooshyar icon above the logo to its bottom-left button without a tooltip, respecting reduced motion.
+- Fixed undated follow-ups staying in Today indefinitely. Manual and automatic tasks now default to their creation day in the organization’s time zone unless rescheduled.
 - Replaced inline custom date inputs across the panel with a single Jalali range calendar in a dialog. Only confirmed ranges update the page.
-- Kept the export filter menu and date range in the page header, placed search and selected fields below it, and aligned export history loading, empty states and pagination with other panel tables.
+- Preserved original colors of public footer trust badges in light and dark themes.
+- Added live title search and multi-selection of ready report runs, compacted export dialogs and added shadows to export creation cards.
+- Separated export history filters (request date and status) from the new export dialog for calls, meetings and reports. History counts and pages now use the same Tehran date boundaries.
 - Fixed trust seals in the public footer staying blank: they rendered inside a sandboxed `srcdoc` iframe that sends no Referer, and e-namad answers 400 without one. The footer now renders the seal HTML inline after DOMPurify (links and images only), so the logo loads and the seal link opens.
 
 ## 2026-12-20 — AMINAZADI

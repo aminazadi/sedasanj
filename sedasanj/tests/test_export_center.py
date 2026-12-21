@@ -1,5 +1,6 @@
 import json
 from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 from zipfile import ZipFile
 
@@ -7,11 +8,54 @@ import pytest
 
 from app.errors import ApiError
 from app.models import ExportJob
-from app.services.export_center import jobs, params
+from app.services.export_center import jobs, params, reports
 from app.services.export_center.bundle import BundleWriter, safe_name
 from app.services.storage import MemoryStorage
 
 TENANT = uuid4()
+
+
+async def test_history_filters_both_count_and_page_by_tehran_request_date() -> None:
+    from app.routers.exports import list_exports
+
+    session = AsyncMock()
+    session.scalar.return_value = 0
+    session.scalars.return_value = Mock(all=lambda: [])
+    principal = Mock(tenant_id=TENANT, role="org_admin")
+    await list_exports(
+        principal,
+        session,
+        kind="calls",
+        status_filter="failed",
+        from_="2026-12-21",
+        to="2026-12-21",
+    )
+    for query in (session.scalar, session.scalars):
+        statement = query.await_args.args[0]
+        values = statement.compile().params.values()
+        assert "calls" in values and "failed" in values
+        assert datetime(2026, 12, 20, 20, 30, tzinfo=UTC) in values
+        assert datetime(2026, 12, 21, 20, 29, 59, 999999, tzinfo=UTC) in values
+
+
+async def test_report_search_and_multiselect() -> None:
+    job = ExportJob(
+        tenant_id=TENANT, options={"requester_role": "org_admin"}, filters={"q": "فروش"}
+    )
+    session = AsyncMock()
+    session.execute.return_value = Mock(mappings=lambda: [])
+    assert await reports.search_runs(job, session, 20) == []
+    stmt = session.execute.await_args.args[0]
+    assert set(stmt.selected_columns.keys()) == {"id", "title", "name", "created_at"}
+    assert "%فروش%" in stmt.compile().params.values()
+    ids = [uuid4(), uuid4()]
+    job.filters = {"run_ids": [str(i) for i in ids]}
+    values = reports._statement(job).compile().params.values()
+    assert ids in values and TENANT in values and "succeeded" in values
+    for invalid in ([], ["bad"], [None], "bad"):
+        job.filters = {"run_ids": invalid}
+        with pytest.raises(ApiError):
+            reports._statement(job)
 
 
 def test_params_validate_the_json_filter_payload() -> None:

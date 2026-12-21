@@ -11,7 +11,7 @@ const PEEK_FIRST_MS = 4200;
 const PEEK_HOLD_MS = 2200;
 const PEEK_EVERY_MS = 14000;
 
-export default function AssistantCornerTrigger({ open, onOpen, label, hint, id }: { open: boolean; onOpen: () => void; label: string; hint: string; id?: string }) {
+export default function AssistantCornerTrigger({ open, onOpen, label, id }: { open: boolean; onOpen: () => void; label: string; id?: string }) {
   const [tucked, setTucked] = useState(false);
   const [peeking, setPeeking] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -102,6 +102,5 @@ export default function AssistantCornerTrigger({ open, onOpen, label, hint, id }
     <span className="quick-assistant-mark-wrap" aria-hidden="true">
       <span className="quick-assistant-robot"><AssistantMark className="h-16 w-16 drop-shadow-[0_10px_20px_rgba(34,55,32,0.35)]" /></span>
     </span>
-    <span className="quick-assistant-hint" aria-hidden="true">{hint}</span>
   </button>;
 }

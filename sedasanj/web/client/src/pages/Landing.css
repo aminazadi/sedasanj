@@ -300,7 +300,7 @@
 .site-footer-trust-slots span { display: grid; place-items: center; width: 76px; height: 76px; border: 1px dashed var(--site-border); background: rgb(var(--color-canvas-rgb) / 45%); color: var(--site-muted); font-size: 10px; text-align: center; }
 .site-footer-trust-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
 .site-footer-trust-badges a { display: inline-flex; cursor: pointer; }
-.site-footer-trust-badges img { display: block; width: auto; max-width: 150px; height: auto; max-height: 140px; object-fit: contain; }
+.site-footer-trust-badges img { filter: none; display: block; width: auto; max-width: 150px; height: auto; max-height: 140px; object-fit: contain; }
 .site-footer-partner { display: flex; align-items: center; justify-content: center; gap: 12px; padding-block: 16px; color: var(--site-muted); font-size: 12px; }
 .site-footer-partner p { margin: 0; }
 .site-footer-partner a { color: var(--site-text); text-decoration: underline; text-underline-offset: 3px; }

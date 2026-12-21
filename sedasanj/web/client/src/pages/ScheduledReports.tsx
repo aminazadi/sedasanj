@@ -7,7 +7,7 @@ import BulkActions, { SelectionCheckbox, useBulkSelection } from "../components/
 import DocumentTabs from "../components/DocumentTabs";
 import FormDialog from "../components/FormDialog";
 import reportArt from "../assets/scheduled-report.svg";
-import { PageHeader } from "../components/PageHeader";
+import { PageHeader, RefreshButton } from "../components/PageHeader";
 import { Empty, ErrorBox, Pagination } from "../components/Widgets";
 import { FilterSelect, useFilterBar } from "@cbi/web-shared/components/FilterBar";
 import { SkeletonTable, type SkeletonColumn } from "@cbi/web-shared/components/Skeleton";
@@ -109,9 +109,7 @@ export default function ScheduledReports() {
   });
   const toolbar = (
     <div className="flex flex-wrap items-center gap-2">
-      <button type="button" className="btn-ghost flex h-10 w-10 items-center justify-center !p-0" onClick={refresh} aria-label="به‌روزرسانی" title="به‌روزرسانی">
-        <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="square" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14-4.5L4 9" /><path d="M4 4v5h5" /><path d="M4 13a8 8 0 0 0 14 4.5L20 15" /><path d="M20 20v-5h-5" /></svg>
-      </button>
+      <RefreshButton label="به‌روزرسانی" loading={loading} onClick={refresh} />
       {!settings ? filterBar.toolbar : null}
     </div>
   );
@@ -153,7 +151,7 @@ export default function ScheduledReports() {
         <ToggleSwitch checked={form.enabled} onChange={enabled => setForm({...form, enabled})} label="زمان‌بندی فعال باشد" />
         <p>فاصلهٔ تلاش‌ها با ضریب سه افزایش می‌یابد. خطای سهمیه یا دسترسی دوباره اجرا نمی‌شود. هر گزارش از اجرای زمان‌بندی‌شدهٔ قبلی تا زمان اجرا را بررسی می‌کند؛ اجرای دستی، زمان‌بندی را جابه‌جا نمی‌کند و تولید موفق گزارش از سهمیهٔ دستیار سازمان استفاده می‌کند.</p>
       </FormDialog>
-      <section className="grid items-center gap-6 border border-[var(--color-accent)] px-6 py-6 sm:grid-cols-[minmax(0,1fr)_auto]" style={{ background: "var(--color-canvas) radial-gradient(circle, rgb(var(--color-neutral-rgb) / calc(0.14 * var(--pattern-opacity))) 0 1px, transparent 1.15px) 0 0 / 7px 7px" }}>
+      <section className="card grid items-center gap-6 border border-[var(--color-accent)] px-6 py-6 sm:grid-cols-[minmax(0,1fr)_auto]" style={{ background: "var(--color-canvas) radial-gradient(circle, rgb(var(--color-neutral-rgb) / calc(0.14 * var(--pattern-opacity))) 0 1px, transparent 1.15px) 0 0 / 7px 7px" }}>
         <div className="min-w-0 max-w-xl">
           <h2 className="text-base font-bold text-[var(--color-primary)]">ساخت گزارش جدید</h2>
           <p className="mt-2 text-sm leading-7 text-slate-500">معیارهای گزارش را بنویسید و زمان اجرای خودکار را تعیین کنید؛ نتیجهٔ هر اجرا در آرشیو گزارش‌ها نگهداری می‌شود.</p>

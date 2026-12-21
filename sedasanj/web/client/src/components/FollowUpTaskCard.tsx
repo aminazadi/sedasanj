@@ -200,7 +200,7 @@ export default function FollowUpTaskCard({
                 موعد: {fmt.calendarDate(task.due_date)}
               </span>
             ) : (
-              <span>بدون موعد</span>
+              <span>پایان روز ایجاد کار</span>
             )}
             <span dir="ltr">طرفین: {parties(task)}</span>
             {task.source_phone ? (
@@ -248,7 +248,7 @@ export default function FollowUpTaskCard({
                 <JalaliDatePicker
                   value={draft.due_date}
                   onChange={(due_date) => setDraft({ ...draft, due_date })}
-                  placeholder="بدون موعد"
+                  placeholder="پایان روز ایجاد کار"
                 />
               </div>
               <div>

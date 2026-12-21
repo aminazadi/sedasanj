@@ -127,6 +127,24 @@ async def export_options(principal: UserDep) -> OptionsOut:
     )
 
 
+@router.get("/exports/report-runs")
+async def report_runs(
+    principal: UserDep,
+    session: TenantSession,
+    from_: Annotated[str, Query(alias="from", max_length=20)],
+    to: Annotated[str, Query(max_length=20)],
+    q: Annotated[str, Query(max_length=200)] = "",
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[dict[str, Any]]:
+    _require_kind(principal, "reports")
+    probe = ExportJob(
+        tenant_id=_tenant(principal),
+        options={"requester_role": principal.role},
+        filters={"from": from_, "to": to, "q": q},
+    )
+    return await reports.search_runs(probe, session, offset)
+
+
 @router.post("/exports/estimate", response_model=EstimateOut)
 async def estimate_export(
     body: ExportIn, principal: UserDep, session: TenantSession
@@ -201,10 +219,18 @@ async def list_exports(
     session: TenantSession,
     kind: Annotated[str | None, Query()] = None,
     status_filter: Annotated[str | None, Query(alias="status")] = None,
+    from_: Annotated[str | None, Query(alias="from")] = None,
+    to: str | None = None,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> ExportList:
+    from app.routers.calls import _parse_date_boundary
+
     conditions = [ExportJob.tenant_id == _tenant(principal)]
+    if start := _parse_date_boundary(from_, end=False):
+        conditions.append(ExportJob.created_at >= start)
+    if end := _parse_date_boundary(to, end=True):
+        conditions.append(ExportJob.created_at <= end)
     if not _is_admin(principal):
         conditions.append(ExportJob.requested_by == principal.id)
     if kind:

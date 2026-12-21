@@ -46,6 +46,8 @@ const item = {
 };
 const voicemail = { ...item, id: "removed", call_type: "voicemail", caller_name: "پیام آزمایشی" };
 const initial = Array.from({ length: 25 }, (_, index) => ({ ...item, id: String(index + 1) }));
+initial[1] = { ...initial[1], status: "complete", sentiment: "neutral" };
+initial[24].started_at = "2026-12-05T20:29:00Z";
 const deleted = new Set();
 const audio = Buffer.alloc(8044, 128);
 audio.write("RIFF", 0);
@@ -177,6 +179,12 @@ try {
     return { height: document.documentElement.scrollHeight, viewport: innerHeight, main: shape(document.querySelector("main")), grid: shape(aside.parentElement), inline: aside.parentElement.style.height, aside: shape(aside), list: shape(list) };
   })()`);
   assert.equal(layout.height, layout.viewport, JSON.stringify(layout));
+  assert.ok(await evaluate(`(() => {
+    const days = document.querySelectorAll('aside ul > li.sticky');
+    const row = document.querySelectorAll('aside li.playlist-status-row')[1];
+    return days.length === 2 && getComputedStyle(days[0]).position === 'sticky'
+      && row.offsetHeight <= 76 && row.querySelector('[title="کامل"]') && row.innerText.includes('خنثی');
+  })()`));
   assert.equal(await evaluate("getComputedStyle(document.querySelector('aside ul')).overscrollBehaviorY"), "contain");
   await evaluate("void (document.querySelector('aside ul').scrollTop = 100000)");
   await until("document.querySelector('aside li [role=status].assistant-conversation-processing + span[aria-hidden=true]')");
@@ -220,6 +228,7 @@ try {
   await until("document.body.innerText.includes('این عملیات قابل بازگشت نیست')");
   await evaluate("[...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'حذف تماس').click()");
   await until("document.body.innerText.includes('موردی در فهرست پخش نیست')");
+  assert.equal(await evaluate("document.querySelector('aside ul').nextElementSibling === null"), true);
   assert.equal(await evaluate("new URLSearchParams(location.search).has('call')"), false);
   console.log("PASS: playlist skeletons, audio preparation, pagination, isolated scrolling, autoplay preference, mobile voicemail");
 } finally {

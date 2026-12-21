@@ -2,7 +2,7 @@ import { useToast } from "@cbi/web-shared/components/Toast";
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { FilterSelect, useFilterBar, type FilterBarField } from "@cbi/web-shared/components/FilterBar";
-import { PageHeader } from "../components/PageHeader";
+import { PageHeader, RefreshButton } from "../components/PageHeader";
 import JalaliDatePicker from "@cbi/web-shared/components/JalaliDatePicker";
 import { fmt, request, TASK_PRIORITY_LABELS, TASK_STATUS_LABELS } from "../api";
 import { CAN_EDIT_TASKS, useAuth } from "../auth";
@@ -115,20 +115,7 @@ export default function Tasks() {
       <div className="tasks-toolbar flex flex-wrap items-center justify-end gap-2">
         {canEdit ? <button type="button" className="btn" onClick={() => setCreating(true)}>ثبت کار جدید</button> : null}
         {filterBar.toolbar}
-        <button
-          type="button"
-          className="btn inline-flex h-[42px] w-[42px] items-center justify-center p-0"
-          disabled={loading}
-          aria-busy={loading}
-          aria-label={loading ? "در حال تازه‌سازی کارها" : "تازه‌سازی کارها"}
-          title="تازه‌سازی کارها"
-          onClick={() => setRevision((v) => v + 1)}
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="h-4 w-4">
-            <path d="M20 7v5h-5M4 17v-5h5" />
-            <path d="M6.1 7a7 7 0 0 1 11.6-2L20 8M4 16l2.3 3A7 7 0 0 0 17.9 17" />
-          </svg>
-        </button>
+        <RefreshButton label="تازه‌سازی کارها" loading={loading} onClick={() => setRevision((v) => v + 1)} />
       </div>
     } />
     {creating ? <TaskCreateDialog onCancel={() => setCreating(false)} onCreated={(task) => { setCreating(false); change({ task: task.id, history_offset: "" }, false); setRevision((v) => v + 1); }} /> : null}

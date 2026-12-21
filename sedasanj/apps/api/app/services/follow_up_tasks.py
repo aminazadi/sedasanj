@@ -99,13 +99,12 @@ def _open_sort_key(task: FollowUpTask) -> tuple[int, date, datetime]:
     )
 
 
-def serialize(task: FollowUpTask, call: Call, *, today: date | None = None) -> TaskOut:
+def serialize(
+    task: FollowUpTask, call: Call, *, today: date | None = None, tz_name: str = DEFAULT_TZ
+) -> TaskOut:
+    due = effective_open_date(task, tz_name)
     return TaskOut(
-        is_overdue=bool(
-            task.status != "done"
-            and task.due_date
-            and task.due_date < (today or today_in_timezone())
-        ),
+        is_overdue=task.status != "done" and due < (today or today_in_timezone(tz_name)),
         assignee_id=getattr(task, "assignee_id", None),
         origin=getattr(task, "origin", None) or "analysis",
         version=getattr(task, "version", None) or 1,
@@ -115,7 +114,7 @@ def serialize(task: FollowUpTask, call: Call, *, today: date | None = None) -> T
         description=task.description,
         status=cast(TaskStatus, task.status),
         priority=cast(TaskPriority | None, task.priority),
-        due_date=task.due_date,
+        due_date=due,
         source_phone=task.source_phone,
         caller_number=call.caller_number,
         dialed_number=call.dialed_number,
@@ -167,6 +166,10 @@ def apply_update(
 async def tenant_today(session: AsyncSession, tenant_id: UUID) -> tuple[date, str]:
     tenant = await session.get(Tenant, tenant_id)
     tz_name = tenant.timezone if tenant and tenant.timezone else DEFAULT_TZ
+    try:
+        ZoneInfo(tz_name)
+    except (ZoneInfoNotFoundError, ValueError):
+        tz_name = DEFAULT_TZ
     return today_in_timezone(tz_name), tz_name
 
 

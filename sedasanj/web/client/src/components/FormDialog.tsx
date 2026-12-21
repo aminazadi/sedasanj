@@ -12,6 +12,7 @@ interface FormDialogProps {
   /** Illustration shown above the title, like the sign-in and quick-demo dialogs. */
   art?: string;
   submitLabel: string;
+  secondaryAction?: ReactNode;
   busy?: boolean;
   submitDisabled?: boolean;
   error?: string | null;
@@ -26,7 +27,7 @@ interface FormDialogProps {
  * Modal form in the same shell as the sign-in and quick-demo dialogs (`demo-dialog`): artwork, title, fields as
  * `<label><span>…</span><input/></label>`, and a submit bar pinned to the bottom while the body scrolls.
  */
-export default function FormDialog({ open, title, description, art, submitLabel, busy = false, submitDisabled = false, error, wide = false, onSubmit, onClose, children }: FormDialogProps) {
+export default function FormDialog({ open, title, description, art, submitLabel, secondaryAction, busy = false, submitDisabled = false, error, wide = false, onSubmit, onClose, children }: FormDialogProps) {
   const notify = useOptionalToast();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -53,7 +54,10 @@ export default function FormDialog({ open, title, description, art, submitLabel,
       busy={busy}
       onSubmit={onSubmit}
       onClose={onClose}
-      actions={<button className="demo-button" disabled={busy || submitDisabled}>{busy ? "لطفاً صبر کنید…" : submitLabel}</button>}
+      actions={<>
+        {secondaryAction}
+        <button className="demo-button" disabled={busy || submitDisabled}>{busy ? "لطفاً صبر کنید…" : submitLabel}</button>
+      </>}
     >
       {children}
     </DialogShell>

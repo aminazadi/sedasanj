@@ -126,6 +126,7 @@ test("content imagery opts out of the theme grayscale filter", async () => {
     read("../src/pages/Checkout.tsx"),
     read("../../shared/components/social-auth.css"),
   ]);
+  assert.match(await read("../src/pages/Landing.css"), /\.site-footer-trust-badges img \{[^}]*filter: none/);
   assert.match(thumbnail, /article-thumbnail content-original/);
   assert.equal(why.match(/className="content-original"/g)?.length, 2, "both video avatars keep their colors");
   assert.match(landing, /<img className="content-original" src=\{awarenessArt\}/);

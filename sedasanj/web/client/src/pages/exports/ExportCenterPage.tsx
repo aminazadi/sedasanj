@@ -1,4 +1,9 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
+import FormDialog from "../../components/FormDialog";
+import reportArt from "../../assets/scheduled-report.svg";
+import { useAuth } from "../../auth";
+import SearchSelect from "../../components/SearchSelect";
+import { useJalaseMenu } from "../../lib/jalaseMenu";
 import ToggleSwitch from "@cbi/web-shared/components/ToggleSwitch";
 import { FilterSelect, useFilterBar, type FilterBarField } from "@cbi/web-shared/components/FilterBar";
 import {
@@ -58,7 +63,13 @@ type FilterState = {
   sentiment: string;
   status: string;
   outputType: string;
-  reportId: string;
+};
+
+type ReportRun = {
+  id: string;
+  title: string | null;
+  name: string;
+  created_at: string;
 };
 
 const EMPTY_FILTERS: FilterState = {
@@ -69,7 +80,7 @@ const EMPTY_FILTERS: FilterState = {
   sentiment: "",
   status: "",
   outputType: "",
-  reportId: "",
+
 };
 
 const META: Record<ExportKind, { title: string; description: string }> = {
@@ -132,8 +143,9 @@ function isoDaysAgo(days: number): string {
   return TEHRAN_DATE.format(new Date(Date.now() - days * 86_400_000));
 }
 
-/** The range picker keeps presets as a number of days; the API needs real dates. */
-function rangeValues(range: string, from: string, to: string): { from: string; to: string } {
+type DateSelection = { range: string; from?: string; to?: string };
+
+function rangeValues({ range, from = "", to = "" }: DateSelection) {
   if (range === "custom") return { from, to };
   return { from: isoDaysAgo(Number(range) - 1), to: isoToday() };
 }
@@ -142,9 +154,13 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
   const meta = META[kind];
   const [pageSize] = useTablePageSize();
   const [page, setPage] = useState(1);
-  const [range, setRange] = useState("30");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const { session } = useAuth();
+  const menu = useJalaseMenu(kind === "meetings" && dialogOpen ? session?.tenantId : null);
+  const [jobStatus, setJobStatus] = useState("");
+  const [history, setHistory] = useState<DateSelection>({ range: "30" });
+  const [source, setSource] = useState<DateSelection>({ range: "30" });
+  const historySpan = rangeValues(history);
   const [filters, setFilters] = useState<FilterState>(EMPTY_FILTERS);
   const [format, setFormat] = useState("pdf");
   const [includeAudio, setIncludeAudio] = useState(false);
@@ -161,7 +177,41 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
-  const span = rangeValues(range, from, to);
+  const span = rangeValues(source);
+  const [selectedRuns, setSelectedRuns] = useState<ReportRun[]>([]);
+  const [runs, setRuns] = useState<ReportRun[] | null>(null);
+  const [offset, setOffset] = useState(0);
+  const [searchFailed, setSearchFailed] = useState(false);
+
+  useEffect(() => {
+    if (!dialogOpen || kind !== "reports") return;
+    let active = true;
+    setRuns(null);
+    setSearchFailed(false);
+    const timer = window.setTimeout(async () => {
+      try {
+        const data = await request<ReportRun[]>(
+          `/v1/exports/report-runs${query({ ...span, q: filters.q.trim(), offset })}`,
+        );
+        if (active) setRuns(data);
+      } catch {
+        if (active) setSearchFailed(true);
+      }
+    }, 250);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [dialogOpen, kind, span.from, span.to, filters.q, offset]);
+
+  function toggleRun(run: ReportRun) {
+    setEstimate(null);
+    setSelectedRuns((current) => current.some(({ id }) => id === run.id)
+      ? current.filter(({ id }) => id !== run.id)
+      : [...current, run]);
+  }
+
+  function filterStatus(value: string) {
+    setJobStatus(value);
+    setPage(1);
+  }
 
   function setFilter<K extends keyof FilterState>(key: K, value: FilterState[K]) {
     setFilters((current) => ({ ...current, [key]: value }));
@@ -172,7 +222,7 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
     const next: Record<string, unknown> = {};
     if (span.from) next.from = span.from;
     if (span.to) next.to = span.to;
-    if (filters.q.trim()) next.q = filters.q.trim();
+    if (filters.q.trim() && (kind !== "reports" || !selectedRuns.length)) next.q = filters.q.trim();
     if (kind === "calls") {
       if (filters.number.trim()) next.number = filters.number.trim();
       if (filters.direction) next.direction = filters.direction;
@@ -191,13 +241,22 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
       if (includeDocuments) next.document_formats = documentFormats;
     }
     if (kind === "reports") {
-      if (filters.reportId.trim()) next.report_id = filters.reportId.trim();
+      if (selectedRuns.length) next.run_ids = selectedRuns.map(({ id }) => id);
       next.format = format;
     }
     return next;
   }
 
   useEffect(() => {
+    setEstimate(null);
+  }, [includeAudio, includeDocuments, includeMinutes, includeTranscript, documentFormats]);
+
+  useEffect(() => {
+    setDialogOpen(false);
+    setSelectedRuns([]);
+    setOffset(0);
+    setNotice(null);
+    setActionError(null);
     setPage(1);
     setJobs(null);
     setLoadError(null);
@@ -213,7 +272,7 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
       pending = true;
       try {
         const data = await request<JobList>(
-          `/v1/exports${query({ kind, page, page_size: pageSize })}`,
+          `/v1/exports${query({ kind, page, page_size: pageSize, status: jobStatus, ...historySpan })}`,
         );
         if (!stopped) {
           if (!data.items.length && page > 1) {
@@ -237,7 +296,7 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
       stopped = true;
       window.clearInterval(timer);
     };
-  }, [kind, page, pageSize, reloadKey]);
+  }, [kind, page, pageSize, reloadKey, jobStatus, historySpan.from, historySpan.to]);
 
   async function estimateSize() {
     setEstimating(true);
@@ -258,8 +317,7 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
     }
   }
 
-  async function submit(event: FormEvent) {
-    event.preventDefault();
+  async function submit() {
     setCreating(true);
     setActionError(null);
     setNotice(null);
@@ -269,7 +327,8 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
         body: { kind, filters: buildFilters(), idempotency_key: crypto.randomUUID() },
       });
       setEstimate(null);
-      setNotice("خروجی در صف قرار گرفت و پس از آماده‌شدن در فهرست پایین قابل دانلود است.");
+      setDialogOpen(false);
+      setNotice("خروجی در صف قرار گرفت. اگر در جدول دیده نمی‌شود، فیلتر وضعیت و بازهٔ تاریخ درخواست را بررسی کنید.");
       setPage(1);
       setReloadKey((value) => value + 1);
     } catch (cause) {
@@ -394,7 +453,27 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
       : []),
     ...(kind === "meetings"
       ? [
-          textField("outputType", "نوع خروجی جلسه", "مثلاً counseling"),
+          {
+            id: "outputType",
+            label: "نوع خروجی جلسه",
+            active: Boolean(filters.outputType),
+            onRemove: () => setFilter("outputType", ""),
+            control: (
+              <SearchSelect
+                ariaLabel="نوع خروجی جلسه"
+                emptyLabel="همه"
+                searchPlaceholder="جستجوی نوع خروجی جلسه…"
+                value={filters.outputType}
+                onChange={(value) => setFilter("outputType", value)}
+                options={(menu.data?.items ?? []).map(({ code, title, label }) => ({
+                  value: code, label, keywords: `${title} ${code}`,
+                }))}
+                loading={menu.loading}
+                error={menu.error}
+                onRetry={() => menu.reload()}
+              />
+            ),
+          } satisfies FilterBarField,
           {
             id: "status",
             label: "وضعیت جلسه",
@@ -410,18 +489,27 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
           } satisfies FilterBarField,
         ]
       : []),
-    ...(kind === "reports" ? [textField("reportId", "شناسه گزارش", "اختیاری", "ltr")] : []),
   ];
 
   const filterBar = useFilterBar({
-    fields: filterFields,
-    hasActive: Object.values(filters).some(Boolean),
-    onClear: () => {
-      setFilters(EMPTY_FILTERS);
-      setEstimate(null);
-    },
+    fields: [{
+      id: "jobStatus",
+      label: "وضعیت خروجی",
+      active: Boolean(jobStatus),
+      onRemove: () => filterStatus(""),
+      control: (
+        <FilterSelect
+          value={jobStatus}
+          onChange={filterStatus}
+          options={Object.keys(STATUS_BADGE).map((value) => ({ value, label: statusLabel(value) }))}
+        />
+      ),
+    }],
+    hasActive: Boolean(jobStatus),
+    onClear: () => filterStatus(""),
   });
 
+  const noReportResults = kind === "reports" && !selectedRuns.length && !runs?.length;
   const hasPrevious = page > 1;
   const hasNext = jobs ? page * pageSize < jobs.total : false;
 
@@ -434,14 +522,12 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
           <div className="flex flex-wrap items-end justify-end gap-3">
             {filterBar.toolbar}
             <DateRangePicker
-              range={range}
-              from={from}
-              to={to}
+              range={history.range}
+              from={history.from ?? ""}
+              to={history.to ?? ""}
               onChange={(value) => {
-                setRange(value.range);
-                setFrom(value.from ?? "");
-                setTo(value.to ?? "");
-                setEstimate(null);
+                setHistory(value);
+                setPage(1);
               }}
               compact
             />
@@ -449,18 +535,110 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
         }
       />
 
-      {filterBar.fields}
-
-      <form className="card space-y-5 p-5" onSubmit={submit}>
-        <div>
-          <h2 className="text-base font-bold">درخواست خروجی جدید</h2>
-          <p className="mt-1 text-sm text-slate-500">
-            فایل در پس‌زمینه آماده می‌شود و در فهرست پایین می‌ماند.
-          </p>
+      <section className="card grid items-center gap-6 border border-[var(--color-accent)] px-6 py-6 sm:grid-cols-[minmax(0,1fr)_auto]" style={{ background: "var(--color-canvas) radial-gradient(circle, rgb(var(--color-neutral-rgb) / calc(0.14 * var(--pattern-opacity))) 0 1px, transparent 1.15px) 0 0 / 7px 7px" }}>
+        <div className="min-w-0 max-w-xl">
+          <h2 className="text-base font-bold text-[var(--color-primary)]">ساخت خروجی جدید</h2>
+          <p className="mt-2 text-sm leading-7 text-slate-500">بازه و محتوای فایل را انتخاب کنید. پس از آماده شدن، فایل را از جدول «خروجی‌های من» دانلود کنید.</p>
+          <button type="button" className="btn mt-4 inline-flex min-h-[42px] items-center gap-2 px-5" aria-haspopup="dialog" onClick={() => {
+            setActionError(null);
+            setNotice(null);
+            setDialogOpen(true);
+          }}>
+            <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+            خروجی جدید
+          </button>
         </div>
+        <img className="art-illustration hidden h-36 w-auto max-w-full mix-blend-multiply sm:block" src={reportArt} alt="" />
+      </section>
 
-        <section className="space-y-3">
-          <h3 className="text-sm font-bold">محتوای باندل</h3>
+      <FormDialog
+        open={dialogOpen}
+        wide
+        title={`درخواست ${meta.title}`}
+        submitLabel="ایجاد خروجی"
+        busy={creating}
+        submitDisabled={estimating || noReportResults}
+        secondaryAction={
+          <button className="btn-ghost whitespace-nowrap" type="button" onClick={estimateSize} disabled={creating || estimating || noReportResults}>
+            {estimating ? "در حال تخمین…" : "تخمین حجم"}
+          </button>
+        }
+        error={actionError}
+        onClose={() => { setDialogOpen(false); setActionError(null); setEstimate(null); }}
+        onSubmit={submit}
+      >
+        <fieldset className="export-fields space-y-3" disabled={creating || estimating}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-sm font-bold">بازهٔ داده‌ها</span>
+            <DateRangePicker
+              range={source.range}
+              from={source.from ?? ""}
+              to={source.to ?? ""}
+              onChange={(value) => {
+                setSource(value);
+                setEstimate(null);
+                setOffset(0);
+                setSelectedRuns([]);
+              }}
+              compact
+            />
+          </div>
+          {kind === "reports" ? (
+            <div className="space-y-2">
+              <label>
+                <span>انتخاب گزارش‌ها</span>
+                <input type="search" className="input" placeholder="جستجو در عنوان یا نام گزارش…"
+                  value={filters.q} maxLength={200}
+                  onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); }}
+                  onChange={(event) => { setOffset(0); setFilter("q", event.target.value); }} />
+              </label>
+              {selectedRuns.length > 0 && (
+                <div className="flex flex-wrap gap-1">
+                  {selectedRuns.map((run) => (
+                    <button key={run.id} type="button" className="badge badge-neutral" onClick={() => toggleRun(run)}>
+                      {run.title || run.name} · {fmt.dateTime(run.created_at)} ×
+                    </button>
+                  ))}
+                </div>
+              )}
+              <div className="max-h-40 overflow-y-auto rounded-lg border border-slate-200" aria-live="polite">
+                {searchFailed ? <div className="p-2 text-sm" role="alert">جستجو ناموفق بود. عبارت یا بازه را تغییر دهید و دوباره تلاش کنید.</div>
+                  : !runs ? <div className="p-2 text-sm">در حال جستجو…</div>
+                  : !runs.length ? <div className="p-2 text-sm">گزارشی پیدا نشد. عبارت یا بازه را تغییر دهید.</div>
+                  : runs.slice(0, 20).map((run) => (
+                    <label key={run.id} className="!flex cursor-pointer items-center px-3 py-2 hover:bg-selected">
+                      <input type="checkbox" checked={selectedRuns.some(({ id }) => id === run.id)} onChange={() => toggleRun(run)} />
+                      <span className="min-w-0 flex-1 truncate">{run.title || run.name}</span>
+                      <span className="text-xs text-slate-500">{fmt.dateTime(run.created_at)}</span>
+                    </label>
+                  ))}
+              </div>
+              <div className="flex items-center gap-2 text-xs text-slate-500">
+                <span className="me-auto">{selectedRuns.length ? `فقط ${fmt.int(selectedRuns.length)} گزارش انتخاب‌شده` : "بدون انتخاب، همهٔ نتایج جستجو در این بازه صادر می‌شوند."}</span>
+                {offset > 0 && <button type="button" onClick={() => setOffset(offset - 20)}>قبلی</button>}
+                {runs && runs.length > 20 && <button type="button" onClick={() => setOffset(offset + 20)}>بعدی</button>}
+              </div>
+            </div>
+          ) : <>
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-bold">فیلترهای داده‌ها</h3>
+            <button type="button" className="btn-ghost text-xs" disabled={!Object.values(filters).some(Boolean)} onClick={() => {
+              setFilters(EMPTY_FILTERS);
+              setEstimate(null);
+            }}>پاک کردن فیلترها</button>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {filterFields.map((field) => (
+              <label key={field.id}>
+                <span>{field.label}</span>
+                {field.control}
+              </label>
+            ))}
+          </div>
+
+          </>}
+        <section className="space-y-2">
+          {kind !== "reports" && <h3 className="text-sm font-bold">محتوای خروجی</h3>}
           {kind === "calls" ? (
             <div className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4 sm:grid-cols-2">
               <ToggleSwitch
@@ -524,7 +702,7 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
             </div>
           ) : null}
           {kind === "reports" ? (
-            <div className="flex flex-wrap items-center justify-end gap-2 rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+            <div className="flex flex-wrap items-center justify-end gap-2">
               <span className="me-auto text-sm text-slate-600">قالب خروجی:</span>
               {REPORT_FORMATS.map((item) => (
                 <button
@@ -543,6 +721,7 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
             </div>
           ) : null}
         </section>
+        </fieldset>
 
         {estimate ? (
           <div className="grid gap-3 rounded-xl border border-brand-100 bg-brand-50/40 p-4 text-sm sm:grid-cols-3">
@@ -562,18 +741,11 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
           </div>
         ) : null}
 
-        <ErrorBox message={actionError} />
-        {notice ? <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{notice}</p> : null}
+      </FormDialog>
 
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <button className="btn" type="submit" disabled={creating}>
-            {creating ? "در حال ثبت…" : "ایجاد خروجی"}
-          </button>
-          <button className="btn-ghost" type="button" onClick={estimateSize} disabled={estimating}>
-            {estimating ? "در حال تخمین…" : "تخمین حجم"}
-          </button>
-        </div>
-      </form>
+      {filterBar.fields}
+      {!dialogOpen && <ErrorBox message={actionError} />}
+      {notice && <p role="status" className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{notice}</p>}
 
       <section className="card overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-4">
@@ -584,7 +756,7 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
           {!jobs ? (
             loadError ? null : <SkeletonTable columns={JOB_COLUMNS} rows={6} />
           ) : !jobs.items.length ? (
-            loadError ? null : <Empty>هنوز خروجی‌ای ساخته نشده است.</Empty>
+            loadError ? null : <Empty>خروجی‌ای پیدا نشد. بازهٔ تاریخ درخواست یا وضعیت خروجی را تغییر دهید.</Empty>
           ) : <table className="table">
             <thead>
               <tr>{JOB_COLUMNS.map(({ label }) => <th key={label}>{label}</th>)}</tr>

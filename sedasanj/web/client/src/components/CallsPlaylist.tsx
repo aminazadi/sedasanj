@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Skeleton } from "@cbi/web-shared/components/Skeleton";
 import { useResource } from "@cbi/web-shared/lib/useResource";
@@ -12,8 +12,10 @@ import { CallStateArt } from "./CallStateArt";
 import ProcessingIndicator from "./ProcessingIndicator";
 import { SentimentBadge, statusTone } from "./Widgets";
 
-const rowClass = "flex items-center gap-2 border-s-4 px-3";
-const rowContentClass = "min-w-0 flex-1 px-3 py-3";
+const rowClass = "flex min-h-[72px] items-center border-s-[3px] px-1";
+const rowContentClass = "min-w-0 flex-1 px-1 py-2";
+const rowButtonClass = "grid h-9 w-8 shrink-0 place-items-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-primary)] disabled:opacity-40";
+const dayFormat = new Intl.DateTimeFormat("fa-IR-u-ca-persian", { dateStyle: "long", timeZone: "Asia/Tehran" });
 const directionLabels: Record<string, string> = { inbound: "ورودی", outbound: "خروجی", internal: "داخلی", external: "خارجی" };
 const audioErrorCode = "call_playlist_playback_failed";
 const autoNextStorageKey = "sedasanj.callsPlaylist.autoNext";
@@ -27,9 +29,10 @@ function readAutoNext() {
 }
 
 function PlayIcon({ playing = false }: { playing?: boolean }) {
+  if (playing) return <span className="playlist-equalizer" aria-hidden="true"><span /><span /><span /></span>;
   return (
     <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="currentColor" aria-hidden="true">
-      <path d={playing ? "M6 5h4v14H6zM14 5h4v14h-4z" : "M7 4v16l13-8z"} />
+      <path d="M7 4v16l13-8z" />
     </svg>
   );
 }
@@ -37,7 +40,7 @@ function PlayIcon({ playing = false }: { playing?: boolean }) {
 function PlaylistRowsSkeleton({ count, canHear }: { count: number; canHear: boolean }) {
   return Array.from({ length: count }, (_, index) => (
     <li key={index} aria-hidden="true" className={`${rowClass} border-transparent bg-canvas`}>
-      {canHear && <Skeleton className="h-10 w-[42px] shrink-0" />}
+      {canHear && <Skeleton className="h-8 w-8 shrink-0" />}
       <div className={rowContentClass}>
         <div className="flex h-6 items-center gap-1.5">
           <Skeleton className={`h-3.5 ${index % 2 ? "w-20" : "w-28"}`} />
@@ -50,7 +53,7 @@ function PlaylistRowsSkeleton({ count, canHear }: { count: number; canHear: bool
           <Skeleton className="h-3 w-24" />
         </div>
       </div>
-      <Skeleton className="h-10 w-[42px] shrink-0" />
+      <Skeleton className="h-8 w-8 shrink-0" />
     </li>
   ));
 }
@@ -356,7 +359,9 @@ export default function CallsPlaylist({
               <p>موردی در فهرست پخش نیست.</p>
             </li>
           ))}
-          {items.map((item) => {
+          {items.map((item, position) => {
+            const day = dayFormat.format(new Date(item.started_at));
+            const firstOfDay = !position || day !== dayFormat.format(new Date(items[position - 1].started_at));
             const selected = item.id === call?.id;
             const playing = selected && playingId === item.id;
             const hasAudio = canHear && canQueueCall(item) && (!selected || currentDetail?.audio_available !== false);
@@ -365,16 +370,14 @@ export default function CallsPlaylist({
             const status = item.call_type === "answered" ? item.status : item.call_type;
             const direction = item.direction ? directionLabels[item.direction] : undefined;
             return (
-              <li
-                key={item.id}
-                style={{ "--playlist-status-color": `var(--badge-${statusTone(status)}-text)`, "--playlist-status-soft": `var(--badge-${statusTone(status)}-border)`, borderInlineStartColor: "var(--playlist-border-color)" } as CSSProperties}
-                className={`playlist-status-row ${rowClass} transition-colors hover:bg-[var(--color-selected)] ${selected ? "bg-[var(--color-selected)]" : "bg-canvas"}`}
-              >
+              <Fragment key={item.id}>
+              {firstOfDay && <li className="sticky top-0 z-10 bg-canvas px-3 py-1 text-center text-xs leading-5 text-[var(--color-neutral)]">{day}</li>}
+              <li className={`playlist-status-row ${rowClass} transition-colors hover:bg-[var(--color-selected)] ${selected ? "border-s-[color:var(--color-primary)] bg-[var(--color-selected)]" : "border-s-transparent bg-canvas"}`}>
                 {hasAudio ? (
-                  <button type="button" className={playlistButtonClass} disabled={loading} onClick={() => choose(item, true)} aria-label={`${playing ? "مکث" : "پخش"} · ${title}`}>
+                  <button type="button" className={`${rowButtonClass} !h-8 !rounded-full ${playing ? "bg-[var(--color-primary)] text-white" : "bg-[var(--color-selected)] text-[var(--color-primary)]"}`} disabled={loading} onClick={() => choose(item, true)} aria-label={`${playing ? "مکث" : "پخش"} · ${title}`}>
                     <PlayIcon playing={playing} />
                   </button>
-                ) : canHear ? <span className="h-10 w-[42px] shrink-0" aria-hidden="true" /> : null}
+                ) : canHear ? <span className="h-8 w-8 shrink-0" aria-hidden="true" /> : null}
                 <button
                   type="button"
                   className={`${rowContentClass} text-start text-ink focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--color-primary)]`}
@@ -386,27 +389,33 @@ export default function CallsPlaylist({
                     if (!desktop) setDialogOpen(true);
                   }}
                 >
-                  <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium leading-6">
+                  <span className="flex min-w-0 items-center gap-1 text-sm font-semibold leading-6">
+                    {status === "complete" && <span title={STATUS_LABELS.complete} className="h-2 w-2 shrink-0 !rounded-full bg-[var(--badge-success-text)]"><span className="sr-only">{STATUS_LABELS.complete}</span></span>}
                     <span className="sr-only">تماس‌گیرنده</span>
-                    <bdi className="truncate">{title}</bdi>
+                    <bdi className="truncate" title={title}>{title}</bdi>
                     <span className="shrink-0 text-[var(--color-neutral)]" aria-hidden="true">←</span>
                     <span className="sr-only">مقصد</span>
-                    <bdi className="truncate">{destination}</bdi>
+                    <bdi className="truncate" title={destination}>{destination}</bdi>
                   </span>
-                  <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-5 text-[var(--color-neutral)]">
-                    <span className="font-medium text-[color:var(--playlist-status-color)]">{STATUS_LABELS[status] ?? status}</span>
-                    {direction && <span>{direction}</span>}
-                    <span>{fmt.dateTime(item.started_at)} · {fmt.duration(item.duration_ms)}</span>
+                  <span className="mt-1 flex flex-wrap items-center gap-x-1 gap-y-1 text-[11px] leading-5 text-[var(--color-neutral)]">
+                    {status !== "complete" && <span className="font-medium" style={{ color: `var(--badge-${statusTone(status)}-text)` }}>{STATUS_LABELS[status] ?? status}</span>}
+                    {direction && <span className="whitespace-nowrap">
+                      {item.direction === "inbound" && <span aria-hidden="true" className="text-[var(--badge-success-text)]">↙ </span>}
+                      {item.direction === "outbound" && <span aria-hidden="true" className="text-[var(--badge-info-text)]">↗ </span>}
+                      {direction} ·
+                    </span>}
+                    <span className="whitespace-nowrap"><span className="sr-only">{day} </span>{fmt.time(item.started_at)} · {fmt.duration(item.duration_ms)}</span>
                     {item.sentiment && <SentimentBadge sentiment={item.sentiment} />}
                   </span>
                 </button>
-                {onDelete && <button type="button" className={`${playlistButtonClass} !px-2 text-rose-600`} disabled={loading} aria-label={`حذف تماس · ${title}`} title="حذف تماس" onClick={() => onDelete(item)}>
+                {onDelete && <button type="button" className={`${rowButtonClass} text-[var(--color-neutral)] hover:text-rose-600 focus-visible:text-rose-600`} disabled={loading} aria-label={`حذف تماس · ${title}`} title="حذف تماس" onClick={() => onDelete(item)}>
                   <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m5 4v6m4-6v6" /></svg>
                 </button>}
-                <button type="button" className={playlistButtonClass} disabled={loading} aria-label={`مشاهده جزئیات · ${title}`} aria-haspopup={desktop ? undefined : "dialog"} onClick={() => { choose(item); if (!desktop) setDialogOpen(true); }}>
+                <button type="button" className={`${rowButtonClass} text-[var(--color-neutral)] hover:text-ink`} disabled={loading} aria-label={`مشاهده جزئیات · ${title}`} aria-haspopup={desktop ? undefined : "dialog"} onClick={() => { choose(item); if (!desktop) setDialogOpen(true); }}>
                   <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m14 5-7 7 7 7" /></svg>
                 </button>
               </li>
+              </Fragment>
             );
           })}
           {nextCursor && (
@@ -424,7 +433,7 @@ export default function CallsPlaylist({
             </li>
           )}
         </ul>
-        {canHear && <div className="shrink-0 border-t border-[color:var(--line)] p-3">
+        {canHear && (call || loading) && <div className="shrink-0 border-t border-[color:var(--line)] p-3">
           {loading && !call && <CompactAudioPlayerSkeleton />}
           {call && <div ref={listPlayer} />}
         </div>}

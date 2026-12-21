@@ -7,12 +7,25 @@ const quick = await readFile(new URL("../src/components/QuickAssistantWidget.tsx
 const publicWidget = await readFile(new URL("../src/components/PublicAssistantWidget.tsx", import.meta.url), "utf8");
 const css = await readFile(new URL("../src/index.css", import.meta.url), "utf8");
 
-test("both assistant widgets share the corner trigger and its tag", () => {
-  assert.match(quick, /<AssistantCornerTrigger open=\{open\} onOpen=\{show\}/);
-  assert.match(publicWidget, /<AssistantCornerTrigger id="public-assistant-trigger"/);
-  assert.match(quick, /hint="هوشیار"/);
-  assert.match(publicWidget, /hint="هوشیار"/);
-  assert.doesNotMatch(css, /\.quick-assistant-hint::before/);
+test("panel loader hands off to the real assistant button only when motion is allowed", async () => {
+  const app = await readFile(new URL("../src/App.tsx", import.meta.url), "utf8");
+  assert.match(app, /const showAssistant = [^;]*!session \|\|/);
+  assert.match(app, /hasPanelAccess\(session, "assistant"\)/);
+  assert.match(app, /showAssistant && <div ref=\{loaderMark\} aria-hidden="true"[^>]*motion-reduce:hidden/);
+  assert.match(app, /if \(!start \|\| window.matchMedia\("\(prefers-reduced-motion: reduce\)"\).matches\) return/);
+  assert.match(app, /const end = trigger.getBoundingClientRect\(\)/);
+  assert.match(app, /bottom-\[calc\(50%\+.*\n.*size-\[min\(7rem/);
+  assert.match(app, /trigger.animate\([\s\S]*start.left - end.left[\s\S]*start.bottom - end.bottom.*start.width \/ end.width/);
+});
+
+test("public and panel widgets share dark header contrast and have no corner tooltip", () => {
+  for (const widget of [quick, publicWidget]) {
+    assert.match(widget, /<AssistantCornerTrigger .*label="باز کردن هوشیار"/);
+    assert.match(widget, /quick-assistant-header/);
+    assert.match(widget, /quick-assistant-subtitle/);
+  }
+  assert.doesNotMatch(trigger, /quick-assistant-hint/);
+  assert.match(css, /:root\[data-theme="dark"\] .quick-assistant-subtitle \{ color: #302337; \}/);
 });
 
 test("the trigger tucks itself when idle and returns for pointer or keyboard", () => {

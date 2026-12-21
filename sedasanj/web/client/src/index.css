@@ -809,31 +809,6 @@ select:not([multiple], [size]) {
   78% { transform: translate(0, 0) rotate(0deg) scale(1); }
 }
 
-.quick-assistant-hint {
-  position: absolute;
-  bottom: calc(100% + 2px);
-  left: 4px;
-  display: inline-flex;
-  align-items: center;
-  padding: 5px 10px;
-  border: 1px solid var(--line);
-  background: var(--color-canvas);
-  color: var(--color-primary);
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1;
-  white-space: nowrap;
-  opacity: 0;
-  transform: translateY(7px) scale(.9);
-  transform-origin: left bottom;
-  transition: opacity 240ms ease 380ms, transform 420ms cubic-bezier(.2, .9, .3, 1.12) 380ms;
-  pointer-events: none;
-}
-
-.quick-assistant-trigger[data-tucked="true"] .quick-assistant-hint { transition-delay: 0ms; }
-
-.quick-assistant-trigger[data-tucked="false"] .quick-assistant-hint { opacity: 1; transform: translateY(0) scale(1); }
-
 /* Hover does not exist on touch screens: keep the robot almost fully on screen
    so it can always be tapped back out. */
 @media (hover: none) {
@@ -844,8 +819,7 @@ select:not([multiple], [size]) {
 @media (prefers-reduced-motion: reduce) {
   .quick-assistant-trigger,
   .quick-assistant-trigger::before,
-  .quick-assistant-robot,
-  .quick-assistant-hint { transition-duration: 1ms; transition-delay: 0ms; }
+  .quick-assistant-robot { transition-duration: 1ms; transition-delay: 0ms; }
   .quick-assistant-mark-wrap { animation: none; }
 }
 
@@ -2322,11 +2296,21 @@ html {
   color: var(--color-neutral);
 }
 
-.playlist-status-row { --playlist-border-color: var(--playlist-status-soft); }
-:root[data-theme="dark"] .playlist-status-row { --playlist-border-color: var(--playlist-status-color); }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .playlist-status-row { --playlist-border-color: var(--playlist-status-color); }
+.playlist-status-row .badge {
+  border: 0;
+  padding: 0 4px;
+  gap: 3px;
+  font-size: 11px;
+  line-height: 20px;
 }
+.playlist-equalizer { display: flex; align-items: center; gap: 2px; }
+.playlist-equalizer span { width: 3px; height: 14px; background: currentColor; }
+@media (prefers-reduced-motion: no-preference) {
+  .playlist-equalizer span { animation: playlist-level .5s ease-in-out infinite alternate; }
+  .playlist-equalizer span:nth-child(2) { animation-delay: -.35s; }
+  .playlist-equalizer span:last-child { animation-delay: -.15s; }
+}
+@keyframes playlist-level { from { transform: scaleY(.3); } to { transform: scaleY(1); } }
 .audio-wave-bar { border-radius: 999px !important; }
 .audio-play-loading .assistant-conversation-processing span { background: white !important; }
 /* Call-detail section state illustrations (components/CallStateArt.tsx) */
@@ -2372,8 +2356,7 @@ html {
   .assistant-surface .assistant-sidebar { border-radius: 14px 0 0 14px !important; }
   .assistant-surface #organization-memory-panel { border-radius: 0 14px 14px 0 !important; overflow: clip; }
 }
-.assistant-surface :is(.assistant-sidebar-item, .assistant-attachment-chip, .assistant-tool-option, .assistant-composer button, header button),
-.quick-assistant-hint { border-radius: 8px !important; }
+.assistant-surface :is(.assistant-sidebar-item, .assistant-attachment-chip, .assistant-tool-option, .assistant-composer button, header button) { border-radius: 8px !important; }
 .assistant-surface .assistant-sidebar > button[aria-label="گفتگوی جدید"],
 .assistant-surface button.rounded-full {
   border-radius: 50% !important;

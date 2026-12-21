@@ -17,7 +17,7 @@ import CallsExportDialog from "../components/CallsExportDialog";
 import ConfirmDialog from "../components/ConfirmDialog";
 import CallsPlaylist from "../components/CallsPlaylist";
 import { callsView, callsFiltersKey, syncCallsFilterDraft, withCallsView } from "../lib/callsView.mjs";
-import { PageHeader } from "../components/PageHeader";
+import { PageHeader, RefreshButton } from "../components/PageHeader";
 
 interface Filters {
   from: string;
@@ -223,20 +223,7 @@ const CallsTableSection = memo(function CallsTableSection({
   return (
     <>
       {refreshTarget ? createPortal(
-        <button
-          type="button"
-          className="btn inline-flex h-[42px] w-[42px] items-center justify-center p-0"
-          onClick={() => calls.reload()}
-          disabled={bulkBusy || calls.loading}
-          aria-busy={calls.loading}
-          aria-label={calls.loading ? "در حال بروزرسانی تماس‌ها" : "بروزرسانی تماس‌ها"}
-          title="بروزرسانی تماس‌ها"
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="h-4 w-4">
-            <path d="M20 7v5h-5M4 17v-5h5" />
-            <path d="M6.1 7a7 7 0 0 1 11.6-2L20 8M4 16l2.3 3A7 7 0 0 0 17.9 17" />
-          </svg>
-        </button>,
+        <RefreshButton label="بروزرسانی تماس‌ها" loading={calls.loading} disabled={bulkBusy} onClick={() => calls.reload()} />,
         refreshTarget,
       ) : null}
       <ErrorBox message={calls.error} />

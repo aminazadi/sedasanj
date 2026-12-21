@@ -16,14 +16,18 @@ test("custom dates stay local until a complete range is confirmed", () => {
   const modules = {
     react: { useState: () => [draft, (next) => { draft = next; }] },
     "react/jsx-runtime": jsx,
+    "react-dom": { createPortal: (element) => element },
     "../api": { fmt: { calendarDate: String } },
     "./FormDialog": { default: "dialog" },
     "@cbi/web-shared/components/JalaliDatePicker": { default: "calendar" },
   };
-  new Function("exports", "require", js)(exports, (id) => modules[id]);
+  new Function("exports", "require", "document", js)(exports, (id) => modules[id], { body: {} });
   const render = () => exports.DateRangePicker({ range: "7", from: "", to: "", onChange: (v) => changes.push(v) }).props.children;
   const open = () => render()[0].props.children[1].props.onClick();
-  const dialog = () => render()[1].props;
+  const dialog = () => render()[1].props.children.props;
+  let stopped = false;
+  render()[1].props.onSubmit({ stopPropagation: () => { stopped = true; } });
+  assert.equal(stopped, true);
   const pick = (day) => dialog().children.props.children[1].props.onChange(day);
   open();
   pick("2026-03-22");

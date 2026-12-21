@@ -88,7 +88,7 @@ export default function TaskCreateDialog({ callId, onCreated, onCancel }: {
     <fieldset className="grid gap-3 sm:grid-cols-2" disabled={saving}>
       <label className="sm:col-span-2"><span>عنوان</span><input className="input mt-1" required maxLength={500} value={title} onChange={(e) => setTitle(e.target.value)} /></label>
       <label className="sm:col-span-2"><span>توضیحات</span><textarea className="input mt-1" maxLength={4000} value={description} onChange={(e) => setDescription(e.target.value)} /></label>
-      <label><span>موعد</span><JalaliDatePicker value={dueDate} onChange={setDueDate} placeholder="بدون موعد" /></label>
+      <label><span>موعد</span><JalaliDatePicker value={dueDate} onChange={setDueDate} placeholder="پایان روز ایجاد کار" /></label>
       <label><span>اولویت</span><select className="input" value={priority} onChange={(e) => setPriority(e.target.value)}><option value="">بدون اولویت</option><option value="high">بالا</option><option value="normal">معمولی</option><option value="low">پایین</option></select></label>
     </fieldset>
   </FormDialog>;

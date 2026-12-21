@@ -64,6 +64,16 @@ def test_titles_from_action_items_trims_and_deduplicates() -> None:
     assert titles == ["تماس مجدد", "ارسال پیش‌فاکتور"]
 
 
+def test_deadline_defaults_to_creation_day_in_tenant_timezone() -> None:
+    task = _task(created_at=datetime(2026, 9, 20, 22, tzinfo=UTC), status="in_progress")
+    today = date(2026, 9, 21)
+    output = tasks.serialize(task, _call(), today=today, tz_name="Asia/Tehran")
+    assert output.due_date == today and not output.is_overdue
+    assert tasks.serialize(task, _call(), today=today, tz_name="UTC").is_overdue
+    task.status = "done"
+    assert not tasks.serialize(task, _call(), today=today, tz_name="UTC").is_overdue
+
+
 def test_open_tasks_without_due_date_land_in_today() -> None:
     created = datetime(2026, 9, 18, 8, 0, tzinfo=UTC)
     task = _task(created_at=created, due_date=None, status="open")

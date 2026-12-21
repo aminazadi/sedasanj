@@ -1,6 +1,7 @@
-import { canVisitPanel, panelHome } from "./lib/panelAccess";
+import { canVisitPanel, hasPanelAccess, panelHome } from "./lib/panelAccess";
 import { Link } from "react-router-dom";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import AssistantMark from "./components/AssistantMark";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import Layout from "./components/Layout";
 import { isOperator, isOrgAdmin, useAuth } from "./auth";
@@ -57,9 +58,39 @@ export default function App() {
   const location = useLocation();
   const [initialLoaderComplete, setInitialLoaderComplete] = useState(false);
 
+  const showLoader = loading || !initialLoaderComplete;
+  const assistantStart = useRef<DOMRect | null>(null);
+  const loaderMark = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    if (showLoader) {
+      assistantStart.current = loaderMark.current?.getBoundingClientRect() ?? null;
+      return;
+    }
+    const start = assistantStart.current;
+    assistantStart.current = null;
+    if (!start || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const trigger = document.querySelector(".quick-assistant-trigger");
+    if (!trigger) return;
+    const end = trigger.getBoundingClientRect();
+    trigger.animate([
+      { translate: `${start.left - end.left}px ${start.bottom - end.bottom}px`, scale: `${start.width / end.width}` },
+      { translate: "0 0", scale: "1" },
+    ], { duration: 720, easing: "cubic-bezier(.45, 0, .2, 1)" });
+  }, [showLoader, session, location.pathname]);
+
   if (location.pathname === "/demo/record") return <DemoRecorder key={location.search + location.hash} />;
-  if (loading || !initialLoaderComplete) {
-    return <RouteLoadingOverlay persist={loading} onComplete={() => setInitialLoaderComplete(true)} />;
+  if (showLoader) {
+    const showAssistant = !["/account-action", "/quick-demo"].includes(location.pathname) && (
+      !session || (location.pathname !== "/assistant" && (session.role === "org_admin" || session.role === "operator") &&
+        hasPanelAccess(session, "assistant") && new URLSearchParams(location.search).get("assistant_widget") !== "open")
+    );
+    return <>
+      <RouteLoadingOverlay persist={loading} onComplete={() => setInitialLoaderComplete(true)} />
+      {showAssistant && <div ref={loaderMark} aria-hidden="true" className="pointer-events-none fixed left-1/2 bottom-[calc(50%+min(5rem,18vw,22dvh))] z-[101] -translate-x-1/2 motion-reduce:hidden">
+        <AssistantMark className="size-[min(7rem,26dvh)] drop-shadow-[0_10px_20px_rgba(34,55,32,0.35)]" />
+      </div>}
+    </>;
   }
   if (location.pathname === "/account-action") return <MemberAccountAction />;
   if (location.pathname === "/quick-demo") return <QuickDemo />;

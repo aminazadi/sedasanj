@@ -5,7 +5,7 @@ from typing import Any, Literal, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Request
-from sqlalchemy import Select, case, func, or_, select
+from sqlalchemy import Date, Select, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -117,10 +117,10 @@ async def _outputs(
         else set()
     )
     assert principal.tenant_id is not None
-    today, _ = await follow_up_tasks.tenant_today(session, principal.tenant_id)
+    today, tz_name = await follow_up_tasks.tenant_today(session, principal.tenant_id)
     result = []
     for task, call in pairs:
-        output = follow_up_tasks.serialize(task, call, today=today)
+        output = follow_up_tasks.serialize(task, call, today=today, tz_name=tz_name)
         person = users.get(task.assignee_id) if task.assignee_id else None
         output.assignee_name = (person.display_name or person.email) if person else None
         output.assignee_access_valid = task.assignee_id is None or bool(
@@ -134,12 +134,12 @@ async def _outputs(
     return result
 
 
-def _buckets(today: date) -> dict[str, ColumnElement[bool]]:
+def _buckets(today: date, due: ColumnElement[date]) -> dict[str, ColumnElement[bool]]:
     pending = FollowUpTask.status.in_(["open", "in_progress"])
     return {
-        "overdue": pending & (FollowUpTask.due_date < today),
-        "today": pending & or_(FollowUpTask.due_date.is_(None), FollowUpTask.due_date == today),
-        "upcoming": pending & (FollowUpTask.due_date > today),
+        "overdue": pending & (due < today),
+        "today": pending & (due == today),
+        "upcoming": pending & (due > today),
         "done": FollowUpTask.status == "done",
     }
 
@@ -164,7 +164,7 @@ async def list_tasks(
     assert principal.tenant_id is not None
     if due_from and due_to and due_from > due_to:
         raise ApiError("invalid_request", "due_from must precede due_to; correct the date range")
-    today, _ = await follow_up_tasks.tenant_today(session, principal.tenant_id)
+    today, tz_name = await follow_up_tasks.tenant_today(session, principal.tenant_id)
     stmt = _visible_task_stmt(principal)
     if q.strip():
         search = q.strip().translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
@@ -190,11 +190,14 @@ async def list_tasks(
         stmt = stmt.where(FollowUpTask.assignee_id == assignee_id)
     if unassigned:
         stmt = stmt.where(FollowUpTask.assignee_id.is_(None))
+    due = func.coalesce(
+        FollowUpTask.due_date, func.timezone(tz_name, FollowUpTask.created_at).cast(Date)
+    )
     if due_from:
-        stmt = stmt.where(FollowUpTask.due_date >= due_from)
+        stmt = stmt.where(due >= due_from)
     if due_to:
-        stmt = stmt.where(FollowUpTask.due_date <= due_to)
-    buckets = _buckets(today)
+        stmt = stmt.where(due <= due_to)
+    buckets = _buckets(today, due)
     count_stmt = stmt.with_only_columns(
         func.count(), *[func.count().filter(condition) for condition in buckets.values()]
     ).order_by(None)
@@ -204,7 +207,7 @@ async def list_tasks(
         stmt = stmt.where(buckets[view])
     total = counts[view]
     column = {
-        "due_date": FollowUpTask.due_date,
+        "due_date": due,
         "priority": case(
             (FollowUpTask.priority == "high", 0),
             (FollowUpTask.priority == "normal", 1),
@@ -405,11 +408,12 @@ async def update_task(
             if eligible is None:
                 raise ApiError("task_assignee_invalid", "select a person with current call access")
     previous_updated_at = task.updated_at
-    before = follow_up_tasks.serialize(task, call).model_dump(mode="json")
+    _, tz_name = await follow_up_tasks.tenant_today(session, task.tenant_id)
+    before = follow_up_tasks.serialize(task, call, tz_name=tz_name).model_dump(mode="json")
     follow_up_tasks.apply_update(task, payload, actor_id=principal.id)
     if "assignee_id" in fields:
         task.assignee_id = payload.assignee_id
-    after = follow_up_tasks.serialize(task, call).model_dump(mode="json")
+    after = follow_up_tasks.serialize(task, call, tz_name=tz_name).model_dump(mode="json")
     changes = {
         key: {"before": before[key], "after": after[key]}
         for key in sorted(fields)

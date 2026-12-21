@@ -29,7 +29,7 @@ import presentationIcon from "@iconify-icons/lucide/presentation";
 import scrollTextIcon from "@iconify-icons/lucide/scroll-text";
 import sparklesIcon from "@iconify-icons/lucide/sparkles";
 import usersIcon from "@iconify-icons/lucide/users";
-import { PageHeader } from "../components/PageHeader";
+import { PageHeader, RefreshButton } from "../components/PageHeader";
 
 const CATEGORY_ICONS: Record<string, IconifyIcon> = {
   sparkles: sparklesIcon, "notebook-pen": meetingsIcon, "graduation-cap": graduationCapIcon, users: usersIcon,
@@ -139,20 +139,7 @@ const MeetingsTableSection = memo(function MeetingsTableSection({
   return (
     <>
       {refreshTarget ? createPortal(
-        <button
-          type="button"
-          className="btn inline-flex h-[42px] w-[42px] items-center justify-center p-0"
-          onClick={() => meetings.reload()}
-          disabled={bulkBusy || meetings.loading}
-          aria-busy={meetings.loading}
-          aria-label={meetings.loading ? "در حال بروزرسانی جلسات" : "بروزرسانی جلسات"}
-          title="بروزرسانی جلسات"
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="h-4 w-4">
-            <path d="M20 7v5h-5M4 17v-5h5" />
-            <path d="M6.1 7a7 7 0 0 1 11.6-2L20 8M4 16l2.3 3A7 7 0 0 0 17.9 17" />
-          </svg>
-        </button>,
+        <RefreshButton label="بروزرسانی جلسات" loading={meetings.loading} disabled={bulkBusy} onClick={() => meetings.reload()} />,
         refreshTarget,
       ) : null}
       <ErrorBox message={meetings.error} />

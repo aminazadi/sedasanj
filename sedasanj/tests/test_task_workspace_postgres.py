@@ -161,6 +161,24 @@ async def create(session, principal, call_id, **values):
     )
 
 
+async def test_default_deadline_and_rescheduling(workspace):
+    session, manager, _, _, calls, _ = workspace
+    task = await create(session, manager, calls[0].id)
+    today, _ = await tasks.follow_up_tasks.tenant_today(session, manager.tenant_id)
+    assert task.due_date == today and not task.is_overdue
+    row = await session.get(FollowUpTask, task.id)
+    row.created_at -= timedelta(days=2)
+    await session.flush()
+    due = today - timedelta(days=2)
+    overdue = await page(session, manager, view="overdue", due_from=due, due_to=due)
+    assert overdue.total == 1 and overdue.counts["today"] == 0
+    assert overdue.items[0].due_date == due and overdue.items[0].is_overdue
+    row.due_date = today + timedelta(days=1)
+    await session.flush()
+    assert (await page(session, manager, view="overdue")).total == 0
+    assert (await page(session, manager, view="upcoming")).total == 1
+
+
 async def test_sql_pagination_counts_timezone_and_search(workspace):
     session, manager, operator, outsider, calls, _ = workspace
     today, _ = await tasks.follow_up_tasks.tenant_today(session, manager.tenant_id)

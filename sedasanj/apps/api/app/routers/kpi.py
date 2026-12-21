@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import and_, false, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from app.deps import MeteredSession, CrmKeyDep, OrgAdminDep, TenantSession, UserDep, client_ip
+from app.deps import CrmKeyDep, MeteredSession, OrgAdminDep, TenantSession, UserDep, client_ip
 from app.errors import ApiError
 from app.models import (
     UNANSWERED_CALL_TYPES,
@@ -33,7 +33,7 @@ from app.models import (
     Utterance,
 )
 from app.routers.calls import _decode_cursor, _encode_cursor
-from app.services import audit, operator_scope
+from app.services import audit, follow_up_tasks, operator_scope
 from app.services.call_scope import not_internal_clause
 
 router = APIRouter(prefix="/v1", tags=["sales KPI"])
@@ -1264,10 +1264,11 @@ async def dashboard(
     ]
     open_tasks = [item for item in tasks if item.status in {"open", "in_progress"}]
     done_tasks = [item for item in tasks if item.status == "done"]
+    today = now.astimezone(tenant_zone).date()
     overdue_tasks = [
         item
         for item in open_tasks
-        if item.due_date is not None and item.due_date < now.astimezone(tenant_zone).date()
+        if follow_up_tasks.effective_open_date(item, str(tenant_zone)) < today
     ]
     previous_done_tasks = [item for item in previous_tasks if item.status == "done"]
     improved = sum(
@@ -1386,12 +1387,9 @@ async def dashboard(
             "severity": "high",
             "call_id": str(item.call_id),
             "title": item.title,
-            "due_at": item.due_date,
+            "due_at": follow_up_tasks.effective_open_date(item, str(tenant_zone)),
         }
-        for item in tasks
-        if item.status in {"open", "in_progress"}
-        and item.due_date
-        and item.due_date < now.astimezone(tenant_zone).date()
+        for item in overdue_tasks
     ]
     review = [
         {

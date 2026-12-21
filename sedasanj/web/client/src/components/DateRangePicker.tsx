@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import JalaliDatePicker from "@cbi/web-shared/components/JalaliDatePicker";
 import { fmt } from "../api";
 import FormDialog from "./FormDialog";
@@ -31,6 +32,8 @@ export function DateRangePicker({ range, from, to, onChange, compact = false }: 
           بازه دلخواه
         </button>
       </div>
+      {/* Keep the calendar form outside the export form and stop React submit bubbling. */}
+      {createPortal(<div onSubmit={(event) => event.stopPropagation()}>
       <FormDialog
         open={draft !== null}
         title="انتخاب بازه زمانی"
@@ -58,6 +61,7 @@ export function DateRangePicker({ range, from, to, onChange, compact = false }: 
           />
         </>}
       </FormDialog>
+      </div>, document.body)}
     </div>
   );
 }

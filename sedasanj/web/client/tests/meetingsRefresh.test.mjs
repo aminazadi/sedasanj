@@ -6,11 +6,11 @@ const source = await readFile(new URL("../src/pages/Meetings.tsx", import.meta.u
 const table = source.slice(source.indexOf("const MeetingsTableSection = memo("), source.indexOf("export default function Meetings()"));
 
 test("manual refresh stays inside the table and reuses the filtered resource", () => {
-  const button = table.match(/<button\s[^>]*onClick=\{\(\) => meetings\.reload\(\)\}[^>]*>/s)?.[0];
+  const button = table.match(/<RefreshButton\s[^>]*onClick=\{\(\) => meetings\.reload\(\)\}[^>]*>/s)?.[0];
   assert.ok(button);
-  assert.match(button, /disabled=\{bulkBusy \|\| meetings.loading\}/);
-  assert.match(button, /aria-busy=\{meetings.loading\}/);
-  assert.match(button, /aria-label=\{meetings.loading \? "در حال بروزرسانی جلسات" : "بروزرسانی جلسات"\}/);
+  assert.match(button, /disabled=\{bulkBusy\}/);
+  assert.match(button, /loading=\{meetings\.loading\}/);
+  assert.match(button, /label="بروزرسانی جلسات"/);
   assert.match(table, /createPortal\(/);
   assert.match(source, /<div ref=\{setRefreshTarget\}/);
   assert.doesNotMatch(table, />بروزرسانی</);
