@@ -110,15 +110,34 @@ export default function Tasks() {
       control: <FilterSelect ariaLabel="ترتیب" allLabel={null} value={params.get("order") ?? "asc"} onChange={(value) => change({ order: value })} options={[{ value: "asc", label: "صعودی" }, { value: "desc", label: "نزولی" }]} /> },
   ];
   const filterBar = useFilterBar({ fields: filterFields, hasActive: filterKeys.some((key) => Boolean(params.get(key))), onClear: clearFilters });
-  return <div className="space-y-4">
-    <PageHeader title="کارهای قابل پیگیری" description="مدیریت کارهای تماس، مسئول‌ها و روند پیگیری" actions={<div className="flex flex-wrap items-center justify-end gap-3">{canEdit ? <button type="button" className="btn" onClick={() => setCreating(true)}>ثبت کار جدید</button> : null}</div>} />
+  return <div className="tasks-page space-y-3">
+    <PageHeader title="کارهای قابل پیگیری" description="مدیریت کارهای تماس، مسئول‌ها و روند پیگیری" actions={
+      <div className="tasks-toolbar flex flex-wrap items-center justify-end gap-2">
+        {canEdit ? <button type="button" className="btn" onClick={() => setCreating(true)}>ثبت کار جدید</button> : null}
+        {filterBar.toolbar}
+        <button
+          type="button"
+          className="btn inline-flex h-[42px] w-[42px] items-center justify-center p-0"
+          disabled={loading}
+          aria-busy={loading}
+          aria-label={loading ? "در حال تازه‌سازی کارها" : "تازه‌سازی کارها"}
+          title="تازه‌سازی کارها"
+          onClick={() => setRevision((v) => v + 1)}
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="h-4 w-4">
+            <path d="M20 7v5h-5M4 17v-5h5" />
+            <path d="M6.1 7a7 7 0 0 1 11.6-2L20 8M4 16l2.3 3A7 7 0 0 0 17.9 17" />
+          </svg>
+        </button>
+      </div>
+    } />
     {creating ? <TaskCreateDialog onCancel={() => setCreating(false)} onCreated={(task) => { setCreating(false); change({ task: task.id, history_offset: "" }, false); setRevision((v) => v + 1); }} /> : null}
     <nav ref={(node) => { node?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "center" }); }} className="panel-tabs" aria-label="صف کارها">{VIEWS.map((item) => <button key={item.id} type="button" aria-current={view === item.id ? "page" : undefined} onClick={() => change({ view: item.id })} className="panel-tab"><span className="panel-tab-count">{page ? fmt.int(page.counts[item.id] ?? 0) : "—"}</span><span className="panel-tab-label">{item.label}</span></button>)}</nav>
-    <div className="tasks-toolbar">
-      <label className="tasks-search"><span className="sr-only">جست‌وجو در کارها</span><input className="input" type="search" placeholder="جست‌وجوی عنوان، توضیحات یا شماره تماس" maxLength={200} value={search} onChange={(e) => setSearch(e.target.value)} /></label>
-      {filterBar.toolbar}
-      <button type="button" className="btn-ghost" disabled={loading} onClick={() => setRevision((v) => v + 1)}>تازه‌سازی</button>
-    </div>
+    <label className="relative block">
+        <span className="sr-only">جست‌وجو در کارها</span>
+        <svg className="pointer-events-none absolute right-3 top-1/2 h-5 w-5 -translate-y-1/2 text-neutral-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m16 16 5 5" /></svg>
+      <input className="input min-h-[42px] pr-10" type="search" placeholder="جست‌وجوی عنوان، توضیحات یا شماره تماس" maxLength={200} value={search} onChange={(e) => setSearch(e.target.value)} />
+    </label>
     {filterBar.fields}
     <ErrorBox message={error} />
     <div className={`grid items-start gap-4 ${selected ? "lg:grid-cols-[minmax(0,1fr)_minmax(340px,42%)]" : ""}`}>

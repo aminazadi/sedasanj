@@ -242,7 +242,7 @@ const CallsTableSection = memo(function CallsTableSection({
       <ErrorBox message={calls.error} />
       <ErrorBox message={actionError} transient />
 
-      <div className={view === "table" ? "card" : "border border-[color:var(--line)] bg-canvas"}>
+      <div className={view === "table" ? "card" : "calls-playlist overflow-clip border border-[color:var(--line)] bg-canvas"}>
         {view === "table" ? <BulkActions disabled={calls.loading} selected={selected} setSelected={setSelected} onBusy={setBulkBusy} onComplete={() => calls.reload()} actions={[
           { label: "تحلیل مجدد", eligible: (id) => items.some((call) => call.id === id && !call.processing && ["answered", "voicemail"].includes(call.call_type)), execute: (id) => request(`/v1/calls/${id}/reanalyze`, { method: "POST" }) },
           { label: "پردازش مجدد صوت", eligible: (id) => items.some((call) => call.id === id && !call.processing && ["answered", "voicemail"].includes(call.call_type)), execute: async (id) => {

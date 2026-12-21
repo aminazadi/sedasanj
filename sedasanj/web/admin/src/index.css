@@ -40,7 +40,10 @@
 *::before,
 *::after {
   border-radius: 0 !important;
-  box-shadow: none !important;
+}
+
+dialog {
+  @apply shadow-xl;
 }
 
 /* Keep sidebar highlights and floating menus aligned with panel controls. */
@@ -121,7 +124,14 @@ body {
     radial-gradient(circle at 2.75rem 2.75rem, var(--color-canvas) 0 2.5rem, rgb(var(--color-canvas-rgb) / 0.94) 3rem, rgb(var(--color-canvas-rgb) / 0.78) 4rem, rgb(var(--color-canvas-rgb) / 0.52) 5rem, rgb(var(--color-canvas-rgb) / 0.24) 6rem, transparent 7rem),
     radial-gradient(circle, rgb(var(--color-neutral-rgb) / calc(0.14 * var(--pattern-opacity))) 0 1px, transparent 1.15px) 0 0 / 7px 7px,
     var(--color-canvas);
-  box-shadow: none;
+}
+
+:is(.card, .panel-stat-card) {
+  box-shadow: var(--shadow-card);
+}
+
+:is(.card, .panel-stat-card):is(:hover, :focus-within) {
+  box-shadow: var(--shadow-card-active);
 }
 
 .panel-shell :is(
@@ -161,7 +171,7 @@ body {
 
 @layer components {
   .card {
-    @apply rounded-xl border border-slate-200 bg-white p-4 shadow-sm;
+    @apply rounded-xl border border-slate-200 bg-white p-4;
   }
   .btn {
     @apply rounded-lg px-4 py-2 text-white transition disabled:opacity-50;
