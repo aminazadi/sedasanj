@@ -9,7 +9,7 @@ const { canVisitPanel, hasPanelAccess, isPublicMarketingPath, SETTINGS_ACCESS, p
 const limited = { role: "org_admin", panelPermissions: ["calls", "users"] };
 
 test("public marketing pages are detected so the panel drops its content padding", () => {
-  for (const path of ["/about", "/contact", "/solutions", "/terms", "/privacy", "/cancellation", "/terms/"]) {
+  for (const path of ["/about", "/contact", "/solutions", "/jalase-negar", "/terms", "/privacy", "/cancellation", "/terms/"]) {
     assert.equal(isPublicMarketingPath(path), true, path);
   }
   for (const path of ["/", "/help", "/help/getting-started", "/contact-us", "/term", "/setup"]) {

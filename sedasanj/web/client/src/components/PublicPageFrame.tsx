@@ -4,6 +4,7 @@ import { Link, useLocation } from "react-router-dom";
 import SiteFooter from "./SiteFooter";
 import { Icon } from "./SiteIcon";
 import ThemeToggleButton from "./ThemeToggleButton";
+import PublicNavLinks from "./PublicNavLinks";
 import logo from "../assets/sedasanj-refined-master.webp";
 import "../pages/Landing.css";
 import "../pages/PublicPages.css";
@@ -29,12 +30,11 @@ export default function PublicPageFrame({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("keydown", close);
   }, [menuOpen]);
 
-  const current = (path: string) => location.pathname === path ? "page" : undefined;
   return <div className="marketing-site public-site" dir="rtl">
     <header ref={headerRef} className={headerClass}><div className="site-container site-nav">
       <Link to="/" aria-label="صداسنج، صفحه اصلی"><img className="site-logo" src={logo} alt="صداسنج"/></Link>
       <nav id="site-navigation" className={menuOpen ? "site-links is-open" : "site-links"} aria-label="منوی اصلی">
-        <Link to="/#features"><Icon name="layers" size={16}/><span>امکانات</span></Link><Link to="/#pricing"><Icon name="chart" size={16}/><span>تعرفه‌ها</span></Link><Link to="/solutions" aria-current={current("/solutions")}><Icon name="brain" size={16}/><span>راهکارهای سازمانی</span></Link><Link to="/help" aria-current={current("/help")}><Icon name="tasks" size={16}/><span>مقالات</span></Link><Link to="/about" aria-current={current("/about")}><Icon name="users" size={16}/><span>درباره ما</span></Link><Link to="/contact" aria-current={current("/contact")}><Icon name="phone" size={16}/><span>تماس با ما</span></Link>
+        <PublicNavLinks onNavigate={() => setMenuOpen(false)} currentPath={location.pathname}/>
       </nav>
       <div className="site-nav-actions"><ThemeToggleButton className="site-theme-toggle"/><Link className="site-login-button" to="/login"><span>ورود به پنل</span><Icon name="arrow" size={16} className="site-login-arrow"/></Link><button className="site-menu" type="button" aria-controls="site-navigation" aria-expanded={menuOpen} aria-label={menuOpen ? "بستن منو" : "باز کردن منو"} onClick={() => setMenuOpen(!menuOpen)}><MenuIcon close={menuOpen}/></button></div>
     </div></header>

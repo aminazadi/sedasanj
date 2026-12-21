@@ -76,7 +76,10 @@
   min-height: calc(var(--hero-min-height, clamp(480px, 68svh, 720px)) + var(--site-nav-height));
   padding-top: calc(var(--hero-top, 64px) + var(--site-nav-height));
 }
-.site-hero-backdrop { position: absolute; inset: 0; z-index: -2; width: 100%; height: 100%; object-fit: cover; object-position: center bottom; transform: scaleX(-1); }
+.site-hero-backdrop { position: absolute; inset: 0; z-index: -2; width: 100%; height: 100%; object-fit: cover; object-position: center bottom; transform: scaleX(-1);
+  -webkit-mask-image: linear-gradient(to bottom, #000 65%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 65%, transparent 100%);
+}
 .site-hero::after { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(to left, rgb(var(--color-canvas-rgb) / .98) 0%, rgb(var(--color-canvas-rgb) / .93) 45%, rgb(var(--color-canvas-rgb) / .5) 100%); }
 .site-split { display: grid; grid-template-columns: 1fr 1.1fr; align-items: center; gap: 80px; }
 .marketing-site h1, .marketing-site h2, .marketing-site h3, .marketing-site p { margin: 0; }
@@ -117,7 +120,7 @@
   70%, 100% { background-position: 100% 0; }
 }
 @media (prefers-reduced-motion: reduce) { .site-hero-title .site-hero-title-accent { animation: none; background: none; -webkit-text-fill-color: currentColor; } }
-.site-hero p { margin-top: 28px; max-width: 26em; text-wrap: balance; color: var(--site-muted); font-size: 16px; line-height: 2.1; }
+.site-hero p:not(:where(.site-app-screen *)) { margin-top: 28px; max-width: 26em; text-wrap: balance; color: var(--site-muted); font-size: 16px; line-height: 2.1; }
 .site-actions { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 36px; }
 .site-hero .site-actions { align-items: center; gap: 28px; }
 /* A normalized SVG perimeter keeps the highlight speed uniform along every edge. */
@@ -1242,7 +1245,7 @@
 .site-links a { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; white-space: nowrap; transition: color .18s ease; }
 .site-links a svg { flex: none; color: var(--site-primary); opacity: .7; transition: opacity .18s ease; }
 .site-links a:hover svg, .site-links a[aria-current="page"] svg { opacity: 1; }
-.site-links a[aria-current="page"] { color: var(--site-primary); font-weight: 700; }
+.site-links a[aria-current="page"] { color: var(--site-primary); text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 6px; }
 .marketing-site .site-login-button { display: inline-flex; align-items: center; gap: 12px; flex-shrink: 0; min-height: 44px; padding: 9px 18px; border: 1px solid #47304d; background: var(--color-primary-solid); color: #fff; font-size: 13px; font-weight: 600; white-space: nowrap; transition: background-color .18s ease, border-color .18s ease; }
 .site-login-arrow { flex: none; transition: transform .18s ease; }
 .marketing-site .site-login-button:hover { color: #fff; background: var(--brand-plum-deep); border-color: var(--brand-plum-deep); }
@@ -1350,3 +1353,94 @@
 .site-dl-list small { color: var(--site-muted); font-size: 12px; font-weight: 400; }
 
 .site-dl-close svg { width: 24px; height: 24px; }
+
+/* ── Jalase-Negar demo: the app's real shell ───────────────────────────────
+   The demo's screens are pictures of the Flutter app, so they use the app's
+   own type family and its flat, bordered surfaces (every Material elevation
+   is 0 in `buildAppTheme`). New pieces of the shell live here with the rest
+   of the handset. */
+.marketing-site .site-app-screen { font-family: YekanBakh, Tahoma, system-ui, sans-serif; }
+.marketing-site .site-app-screen :is(.ph-card, .ph-strip, .ph-steps, .ph-doc, .ph-person, .ph-attendee, .ph-naming-card, .ph-speaker-card, .ph-switch-card, .ph-identity, .ph-balance, .ph-link, .ph-tabs, .ph-toolbar, .ph-player, .ph-type-card, .ph-check-row) { box-shadow: none !important; }
+
+.ph-appbar-action { display: grid; place-items: center; flex: none; width: calc(var(--dp) * 34); height: calc(var(--dp) * 34); padding: 0; border: 0; background: none; color: var(--site-text); }
+.ph-appbar-action svg { width: calc(var(--dp) * 21); height: calc(var(--dp) * 21); }
+.ph-appbar-action.is-active { background: var(--site-selected); color: var(--site-primary); }
+
+.ph-searchbar { gap: calc(var(--dp) * 6); }
+.ph-searchbar > svg { flex: none; width: calc(var(--dp) * 20); height: calc(var(--dp) * 20); color: var(--site-muted); }
+.ph-searchbar input { flex: 1; min-width: 0; height: calc(var(--dp) * 40); border: 0; background: none; color: var(--site-text); font: inherit; font-size: calc(var(--dp) * 13); outline: none; }
+.ph-searchbar input::placeholder { color: var(--site-muted); }
+
+.ph-filter-menu { position: absolute; z-index: 4; inset-block-start: calc(var(--dp) * 50); inset-inline-end: calc(var(--dp) * 10); min-width: calc(var(--dp) * 170); border: 1px solid var(--site-border); background: var(--site-canvas); box-shadow: 0 calc(var(--dp) * 10) calc(var(--dp) * 24) rgb(0 0 0 / .14); }
+.ph-filter-menu button { display: flex; align-items: center; justify-content: space-between; gap: calc(var(--dp) * 8); width: 100%; padding: calc(var(--dp) * 10) calc(var(--dp) * 14); border: 0; background: none; color: var(--site-text); font: inherit; font-size: calc(var(--dp) * 12.5); text-align: start; }
+.ph-filter-menu button + button { border-top: 1px solid var(--site-border); }
+.ph-filter-menu button.is-active { background: var(--site-selected); color: var(--site-primary); font-weight: 700; }
+.ph-filter-menu button svg { width: calc(var(--dp) * 15); height: calc(var(--dp) * 15); color: var(--site-primary); }
+
+.ph-filter-chip { display: flex; align-items: center; gap: calc(var(--dp) * 6); align-self: flex-start; margin-inline: calc(var(--dp) * 12); padding: calc(var(--dp) * 3) calc(var(--dp) * 5) calc(var(--dp) * 3) calc(var(--dp) * 10); border: 1px solid var(--site-border); background: var(--site-selected); color: var(--site-primary-dark); font-size: calc(var(--dp) * 11.5); }
+.ph-filter-chip button { display: grid; place-items: center; width: calc(var(--dp) * 20); height: calc(var(--dp) * 20); padding: 0; border: 0; background: none; color: inherit; }
+.ph-filter-chip svg { width: calc(var(--dp) * 13); height: calc(var(--dp) * 13); }
+
+/* _BusyLine and _FailedPanel: a 14dp mark or error icon with one small line,
+   no panel of their own. */
+.ph-card-busy, .ph-card-failed { display: flex; align-items: center; gap: calc(var(--dp) * 8); margin: calc(var(--dp) * 8) 0 0; padding-inline-end: calc(var(--dp) * 12); line-height: 1.7; }
+.ph-card-busy { color: var(--site-primary-dark); font-size: calc(var(--dp) * 12); font-weight: 500; }
+.ph-card-failed { gap: calc(var(--dp) * 6); color: var(--site-muted); font-size: calc(var(--dp) * 11); }
+.ph-card-failed svg { flex: none; width: calc(var(--dp) * 14); height: calc(var(--dp) * 14); color: var(--site-danger); }
+.ph-processing { display: grid; grid-template-columns: repeat(2, 1fr); flex: none; gap: calc(var(--dp) * 1.2); width: calc(var(--dp) * 14); height: calc(var(--dp) * 14); }
+.ph-processing i { display: block; background: var(--site-primary); animation: ph-processing 1.1s cubic-bezier(.4, 0, .2, 1) infinite; }
+.ph-processing i:nth-child(1) { background: #A16B78; animation-delay: 0s; }
+.ph-processing i:nth-child(2) { background: #65466C; animation-delay: -.82s; }
+.ph-processing i:nth-child(3) { background: #E6C0CA; animation-delay: -.55s; }
+.ph-processing i:nth-child(4) { background: #563D5C; animation-delay: -.27s; }
+@keyframes ph-processing { 0%, 100% { opacity: .28; transform: scale(.56); } 38% { opacity: 1; transform: scale(1); } 64% { opacity: .72; transform: scale(.8); } }
+
+.ph-empty { display: grid; justify-items: center; gap: calc(var(--dp) * 4); margin: auto; padding: calc(var(--dp) * 22) calc(var(--dp) * 16); text-align: center; }
+.ph-empty b { color: var(--site-text); font-size: calc(var(--dp) * 14); }
+.ph-empty p { margin: 0; color: var(--site-muted); font-size: calc(var(--dp) * 11.5); }
+.ph-empty button { margin-top: calc(var(--dp) * 8); padding: calc(var(--dp) * 6) calc(var(--dp) * 14); border: 1px solid var(--site-border); background: none; color: var(--site-primary); font: inherit; font-size: calc(var(--dp) * 11.5); }
+
+.ph-section-label { padding: calc(var(--dp) * 6) 0 calc(var(--dp) * 2); color: var(--site-primary); font-size: calc(var(--dp) * 12); font-weight: 700; }
+
+/* Badges */
+.ph-level-card { padding: calc(var(--dp) * 14); border: 1px solid var(--site-border); background: var(--site-canvas); }
+.ph-level-head { display: flex; align-items: center; justify-content: space-between; gap: calc(var(--dp) * 8); }
+.ph-level-head b { color: var(--site-text); font-size: calc(var(--dp) * 16); }
+.ph-level-bar { height: calc(var(--dp) * 6); margin-top: calc(var(--dp) * 12); background: var(--site-border); }
+.ph-level-bar i { display: block; height: 100%; background: var(--site-primary); }
+.ph-level-card p { margin: calc(var(--dp) * 8) 0 0; color: var(--site-muted); font-size: calc(var(--dp) * 11.5); }
+.ph-streak { display: inline-block; margin-top: calc(var(--dp) * 8); padding: calc(var(--dp) * 2) calc(var(--dp) * 8); background: var(--site-selected); color: var(--site-primary-dark); font-size: calc(var(--dp) * 11); }
+.ph-badge-row { display: flex; align-items: center; gap: calc(var(--dp) * 10); padding: calc(var(--dp) * 10) calc(var(--dp) * 12); border: 1px solid var(--site-border); background: var(--site-canvas); }
+.ph-badge-row + .ph-badge-row { margin-top: calc(var(--dp) * 8); }
+.ph-badge-row:not(.is-earned) { opacity: .72; }
+.ph-badge-icon { display: grid; place-items: center; flex: none; width: calc(var(--dp) * 36); height: calc(var(--dp) * 36); border: 1px solid var(--site-border); color: var(--site-muted); }
+.ph-badge-row.is-earned .ph-badge-icon { border-color: rgb(var(--color-primary-rgb) / .5); background: var(--site-selected); color: var(--site-primary); }
+.ph-badge-icon svg { width: calc(var(--dp) * 20); height: calc(var(--dp) * 20); }
+.ph-badge-main { flex: 1; min-width: 0; display: grid; gap: calc(var(--dp) * 2); }
+.ph-badge-main b { color: var(--site-text); font-size: calc(var(--dp) * 12.5); }
+.ph-badge-main small { color: var(--site-muted); font-size: calc(var(--dp) * 10.5); line-height: 1.7; }
+.ph-badge-progress { flex: none; color: var(--site-primary); font-size: calc(var(--dp) * 10.5); font-weight: 600; }
+
+/* Documents */
+.ph-search-static { display: flex; align-items: center; gap: calc(var(--dp) * 8); margin: calc(var(--dp) * 10) calc(var(--dp) * 12) 0; padding: calc(var(--dp) * 9) calc(var(--dp) * 12); border: 1px solid var(--site-border); color: var(--site-muted); font-size: calc(var(--dp) * 12); }
+.ph-search-static svg { width: calc(var(--dp) * 17); height: calc(var(--dp) * 17); }
+.ph-doc-count { color: var(--site-muted); font-size: calc(var(--dp) * 11.5); }
+.ph-doc-row { display: flex; align-items: center; gap: calc(var(--dp) * 10); padding: calc(var(--dp) * 10) calc(var(--dp) * 12); border: 1px solid var(--site-border); background: var(--site-canvas); }
+.ph-doc-row + .ph-doc-row { margin-top: calc(var(--dp) * 8); }
+.ph-doc-file { display: grid; place-items: center; flex: none; width: calc(var(--dp) * 34); height: calc(var(--dp) * 34); border: 1px solid var(--site-border); color: var(--site-primary); }
+.ph-doc-file svg { width: calc(var(--dp) * 19); height: calc(var(--dp) * 19); }
+.ph-doc-main { flex: 1; min-width: 0; display: grid; gap: calc(var(--dp) * 2); }
+.ph-doc-main b { overflow: hidden; color: var(--site-text); font-size: calc(var(--dp) * 12); font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
+.ph-doc-main small { color: var(--site-muted); font-size: calc(var(--dp) * 10.5); }
+.ph-badge.is-ok { border-color: var(--color-success); color: var(--color-success); }
+.ph-badge.is-wait { border-color: #9C9678; color: #9C9678; }
+.ph-badge.is-danger { border-color: var(--color-danger); color: var(--color-danger); }
+
+@media (prefers-reduced-motion: reduce) { .ph-processing i { animation: none; opacity: 1; transform: none; } }
+
+/* The app is not a square-cornered surface: cards and sheets carry an 8dp
+   radius, buttons and fields 4dp, the record diamond 12dp. The marketing site
+   flattens every corner, so the handset restores the app's own radii. */
+.marketing-site .site-app-screen :is(.ph-card, .ph-person, .ph-attendee, .ph-switch-card, .ph-identity, .ph-balance, .ph-link, .ph-naming-card, .ph-speaker-card, .ph-type-card, .ph-check-row, .ph-doc, .ph-steps, .ph-strip, .ph-level-card, .ph-badge-row, .ph-doc-row, .ph-search-static) { border-radius: calc(var(--dp) * 8) !important; }
+.marketing-site .site-app-screen :is(.ph-searchbar input, .ph-filter-chip, .ph-empty button, .ph-doc-file, .ph-badge-icon, .ph-appbar-action.is-active) { border-radius: calc(var(--dp) * 4) !important; }
+.marketing-site .site-app-screen :is(.ph-filter-menu, .ph-sheet) { border-radius: calc(var(--dp) * 8) !important; }

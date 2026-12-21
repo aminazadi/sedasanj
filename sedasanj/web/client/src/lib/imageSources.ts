@@ -42,7 +42,12 @@ import image16_768 from "../assets/telephony-integration-banner-desktop-768w.web
 import original17 from "../assets/meeting-recording.webp";
 import image17_480 from "../assets/meeting-recording-480w.webp";
 
+import original18 from "../assets/page-hero-jalase.webp";
+import image18_480 from "../assets/page-hero-jalase-480w.webp";
+import image18_768 from "../assets/page-hero-jalase-768w.webp";
+
 const sources = new Map<string, Array<[string, number]>>([
+  [original18, [[image18_480, 480], [image18_768, 768], [original18, 1500]]],
   [original0, [[image0_480, 480], [image0_768, 768], [original0, 1620]]],
   [original1, [[image1_480, 480], [image1_768, 768], [original1, 1774]]],
   [original2, [[image2_480, 480], [image2_768, 768], [original2, 1200]]],

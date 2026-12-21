@@ -35,6 +35,7 @@ import ScheduledReportDetail from "./pages/ScheduledReportDetail";
 import OperatorScores from "./pages/OperatorScores";
 import PaymentResult from "./pages/PaymentResult";
 import Solutions from "./pages/Solutions";
+import JalaseNegar from "./pages/JalaseNegar";
 import Signup from "./pages/Signup";
 import Profile from "./pages/Profile";
 import QuickDemo from "./pages/QuickDemo";
@@ -104,6 +105,7 @@ export default function App() {
           <Route path="/help/:slug" element={<HelpArticlePage framed />} />
           <Route path="/about" element={<About />} />
           <Route path="/solutions" element={<Solutions />} />
+          <Route path="/jalase-negar" element={<JalaseNegar />} />
           <Route path="/contact" element={<Contact />} />
           <Route path="/terms" element={<Legal slug="terms" />} />
           <Route path="/privacy" element={<Legal slug="privacy" />} />
@@ -118,6 +120,7 @@ export default function App() {
     );
   }
 
+  if (location.pathname === "/" && ["#features", "#pricing"].includes(location.hash)) return <Landing />;
   if (!canVisitPanel(session, location.pathname, location.search)) {
     if (location.pathname === "/") return <Navigate to={panelHome(session)} replace />;
     return <Layout><div className="card space-y-3" role="alert"><h1 className="text-xl font-bold">دسترسی این بخش فعال نیست</h1><p>از مدیر سازمان بخواهید دسترسی این بخش را برای حساب شما بررسی کند.</p><Link className="btn-ghost" to="/profile">رفتن به پروفایل</Link></div></Layout>;
@@ -171,6 +174,7 @@ export default function App() {
         <Route path="/help/:slug" element={<HelpArticlePage framed={false} />} />
         <Route path="/about" element={<About />} />
         <Route path="/solutions" element={<Solutions />} />
+        <Route path="/jalase-negar" element={<JalaseNegar />} />
         <Route path="/contact" element={<Contact />} />
         <Route path="/terms" element={<Legal slug="terms" />} />
         <Route path="/privacy" element={<Legal slug="privacy" />} />

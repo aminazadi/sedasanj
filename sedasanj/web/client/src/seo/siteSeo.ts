@@ -15,7 +15,7 @@ export const OG_IMAGE = { path: "/og-image.webp", width: 1200, height: 630, type
 export const LOGO_PATH = "/logo.webp";
 
 /** Bump `lastmod` on a route only when its visible content really changed. */
-export type RouteKind = "home" | "about" | "solutions" | "contact" | "help" | "legal" | "auth" | "demo";
+export type RouteKind = "home" | "about" | "solutions" | "contact" | "help" | "legal" | "auth" | "demo" | "app";
 export type ChangeFreq = "daily" | "weekly" | "monthly" | "yearly";
 
 export interface SeoRoute {
@@ -93,6 +93,13 @@ export const SEO_ROUTES: SeoRoute[] = [
       "دستیار هوش مصنوعی سازمان",
       "مدیریت دانش سازمانی",
     ],
+  },
+  {
+    path: "/jalase-negar", kind: "app", crumb: "جلسه‌نگار", index: true, changefreq: "monthly", priority: 0.8, lastmod: "2026-12-21",
+    title: "جلسه‌نگار | اپ ضبط جلسه و صورت‌جلسهٔ فارسی",
+    h1: "جلسه‌نگار؛ ضبط جلسه و صورت‌جلسهٔ فارسی",
+    description: "جلسه‌نگار اپ ضبط جلسه با متن زندهٔ فارسی، تفکیک گوینده‌ها و ویرایش متن است؛ جلسه را به صداسنج بفرستید تا صورت‌جلسه و تصمیم‌ها در پنل سازمان آماده شوند.",
+    keywords: ["جلسه‌نگار", "اپ ضبط جلسه", "صورت‌جلسه فارسی", "تبدیل گفتار به متن جلسه", "تفکیک گوینده", "متن زنده فارسی", "دانلود جلسه‌نگار", "اپلیکیشن صورت‌جلسه"],
   },
   {
     path: "/contact", kind: "contact", crumb: "تماس با ما", index: true, changefreq: "monthly", priority: 0.7, lastmod: "2026-10-30",
@@ -193,7 +200,7 @@ export interface PageSeo {
 
 const SCHEMA_TYPE: Record<RouteKind, string> = {
   home: "WebPage", about: "AboutPage", solutions: "CollectionPage", contact: "ContactPage",
-  help: "CollectionPage", legal: "WebPage", auth: "WebPage", demo: "WebPage",
+  help: "CollectionPage", legal: "WebPage", auth: "WebPage", demo: "WebPage", app: "WebPage",
 };
 
 function organization(siteUrl: string): Record<string, unknown> {
@@ -254,6 +261,31 @@ function software(siteUrl: string): Record<string, unknown> {
   };
 }
 
+/** The Jalase-Negar companion app: its own SoftwareApplication node, since the
+    home page's one describes the web platform. */
+function jalaseApp(siteUrl: string): Record<string, unknown> {
+  return {
+    "@type": "SoftwareApplication",
+    "@id": `${siteUrl}/jalase-negar#app`,
+    name: "جلسه‌نگار",
+    alternateName: "JalaseNegar",
+    applicationCategory: "BusinessApplication",
+    applicationSubCategory: "Meeting recorder and minutes",
+    operatingSystem: "Android, Windows, macOS",
+    inLanguage: SITE_LANG,
+    description: "اپ ضبط جلسه با متن زندهٔ فارسی، تفکیک و نام‌گذاری گوینده‌ها، ویرایش متن و ارسال جلسه به صداسنج برای ساخت صورت‌جلسه و بایگانی اسناد.",
+    featureList: [
+      "ضبط جلسه با متن زندهٔ فارسی",
+      "تفکیک و نام‌گذاری گوینده‌ها",
+      "ویرایشگر متن جلسه",
+      "پخش و بازبینی با موج صدا",
+      "ارسال جلسه به صداسنج برای ساخت صورت‌جلسه",
+    ],
+    offers: { "@type": "Offer", price: "0", priceCurrency: "IRR", description: "نسخهٔ رایگان" },
+    publisher: { "@id": `${siteUrl}/#organization` },
+  };
+}
+
 function breadcrumb(siteUrl: string, items: Array<{ name: string; path: string }>): Record<string, unknown> {
   return {
     "@type": "BreadcrumbList",
@@ -267,6 +299,7 @@ export function routeSeo(route: SeoRoute, siteUrl: string): PageSeo {
   const url = absoluteUrl(siteUrl, route.path);
   const graph: Array<Record<string, unknown>> = [];
   if (route.kind === "home") graph.push(organization(siteUrl), website(siteUrl), software(siteUrl));
+  if (route.kind === "app") graph.push(jalaseApp(siteUrl));
   const page: Record<string, unknown> = {
     "@type": SCHEMA_TYPE[route.kind], "@id": `${url}#webpage`, url, name: route.title,
     description: route.description, inLanguage: SITE_LANG, isPartOf: { "@id": `${siteUrl}/#website` },

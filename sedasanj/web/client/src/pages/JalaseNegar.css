@@ -1,0 +1,235 @@
+/* Page-specific layout for /jalase-negar. Builds on the marketing-site tokens
+   and primitives in Landing.css; the handset shell, status row and recording
+   chrome are the landing page's own classes, reused so the two mockups of the
+   app cannot drift apart. Colours always come from tokens so dark mode works. */
+
+.jalase-page {
+  --jl-pad-x: 26px;
+  --jl-pad-y: 28px;
+  --jl-gap: 20px;
+  --jl-block: 40px;
+  --jl-intro-gap: 12px;
+  --jl-section-pad: 72px;
+}
+@media (max-width: 760px) {
+  .jalase-page {
+    --jl-pad-x: 20px;
+    --jl-pad-y: 24px;
+    --jl-gap: 16px;
+    --jl-block: 28px;
+    --jl-section-pad: 48px;
+  }
+}
+.jalase-page .site-section { padding-block: var(--jl-section-pad); }
+
+/* ── Hero ─────────────────────────────────────────────────────────────── */
+.jalase-hero {
+  --hero-min-height: clamp(520px, 70svh, 720px);
+  --hero-top: 72px;
+  padding-bottom: 72px;
+}
+.jalase-hero .site-hero-backdrop { transform: none; object-position: center 70%; }
+.jalase-hero-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr);
+  align-items: center;
+  gap: 56px;
+}
+.jalase-hero h1 { max-width: 17ch; }
+.jalase-hero h1 .site-hero-title-accent { white-space: normal; }
+.jalase-lead {
+  max-width: 36em;
+  margin: 24px 0 0;
+  color: var(--site-muted);
+  font-size: 16.5px;
+  line-height: 2.15;
+  text-wrap: balance;
+}
+.jalase-hero-points {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 26px;
+  margin: 32px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.jalase-hero-points li { display: inline-flex; align-items: center; gap: 8px; color: var(--site-muted); font-size: 13px; }
+.jalase-hero-points svg { flex: none; color: var(--site-primary); }
+
+/* ── The handset ──────────────────────────────────────────────────────── */
+.jl-phone-wrap { position: relative; display: grid; place-items: center; }
+.jalase-page .site-app-phone { width: 360px; }
+
+/* ── Shared section pieces ────────────────────────────────────────────── */
+.jalase-page .jalase-intro {
+  max-width: 720px;
+  margin: var(--jl-intro-gap) auto 0;
+  color: var(--site-muted);
+  font-size: 15px;
+  line-height: 2.1;
+  text-align: center;
+  text-wrap: balance;
+}
+.jl-more { display: flex; justify-content: center; margin-top: 24px; }
+.jl-outputs > article { display: flex; align-items: flex-start; gap: 16px; overflow-wrap: anywhere; }
+.jl-outputs .jl-feature-icon { flex: none; object-fit: cover; }
+.jalase-page .jl-outputs h3 { margin: 0; }
+.jl-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: clamp(32px, 6vw, 80px); }
+.jalase-page .jl-split-copy h2 { text-align: start; }
+.jl-split-copy p { margin-top: 18px; color: var(--site-muted); font-size: 15.5px; line-height: 2.15; }
+.jl-check-list { display: grid; gap: 10px; margin: 24px 0 0; padding: 0; list-style: none; }
+.jl-check-list li { display: flex; align-items: flex-start; gap: 10px; color: var(--site-text); font-size: 14px; line-height: 1.95; }
+.jl-check-list svg { flex: none; margin-top: .45em; color: var(--site-primary); }
+.jl-text-link { display: inline-flex; align-items: center; gap: 8px; margin-top: 26px; color: var(--site-primary); font-size: 14px; font-weight: 700; }
+.jl-text-link:hover { text-decoration: underline; text-underline-offset: 5px; }
+
+/* ── Features ─────────────────────────────────────────────────────────── */
+.jl-features { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--jl-gap); margin-top: var(--jl-block); }
+.jl-features > article { padding: var(--jl-pad-y) var(--jl-pad-x); border: 1px solid var(--site-border); background: var(--site-canvas); }
+.jl-feature-icon { display: grid; place-items: center; width: 48px; height: 48px; border: 1px solid var(--site-border); color: var(--site-primary); }
+.jl-features h3 { margin: 18px 0 0; }
+.jl-features p { margin-top: 10px; color: var(--site-muted); font-size: 14px; line-height: 2.05; }
+
+/* ── Steps ────────────────────────────────────────────────────────────── */
+.jl-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: var(--jl-block) 0 0;
+  padding: 0;
+  border: 1px solid var(--site-border);
+  list-style: none;
+}
+.jl-steps li { position: relative; display: grid; gap: 8px; padding: calc(var(--jl-pad-y) + 44px) var(--jl-pad-x) var(--jl-pad-y); }
+.jl-steps li + li { border-inline-start: 1px solid var(--site-border); }
+.jl-step-num {
+  position: absolute;
+  inset-block-start: 12px;
+  inset-inline-start: var(--jl-pad-x);
+  color: var(--site-primary);
+  background: linear-gradient(to bottom, var(--site-primary) 0%, transparent 92%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  font-size: 54px;
+  font-weight: 800;
+  line-height: 1;
+  opacity: .55;
+}
+.jl-steps strong { font-size: 16px; }
+.jl-steps li > span:last-child { color: var(--site-muted); font-size: 14px; line-height: 2.05; }
+
+
+
+/* ── Privacy ──────────────────────────────────────────────────────────── */
+.jl-privacy { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--jl-gap); margin-top: var(--jl-block); }
+.jl-privacy > article { padding: var(--jl-pad-y) var(--jl-pad-x); border: 1px solid var(--site-border); background: var(--site-canvas); }
+.jl-privacy svg { color: var(--site-primary); }
+.jl-privacy h3 { margin: 16px 0 0; }
+.jl-privacy p { margin-top: 10px; color: var(--site-muted); font-size: 14px; line-height: 2.05; }
+.jl-privacy a { color: var(--site-primary); text-decoration: underline; text-underline-offset: 4px; }
+
+/* ── Download ─────────────────────────────────────────────────────────── */
+.jl-download-layout { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, .8fr); align-items: start; gap: var(--jl-block); margin-top: var(--jl-block); }
+.jl-download-list { display: grid; gap: 14px; }
+.jl-download-card { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 18px; padding: 18px 20px; border: 1px solid var(--site-border); background: var(--site-canvas); }
+.jl-download-icon { display: grid; place-items: center; width: 46px; height: 46px; border: 1px solid var(--site-border); color: var(--site-primary); }
+.jl-download-body { min-width: 0; }
+.jl-download-body h3 { margin: 0; font-size: 16px; }
+.jl-download-body > p { margin: 3px 0 0; color: var(--site-muted); font-size: 12.5px; line-height: 1.8; }
+.jl-download-body > p bdi { font-weight: 700; }
+.jl-download-card .site-button { min-height: 40px; padding: 6px 16px; font-size: 13px; }
+.jl-download-soon { color: var(--site-muted); font-size: 12px; }
+.jl-fingerprint { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; margin-top: 8px; color: var(--site-muted); font-size: 11px; }
+.jl-fingerprint-label { white-space: nowrap; }
+.jl-fingerprint code { overflow: hidden; padding: 2px 6px; border: 1px solid var(--site-border); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; text-overflow: ellipsis; white-space: nowrap; }
+.jl-fingerprint button { display: grid; place-items: center; min-width: 26px; height: 26px; padding: 0 6px; border: 1px solid var(--site-border); background: transparent; color: var(--site-primary); font-size: 10.5px; }
+.jl-download-state { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 20px; border: 1px dashed var(--site-border); color: var(--site-muted); font-size: 13px; }
+.jl-download-state p { margin: 0; }
+.jl-download-spinner { width: 18px; height: 18px; border: 2px solid var(--site-border); border-top-color: var(--site-primary); border-radius: 50% !important; animation: jl-spin .8s linear infinite; }
+@keyframes jl-spin { to { transform: rotate(360deg); } }
+.jl-store-links { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 6px; padding: 16px 0 0; color: var(--site-muted); font-size: 13px; }
+.jl-store-links > span { flex-basis: 100%; }
+.jl-download-empty { margin: 0; padding: 18px; border: 1px dashed var(--site-border); color: var(--site-muted); font-size: 13px; }
+.jl-requirements { padding: var(--jl-pad-y) var(--jl-pad-x); border: 1px solid var(--site-border); background: var(--site-canvas); }
+.jl-requirements h3 { margin: 0; font-size: 17px; }
+.jl-requirements ul { display: grid; gap: 12px; margin: 18px 0 0; padding: 0; list-style: none; }
+.jl-requirements li { display: flex; align-items: flex-start; gap: 10px; color: var(--site-muted); font-size: 13.5px; line-height: 1.95; }
+.jl-requirements svg { flex: none; margin-top: .4em; color: var(--site-primary); }
+
+/* ── Pairing ──────────────────────────────────────────────────────────── */
+.jl-pairing { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: clamp(32px, 6vw, 80px); }
+.jl-qr { position: relative; display: grid; justify-items: center; gap: 12px; margin: 0; padding: 20px 20px 16px; border: 1px solid var(--site-border); background: #fff; color: #1b3021; }
+.jl-qr-sample { position: absolute; inset-block-start: 0; inset-inline-end: 0; padding: 2px 10px; background: var(--site-primary); color: #fff; font-size: 11px; font-weight: 700; }
+.jl-qr figcaption { max-width: 210px; color: #4a5059; font-size: 12px; line-height: 1.9; text-align: center; }
+
+/* ── Install steps ────────────────────────────────────────────────────── */
+.jl-install-steps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin: var(--jl-block) 0 0; padding: 0; list-style: none; }
+.jl-install-steps li { position: relative; display: grid; justify-items: center; align-content: start; gap: 18px; padding-inline: 12px; text-align: center; }
+.jl-install-steps li:not(:last-child)::after { content: ''; position: absolute; top: 28px; inset-inline-start: calc(50% + 38px); width: calc(100% - 76px); border-top: 1px dashed rgb(var(--color-primary-rgb) / .4); }
+.jl-install-steps li > span { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50% !important; background: var(--color-selected); color: var(--site-primary); }
+.jl-install-steps li:last-child > span { background: var(--site-primary); color: var(--site-canvas); }
+.jl-install-steps b { font-size: 16px; }
+.jl-install-steps p { margin: 8px 0 0; color: var(--site-muted); font-size: 14px; line-height: 1.95; }
+.jl-install-steps a { color: var(--site-primary); text-decoration: underline; text-underline-offset: 4px; }
+
+/* ── FAQ ──────────────────────────────────────────────────────────────── */
+.jl-faq { max-width: 860px; margin: var(--jl-block) auto 0; }
+.jl-faq details { border: 1px solid var(--site-border); background: var(--site-canvas); }
+.jl-faq details + details { margin-top: 10px; }
+.jl-faq summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 20px; cursor: pointer; font-size: 15px; font-weight: 700; list-style: none; }
+.jl-faq summary::-webkit-details-marker { display: none; }
+.jl-faq summary span { position: relative; flex: none; width: 16px; height: 16px; }
+.jl-faq summary span::before, .jl-faq summary span::after { position: absolute; inset-block-start: 50%; inset-inline-start: 0; width: 16px; height: 1.5px; background: var(--site-primary); content: ""; transition: transform .2s ease; }
+.jl-faq summary span::after { transform: rotate(90deg); }
+.jl-faq details[open] summary span::after { transform: rotate(0); }
+.jl-faq p { padding: 0 20px 18px; color: var(--site-muted); font-size: 14px; line-height: 2.1; }
+
+/* ── Final CTA ────────────────────────────────────────────────────────── */
+.jl-cta-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; margin-top: 28px; }
+.jl-cta-actions .site-button { margin-top: 0; }
+.jl-cta-actions .site-button-outline { border-color: rgb(255 255 255 / .6); background: transparent; color: var(--site-canvas); }
+.jl-cta-actions .site-button-outline:hover { background: var(--site-canvas); color: var(--site-primary); }
+
+/* ── Responsive ───────────────────────────────────────────────────────── */
+@media (max-width: 1080px) {
+  .jl-features { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .jalase-hero-grid { gap: 32px; }
+  .jalase-page .site-app-phone { width: 330px; }
+}
+@media (max-width: 900px) {
+  .jalase-hero-grid { grid-template-columns: 1fr; }
+  .jl-phone-wrap { margin-top: 12px; }
+}
+@media (max-width: 900px) {
+  .jl-split, .jl-pairing, .jl-download-layout { grid-template-columns: 1fr; }
+  .jl-privacy { grid-template-columns: 1fr; }
+  .jl-steps { grid-template-columns: 1fr; }
+  .jl-steps li + li { border-inline-start: 0; border-top: 1px solid var(--site-border); }
+  .jl-install-steps { grid-template-columns: 1fr; max-width: 540px; margin-inline: auto; gap: 28px; }
+  .jl-install-steps li { grid-template-columns: auto 1fr; justify-items: start; padding: 0; text-align: start; }
+  .jl-install-steps li:not(:last-child)::after { inset-inline-start: 28px; top: 62px; bottom: -22px; width: 0; border-top: 0; border-inline-start: 1px dashed rgb(var(--color-primary-rgb) / .4); }
+
+}
+@media (max-width: 760px) {
+  .jalase-hero { --hero-min-height: 0px; --hero-top: var(--jl-section-pad); padding-bottom: calc(var(--jl-section-pad) + 8px); }
+  .jalase-hero::after { background: linear-gradient(to bottom, rgb(var(--color-canvas-rgb) / .97) 0%, rgb(var(--color-canvas-rgb) / .9) 55%, rgb(var(--color-canvas-rgb) / .84) 100%); }
+  .jalase-hero h1 { max-width: none; }
+  .jalase-lead { font-size: 15px; }
+  .jalase-hero .site-actions { display: grid; grid-template-columns: 1fr; gap: 10px; margin-top: 28px; }
+  .jalase-hero .site-actions .site-button { width: 100%; }
+  .jalase-hero-points { display: grid; gap: 8px; margin-top: 24px; }
+  .jalase-page .site-app-phone { width: min(100%, 340px); }
+  .jl-features { grid-template-columns: 1fr; }
+  .jl-download-card { grid-template-columns: auto minmax(0, 1fr); }
+  .jl-download-card > .site-button, .jl-download-card > .jl-download-soon { grid-column: 1 / -1; justify-self: stretch; text-align: center; }
+  .jl-fingerprint { grid-template-columns: minmax(0, 1fr) auto; }
+  .jl-fingerprint-label { grid-column: 1 / -1; }
+  .jl-features.jl-outputs { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 88%; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 12px; }
+  .jl-outputs > article { scroll-snap-align: start; }
+  .jl-cta-actions { display: grid; grid-template-columns: 1fr; }
+  .jl-cta-actions .site-button { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .jl-download-spinner { animation: none; }
+  .jl-download-spinner { border-top-color: var(--site-border); }
+}

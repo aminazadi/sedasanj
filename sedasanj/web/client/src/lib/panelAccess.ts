@@ -16,16 +16,16 @@ export const SETUP_TABS: Record<string, string> = {
 };
 
 /**
- * Public marketing pages (about, contact, solutions, legal) keep the panel
- * sidebar when the user is signed in, but they bring their own page frame and
- * gutters, so the panel's padded content wrapper must not wrap them.
+ * Public marketing pages (about, contact, solutions, Jalase-Negar, legal) keep
+ * the panel sidebar when the user is signed in, but they bring their own page
+ * frame and gutters, so the panel's padded content wrapper must not wrap them.
  */
 export function isPublicMarketingPath(path: string): boolean {
-  return /^\/(?:about|contact|solutions|terms|privacy|cancellation)(?:\/|$)/.test(path);
+  return /^\/(?:about|contact|solutions|jalase-negar|terms|privacy|cancellation)(?:\/|$)/.test(path);
 }
 
 export function canVisitPanel(session: PanelSession | null | undefined, path: string, search = ""): boolean {
-  if (path === "/profile" || /^(\/help|\/about|\/contact|\/terms|\/privacy|\/cancellation)(\/|$)/.test(path)) return true;
+  if (path === "/profile" || /^(\/help|\/about|\/contact|\/jalase-negar|\/terms|\/privacy|\/cancellation)(\/|$)/.test(path)) return true;
   if (path.startsWith("/account-settings/data")) return hasPanelAccess(session, "data");
   if (path === "/account-settings" || path === "/kpi-settings" || path === "/messenger-bots") {
     const tab = path === "/kpi-settings" ? "kpi"

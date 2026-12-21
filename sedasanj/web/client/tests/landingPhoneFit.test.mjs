@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const page = await readFile(new URL("../src/pages/Landing.tsx", import.meta.url), "utf8");
+const demo = await readFile(new URL("../src/components/JalasePhoneDemo.tsx", import.meta.url), "utf8");
 const css = await readFile(new URL("../src/pages/Landing.css", import.meta.url), "utf8");
 
 const fitEffect = page.match(/useEffect\(\(\) => \{\n    const deck = phoneRef\.current;[\s\S]*?\n  \}, \[\]\);/)?.[0] ?? "";
@@ -43,7 +44,7 @@ test("below the two-column breakpoint the handset is left at its real size", () 
 });
 
 test("the meeting player is the app's one row: play, wave, menu", () => {
-  const player = page.match(/\{tab === "notes" && <>\n([\s\S]*?)\n    <\/>\}/)?.[1] ?? "";
+  const player = demo.match(/\{tab === "notes" && <>\n([\s\S]*?)\n    <\/>\}/)?.[1] ?? "";
   assert.ok(player, "the notes player is gone");
   // The editor's status row floats above the player, carrying the times the
   // player used to show (`_statusRow(showTime: true)`).
