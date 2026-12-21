@@ -5,6 +5,7 @@ import { BrowserRouter } from "react-router-dom";
 import { ThemeProvider } from "@cbi/web-shared/lib/theme";
 import { ToastProvider } from "@cbi/web-shared/components/Toast";
 import App from "./App";
+import { VoiceProvider } from "./components/voice/VoiceCallButton";
 import SharedScheduledReport from "./pages/SharedScheduledReport";
 import { AuthProvider } from "./auth";
 import RouteSeo from "./seo/RouteSeo";
@@ -22,7 +23,7 @@ createRoot(document.getElementById("root")!).render(
           <RouteSeo />
           <SiteScripts />
           <ToastProvider>
-            <App />
+            <VoiceProvider><App /></VoiceProvider>
           </ToastProvider>
         </AuthProvider>}
       </BrowserRouter>

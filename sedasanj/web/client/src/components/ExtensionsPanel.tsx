@@ -1,6 +1,7 @@
 import { useToast } from "@cbi/web-shared/components/Toast";
 import { DataTable } from "./DataTable";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { hintLabel, watchBridge, type Presence } from "./voice/bridge";
 import { SkeletonTable, type SkeletonColumn } from "@cbi/web-shared/components/Skeleton";
 import { useResource } from "@cbi/web-shared/lib/useResource";
 import { fmt, query, request } from "../api";
@@ -42,6 +43,7 @@ export default function ExtensionsPanel({ canEdit }: { canEdit: boolean }) {
       await request<PbxExtension>(`/v1/extensions/${row.id}`, { method: "PATCH", body: { [field]: value || null } });
       notify("انتساب داخلی به‌روزرسانی شد.");
       extensions.reload({ silent: true });
+      if (field === "user_id") voice.reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "اختصاص داخلی انجام نشد؛ دوباره تلاش کنید.");
     } finally {
@@ -49,7 +51,35 @@ export default function ExtensionsPanel({ canEdit }: { canEdit: boolean }) {
     }
   }
 
+  const voice = useResource<string[]>((signal) => canEdit
+    ? request<string[]>("/v1/voice/operators", { signal })
+    : Promise.resolve([]), [canEdit]);
+
+  async function toggleVoice(row: PbxExtension, enabled: boolean) {
+    if (!row.user_id) return;
+    setBusyId(row.id);
+    setError(null);
+    try {
+      await request(`/v1/extensions/${row.id}/voice`, {
+        method: "PATCH", body: enabled ? { enabled, user_id: row.user_id } : { enabled },
+      });
+      voice.reload();
+      notify(enabled ? "مجوز تلفن مرورگر صادر شد. تماس به اتصال دروازه نیاز دارد." : "مجوز تلفن مرورگر لغو شد.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "تغییر مجوز انجام نشد؛ اتصال مرکز تلفن را بررسی کنید.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   const rows = extensions.data ?? [];
+  const [presence, setPresence] = useState<Presence | null>();
+  const enabled = (row: PbxExtension) => canEdit && !voice.loading && !voice.error && row.user_id && voice.data?.includes(row.user_id);
+  const needsPresence = rows.some(enabled);
+  useEffect(() => {
+    if (!needsPresence) return setPresence(undefined);
+    return watchBridge(signal => request<Presence>("/v1/voice/presence", { signal }), setPresence, 3000);
+  }, [needsPresence]);
   const contactOptions = options.data?.contacts ?? [];
   const operatorOptions = options.data?.operators ?? [];
   const contactList = contactOptions.map((item) => ({ value: item.id, label: item.name, keywords: item.phone_number }));
@@ -72,6 +102,7 @@ export default function ExtensionsPanel({ canEdit }: { canEdit: boolean }) {
         </p>
       </div>
       <ErrorBox message={extensions.error} />
+      <ErrorBox message={voice.error} />
       <ErrorBox message={error} transient />
       {extensions.loading && !extensions.data ? (
         <SkeletonTable columns={COLUMNS} rows={4} />
@@ -85,7 +116,14 @@ export default function ExtensionsPanel({ canEdit }: { canEdit: boolean }) {
           <tbody>
             {rows.map((row) => (
               <tr key={row.id}>
-                <td dir="ltr" className="font-bold">{fmt.digits(row.extension)}</td>
+                <td dir="ltr" className="font-bold">
+                  {fmt.digits(row.extension)}
+                  {enabled(row) && (
+                    <div dir="rtl" className="text-xs font-normal">
+                      وضعیت در مرکز تلفن: {hintLabel(presence?.states?.[row.extension])}
+                    </div>
+                  )}
+                </td>
                 <td>{row.pbx_name ?? "—"}</td>
                 <td>
                   {canEdit ? (
@@ -112,6 +150,15 @@ export default function ExtensionsPanel({ canEdit }: { canEdit: boolean }) {
                       onChange={(value) => void assign(row, "user_id", value)}
                     />
                   ) : (row.user_name ?? "—")}
+                  {canEdit && row.user_id && voice.data && (
+                    <label className="mt-2 flex items-center gap-2 text-sm">
+                      <input type="checkbox" aria-label={`مجوز تلفن مرورگر داخلی ${row.extension}`}
+                        disabled={busyId === row.id || voice.loading || (!!row.owner_conflict && !voice.data.includes(row.user_id))}
+                        checked={voice.data.includes(row.user_id)}
+                        onChange={(event) => void toggleVoice(row, event.target.checked)} />
+                      مجوز تلفن مرورگر
+                    </label>
+                  )}
                   {row.owner_conflict ? (
                     <p className="field-hint">انتساب متعارض است. داخلی ثبت‌شده در تنظیمات اپراتورها را بررسی کنید.</p>
                   ) : null}

@@ -1,5 +1,6 @@
 import { useToast } from "@cbi/web-shared/components/Toast";
 import { useSearchParams } from "react-router-dom";
+import VoiceCallButton from "../components/voice/VoiceCallButton";
 import { useTablePageSize, useTableOffset } from "../lib/useTablePagination";
 import { useEffect, useState } from "react";
 import { Icon } from "@iconify/react";
@@ -355,7 +356,12 @@ export default function Contacts() {
               {items.map((contact) => (
                 <tr key={contact.id}>
                   <td className="font-bold">{contact.name}</td>
-                  <td dir="ltr">{fmt.digits(contact.phone_number)}</td>
+                  <td dir="ltr">
+                    <span className="inline-flex items-center gap-2">
+                      {fmt.digits(contact.phone_number)}
+                      <VoiceCallButton number={contact.phone_number} />
+                    </span>
+                  </td>
                   <td>{contact.company ?? "—"}</td>
                   <td dir="ltr">{contact.email ?? "—"}</td>
                   <td>{contact.province ? (contact.city && contact.city !== contact.province ? `${contact.province} / ${contact.city}` : contact.province) : "—"}</td>

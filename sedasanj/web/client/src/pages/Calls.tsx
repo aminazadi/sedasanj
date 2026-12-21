@@ -3,7 +3,8 @@ import BulkActions, { SelectionCheckbox, useBulkSelection } from "../components/
 import { useTablePageSize } from "../lib/useTablePagination";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import VoiceCallButton from "../components/voice/VoiceCallButton";
 import { fmt, INTENT_LABELS, query, request, SENTIMENT_LABELS, STATUS_LABELS } from "../api";
 import { isOperator, isOrgAdmin, useAuth } from "../auth";
 import { Empty, ErrorBox, Pagination, SentimentBadge, StatusBadge, SummaryCell, TrajectoryBadge } from "../components/Widgets";
@@ -270,18 +271,17 @@ const CallsTableSection = memo(function CallsTableSection({
                 <tr
                   key={call.id}
                   className="table-row-link"
-                  role="link"
-                  tabIndex={0}
-                  onClick={() => navigate(`/calls/${call.id}`)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" || event.key === " ") {
-                      event.preventDefault();
-                      navigate(`/calls/${call.id}`);
-                    }
+                  onClick={(event) => {
+                    if (!(event.target as Element).closest("a, button, input, label")) navigate(`/calls/${call.id}`);
                   }}
                 >
                   <td onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}><SelectionCheckbox label={`انتخاب مورد ${call.id}`} checked={selected.includes(call.id)} disabled={bulkBusy} onChange={() => toggle(call.id)} /></td>
-                  <td>{fmt.dateTime(call.started_at)}</td>
+                  <td>
+                    <span className="inline-flex items-center gap-2">
+                      <Link to={`/calls/${call.id}`}>{fmt.dateTime(call.started_at)}</Link>
+                      <VoiceCallButton number={call.direction === "outbound" ? call.dialed_number : call.caller_number} />
+                    </span>
+                  </td>
                   <PartyCell number={call.caller_number} name={call.caller_name} />
                   <PartyCell number={call.dialed_number} name={call.dialed_name} />
                   <td>{fmt.duration(call.duration_ms)}</td>

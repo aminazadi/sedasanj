@@ -35,6 +35,8 @@ class Settings(BaseSettings):
     provisioner_database_url: str | None = None
     tenant_database_master_key: str | None = None
     platform_secrets_key: str | None = None
+    voice_turn_secret: SecretStr | None = None
+    voice_gateway_secret: SecretStr | None = None
     # Base64 32-byte Ed25519 seed used to sign FreePBX module releases.
     module_release_signing_key: str | None = None
     module_release_signing_key_file: str | None = None
@@ -294,6 +296,8 @@ class Settings(BaseSettings):
     export_max_bytes: int = Field(default=10 * 1024**3, ge=1024**2)
     export_daily_jobs_per_user: int = Field(default=10, ge=1, le=1000)
     export_active_jobs_per_tenant: int = Field(default=2, ge=1, le=50)
+    # A hung listing query must fail the job with worker_timeout, not stall it silently.
+    export_query_timeout_seconds: int = Field(default=120, ge=10, le=600)
 
     rate_limit_uploads_per_minute: int = 30
     rate_limit_reads_per_minute: int = 120

@@ -9,7 +9,6 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
-import socketio
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.docs import get_redoc_html
@@ -78,9 +77,10 @@ from app.routers import (
     tasks,
     tenant_restores,
     token_packages,
+    voice,
     webhooks,
 )
-from app.services import assistant_socket
+from app.services import assistant_socket, pbx_bridge
 from app.services.queue import get_queue
 from app.services.ratelimit import close_redis
 from app.services.storage import get_storage
@@ -426,6 +426,7 @@ def create_app() -> FastAPI:
         billing,
         commerce,
         site_scripts,
+        voice,
         webhooks,
         account,
         assistant,
@@ -576,4 +577,4 @@ The extracted file must pass the PCM, sample-rate, channel, and duration checks.
     return app
 
 
-app = socketio.ASGIApp(assistant_socket.sio, other_asgi_app=create_app(), socketio_path="socket.io")
+app = pbx_bridge.SocketApp(assistant_socket.sio, other_asgi_app=create_app())

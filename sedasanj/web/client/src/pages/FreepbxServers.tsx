@@ -2,7 +2,8 @@ import { DataTable } from "../components/DataTable";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { SeverityBadge } from "@cbi/web-shared/components/ReleaseTimeline";
-import { fmt } from "../api";
+import { fmt, request } from "../api";
+import { watchBridge, type BridgeStatus } from "../components/voice/bridge";
 import { Empty, ErrorBox, Loading } from "../components/Widgets";
 import { PageHeader } from "../components/PageHeader";
 import { loadModuleFleet, type ModuleFleet, type ModuleInstallation } from "../moduleUpdates";
@@ -18,6 +19,12 @@ export default function FreepbxServers({ embedded = false }: { embedded?: boolea
   const [params, setParams] = useSearchParams();
   const product = params.get("product") || "all";
   const [fleet, setFleet] = useState<ModuleFleet | null>(null);
+  const [bridge, setBridge] = useState<BridgeStatus | null>();
+
+  useEffect(() => {
+    if (!fleet?.items.length) return;
+    return watchBridge(signal => request<BridgeStatus>("/v1/voice/bridge", { signal }), setBridge);
+  }, [fleet]);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -67,6 +74,7 @@ export default function FreepbxServers({ embedded = false }: { embedded?: boolea
                   <th>نسخهٔ ماژول</th>
                   <th>نوع و نسخه مرکز تلفن</th>
                   <th>سرویس آپلود</th>
+                  <th>ارتباط زندهٔ ماژول</th>
                   <th>آخرین ارتباط</th>
                   <th>آخرین به‌روزرسانی</th>
                 </tr>
@@ -87,6 +95,12 @@ export default function FreepbxServers({ embedded = false }: { embedded?: boolea
                       </td>
                       <td dir="ltr" className="text-xs" data-keep-latin-digits>{item.product === "issabel-recuploader" ? `Issabel ${item.issabel_version ?? "—"}` : `FreePBX ${item.freepbx_version ?? "—"}`}</td>
                       <td>{item.service_status === "running" ? "فعال" : item.service_status === "stopped" ? "متوقف" : "—"}</td>
+                      <td>
+                        {bridge === undefined ? "در حال بررسی…" : bridge === null ? "نامشخص؛ اتصال را بررسی کنید." :
+                          bridge.host_uuid !== item.host_uuid ? "—" : bridge.online ? (
+                            <span className="badge badge-success">متصل</span>
+                          ) : <span className="badge badge-warning">ارتباط تأیید نشده</span>}
+                      </td>
                       <td>{fmt.dateTime(item.last_seen_at)}</td>
                       <td>
                         {update ? <span className={`badge ${update.className}`}>{update.label}</span> : "—"}

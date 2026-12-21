@@ -39,6 +39,7 @@ if (!defined('FREEPBX_IS_AUTH')) {
 
 require_once __DIR__ . '/engine/autoload.php';
 require_once __DIR__ . '/lib/DialplanHook.php';
+require_once __DIR__ . '/lib/VoiceRingHook.php';
 require_once __DIR__ . '/lib/LogViewer.php';
 
 class Recuploader extends \FreePBX_Helpers implements \BMO {
@@ -138,7 +139,15 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 	 */
 	public function myDialplanHooks() {
 		$mode = $this->hookMode();
-		return ($mode['valid'] && $mode['mode'] === 'dialplan') ? 500 : false;
+		if ($mode['valid'] && $mode['mode'] === 'dialplan') {
+			return 500;
+		}
+		$settings = $this->getSettings();
+		if (isset($settings['voice_bridge_enabled']) && $settings['voice_bridge_enabled'] === '1') {
+			// The voice ring hook is independent of the recording hook mode.
+			return 500;
+		}
+		return false;
 	}
 
 	/**
@@ -159,21 +168,42 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 		} catch (\RuntimeException $exc) {
 			$major = null;
 		}
-		$result = \FreePBX\modules\Recuploader\DialplanHook::apply($ext, $major);
-		$this->writeHookState(array(
-			'mode' => 'dialplan',
+		$mode = $this->hookMode();
+		$state = array(
+			'mode' => $mode['valid'] ? $mode['mode'] : 'invalid',
 			'priority' => (int) $priority,
-			'ok' => $result['ok'],
-			'applied' => $result['applied'],
-			'skipped' => $result['skipped'],
 			'time' => gmdate('c'),
-		));
-		if (!$result['ok']) {
-			// The generated dialplan is only written after every hook ran, so the authoritative
-			// check is the diagnostics pass over extensions_additional.conf (SS-HOOK-1005);
-			// this line makes the cause visible in the FreePBX log even before that.
-			error_log('SS-HOOK-1005: recuploader dialplan hook incomplete. Check the FreePBX version and reload after resolving: ' . implode('; ', $result['skipped']));
+		);
+		if ($mode['valid'] && $mode['mode'] === 'dialplan') {
+			$result = \FreePBX\modules\Recuploader\DialplanHook::apply($ext, $major);
+			$state['ok'] = $result['ok'];
+			$state['applied'] = $result['applied'];
+			$state['skipped'] = $result['skipped'];
+			if (!$result['ok']) {
+				// The generated dialplan is only written after every hook ran, so the authoritative
+				// check is the diagnostics pass over extensions_additional.conf (SS-HOOK-1005);
+				// this line makes the cause visible in the FreePBX log even before that.
+				error_log('SS-HOOK-1005: recuploader dialplan hook incomplete. Check the FreePBX version and reload after resolving: ' . implode('; ', $result['skipped']));
+			}
 		}
+		$settings = $this->getSettings();
+		if (isset($settings['voice_bridge_enabled']) && $settings['voice_bridge_enabled'] === '1') {
+			$voice = \FreePBX\modules\Recuploader\VoiceRingHook::apply($ext, $major);
+			$state['voice'] = array(
+				'ok' => $voice['ok'],
+				'applied' => $voice['applied'],
+				'skipped' => $voice['skipped'],
+			);
+			if (!isset($state['ok'])) {
+				$state['ok'] = $voice['ok'];
+				$state['applied'] = $voice['applied'];
+				$state['skipped'] = $voice['skipped'];
+			}
+			if (!$voice['ok']) {
+				error_log('SS-HOOK-1005: recuploader voice ring hook incomplete: ' . implode('; ', $voice['skipped']));
+			}
+		}
+		$this->writeHookState($state);
 	}
 
 	/** State written by the last doDialplanHook() run; null when the hook never ran. */
@@ -460,7 +490,51 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 		}
 	}
 
+	/**
+	 * Remove the managed voice trunk when the feature is switched off.
+	 *
+	 * While the bridge runs the engine owns this block (it needs the staged
+	 * credentials); the GUI only cleans up after the service has restarted
+	 * with voice disabled.
+	 */
+	protected function syncVoiceTrunk($enabled) {
+		if ($enabled) {
+			return;
+		}
+		try {
+			if (\Engine\VoiceTrunk::remove()) {
+				if (function_exists('needreload')) {
+					needreload();
+				}
+			}
+		} catch (\Throwable $exc) {
+			$this->lastSaveError = 'SS-CFG-1003 حذف تنظیمات صدا از Asterisk انجام نشد. مجوز فایل‌های /etc/asterisk را بررسی کنید.';
+			error_log('SS-CFG-1003 Could not remove the managed voice trunk configuration.');
+		}
+	}
+
+	protected function syncVoiceManager($enabled) {
+		if (!is_file(\Engine\FreePbxAmi::FILE) && (!$enabled || is_file('/etc/sedasanj-ami.ini'))) {
+			return;
+		}
+		try {
+			if (!function_exists('needreload')) {
+				throw new \RuntimeException();
+			}
+			$changed = \Engine\FreePbxAmi::sync($this->FreePBX->Manager, $enabled, \Engine\FreePbxAmi::FILE,
+				function ($path, $value) { return $this->atomicWrite($path, $value); });
+			if ($changed) {
+				needreload();
+			}
+		} catch (\Throwable $exc) {
+			$this->lastSaveError = 'SS-AMI-1001: تنظیم حساب محلی انجام نشد. ماژول Asterisk Managers، مجوز پوشه و تداخل نام sedasanj_presence را بررسی کنید و دوباره ذخیره کنید.';
+			error_log('SS-AMI-1001 Check FreePBX Manager, state permissions and account ownership.');
+		}
+	}
+
 	public function uninstall() {
+		$this->syncVoiceManager(false);
+		$this->syncVoiceTrunk(false);
 		$this->patchCallRecording('restore', 0);
 		$this->serviceControl('stop');
 		$this->serviceControl('disable');
@@ -608,8 +682,10 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 				return;
 			}
 			if ($this->writeConfigIni($settings)) {
+				$this->syncVoiceManager($settings['voice_bridge_enabled'] === '1');
 				$this->setConfig('recuploader_update_cache', '');
 				$this->serviceControl('restart');
+				$this->syncVoiceTrunk($settings['voice_bridge_enabled'] === '1');
 			}
 			// On failure, lastSaveError is set and the service is deliberately
 			// NOT restarted - restarting would just reload the OLD config.ini,
@@ -1578,6 +1654,7 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 			// (WAV / GZIP / unencrypted ZIP) uploads.
 			'archive_password'          => '',
 			'verify_tls'                => '1',
+			'voice_bridge_enabled'      => '0',
 			'timeout_seconds'           => '60',
 			'immediate_retries'         => '2',
 			'watch_dir'                 => '/var/spool/asterisk/monitor',
@@ -1733,7 +1810,7 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 					continue;
 				}
 				$this->setConfig('recuploader_' . $key, $value);
-			} elseif (in_array($key, array('verify_tls', 'missed_calls_enabled', 'voicemail_enabled', 'voicemail_backfill'), true)) {
+			} elseif (in_array($key, array('verify_tls', 'voice_bridge_enabled', 'missed_calls_enabled', 'voicemail_enabled', 'voicemail_backfill'), true)) {
 				// Unchecked checkboxes don't get posted at all.
 				$this->setConfig('recuploader_' . $key, '0');
 			}
@@ -1806,12 +1883,14 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 			if (!$this->writeConfigIni($this->getSettings())) {
 				throw new \RuntimeException($this->lastSaveError ?: 'Could not write configuration');
 			}
+			$this->syncVoiceManager($this->getSettings()['voice_bridge_enabled'] === '1');
 			$this->serviceControl('restart');
 			if (!$this->serviceIsActive()) {
+				$this->syncVoiceManager($oldSettings['voice_bridge_enabled'] === '1');
 				throw new \RuntimeException('Uploader service did not become active after restart');
 			}
+			$this->syncVoiceTrunk($this->getSettings()['voice_bridge_enabled'] === '1');
 			$this->importMessage = 'Configuration imported and the uploader service restarted.';
-			$this->lastSaveError = null;
 		} catch (\Throwable $exc) {
 			foreach ($oldSettings as $key => $value) {
 				$this->setConfig('recuploader_' . $key, $value);
@@ -1999,6 +2078,12 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 		foreach (array(
 			'autoload.php',
 			'bin/service.php',
+			'bin/voice-bridge.php',
+			'src/VoiceBridge.php',
+			'src/VoiceTrunk.php',
+			'src/VoiceBridgeWorker.php',
+			'src/AmiPresence.php',
+			'src/FreePbxAmi.php',
 			'bin/uploader.php',
 			'bin/mix-stereo.php',
 			'bin/recover-unresolved.php',
@@ -2077,6 +2162,7 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 			. "archive_password = \"\"\n"
 			. "archive_password_b64 = " . $q($seal($s['archive_password'])) . "\n"
 			. "verify_tls = {$verifyTls}\n"
+			. "voice_bridge_enabled = " . (isset($s['voice_bridge_enabled']) && $s['voice_bridge_enabled'] === '1' ? 'true' : 'false') . "\n"
 			. "timeout_seconds = {$s['timeout_seconds']}\n"
 			. "immediate_retries = {$s['immediate_retries']}\n\n"
 			. "[upload]\n"
@@ -2250,7 +2336,9 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 			. "Group=asterisk\n"
 			. "NoNewPrivileges=true\n"
 			. "ProtectSystem=full\n"
-			. "ProtectHome=true\n\n"
+			. "ProtectHome=true\n"
+			// The voice trunk is a managed block in /etc/asterisk (engine/src/VoiceTrunk.php).
+			. "ReadWritePaths=/etc/asterisk\n\n"
 			. "[Install]\n"
 			. "WantedBy=multi-user.target\n";
 

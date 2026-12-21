@@ -17,6 +17,8 @@ Group=asterisk
 NoNewPrivileges=true
 ProtectSystem=full
 ProtectHome=true
+# The voice trunk is a managed block in /etc/asterisk (see engine/src/VoiceTrunk.php).
+ReadWritePaths=/etc/asterisk
 
 [Install]
 WantedBy=multi-user.target

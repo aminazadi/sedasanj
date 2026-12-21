@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Skeleton } from "@cbi/web-shared/components/Skeleton";
 import { useResource } from "@cbi/web-shared/lib/useResource";
 import { ApiError, fmt, request, STATUS_LABELS } from "../api";
+import VoiceCallButton from "./voice/VoiceCallButton";
 import { CAN_HEAR_AUDIO, useAuth } from "../auth";
 import { canQueueCall, nextPlaylistRecording, selectedPlaylistIndex } from "../lib/callsView.mjs";
 import type { CallDetail, CallPage, CallSummary } from "../types";
@@ -403,6 +404,7 @@ export default function CallsPlaylist({
                     {item.sentiment && <SentimentBadge sentiment={item.sentiment} />}
                   </span>
                 </button>
+                <VoiceCallButton number={item.direction === "outbound" ? item.dialed_number : item.caller_number} />
                 {hasAudio && (
                   <button type="button" className={`${rowButtonClass} ${playing ? "text-[var(--color-primary)]" : "text-[var(--color-neutral)] hover:text-ink"}`} disabled={loading} onClick={() => choose(item, true)} aria-label={`${playing ? "مکث" : "پخش"} · ${title}`}>
                     <PlayIcon playing={playing} />

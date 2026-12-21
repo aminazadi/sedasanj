@@ -444,6 +444,7 @@ class PbxExtension(Base):
     user_id: Mapped[UUID | None] = mapped_column(
         PgUUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
     )
+    voice_user_id: Mapped[UUID | None] = mapped_column(PgUUID(as_uuid=True))
     owner_linked_at: Mapped[datetime | None] = mapped_column(TSTZ)
     owner_managed: Mapped[bool] = mapped_column(
         Boolean, server_default=text("false"), nullable=False

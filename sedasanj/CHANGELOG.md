@@ -1,5 +1,21 @@
 ## 2026-12-21 — AMINAZADI
 
+- Hardened export jobs so every outcome is explicit: cancellation is honored at claim, progress, upload and finalize (a canceled export can no longer finish as `export_empty`), retries and stale-job recovery re-check the request, listing queries run under `statement_timeout` and fail as `worker_timeout` with an actionable message, failure details are Persian and retry hints are shown, and the worker logs sanitized stage, attempt and build/upload timings. The export pages now show empty results as the standard panel empty state, distinguish retry-queued, cancel-pending and stale jobs, and keep the history range from hiding newly created exports.
+
+- Added an opt-in gateway account reconciler and gated SIP credentials on live module presence, operator assignment, gateway configuration and trunk registration.
+
+- Added isolated Asterisk 20 gateway templates and tenant-bound PJSIP routing generation with internal-only dialing by default and an opt-in Docker configuration test.
+
+- Added gated, per-call TURN REST credentials for browser audio and a deny-by-default coturn deployment template. SIP gateway readiness is still required.
+
+- Added live, short-lived PBX extension states for organization admins, restricted to active voice-enabled assignments.
+
+- Restyled the caller, destination, time and duration fields in the call playlist details as metric cards matching the analysis cards below.
+
+- Added a dedicated landing page section for messenger bots with floating 3D Telegram, Bale and Rubika SVG icons and reduced-motion support.
+
+- Added permission-gated browser phone controls, local call tones and click-to-dial from contacts, calls, details and playlists. Calling stays disabled until a voice gateway is provisioned.
+
 - Moved playlist playback beside the left-side actions, matching their borderless, transparent style.
 - Hid the player footer when the call or voicemail playlist is empty.
 - Compacted call and voicemail playlist rows with sticky Persian dates, inline status indicators and an animated playback control.
@@ -57,6 +73,7 @@
 - Aligned the API-served social sign-in form with the panels: standard label, input and button metrics (the code field is no longer centered or letter-spaced), and the same subtle dot pattern in light and dark mode.
 - Moved the SedaSanj logo above the card on the API-served social sign-in pages so it sits outside the form box, as in the panels.
 - Signing in no longer shows the full-screen brand loader after a successful login: the session is accepted from the signed token and the panel opens right away, while the role and permissions refresh in the background.
+- Replaced the plan call-to-action buttons on the public landing pricing cards with a compact rounded icon button on the left of the action row, keeping the plan name and trial label as its accessible title.
 
 ## 2026-12-12 — AMINAZADI
 

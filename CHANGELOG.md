@@ -1,3 +1,16 @@
+## 2026-12-21 — AMINAZADI
+
+- Added a host-bound PJSIP trunk renderer and an isolated TLS registration test against the Asterisk gateway.
+- Added authenticated FreePBX trunk credential retrieval and atomic encrypted staging, separate from active PBX configuration.
+- Added X-API-Key support alongside Bearer authentication for live module connections, rejecting ambiguous credentials.
+- Added automatic loopback AMI account provisioning through FreePBX Manager, keeping the existing module API key as the only SedaSanj credential.
+- Added optional loopback AMI extension state monitoring with bounded snapshots, live updates and a Persian status display for voice-enabled extensions.
+- Added a FreePBX setting to run the live bridge alongside the uploader in a separate process with restart backoff.
+- Added opt-in outbound Socket.IO health checks for the PBX module and a separate live connection indicator in the organization panel, independent of recording uploads and call readiness.
+- Added managed voice trunk deployment on the PBX: a delimited block in `pjsip_custom_post.conf` and `extensions_custom.conf`, atomic replacement, private backups under `/var/backups/sedasanj-recuploader`, and a PJSIP/dialplan reload reported as `SS-VOICE-0004`; disabling the bridge removes the block.
+- Routed browser-originated calls from the voice trunk into the PBX: only existing FreePBX users are accepted and then handled like an internal call, with hostname-based trunk identification and registration-owned contacts.
+- Rang the operator's browser softphone together with the desk phone by appending the voice trunk as a second Dial() destination in `macro-dial-one` (FreePBX 17: `dial-with-exten`), only while the trunk is registered, and propagated the original caller ID across the trunk.
+
 ## 2026-12-12 — AMINAZADI
 
 - Kept module logs English-only: non-ASCII text from localized server responses and caller names is stripped before it reaches the log file, the uploader logs metadata as masked fields instead of the raw JSON, and syslog lines no longer repeat the log level and logger name.

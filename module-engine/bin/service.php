@@ -56,7 +56,8 @@ function service_main(array $argv): int
 
     // Two copies of the service would upload every call twice and fight over the queue.
     $lockPath = dirname(Config::sqlitePath($cfg)) . '/service.lock';
-    $lock = @fopen($lockPath, 'c');
+    // Do not let the bridge inherit the uploader's exclusive lock across exec.
+    $lock = @fopen($lockPath, 'ce');
     if ($lock === false || !flock($lock, LOCK_EX | LOCK_NB)) {
         $log->coded('SS-SVC-1005', 'Another asterisk-recording-uploader service is already running; exiting');
         return 1;
@@ -142,8 +143,16 @@ function service_main(array $argv): int
     };
     $reportHookState();
 
+    $bridge = null;
+    if (!empty($cfg['general']['voice_bridge_enabled'])) {
+        $bridge = new Engine\VoiceBridgeWorker();
+        register_shutdown_function([$bridge, 'stop']);
+    }
     while (!$GLOBALS['aru_stop']) {
         $now = microtime(true);
+        if ($bridge !== null && !$bridge->tick($now, $configPath ?: Config::DEFAULT_CONFIG_PATH)) {
+            $log->coded('SS-SVC-1003', 'Voice bridge unavailable; check PHP process permissions, host registration and module key. Retrying in 60 seconds.');
+        }
 
         if ($now >= $nextQueueTick) {
             try {

@@ -6,7 +6,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.deps import OrgAdminDep, TenantSession, UserDep
@@ -137,6 +137,13 @@ async def reset_extension_source(
     if tenant is None or tenant.pbx_host_uuid != host_uuid:
         raise ApiError("conflict", "منبع همگام‌سازی تغییر کرده است؛ صفحه را تازه کنید")
     tenant.pbx_host_uuid = None
+    await session.execute(
+        update(PbxExtension)
+        .where(
+            PbxExtension.tenant_id == principal.tenant_id, PbxExtension.voice_user_id.is_not(None)
+        )
+        .values(voice_user_id=None)
+    )
 
 
 class RepairSelection(BaseModel):

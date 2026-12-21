@@ -121,6 +121,7 @@ async def sync(
     stale = [key for key, row in existing.items() if key not in wanted and row.active]
     for key in stale:
         existing[key].active = False
+        existing[key].voice_user_id = None
         existing[key].updated_at = now
     await session.flush()
     await link_unique_operator_extensions(session, tenant_id)
@@ -167,6 +168,7 @@ async def reconcile_operator(
     now = datetime.now(UTC)
     for row in rows:
         if row is not target and row.user_id == user_id:
+            row.voice_user_id = None
             row.user_id = None
             row.owner_linked_at = None
             row.owner_managed = True
@@ -300,6 +302,7 @@ async def assign(
                 )
             operator.extension = row.extension
         if row.user_id != user_id:
+            row.voice_user_id = None
             row.owner_linked_at = now if user_id is not None else None
         row.user_id = user_id
         row.owner_managed = True

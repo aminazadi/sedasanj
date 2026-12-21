@@ -20,6 +20,7 @@ import {
   YAxis,
 } from "recharts";
 import { fmt, request, STATUS_LABELS } from "../api";
+import VoiceCallButton from "../components/voice/VoiceCallButton";
 import { CAN_EDIT_TASKS, CAN_HEAR_AUDIO, isOrgAdmin, useAuth } from "../auth";
 import FollowUpTaskCard from "../components/FollowUpTaskCard";
 import OperatorCoachSection from "../components/OperatorCoachSection";
@@ -719,6 +720,7 @@ export default function CallDetailPage() {
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              <VoiceCallButton number={call.direction === "outbound" ? call.dialed_number : call.caller_number} />
               <ActionTooltip label="بازگشت به تماس‌ها">
                 <Link className={CALL_ACTION_CLASS} to="/calls" aria-label="بازگشت به تماس‌ها">
                   <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="square" strokeLinejoin="miter" aria-hidden="true">

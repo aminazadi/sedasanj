@@ -1,0 +1,88 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { readFile } from 'node:fs/promises';
+import ts from 'typescript';
+
+const source = await readFile(new URL('../src/components/voice/phone.ts', import.meta.url), 'utf8');
+const js = ts.transpile(source, { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 });
+const { blockedDestination, dialNumber, rejection, progress, tone } = await import(`data:text/javascript,${encodeURIComponent(js)}`);
+
+const code = await readFile(new URL('../src/components/voice/bridge.ts', import.meta.url), 'utf8');
+const { watchBridge, hintLabel } = await import(`data:text/javascript,${encodeURIComponent(ts.transpile(code, { module: ts.ModuleKind.ESNext }))}`);
+
+test('PBX hints preserve combinations and distinguish idle from unknown', () => {
+  for (const state of [undefined, -2, -1, 32, null]) assert.equal(hintLabel(state), 'نامشخص');
+  assert.equal(hintLabel(0), 'آزاد');
+  assert.equal(hintLabel(9), 'در حال استفاده، در حال زنگ خوردن');
+  assert.equal(hintLabel(22), 'اشغال، خارج از دسترس، در حالت انتظار');
+});
+
+test('presence clears stale snapshots on failure and pauses while hidden', async t => {
+  let tick;
+  globalThis.window = {
+    setTimeout(fn, ms) { assert.equal(ms, 3000); tick = fn; return 1; },
+    clearTimeout(id) { if (id === 1) tick = undefined; },
+  };
+  globalThis.document = new EventTarget();
+  const updates = [];
+  const stop = watchBridge(async () => {
+    if (updates.length) throw Error('offline');
+    return { states: { '101': 0 } };
+  }, value => updates.push(value), 3000);
+  t.after(() => { stop(); delete globalThis.window; delete globalThis.document; });
+  await new Promise(setImmediate);
+  await tick();
+  document.hidden = true;
+  document.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(tick, undefined);
+  assert.deepEqual(updates, [{ states: { '101': 0 } }, null, undefined]);
+});
+
+test('bridge hides stale status, refreshes on return and stops on unmount', async t => {
+  globalThis.window = globalThis;
+  globalThis.document = new EventTarget();
+  const updates = [];
+  const pending = [];
+  const stop = watchBridge(signal => new Promise(resolve => pending.push({ resolve, signal })), value => updates.push(value));
+  t.after(() => { stop(); delete globalThis.window; delete globalThis.document; });
+  function hide(hidden) {
+    document.hidden = hidden;
+    document.dispatchEvent(new Event('visibilitychange'));
+  }
+  hide(true);
+  assert.equal(pending[0].signal.aborted, true);
+  hide(false);
+  pending[1].resolve({ online: true, host_uuid: 'current' });
+  pending[0].resolve({ online: false, host_uuid: 'stale' });
+  await new Promise(setImmediate);
+  assert.deepEqual(updates, [undefined, { online: true, host_uuid: 'current' }]);
+  stop();
+  hide(false);
+  assert.equal(pending.length, 2);
+});
+
+test('voice accepts localized digits but blocks unsafe targets before SIP dialing', () => {
+  assert.equal(dialNumber('۰۹۱۲-٣٤٥ ٦٧٨٩'), '09123456789');
+  for (const raw of ['۱۱۰', '٠١١٥', '112', '125', '998', '*21#', '123@host', '+44123', '0044123', '111\r\nX']) {
+    assert.equal(blockedDestination(dialNumber(raw), ['998']), true, raw);
+  }
+  assert.equal(blockedDestination(dialNumber('1001'), []), false);
+});
+
+test('ringback stops on media and late progress cannot reopen a finished call', () => {
+  assert.equal(progress('dialing', 100, false), 'dialing');
+  for (const code of [180, 183]) {
+    assert.ok(tone(progress('dialing', code, false)));
+    assert.equal(tone(progress('ringing', code, true)), null);
+    for (const state of ['connected', 'ended', 'busy', 'incoming', 'held']) assert.equal(progress(state, code, true), state);
+  }
+});
+
+test('busy, congestion, cancellation and rejection produce distinct outcomes', () => {
+  assert.equal(rejection(486), 'busy');
+  assert.equal(rejection(600), 'busy');
+  assert.equal(rejection(603), 'rejected');
+  assert.equal(rejection(487), 'ended');
+  assert.notDeepEqual(tone(rejection(486)), tone(rejection(503)));
+  assert.equal(tone('connected'), null);
+});

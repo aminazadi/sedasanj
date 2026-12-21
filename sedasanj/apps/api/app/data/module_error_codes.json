@@ -1,5 +1,12 @@
 [
     {
+        "code": "SS-AMI-1001",
+        "severity": "warning",
+        "retryable": true,
+        "title": "Local extension presence unavailable",
+        "action": "Check the local AMI account, permissions and extension hints."
+    },
+    {
         "code": "SS-SYS-1010",
         "severity": "error",
         "retryable": false,

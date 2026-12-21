@@ -1,0 +1,87 @@
+import hmac
+import re
+from uuid import UUID, uuid5
+
+from pydantic import SecretStr
+
+EMERGENCY = frozenset({"110", "112", "115", "125", "911"})
+
+
+def trunk_name(tenant: UUID, host: UUID) -> str:
+    return f"t{uuid5(tenant, host.hex).hex}"
+
+
+def browser_name(tenant: UUID, host: UUID, user: UUID, secret: SecretStr) -> str:
+    scope = trunk_name(tenant, host) + user.hex + secret.get_secret_value()
+    return f"b{uuid5(tenant, scope).hex}"
+
+
+def password(key: SecretStr, name: str, generation: str) -> SecretStr:
+    value = key.get_secret_value()
+    if not re.fullmatch(r"[0-9a-f]{64}", value):
+        raise ValueError("Invalid gateway configuration")
+    data = f"sip:v1:{name}:{generation}".encode()
+    return SecretStr(hmac.digest(value.encode(), data, "sha256").hex())
+
+
+def _peer(name: str, kind: str, password: SecretStr) -> str:
+    value = password.get_secret_value()
+    if not re.fullmatch(r"[0-9a-f]{48,64}", value):
+        raise ValueError("Invalid gateway password format")
+    return f"""[{name}](voice-aor)
+[{name}-auth]
+type=auth
+auth_type=userpass
+username={name}
+password={value}
+[{name}](voice-{kind})
+aors={name}
+auth={name}-auth
+context=from-{name}
+"""
+
+
+def render_gateway(
+    tenant: UUID,
+    host: UUID,
+    trunk_secret: SecretStr,
+    operators: dict[str, tuple[UUID, SecretStr]],
+    *,
+    domestic: bool = False,
+) -> tuple[str, str]:
+    """Return private PJSIP and dialplan fragments for one bound PBX."""
+    trunk = trunk_name(tenant, host)
+    peers = [_peer(trunk, "trunk", trunk_secret)]
+    routes = [f"[from-{trunk}]"]
+    outgoing = []
+    seen: set[UUID] = set()
+    for extension, (user, secret) in sorted(operators.items()):
+        if not re.fullmatch(r"[1-9][0-9]{1,7}", extension) or extension in EMERGENCY:
+            raise ValueError("Invalid voice extension")
+        if user in seen:
+            raise ValueError("Duplicate operator")
+        seen.add(user)
+        browser = browser_name(tenant, host, user, secret)
+        peers.append(_peer(browser, "browser", secret) + f"callerid=<{extension}>\n")
+        routes.extend([f"exten => {extension},1,Dial(PJSIP/{browser},45,i)", "same => n,Hangup()"])
+        outgoing.extend(
+            [
+                f"[from-{browser}]",
+                # The PBX treats the trunk like any authenticated peer, so the browser's
+                # extension must travel as caller ID instead of the shared trunk identity.
+                f"exten => _X!,1,Set(CALLERID(num)={extension})",
+                f"same => n,Goto(out-{trunk},${{EXTEN}},1)",
+            ]
+        )
+    outgoing.append(f"[out-{trunk}]")
+    destinations = sorted(operators)
+    if domestic:
+        destinations.append("_0[1-9]XXXXXXXXX")
+    for number in destinations:
+        outgoing.extend(
+            [
+                f"exten => {number},1,Dial(PJSIP/${{EXTEN}}@{trunk},60,i)",
+                "same => n,Hangup()",
+            ]
+        )
+    return "\n".join(peers), "\n".join(routes + outgoing) + "\n"

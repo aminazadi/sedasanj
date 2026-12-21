@@ -111,6 +111,10 @@ def request_sections(path: str, method: str) -> tuple[str, ...] | None:
         for prefix in ("/v1/auth/totp", "/v1/auth/phone", "/v1/auth/social-links")
     ):
         return ()
+    if path in {"/v1/voice/status", "/v1/voice/credentials", "/v1/voice/ice"}:
+        return ()
+    if path in {"/v1/voice/operators", "/v1/voice/presence"}:
+        return ("extensions",)
     if path == "/v1/extensions" and method == "GET":
         return ("extensions", "users", "contacts")
     if path == "/v1/operator-score-rubric" and method == "GET":
@@ -127,7 +131,7 @@ def request_sections(path: str, method: str) -> tuple[str, ...] | None:
     # The export center spans three domains; each handler still enforces its own role/scope.
     if path == "/v1/exports" or path.startswith("/v1/exports/"):
         return ("reports", "meetings", "calls")
-    if path == "/v1/module/installations":
+    if path in {"/v1/module/installations", "/v1/voice/bridge"}:
         return ("pbx_servers", "setup")
     if path == "/v1/quick-demo/sessions" or path.startswith("/v1/quick-demo/sessions/"):
         return ("calls",)

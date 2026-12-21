@@ -32,6 +32,7 @@ class ErrorCatalog
         'SS-CFG-1003' => ['error', false, 'Configuration value is invalid', 'Open the module page, correct the highlighted setting and save again.'],
         'SS-CFG-1004' => ['error', false, 'Upload endpoint is missing or not https', 'Enter the https:// upload endpoint shown in your Seda Sanj panel.'],
         'SS-CFG-1005' => ['error', false, 'Configuration key file is missing or unreadable', 'Restore /var/lib/asterisk-recording-uploader/config.key from backup, or re-save the settings to create a new key; secrets saved with the old key must be entered again.'],
+        'SS-AMI-1001' => ['warning', true, 'Local extension presence unavailable', 'Check the local AMI account, permissions and extension hints.'],
         // Service
         'SS-SVC-1001' => ['error', false, 'Service cannot start: configuration error', 'Fix the configuration (see the preceding SS-CFG error) and restart the service.'],
         'SS-SVC-1002' => ['warning', true, 'Persistent storage fell back to JSON files', 'Check that pdo_sqlite is loaded and that /var/lib/asterisk-recording-uploader is owned by asterisk.'],

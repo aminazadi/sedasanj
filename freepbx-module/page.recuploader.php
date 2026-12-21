@@ -441,6 +441,17 @@ $helpIcon = function ($title, $content) {
 				</div>
 
 				<div class="form-group">
+					<label class="col-sm-3 control-label" for="voice_bridge_enabled">ارتباط زنده با صداسنج</label>
+					<div class="col-sm-6">
+						<label class="switch">
+							<input type="checkbox" id="voice_bridge_enabled" name="voice_bridge_enabled" value="1" <?php echo ($s['voice_bridge_enabled'] === '1' ? 'checked' : ''); ?>>
+							<span class="slider round"></span>
+						</label>
+						<span class="help-block">اتصال با همان کلید API ماژول انجام می‌شود. برای نمایش وضعیت داخلی‌ها، حساب محلی AMI خودکار ساخته می‌شود. پس از تغییر، Apply Config را بزنید. وضعیت اتصال در «سرورهای تلفنی» سازمان دیده می‌شود. این گزینه به‌تنهایی تماس صوتی را فعال نمی‌کند.</span>
+					</div>
+				</div>
+
+				<div class="form-group">
 					<label class="col-sm-3 control-label" for="timeout_seconds"><?php echo _("Timeout (seconds)"); ?></label>
 					<div class="col-sm-3">
 						<input type="number" class="form-control" id="timeout_seconds" name="timeout_seconds"

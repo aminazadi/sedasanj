@@ -1,0 +1,92 @@
+"""Run as the Asterisk service user on a dedicated gateway only."""
+
+import asyncio
+import logging
+import os
+import re
+import subprocess
+import tempfile
+from pathlib import Path
+
+from app.config import get_settings
+from app.services import ratelimit, voice_accounts
+
+ROOT = Path("/etc/asterisk")
+
+
+def replace(name: str, content: str) -> None:
+    with tempfile.NamedTemporaryFile(dir=ROOT, delete=False, mode="w") as stream:
+        try:
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+            os.replace(stream.name, ROOT / name)
+        finally:
+            Path(stream.name).unlink(missing_ok=True)
+
+
+def cli(command: str) -> str:
+    return subprocess.run(
+        ["asterisk", "-rx", command], capture_output=True, text=True, timeout=5, check=True
+    ).stdout
+
+
+def apply(peers: str, routes: str) -> None:
+    replace("voice-routes.conf", "")
+    cli("dialplan reload")
+    replace("voice-peers.conf", peers)
+    cli("module reload res_pjsip.so")
+    replace("voice-routes.conf", routes)
+    cli("dialplan reload")
+
+
+async def main() -> None:
+    if not (ROOT / "voice-sync.enabled").is_file():
+        raise RuntimeError("Enable sync only on a dedicated gateway")
+    key = get_settings().voice_gateway_secret
+    previous = None
+    known: set[str] = set()
+    try:
+        while True:
+            try:
+                redis = ratelimit.redis_connection()
+                if not redis or not key:
+                    raise RuntimeError("Gateway settings unavailable")
+                peers, routes, targets = await voice_accounts.inventory(redis, key)
+                current = {name for group in targets.values() for name in group}
+                if known - current:
+                    await redis.delete(*(known - current))
+                    await redis.delete(*(name.removesuffix(":ready") for name in known - current))
+                known = current
+                if previous != (peers, routes):
+                    await asyncio.to_thread(apply, peers, routes)
+                    previous = (peers, routes)
+                contacts = await asyncio.to_thread(cli, "pjsip show contacts")
+                registered_trunks = set(
+                    re.findall(r"(?m)^\s*Contact:\s+(t[0-9a-f]{32})/sips?:", contacts)
+                )
+                endpoints = await asyncio.to_thread(cli, "pjsip list endpoints")
+                dialplan = await asyncio.to_thread(cli, "dialplan show")
+                async with redis.pipeline() as pipe:
+                    for trunk, accounts in targets.items():
+                        if trunk in endpoints and f"from-{trunk}" in dialplan:
+                            pipe.set(f"voice:trunk:{trunk}", "1", ex=20)
+                        registered = trunk in registered_trunks and trunk in endpoints
+                        for name, binding in accounts.items():
+                            username = binding.split(":")[1]
+                            if registered and username in endpoints and username in dialplan:
+                                pipe.set(name, binding, ex=20)
+                            else:
+                                pipe.delete(name)
+                    await pipe.execute()
+            except Exception:
+                logging.error("SS-VOICE-0003: check gateway configuration and connections")
+                previous = None
+                await asyncio.to_thread(apply, "", "")
+            await asyncio.sleep(5)
+    finally:
+        await asyncio.to_thread(apply, "", "")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
