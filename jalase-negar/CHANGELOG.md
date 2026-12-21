@@ -4,6 +4,7 @@
 - Stopped marking recordings without speaker labels as successfully analyzed.
 - Kept capture independent of Android playback focus, enabled iOS audio mixing, and serialized microphone and processing service transitions.
 - Added a waveform clock with pause and resume in the recording header and Android notification, plus branded private push notifications.
+- Prepared Jalase-Negar release 1.1.19+28.
 
 ## 2026-12-16 — AMINAZADI
 
