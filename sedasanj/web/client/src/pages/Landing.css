@@ -1114,7 +1114,7 @@
 
 @media (max-width: 860px) {
   .site-app-grid { grid-template-columns: 1fr; gap: 40px; }
-  .site-app-visual { order: -1; }
+  .site-app-visual { order: 1; }
   .marketing-site .site-app-phone { width: 360px; }
   .site-app-copy h2 { text-align: center; }
   .site-app-eyebrow, .site-app-lead { display: block; text-align: center; }
