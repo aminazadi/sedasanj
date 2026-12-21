@@ -28,8 +28,7 @@ final class VoiceBridge
         $origin = 'https://' . $parts['host'] . (isset($parts['port']) ? ':' . $parts['port'] : '');
         $presence = null;
         $nextTrunk = 0;
-        $trunkError = '';
-        $ready = static function () use (&$presence, $confirmed, $once, &$nextTrunk, &$trunkError, $origin, $host, $cfg): void {
+        $ready = static function () use (&$presence, $confirmed, $once, &$nextTrunk, $origin, $host, $cfg): void {
             $confirmed();
             if (!$once && !$presence) {
                 $presence = AmiPresence::configured();
@@ -48,16 +47,12 @@ final class VoiceBridge
                     return;
                 }
                 try {
-                    if (VoiceTrunk::apply(VoiceTrunk::staged($state)) && !VoiceTrunk::reload()) {
-                        $trunkError = 'SS-VOICE-0004 The voice trunk was written but Asterisk could not reload it. Check the service user and run "fwconsole reload".';
-                    } else {
-                        $trunkError = '';
+                    VoiceTrunk::apply(VoiceTrunk::staged($state));
+                    if (!VoiceTrunk::reloadPending()) {
+                        error_log('SS-VOICE-0004 Check the service user and run "fwconsole reload". Retrying on next sync.');
                     }
                 } catch (\Throwable $e) {
-                    $trunkError = $e->getMessage();
-                }
-                if ($trunkError !== '') {
-                    error_log($trunkError);
+                    error_log($e->getMessage());
                 }
             }
         };

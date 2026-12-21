@@ -502,10 +502,11 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 			return;
 		}
 		try {
-			if (\Engine\VoiceTrunk::remove()) {
-				if (function_exists('needreload')) {
-					needreload();
-				}
+			if (\Engine\VoiceTrunk::remove() && function_exists('needreload')) {
+				needreload();
+			}
+			if (!\Engine\VoiceTrunk::reloadPending()) {
+				$this->lastSaveError = 'SS-VOICE-0004: برای اعمال حذف تنظیمات صدا، fwconsole reload را اجرا کنید.';
 			}
 		} catch (\Throwable $exc) {
 			$this->lastSaveError = 'SS-CFG-1003 حذف تنظیمات صدا از Asterisk انجام نشد. مجوز فایل‌های /etc/asterisk را بررسی کنید.';
@@ -533,10 +534,15 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 	}
 
 	public function uninstall() {
+		if (!$this->serviceControl('stop') || $this->serviceIsActive()) {
+			throw new \RuntimeException('SS-SVC-1003 Stop the uploader service and retry uninstall.');
+		}
 		$this->syncVoiceManager(false);
 		$this->syncVoiceTrunk(false);
+		if ($this->lastSaveError) {
+			throw new \RuntimeException($this->lastSaveError);
+		}
 		$this->patchCallRecording('restore', 0);
-		$this->serviceControl('stop');
 		$this->serviceControl('disable');
 		if (file_exists(self::SYSTEMD_UNIT)) {
 			@unlink(self::SYSTEMD_UNIT);
@@ -682,10 +688,14 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 				return;
 			}
 			if ($this->writeConfigIni($settings)) {
-				$this->syncVoiceManager($settings['voice_bridge_enabled'] === '1');
 				$this->setConfig('recuploader_update_cache', '');
-				$this->serviceControl('restart');
-				$this->syncVoiceTrunk($settings['voice_bridge_enabled'] === '1');
+				if (!$this->serviceControl('restart') || !$this->serviceIsActive()) {
+					$this->lastSaveError = 'SS-SVC-1003: وضعیت سرویس آپلود را بررسی و دوباره ذخیره کنید.';
+					return;
+				}
+				$enabled = $settings['voice_bridge_enabled'] === '1';
+				$this->syncVoiceManager($enabled);
+				$this->syncVoiceTrunk($enabled);
 			}
 			// On failure, lastSaveError is set and the service is deliberately
 			// NOT restarted - restarting would just reload the OLD config.ini,
@@ -1883,13 +1893,15 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 			if (!$this->writeConfigIni($this->getSettings())) {
 				throw new \RuntimeException($this->lastSaveError ?: 'Could not write configuration');
 			}
-			$this->syncVoiceManager($this->getSettings()['voice_bridge_enabled'] === '1');
-			$this->serviceControl('restart');
-			if (!$this->serviceIsActive()) {
-				$this->syncVoiceManager($oldSettings['voice_bridge_enabled'] === '1');
-				throw new \RuntimeException('Uploader service did not become active after restart');
+			if (!$this->serviceControl('restart') || !$this->serviceIsActive()) {
+				throw new \RuntimeException('SS-SVC-1003 Check uploader status and retry import.');
 			}
-			$this->syncVoiceTrunk($this->getSettings()['voice_bridge_enabled'] === '1');
+			$enabled = $this->getSettings()['voice_bridge_enabled'] === '1';
+			$this->syncVoiceManager($enabled);
+			$this->syncVoiceTrunk($enabled);
+			if ($this->lastSaveError) {
+				throw new \RuntimeException($this->lastSaveError);
+			}
 			$this->importMessage = 'Configuration imported and the uploader service restarted.';
 		} catch (\Throwable $exc) {
 			foreach ($oldSettings as $key => $value) {
@@ -1900,7 +1912,14 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 			} else {
 				$this->writeConfigIni($oldSettings);
 			}
-			$this->serviceControl($wasActive ? 'restart' : 'stop');
+			if (!$this->serviceControl($wasActive ? 'restart' : 'stop') || $this->serviceIsActive() !== $wasActive) {
+				$this->lastSaveError = 'SS-SVC-1003: وضعیت سرویس و تنظیمات صدا را پس از بازگردانی بررسی کنید.';
+				return;
+			}
+			if (isset($enabled)) {
+				$this->syncVoiceManager($oldSettings['voice_bridge_enabled'] === '1');
+				$this->syncVoiceTrunk($oldSettings['voice_bridge_enabled'] === '1');
+			}
 			$this->lastSaveError = 'Import rolled back: ' . $this->safeError($exc->getMessage());
 		}
 	}
@@ -2030,6 +2049,7 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 		foreach (array(
 			self::CONF_DIR,
 			self::STATE_DIR,
+			\Engine\VoiceTrunk::BACKUP_DIR,
 			self::SPOOL_DIR . '/pending',
 			self::SPOOL_DIR . '/failed',
 			self::SPOOL_DIR . '/uploaded',
@@ -2037,7 +2057,7 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 			self::LOG_DIR,
 		) as $dir) {
 			if (!is_dir($dir)) {
-				@mkdir($dir, 0750, true);
+				@mkdir($dir, $dir === \Engine\VoiceTrunk::BACKUP_DIR ? 0700 : 0750, true);
 			}
 		}
 		$this->shell('chown -R asterisk:asterisk ' . escapeshellarg(self::CONF_DIR) . ' ' . escapeshellarg(self::STATE_DIR) . ' ' . escapeshellarg(self::SPOOL_DIR) . ' ' . escapeshellarg(self::LOG_DIR) . ' 2>&1');
@@ -2396,8 +2416,16 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 		// Try direct first (works when running as root, e.g. via
 		// `fwconsole ma installlocal`), fall back to sudo (works when the
 		// GUI process is the asterisk user and installSudoers() ran ok).
-		$this->shell('systemctl ' . escapeshellarg($action) . ' ' . self::SERVICE_NAME . ' 2>&1');
-		$this->shell('sudo -n systemctl ' . escapeshellarg($action) . ' ' . self::SERVICE_NAME . ' 2>&1');
+		if (!function_exists('exec')) {
+			return false;
+		}
+		$command = 'systemctl ' . escapeshellarg($action) . ' ' . self::SERVICE_NAME . ' 2>&1';
+		$status = 1;
+		@exec($command, $unused, $status);
+		if ($status !== 0) {
+			@exec('sudo -n ' . $command, $unused, $status);
+		}
+		return $status === 0;
 	}
 
 	public function getServiceStatus() {

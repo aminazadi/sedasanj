@@ -83,6 +83,14 @@ class ConfigProfile
                 throw new ConfigProfileError("settings.{$name} must be an object");
             }
         }
+        $voice = [];
+        if (array_key_exists('voice_bridge_enabled', $s['general'])) {
+            if (!is_bool($s['general']['voice_bridge_enabled'])) {
+                throw new ConfigProfileError('voice_bridge_enabled must be a boolean');
+            }
+            $voice['voice_bridge_enabled'] = $s['general']['voice_bridge_enabled'] ? '1' : '0';
+            unset($s['general']['voice_bridge_enabled']);
+        }
         self::requireKeys($s['general'], ['endpoint', 'api_key', 'auth_header', 'auth_scheme', 'archive_password', 'verify_tls', 'timeout_seconds', 'immediate_retries'], 'settings.general');
         self::requireKeys($s['upload'], ['format'], 'settings.upload');
         self::requireKeys($s['post_upload'], ['on_success', 'move_dir'], 'settings.post_upload');
@@ -187,7 +195,7 @@ class ConfigProfile
             throw new ConfigProfileError('generated_at must be an ISO-8601 timestamp');
         }
 
-        return [
+        return $voice + [
             'endpoint' => $endpoint,
             'api_key' => $apiKey,
             'auth_header' => $authHeader,

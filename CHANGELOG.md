@@ -1,5 +1,7 @@
 ## 2026-12-21 — AMINAZADI
 
+- Fixed FreePBX extension ring targets, retained native Dial options and restored a qualified TLS destination for calls to the gateway.
+- Isolated voice backups from installer backups, preserved configuration ownership and added reload retries and rollback on partial deployment.
 - Added a host-bound PJSIP trunk renderer and an isolated TLS registration test against the Asterisk gateway.
 - Added authenticated FreePBX trunk credential retrieval and atomic encrypted staging, separate from active PBX configuration.
 - Added X-API-Key support alongside Bearer authentication for live module connections, rejecting ambiguous credentials.

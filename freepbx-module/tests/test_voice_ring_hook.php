@@ -10,16 +10,16 @@ $fail = function ($m) { fwrite(STDERR, "FAIL: $m\n"); exit(1); };
 
 class ext_dial
 {
-    public $data;
+    public $number;
     public $options;
-    public function __construct($data, $options = '')
+    public function __construct($number, $options = 'tr')
     {
-        $this->data = $data;
+        $this->number = $number;
         $this->options = $options;
     }
     public function output()
     {
-        return 'Dial(' . $this->data . ',' . $this->options . ')';
+        return 'Dial(' . $this->number . ',' . $this->options . ')';
     }
 }
 
@@ -62,31 +62,30 @@ class FakeVoiceExtensions
     }
 }
 
-function voice16Dial()
-{
-    return new ext_dial('${ds}${CWRING}', 'b(func-apply-sipheaders^s^1)');
-}
+$core = new ext_dial('${DSTRING}', '${ARG1},${D_OPTIONS}${CWRING}b(func-apply-sipheaders^s^1)');
+$leg = '${IF($[${REGEX("^[1-9][0-9]{1,7}$" ${DEXTEN})}'
+    . ' & !${REGEX("^(110|112|115|125|911)$" ${DEXTEN})}'
+    . ' & ${REGEX("^(NOT_INUSE|INUSE|RINGING|RINGINUSE|ONHOLD)$" ${DEVICE_STATE(PJSIP/sedasanj-voice)})}]'
+    . '?&PJSIP/${FILTER(0-9,${DEXTEN})}@sedasanj-voice:)}';
 
-// 1. FreePBX 15/16: the tagged nddialapp Dial() is rewritten in place.
-$ext = new FakeVoiceExtensions();
-$ext->add('macro-dial-one', 's', '', new ext_noop());
-$ext->add('macro-dial-one', 's', 'normdial', new ext_noop());
-$ext->add('macro-dial-one', 's', 'nddialapp', voice16Dial());
-$result = VoiceRingHook::apply($ext, 16);
-if (!$result['ok'] || count($result['applied']) !== 1 || $ext->replaced !== array('macro-dial-one,s,3')) {
-    $fail('16: expected one in-place replacement at priority 3: ' . json_encode($result) . ' ' . json_encode($ext->replaced));
-}
-$dial = $ext->command('macro-dial-one', 's', 2);
-if (!($dial instanceof ext_dial) || strpos($dial->data, '${ds}${CWRING}') !== 0
-    || strpos($dial->data, 'PJSIP/${MACRO_EXTEN}@sedasanj-voice') === false
-    || strpos($dial->data, 'PJSIP_DIAL_CONTACTS(sedasanj-voice)') === false
-    || $dial->options !== 'b(func-apply-sipheaders^s^1)') {
-    $fail('16: replacement data is wrong: ' . $dial->output());
+foreach (array(15, 16) as $major) {
+    $ext = new FakeVoiceExtensions();
+    $ext->add('macro-dial-one', 's', '', new ext_noop());
+    $ext->add('macro-dial-one', 's', 'godial', new ext_noop());
+    $ext->add('macro-dial-one', 's', 'dial', clone $core);
+    $result = VoiceRingHook::apply($ext, $major);
+    if (!$result['ok'] || $ext->replaced !== array('macro-dial-one,s,3')) {
+        $fail($major . ': expected replacement at priority 3: ' . json_encode($result));
+    }
+    $dial = $ext->command('macro-dial-one', 's', 2);
+    if ($dial->number !== $core->number . $leg || $dial->options !== $core->options) {
+        $fail($major . ': replacement data is wrong: ' . $dial->output());
+    }
 }
 
 // 2. Missing tag: report, never append behind the original Dial().
 $ext2 = new FakeVoiceExtensions();
-$ext2->add('macro-dial-one', 's', 'somethingelse', voice16Dial());
+$ext2->add('macro-dial-one', 's', 'nddialapp', clone $core);
 $result = VoiceRingHook::apply($ext2, 16);
 if ($result['ok'] || $ext2->replaced !== array() || strpos($result['skipped'][0], 'Dial() not found') === false) {
     $fail('missing tag must be reported and left untouched: ' . json_encode($result));
@@ -94,32 +93,35 @@ if ($result['ok'] || $ext2->replaced !== array() || strpos($result['skipped'][0]
 
 // 3. Tag exists but the command is not a Dial(): refuse instead of replacing blindly.
 $ext3 = new FakeVoiceExtensions();
-$ext3->add('macro-dial-one', 's', 'nddialapp', new ext_noop());
+$ext3->add('macro-dial-one', 's', 'dial', new ext_noop());
 $result = VoiceRingHook::apply($ext3, 16);
 if ($result['ok'] || $ext3->replaced !== array()) {
     $fail('a non-Dial command must not be replaced: ' . json_encode($result));
 }
 
-// 4. FreePBX 17: dial-with-exten/_X. and _X priority 1 use ${ARG1}.
+// 4. FreePBX 17: leave ring groups alone and preserve per-pattern customizations.
 $ext4 = new FakeVoiceExtensions();
-$ext4->add('dial-with-exten', '_X.', '', new ext_dial('${ds}${CWRING}', 'b(func-apply-sipheaders^s^1)'));
-$ext4->add('dial-with-exten', '_X.', '', new ext_noop());
-$ext4->add('dial-with-exten', '_X', '', new ext_dial('${ds}${CWRING}', 'b(func-apply-sipheaders^s^1)'));
-$ext4->add('dial-with-exten', '_X', '', new ext_noop());
-$result = VoiceRingHook::apply($ext4, 17);
-if (!$result['ok'] || count($result['applied']) !== 2) {
-    $fail('17: both dial-with-exten patterns should be rewritten: ' . json_encode($result));
-}
 foreach (array('_X.', '_X') as $pattern) {
-    $dial = $ext4->command('dial-with-exten', $pattern, 0);
-    if (strpos($dial->data, 'PJSIP/${ARG1}@sedasanj-voice') === false || strpos($dial->data, 'MACRO_EXTEN') !== false) {
-        $fail('17: ' . $pattern . ' must use ARG1: ' . $dial->output());
+    $ext4->add('dial-with-exten', $pattern, '', new ext_dial('${ds}${CWRING}b(func-apply-sipheaders^s^1)', ''));
+}
+$originals = array('_[+-X].' => $core, '_X' => new ext_dial('${DSTRING}&PJSIP/123', '${ARG1},tT'));
+foreach ($originals as $pattern => $original) {
+    $ext4->add('dialOne-with-exten', $pattern, '', clone $original);
+}
+$result = VoiceRingHook::apply($ext4, 17);
+if (!$result['ok'] || $ext4->replaced !== array('dialOne-with-exten,_[+-X].,1', 'dialOne-with-exten,_X,1')) {
+    $fail('17: wrong targets: ' . json_encode($result));
+}
+foreach ($originals as $pattern => $original) {
+    $dial = $ext4->command('dialOne-with-exten', $pattern, 0);
+    if ($dial->number !== $original->number . $leg || $dial->options !== $original->options) {
+        $fail('17: unexpected Dial arguments: ' . $dial->output());
     }
 }
 
 // 5. Partial match on 17: nothing is replaced unless every target is found.
 $ext5 = new FakeVoiceExtensions();
-$ext5->add('dial-with-exten', '_X.', '', new ext_dial('${ds}', ''));
+$ext5->add('dialOne-with-exten', '_[+-X].', '', clone $core);
 $result = VoiceRingHook::apply($ext5, 17);
 if ($result['ok'] || $ext5->replaced !== array()) {
     $fail('17: a missing pattern must leave both alone: ' . json_encode($result));

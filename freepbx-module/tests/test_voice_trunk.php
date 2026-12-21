@@ -1,7 +1,18 @@
 <?php
 declare(strict_types=1);
 
-use Engine\VoiceTrunk;
+namespace Engine;
+
+use LogicException;
+use RuntimeException;
+
+function rename($from, $to): bool
+{
+    if ($to === ($GLOBALS['failRename'] ?? null)) {
+        return false;
+    }
+    return \rename($from, $to);
+}
 
 require_once dirname(__DIR__, 2) . '/module-engine/autoload.php';
 
@@ -62,7 +73,34 @@ check((fileperms($backups[0]) & 0777) === 0600, 'Backup is not private');
 check((fileperms($pjsip) & 0777) === 0644, 'File permissions were not preserved');
 
 file_put_contents($pjsip, $before);
+file_put_contents($dialplan, VoiceTrunk::BEGIN);
+refused(static function () use ($block, $pjsip, $dialplan, $backup): void {
+    VoiceTrunk::apply($block, $pjsip, $dialplan, $backup);
+}, 'Accepted damaged second file');
+check(file_get_contents($pjsip) === $before && !glob($asterisk . '/.voice-*'), 'Partial update or temporary files left behind');
+file_put_contents($dialplan, $other);
+if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+    chown($pjsip, 33);
+    chgrp($pjsip, 33);
+}
+$failRename = $dialplan;
+refused(static function () use ($block, $pjsip, $dialplan, $backup): void {
+    VoiceTrunk::apply($block, $pjsip, $dialplan, $backup);
+}, 'Second rename failed without raising an error');
+unset($failRename);
+check(file_get_contents($pjsip) === $before && file_get_contents($dialplan) === $other,
+    'First rename was not rolled back');
+$owner = fileowner($pjsip);
+$group = filegroup($pjsip);
 check(VoiceTrunk::apply($block, $pjsip, $dialplan, $backup), 'Apply reported no change');
+clearstatcache();
+check(fileowner($pjsip) === $owner && filegroup($pjsip) === $group, 'Ownership changed');
+check(!VoiceTrunk::reloadPending($backup, static fn() => false), 'Reload failure was lost');
+check(!VoiceTrunk::apply($block, $pjsip, $dialplan, $backup), 'Retry changed files');
+$calls = 0;
+$run = static function () use (&$calls) { ++$calls; return true; };
+check(VoiceTrunk::reloadPending($backup, $run) && $calls === 2, 'Pending reload not retried');
+check(VoiceTrunk::reloadPending($backup, $run) && $calls === 2, 'Successful reload repeated');
 check(strpos((string) file_get_contents($dialplan), 'sedasanj-voice-in') !== false, 'Routing context missing');
 check(strpos((string) file_get_contents($dialplan), 'Goto(from-internal,${EXTEN},1)') !== false, 'Routing not limited to the PBX dialplan');
 check(VoiceTrunk::remove($pjsip, $dialplan, $backup), 'Remove reported no change');
@@ -93,7 +131,7 @@ foreach (glob($root . '/*/*') ?: array() as $file) {
 foreach (array($pjsip, $dialplan, $asterisk . '/link.conf') as $file) {
     @unlink($file);
 }
-@unlink($root . '/asterisk/.voice-trunk.lock');
+@rmdir($backup . '/.reload-pending');
 @rmdir($asterisk);
 @rmdir($backup);
 @rmdir($root);

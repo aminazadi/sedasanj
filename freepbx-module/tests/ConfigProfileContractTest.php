@@ -7,6 +7,22 @@ if (($settings['missed_calls_enabled'] ?? null) !== '0' || ($settings['missed_ca
     throw new RuntimeException('Missed-call fixture settings were not parsed correctly.');
 }
 
+if (array_key_exists('voice_bridge_enabled', $settings)) {
+    throw new RuntimeException('Legacy imports must preserve the local voice setting.');
+}
+$profile = json_decode($fixture, true);
+foreach ([true, false, null, 'false', 1] as $value) {
+    $profile['settings']['general']['voice_bridge_enabled'] = $value;
+    try {
+        $parsed = Engine\ConfigProfile::parse(json_encode($profile));
+        if (!is_bool($value) || $parsed['voice_bridge_enabled'] !== ($value ? '1' : '0')) {
+            throw new RuntimeException('Invalid voice profile handling.');
+        }
+    } catch (Engine\ConfigProfileError $e) {
+        if (is_bool($value)) { throw $e; }
+    }
+}
+
 $legacy = json_decode($fixture, true);
 unset($legacy['settings']['missed_calls']);
 $legacySettings = Engine\ConfigProfile::parse(json_encode($legacy));

@@ -8,13 +8,8 @@
  * dialplan is rebuilt from upstream sources on every reload and the hook is simply not applied
  * when voice is disabled.
  *
- * The trunk leg is only appended while the voice trunk is registered
- * (PJSIP_DIAL_CONTACTS), so a disabled or unreachable gateway never delays a normal call.
- *
- * FreePBX 15/16 dial directly in macro-dial-one,s(nddialapp); FreePBX 17 moved the Dial() into
- * the dial-with-exten context, where the requested extension is ${ARG1} instead of
- * ${MACRO_EXTEN}. Both layouts are mapped here and verified against the command actually found
- * in the dialplan under construction.
+ * FreePBX 15/16 dial in macro-dial-one,s(dial); 17 delegates to dialOne-with-exten.
+ * Both use DEXTEN for the destination and ARG1 for the timeout.
  */
 
 namespace FreePBX\modules\Recuploader;
@@ -27,40 +22,26 @@ class VoiceRingHook
     /** PJSIP endpoint of the SedaSanj voice trunk on the PBX. */
     const TRUNK = 'sedasanj-voice';
 
-    /** Dial() options kept from the original FreePBX command. */
-    const DIAL_OPTIONS = 'b(func-apply-sipheaders^s^1)';
-
-    /**
-     * The priorities to rewrite for a FreePBX major.
-     *
-     * @param int $major
-     * @return array<int, array{section: string, exten: string, tag: ?string, priority: ?int, exten_var: string}>
-     */
     public static function targets($major)
     {
         if ($major === 17) {
-            // Dial-with-exten is entered by Gosub from macro-dial-one with the target
-            // extension as the first argument.
             return array(
-                array('section' => 'dial-with-exten', 'exten' => '_X.', 'tag' => null, 'priority' => 1, 'exten_var' => 'ARG1'),
-                array('section' => 'dial-with-exten', 'exten' => '_X', 'tag' => null, 'priority' => 1, 'exten_var' => 'ARG1'),
+                array('section' => 'dialOne-with-exten', 'exten' => '_[+-X].', 'tag' => null, 'priority' => 1),
+                array('section' => 'dialOne-with-exten', 'exten' => '_X', 'tag' => null, 'priority' => 1),
             );
         }
         return array(
-            array('section' => 'macro-dial-one', 'exten' => 's', 'tag' => 'nddialapp', 'priority' => null, 'exten_var' => 'MACRO_EXTEN'),
+            array('section' => 'macro-dial-one', 'exten' => 's', 'tag' => 'dial', 'priority' => null),
         );
     }
 
-    /**
-     * Dial() data with the browser leg appended when the trunk has a registered contact.
-     *
-     * @param string $extenVar dialplan variable holding the requested extension
-     * @return string
-     */
-    public static function dialData($extenVar)
+    private static function browserLeg()
     {
-        return '${ds}${CWRING}${IF($["${PJSIP_DIAL_CONTACTS(' . self::TRUNK . ')}" != ""]?&PJSIP/${'
-            . $extenVar . '}@' . self::TRUNK . ':)}';
+        // Match voice_gateway.py. A qualified static contact may already carry other calls.
+        return '${IF($[${REGEX("^[1-9][0-9]{1,7}$" ${DEXTEN})}'
+            . ' & !${REGEX("^(110|112|115|125|911)$" ${DEXTEN})}'
+            . ' & ${REGEX("^(NOT_INUSE|INUSE|RINGING|RINGINUSE|ONHOLD)$" ${DEVICE_STATE(PJSIP/' . self::TRUNK . ')})}]'
+            . '?&PJSIP/${FILTER(0-9,${DEXTEN})}@' . self::TRUNK . ':)}';
     }
 
     /**
@@ -103,7 +84,14 @@ class VoiceRingHook
                 $result['skipped'][] = $label . ': Dial() not found';
                 continue;
             }
-            $replacements[] = array($target, $label, $priority);
+            if (!is_string($command->number) || $command->number === '' || !is_string($command->options)) {
+                $result['ok'] = false;
+                $result['skipped'][] = $label . ': unexpected Dial() arguments; check core dialplan';
+                continue;
+            }
+            $dial = clone $command;
+            $dial->number .= self::browserLeg();
+            $replacements[] = array($target, $label, $priority, $dial);
         }
         if (!$result['ok']) {
             // Never append a second Dial() after the original one: the call would already have
@@ -111,13 +99,8 @@ class VoiceRingHook
             return $result;
         }
         foreach ($replacements as $replacement) {
-            list($target, $label, $priority) = $replacement;
-            $ext->replace(
-                $target['section'],
-                $target['exten'],
-                $priority,
-                new \ext_dial(self::dialData($target['exten_var']), self::DIAL_OPTIONS)
-            );
+            list($target, $label, $priority, $dial) = $replacement;
+            $ext->replace($target['section'], $target['exten'], $priority, $dial);
             $result['applied'][] = $label;
         }
         return $result;

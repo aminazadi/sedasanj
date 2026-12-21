@@ -16,7 +16,7 @@ final class VoiceTrunk
      */
     const PJSIP_FILE = '/etc/asterisk/pjsip_custom_post.conf';
     const DIALPLAN_FILE = '/etc/asterisk/extensions_custom.conf';
-    const BACKUP_DIR = '/var/backups/sedasanj-recuploader';
+    const BACKUP_DIR = '/var/lib/asterisk-recording-uploader/voice-backups';
     const KEEP_BACKUPS = 10;
 
     /**
@@ -76,8 +76,9 @@ password={$secret}
 
 [sedasanj-voice]
 type=aor
-max_contacts=1
-remove_existing=yes
+contact=sip:voice.sedasanj.ir:5061\;transport=tls
+qualify_frequency=30
+qualify_timeout=3.0
 
 [sedasanj-voice-identify]
 type=identify
@@ -166,40 +167,66 @@ CONF;
      */
     public static function applyTo(string $file, ?string $block, string $backupDir = self::BACKUP_DIR): bool
     {
-        if (is_link($file)) {
-            throw new \RuntimeException('SS-CFG-1003 Refusing to write through a symlink: ' . $file);
+        return self::update([$file => $block], $backupDir);
+    }
+
+    private static function update(array $blocks, string $backupDir): bool
+    {
+        if (is_link($backupDir) || (!is_dir($backupDir) && !@mkdir($backupDir, 0700, true) && !is_dir($backupDir))) {
+            throw new \RuntimeException('SS-SYS-1007 Check the private voice backup directory.');
         }
-        $dir = dirname($file);
-        if (!is_dir($dir)) {
-            throw new \RuntimeException('SS-CFG-1003 Asterisk configuration directory is missing: ' . $dir);
+        $lock = @fopen($backupDir, 'r');
+        if (!$lock || !flock($lock, LOCK_EX)) {
+            throw new \RuntimeException('SS-SYS-1007 Check voice configuration lock permissions.');
         }
-        if (!is_dir($backupDir) && !@mkdir($backupDir, 0700, true) && !is_dir($backupDir)) {
-            throw new \RuntimeException('SS-SYS-1007 Cannot create the voice backup directory.');
-        }
-        $lock = @fopen($backupDir . '/.voice-trunk.lock', 'c');
-        if ($lock === false || !flock($lock, LOCK_EX)) {
-            throw new \RuntimeException('SS-SYS-1007 Cannot lock the voice trunk configuration.');
-        }
+        $staged = $original = $written = [];
         try {
-            $existing = '';
-            if (is_file($file)) {
-                $existing = @file_get_contents($file);
-                if ($existing === false) {
-                    throw new \RuntimeException('SS-CFG-1003 Cannot read ' . $file);
+            clearstatcache();
+            foreach ($blocks as $file => $block) {
+                if (is_link($file) || !is_dir(dirname($file)) || (file_exists($file) && !is_file($file))) {
+                    throw new \RuntimeException('SS-CFG-1003 Check Asterisk configuration path: ' . $file);
                 }
+                $existing = is_file($file) ? @file_get_contents($file) : null;
+                if ($existing === false) {
+                    throw new \RuntimeException('SS-CFG-1003 Check read permissions: ' . $file);
+                }
+                $merged = self::merge($existing ?? '', $block);
+                if ($merged === ($existing ?? '')) {
+                    continue;
+                }
+                if ($existing !== null && !is_writable($file)) {
+                    throw new \RuntimeException('SS-CFG-1003 Check write permissions: ' . $file);
+                }
+                self::backup($file, $existing ?? '', $backupDir);
+                $staged[$file] = self::stage($file, $merged);
+                $original[$file] = $existing === null ? null : self::stage($file, $existing);
             }
-            $merged = self::merge($existing, $block);
-            if ($merged === $existing) {
+            if (!$staged) {
                 return false;
             }
-            if (!(is_file($file) ? is_writable($file) : is_writable($dir))) {
-                throw new \RuntimeException('SS-CFG-1003 Asterisk configuration is not writable: ' . $file);
+            $marker = $backupDir . '/.reload-pending';
+            if (!is_dir($marker) && !@mkdir($marker, 0700)) {
+                throw new \RuntimeException('SS-SYS-1007 Check voice reload marker permissions.');
             }
-            self::backup($file, $existing, $backupDir);
-            self::replace($file, $merged);
+            foreach ($staged as $file => $tmp) {
+                if (!@rename($tmp, $file)) {
+                    throw new \RuntimeException('SS-SYS-1007 Check replacement permissions: ' . $file);
+                }
+                $written[] = $file;
+            }
             return true;
+        } catch (\Throwable $error) {
+            foreach (array_reverse($written) as $file) {
+                $ok = $original[$file] === null ? @unlink($file) : @rename($original[$file], $file);
+                if (!$ok) {
+                    throw new \RuntimeException('SS-SYS-1007 Restore the voice backup for ' . $file, 0, $error);
+                }
+            }
+            throw $error;
         } finally {
-            flock($lock, LOCK_UN);
+            foreach (array_merge(array_values($staged), array_values($original)) as $tmp) {
+                if ($tmp !== null) { @unlink($tmp); }
+            }
             fclose($lock);
         }
     }
@@ -212,8 +239,7 @@ CONF;
     public static function apply(?string $config, string $pjsip = self::PJSIP_FILE,
         string $dialplan = self::DIALPLAN_FILE, string $backupDir = self::BACKUP_DIR): bool
     {
-        $changed = self::applyTo($pjsip, $config, $backupDir);
-        return self::applyTo($dialplan, $config === null ? null : self::DIALPLAN, $backupDir) || $changed;
+        return self::update([$pjsip => $config, $dialplan => $config === null ? null : self::DIALPLAN], $backupDir);
     }
 
     public static function remove(string $pjsip = self::PJSIP_FILE, string $dialplan = self::DIALPLAN_FILE,
@@ -228,6 +254,21 @@ CONF;
      * The service runs as the Asterisk user, so the CLI is reached through the
      * control socket, not through root.
      */
+    public static function reloadPending(string $backupDir = self::BACKUP_DIR, $run = null): bool
+    {
+        $marker = $backupDir . '/.reload-pending';
+        $lock = @fopen($backupDir, 'r');
+        if (!$lock || !flock($lock, LOCK_EX)) {
+            return false;
+        }
+        try {
+            clearstatcache();
+            return !is_dir($marker) || (self::reload($run) && @rmdir($marker));
+        } finally {
+            fclose($lock);
+        }
+    }
+
     public static function reload($run = null): bool
     {
         if (!is_callable($run)) {
@@ -261,8 +302,11 @@ CONF;
     private static function backup(string $file, string $content, string $backupDir): void
     {
         $name = $backupDir . '/voice-' . basename($file) . '-' . date('Ymd-His') . '-'
-            . substr(hash('sha256', $content), 0, 8) . '.bak';
-        if (@file_put_contents($name, $content, LOCK_EX) !== strlen($content) || !@chmod($name, 0600)) {
+            . bin2hex(random_bytes(8)) . '.bak';
+        $tmp = @tempnam($backupDir, '.backup-');
+        if (!$tmp || dirname($tmp) !== realpath($backupDir)
+            || @file_put_contents($tmp, $content) !== strlen($content) || !@rename($tmp, $name)) {
+            if ($tmp) { @unlink($tmp); }
             throw new \RuntimeException('SS-SYS-1007 Cannot write the voice configuration backup.');
         }
         $old = glob($backupDir . '/voice-' . basename($file) . '-*.bak') ?: array();
@@ -272,23 +316,19 @@ CONF;
         }
     }
 
-    private static function replace(string $file, string $content): void
+    private static function stage(string $file, string $content): string
     {
         $dir = dirname($file);
         $tmp = @tempnam($dir, '.voice-');
-        if ($tmp === false) {
-            throw new \RuntimeException('SS-SYS-1007 Cannot create a temporary voice configuration.');
+        $stat = is_file($file) ? @stat($file) : null;
+        if (!$tmp || dirname($tmp) !== realpath($dir) || $stat === false
+            || @file_put_contents($tmp, $content) !== strlen($content)
+            || ($stat && filegroup($tmp) !== $stat['gid'] && !@chgrp($tmp, $stat['gid']))
+            || ($stat && fileowner($tmp) !== $stat['uid'] && !@chown($tmp, $stat['uid']))
+            || !@chmod($tmp, $stat ? ($stat['mode'] & 0777) : 0640)) {
+            if ($tmp) { @unlink($tmp); }
+            throw new \RuntimeException('SS-SYS-1007 Check directory permissions and ownership: ' . $file);
         }
-        try {
-            $perms = is_file($file) ? (fileperms($file) & 0777) : 0640;
-            if (@file_put_contents($tmp, $content) !== strlen($content) || !@chmod($tmp, $perms)
-                || !@rename($tmp, $file)) {
-                throw new \RuntimeException('SS-SYS-1007 Cannot replace ' . $file);
-            }
-        } finally {
-            if (is_file($tmp)) {
-                @unlink($tmp);
-            }
-        }
+        return $tmp;
     }
 }
