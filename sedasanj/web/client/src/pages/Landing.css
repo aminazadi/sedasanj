@@ -21,15 +21,28 @@
   line-height: 1.9;
   overflow-wrap: anywhere;
 }
-.marketing-site *, .marketing-site *::before, .marketing-site *::after { box-sizing: border-box; border-radius: 0; box-shadow: none; text-shadow: none; }
+.marketing-site *, .marketing-site *::before, .marketing-site *::after { box-sizing: border-box; border-radius: 0; text-shadow: none; }
 .marketing-site a { color: inherit; text-decoration: none; }
 .marketing-site button { font: inherit; cursor: pointer; }
 .marketing-site :is(a, button):focus-visible { outline: 2px solid var(--site-primary); outline-offset: 5px; }
 .site-container { width: min(1180px, calc(100% - 64px)); margin-inline: auto; }
-.site-header { position: sticky; top: 0; z-index: 50; background: var(--site-canvas); border-bottom: 1px solid var(--site-border); transform: translateY(0); transition: transform .2s ease; }
-.site-header.is-hidden:not(:focus-within) { transform: translateY(-100%); pointer-events: none; }
-@media (prefers-reduced-motion: reduce) { .site-header { transition: none; } }
-.site-nav { min-height: 72px; display: flex; align-items: center; justify-content: space-between; gap: 32px; position: relative; }
+.site-header { position: sticky; top: 0; z-index: 50; transform: translateY(0); transition: transform .2s ease; }
+.site-header.is-floating { transform: translateY(6px); }
+.site-header.is-hidden:not(:focus-within) { transform: translateY(calc(-100% - 32px)); pointer-events: none; }
+.site-nav::before { content: ""; position: absolute; inset: 0 -16px; z-index: -1; border-radius: 12px !important; background: var(--site-canvas); box-shadow: var(--shadow-card-active); opacity: 0; transition: opacity .2s ease; }
+.is-floating .site-nav::before { opacity: 1; }
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  .site-header.is-floating .site-nav::before,
+  .site-header.is-floating .site-links.is-open {
+    background: rgb(var(--color-canvas-rgb) / .76);
+    -webkit-backdrop-filter: blur(18px) saturate(145%);
+    backdrop-filter: blur(18px) saturate(145%);
+    border: 1px solid rgb(255 255 255 / .22);
+  }
+}
+@media (prefers-reduced-motion: reduce) { .site-header, .site-nav::before { transition: none; } }
+.marketing-site { --site-nav-height: 72px; }
+.site-nav { min-height: var(--site-nav-height); display: flex; align-items: center; justify-content: space-between; gap: 32px; position: relative; }
 .site-logo { display: block; width: 104px; height: auto; }
 /* The wordmark asset is solid black on a transparent background (no SVG
    version wired up here), so invert it in dark mode instead of leaving
@@ -58,6 +71,11 @@
 .site-theme-toggle { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 40px; height: 40px; border: 0; background: transparent; color: var(--site-primary); cursor: pointer; transition: background-color .18s ease; }
 .site-theme-toggle:hover { background: var(--color-selected); }
 .site-hero { position: relative; isolation: isolate; overflow: hidden; display: grid; align-content: center; min-height: clamp(480px, 68svh, 720px); padding: 64px 0 112px; background-color: var(--site-canvas); }
+.marketing-site main > .site-hero:first-child {
+  margin-top: calc(-1 * var(--site-nav-height));
+  min-height: calc(var(--hero-min-height, clamp(480px, 68svh, 720px)) + var(--site-nav-height));
+  padding-top: calc(var(--hero-top, 64px) + var(--site-nav-height));
+}
 .site-hero-backdrop { position: absolute; inset: 0; z-index: -2; width: 100%; height: 100%; object-fit: cover; object-position: center bottom; transform: scaleX(-1); }
 .site-hero::after { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(to left, rgb(var(--color-canvas-rgb) / .98) 0%, rgb(var(--color-canvas-rgb) / .93) 45%, rgb(var(--color-canvas-rgb) / .5) 100%); }
 .site-split { display: grid; grid-template-columns: 1fr 1.1fr; align-items: center; gap: 80px; }
@@ -124,7 +142,7 @@
    single centered column on mobile; the chat card reuses the actual panel
    ConversationBubble/AssistantMark components so it looks like the real
    product, with a scoped override undoing the public site's flat,
-   square-corner reset (`.marketing-site *{border-radius:0;box-shadow:none}`)
+   square-corner reset (`.marketing-site *{border-radius:0}`)
    for just the Tailwind classes that component renders. */
 .marketing-site .site-assistant-copy h2 { text-align: start; }
 .marketing-site .site-assistant-mark { display: block; width: 132px; height: 132px; margin: 0 0 12px; }
@@ -155,28 +173,13 @@
 .marketing-site .site-assistant-demo .badge { border-radius: 6px; }
 /* The shared blinking caret defaults to --site-primary; on the solid-green user bubble that's invisible, so force it white to match the bubble's own text color. */
 .marketing-site .site-assistant-demo .assistant-message-bubble-user .uc-caret { background: #fff; }
-/* Hooshyar avatar: same framed box as the user's avatar (border + canvas), mark inset inside it. */
-.marketing-site .site-assistant-demo .assistant-message-avatar { border: 1px solid var(--color-accent); background: var(--color-canvas); color: var(--color-primary); }
-.marketing-site .site-assistant-demo .assistant-message-avatar > svg { width: 26px; height: 26px; }
 /* Demo chart cards: no border of their own; the bubble frames them. Drop the card's bottom padding and the Recharts strip under the x-axis labels, so the labels sit at the bubble's own 12px bottom padding. */
 .marketing-site .site-assistant-demo .statistics-chart { border: 0; padding: 4px 16px 16px; }
 .marketing-site .site-assistant-demo .statistics-chart > .h-64 { margin-bottom: 0; }
 /* Bubble holding a chart: keep the bubble's normal padding for the message text, and let only the chart block extend 16px into that right padding, so the chart's own right reserve sits at the bubble edge. */
 .marketing-site .site-assistant-demo .assistant-message-bubble-ai > .statistics-charts { width: calc(100% + 16px); margin-right: -16px; }
-/* Assistant bubbles run to the far edge of the chat (only the avatar and gap are reserved), instead of the narrow 85% column. */
-.marketing-site .site-assistant-demo-body > div:has(> .assistant-message-avatar:first-child) > div { width: 100%; max-width: calc(100% - 3.25rem); }
 @media (max-width: 760px) {
   .site-assistant-demo-body { height: 26rem; }
-  /* Phones: no avatars and no bubble tails in the demo chat; bubbles use the full row width. */
-  .marketing-site .site-assistant-demo .assistant-message-avatar,
-  .marketing-site .site-assistant-demo .assistant-message-bubble::before { display: none; }
-  .marketing-site .site-assistant-demo-body > div:has(> .assistant-message-avatar:first-child) > div { max-width: 100%; }
-  /* Call table: drop the operator/direction/duration/status columns on phones (the expanded row still shows them) and let the rest wrap instead of forcing a 48rem scroll. */
-  .marketing-site .site-assistant-demo table { min-width: 0; width: 100%; table-layout: auto; }
-  .marketing-site .site-assistant-demo th, .marketing-site .site-assistant-demo td { width: auto; white-space: normal; padding-inline: 4px; }
-  .marketing-site .site-assistant-demo thead th:nth-child(n+4),
-  .marketing-site .site-assistant-demo tbody tr > td:nth-child(n+4) { display: none; }
-  .marketing-site .site-assistant-demo [aria-label="تماس‌های استفاده‌شده در پاسخ"] > div:last-child { max-height: none; overflow: visible; }
 }
 .site-awareness { position: relative; isolation: isolate; padding: 210px 0 150px; background: var(--brand-plum-deep); color: var(--brand-on-dark); overflow-x: clip; }
 .awareness-launch-edge, .awareness-bottom-edge { position: absolute; inset-inline: 0; width: 100%; display: block; pointer-events: none; }
@@ -295,7 +298,9 @@
 .site-footer-trust { display: flex; flex-direction: column; gap: 10px; }
 .site-footer-trust-slots { display: flex; gap: 10px; }
 .site-footer-trust-slots span { display: grid; place-items: center; width: 76px; height: 76px; border: 1px dashed var(--site-border); background: rgb(var(--color-canvas-rgb) / 45%); color: var(--site-muted); font-size: 10px; text-align: center; }
-.site-footer-trust-frame { display: block; width: 100%; min-width: 180px; height: 120px; border: 0; background: transparent; }
+.site-footer-trust-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.site-footer-trust-badges a { display: inline-flex; cursor: pointer; }
+.site-footer-trust-badges img { display: block; width: auto; max-width: 150px; height: auto; max-height: 140px; object-fit: contain; }
 .site-footer-partner { display: flex; align-items: center; justify-content: center; gap: 12px; padding-block: 16px; color: var(--site-muted); font-size: 12px; }
 .site-footer-partner p { margin: 0; }
 .site-footer-partner a { color: var(--site-text); text-decoration: underline; text-underline-offset: 3px; }
@@ -319,7 +324,10 @@
 }
 @media (max-width: 760px) {
   .site-container { width: calc(100% - 40px); }
-  .site-nav { min-height: 64px; gap: 16px; }
+  .marketing-site { --site-nav-height: 64px; }
+  .site-nav { gap: 16px; }
+  .site-nav::before { inset-inline: -12px; }
+  .site-header.is-floating .site-links { inset-inline: -12px; top: calc(100% + 6px); border: 0; border-radius: 12px !important; box-shadow: 0 10px 24px rgb(0 0 0 / .12); }
   .site-nav-actions { gap: 12px; }
   .site-nav-actions .site-button { padding: 6px 14px; min-height: 38px; font-size: 12px; }
   .site-logo { width: 86px; }
@@ -328,6 +336,7 @@
   .site-links.is-open { display: flex; flex-direction: column; align-items: stretch; gap: 20px; }
   .site-split { grid-template-columns: 1fr; gap: 48px; }
   .site-hero { min-height: 0; padding: 48px 0; }
+  .site-hero { --hero-min-height: 0px; --hero-top: 48px; }
   .site-hero-play { order: -1; }
   .site-hero .site-split > div:not(.site-hero-play) { padding-bottom: 72px; }
   .site-hero::after { background: linear-gradient(to left, rgb(var(--color-canvas-rgb) / .97), rgb(var(--color-canvas-rgb) / .86)); }
@@ -343,7 +352,7 @@
   .site-awareness-grid { grid-template-columns: 1fr; gap: 24px; }
   .site-awareness p { font-size: 16px; }
   .site-benefits { grid-template-columns: 1fr; gap: 32px; margin-top: 32px; }
-  .site-plans { display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; padding: 0 20px 12px; scroll-snap-type: x mandatory; scroll-padding-inline: 20px; scrollbar-width: thin; -webkit-overflow-scrolling: touch; }
+  .site-plans { display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; padding: 12px 20px 40px; margin-block: 8px -28px; scroll-snap-type: x mandatory; scroll-padding-inline: 20px; scrollbar-width: thin; -webkit-overflow-scrolling: touch; }
   .site-plan { flex: 0 0 78%; min-width: 0; scroll-snap-align: start; padding: 18px 16px; }
   .site-plan-art { width: min(100%, 124px); }
   .site-price { min-height: 80px; padding-block: 12px; }

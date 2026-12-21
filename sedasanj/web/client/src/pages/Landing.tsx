@@ -1272,7 +1272,7 @@ function AssistantShowcase() {
         <div className="site-assistant-demo-body" ref={bodyRef}>
           {ASSISTANT_DEMO.slice(0, shown).map((turn, index) => {
             if (turn.side === "user") return <ConversationBubble key={index} side="user"><p>{turn.text}</p></ConversationBubble>;
-            return <ConversationBubble key={index} side="assistant" aiAvatar wide>
+            return <ConversationBubble key={index} side="assistant" wide>
               <p>{turn.text}</p>
               {turn.kind === "chart" ? <AssistantCharts charts={[DEMO_CHART]} compact /> : null}
               {turn.kind === "table" ? <CallSources sources={DEMO_CALL_SOURCES} expandedCallId={expandedCallId} onToggle={toggleCall} /> : null}
@@ -1280,7 +1280,6 @@ function AssistantShowcase() {
             </ConversationBubble>;
           })}
           {typingLabel ? <div className="flex w-full items-end justify-start gap-4" dir="ltr">
-            <span className="assistant-message-avatar flex h-9 w-9 shrink-0 items-center justify-center" aria-hidden="true"><AssistantMark className="h-9 w-9" animated={false} /></span>
             <TypingIndicator label={typingLabel} />
           </div> : null}
         </div>
@@ -1323,7 +1322,7 @@ export default function Landing() {
   }, []);
   const [, setParams] = useSearchParams();
   const [menuOpen, setMenuOpen] = useState(false);
-  const { headerRef, hidden: headerHidden } = useScrollHeader(menuOpen);
+  const { headerRef, headerClass } = useScrollHeader(menuOpen);
   const [plans, setPlans] = useState<PublicPlan[]>([]);
   const [plansState, setPlansState] = useState<"loading" | "ready" | "error">("loading");
   function loadPlans() {
@@ -1341,7 +1340,7 @@ export default function Landing() {
     setParams((current) => { const next = new URLSearchParams(current); next.set("quickDemo", "1"); return next; });
   }
   return <div className="marketing-site" dir="rtl">
-    <header ref={headerRef} className={`site-header${headerHidden ? " is-hidden" : ""}`}><div className="site-container site-nav">
+    <header ref={headerRef} className={headerClass}><div className="site-container site-nav">
       <a href="#top" aria-label="صداسنج، صفحه اصلی"><img className="site-logo" src={logo} alt="صداسنج"/></a>
       <nav id="site-navigation" className={menuOpen ? "site-links is-open" : "site-links"} aria-label="منوی اصلی">
         <a href="#app" onClick={() => setMenuOpen(false)}><Icon name="download" size={16}/><span>جلسه‌نگار</span></a><a href="#pricing" onClick={() => setMenuOpen(false)}><Icon name="chart" size={16}/><span>تعرفه‌ها</span></a><Link to="/solutions"><Icon name="brain" size={16}/><span>راهکارهای سازمانی</span></Link><Link to="/help"><Icon name="tasks" size={16}/><span>مقالات</span></Link><Link to="/about"><Icon name="users" size={16}/><span>درباره ما</span></Link><Link to="/contact"><Icon name="phone" size={16}/><span>تماس با ما</span></Link>

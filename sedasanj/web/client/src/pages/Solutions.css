@@ -29,7 +29,7 @@
 
 /* Same backdrop and canvas fade as the landing hero, with the copy sitting in
    the strong side of the gradient. */
-.solutions-hero { min-height: clamp(460px, 62svh, 660px); padding: 72px 0 88px; }
+.solutions-hero { --hero-min-height: clamp(460px, 62svh, 660px); --hero-top: 72px; padding-bottom: 88px; }
 /* This artwork reads correctly unmirrored: the whiteboard stays on the left,
    away from the copy. */
 .solutions-hero .site-hero-backdrop { transform: none; }
@@ -313,7 +313,7 @@
 }
 
 @media (max-width: 760px) {
-  .solutions-hero { min-height: 0; padding: var(--sol-section-pad) 0 calc(var(--sol-section-pad) + 8px); }
+  .solutions-hero { --hero-min-height: 0px; --hero-top: var(--sol-section-pad); padding-bottom: calc(var(--sol-section-pad) + 8px); }
   /* The artwork is a texture here, not a backdrop: text sits on top of it. */
   .solutions-hero::after { background: linear-gradient(to bottom, rgb(var(--color-canvas-rgb) / .97) 0%, rgb(var(--color-canvas-rgb) / .9) 55%, rgb(var(--color-canvas-rgb) / .82) 100%); }
   .solutions-lead { font-size: 15px; }

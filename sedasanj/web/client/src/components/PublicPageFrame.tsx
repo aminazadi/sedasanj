@@ -15,7 +15,7 @@ function MenuIcon({ close }: { close: boolean }) {
 /** Header and footer shared by every public page except the landing page itself. */
 export default function PublicPageFrame({ children }: { children: ReactNode }) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const { headerRef, hidden: headerHidden } = useScrollHeader(menuOpen);
+  const { headerRef, headerClass } = useScrollHeader(menuOpen);
   const location = useLocation();
 
   useEffect(() => {
@@ -31,7 +31,7 @@ export default function PublicPageFrame({ children }: { children: ReactNode }) {
 
   const current = (path: string) => location.pathname === path ? "page" : undefined;
   return <div className="marketing-site public-site" dir="rtl">
-    <header ref={headerRef} className={`site-header${headerHidden ? " is-hidden" : ""}`}><div className="site-container site-nav">
+    <header ref={headerRef} className={headerClass}><div className="site-container site-nav">
       <Link to="/" aria-label="صداسنج، صفحه اصلی"><img className="site-logo" src={logo} alt="صداسنج"/></Link>
       <nav id="site-navigation" className={menuOpen ? "site-links is-open" : "site-links"} aria-label="منوی اصلی">
         <Link to="/#features"><Icon name="layers" size={16}/><span>امکانات</span></Link><Link to="/#pricing"><Icon name="chart" size={16}/><span>تعرفه‌ها</span></Link><Link to="/solutions" aria-current={current("/solutions")}><Icon name="brain" size={16}/><span>راهکارهای سازمانی</span></Link><Link to="/help" aria-current={current("/help")}><Icon name="tasks" size={16}/><span>مقالات</span></Link><Link to="/about" aria-current={current("/about")}><Icon name="users" size={16}/><span>درباره ما</span></Link><Link to="/contact" aria-current={current("/contact")}><Icon name="phone" size={16}/><span>تماس با ما</span></Link>
