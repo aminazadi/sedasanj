@@ -1,5 +1,6 @@
 ## 2026-12-22 — AMINAZADI
 
+- Bundled the Debian 12 x86_64 voice runtime with FreePBX module 1.5.17.
 - Added optional offline FreePBX voice provisioning, local driver detection, registration diagnostics and managed removal in 1.5.16.
 
 - Unified the English FreePBX interface, branding, diagnostics and module documentation with the SedaSanj design system.

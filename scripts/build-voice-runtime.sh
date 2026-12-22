@@ -58,7 +58,7 @@ for mod in $modules; do
 done
 cd "$stage"
 strip --strip-unneeded sbin/asterisk lib/asterisk/modules/*.so lib/*.so.*
-expected=$(awk -v target="voice-tunnel/voice-tunnel-$arch" '$2 == target {print $1}' "$module/assets/vendor-binaries.sha256")
+expected=$(awk -v target="voice-tunnel/voice-tunnel-$arch" '$1 !~ /^#/ && $2 == target {print $1}' "$module/assets/vendor-binaries.sha256")
 verified_copy "${SEDA_SANJ_VENDOR_BIN:-$module/engine/bin}/voice-tunnel/voice-tunnel-$arch" "$expected" bin/voice-tunnel
 chmod 755 bin/voice-tunnel
 LD_LIBRARY_PATH="$stage/lib" sbin/asterisk -V | grep '^Asterisk 20\.' || fail 'Check private Asterisk libraries and version.'

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.17 — 2026-12-22 — AMINAZADI
+
+- Bundle the Debian 12 x86_64 offline voice runtime (Asterisk 20.19.0, pjproject 2.16 and voice-tunnel). Live PBX verification pending.
+
 ## 1.5.16 — 2026-12-22 — AMINAZADI
 
 - Added opt-in voice installation from a matching offline runtime, SIP driver detection, registration status and managed removal. Requires root activation and a verified backup. Live PBX verification pending.

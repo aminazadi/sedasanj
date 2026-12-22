@@ -1,4 +1,6 @@
-# Seda Sanj FreePBX Module 1.5.16
+# Seda Sanj FreePBX Module 1.5.17
+
+Includes the optional offline voice runtime for Debian 12 x86_64 (Asterisk 20.19.0 with pjproject 2.16 and the Seda Sanj tunnel). System libraries are still required. Live calls have not been verified.
 
 ## Enable private calls from Module Admin
 
