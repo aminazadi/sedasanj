@@ -46,6 +46,14 @@ function failureMessage(step: Failure, code?: number): string {
   return 'اتصال به سرور تلفن برقرار نشد. دسترسی شبکه، مجوز میکروفن و فعال بودن تماس مرورگری را بررسی کنید.';
 }
 
+function rejectionHint(code: number): string {
+  if (code === 401 || code === 403) return 'سانترال اجازه این تماس را نداد؛ مجوز داخلی یا مسیر خروجی را بررسی کنید.';
+  if (code === 404) return 'شماره مقصد در سانترال پیدا نشد.';
+  if (code === 480 || code === 486) return 'مقصد در دسترس نیست؛ کمی بعد دوباره تلاش کنید.';
+  if (code === 500 || code === 503) return 'مسیر تماس آماده نیست؛ وضعیت ترانک و ثبت آن را بررسی کنید.';
+  return `تماس رد شد (کد ${code}).`;
+}
+
 function phaseTone(value: Phase): string {
   if (value === 'connected') return 'text-[var(--color-success)]';
   if (value === 'held') return 'text-[var(--color-warning)]';
@@ -90,6 +98,8 @@ export default function Softphone({ target, close }: { target: { number: string 
     void manager.current?.disconnect().catch(() => undefined);
     void context.current?.close();
   }, []);
+  // Connect as soon as the phone opens; the retry loop takes over from there.
+  useEffect(() => { activate(); }, []);
   // Safety net: if the transport never recovers on its own, rebuild it.
   useEffect(() => {
     if (connection !== 'retry') return;
@@ -132,8 +142,8 @@ export default function Softphone({ target, close }: { target: { number: string 
     let step: Failure = 'api';
     try {
       context.current ??= new AudioContext();
-      await context.current.resume();
-      if (id !== generation.current) return;
+      // Audio needs a user gesture; connecting must not wait for it.
+      if (context.current.state === 'suspended') void context.current.resume().catch(() => undefined);
       await manager.current?.disconnect();
       if (id !== generation.current) return;
       manager.current = undefined;
@@ -251,7 +261,10 @@ export default function Softphone({ target, close }: { target: { number: string 
           if (current()) setPhase(old => progress(old, response.message.statusCode ?? 0, audio.current?.paused === false));
         },
         onReject: response => {
-          if (current()) setPhase(rejection(response.message.statusCode ?? 0));
+          if (!current()) return;
+          const code = response.message.statusCode ?? 0;
+          setPhase(rejection(code));
+          setError(rejectionHint(code));
         },
       } });
     } catch {
@@ -374,15 +387,16 @@ export default function Softphone({ target, close }: { target: { number: string 
             </button>
           </div>
         ) : (
-          <div className="relative flex items-center justify-center py-1">
-            <button type="button" aria-label="تماس" disabled={!number || connection !== 'ready'} onClick={dial} className="grid h-14 w-14 place-items-center rounded-full bg-[var(--color-success)] text-2xl text-white shadow-md transition hover:opacity-90 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-success)]/40 disabled:cursor-not-allowed disabled:opacity-40">
+          <div className="grid grid-cols-[repeat(3,3.5rem)] items-center justify-center gap-x-3 py-1">
+            <span aria-hidden className="h-10 w-10" />
+            <button type="button" aria-label="تماس" disabled={!number || connection !== 'ready'} onClick={dial} className="grid h-14 w-14 justify-self-center place-items-center rounded-full bg-[var(--color-success)] text-2xl text-white shadow-md transition hover:opacity-90 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-success)]/40 disabled:cursor-not-allowed disabled:opacity-40">
               <Icon icon={phoneIcon} />
             </button>
-            {number && (
-              <button type="button" aria-label="پاک کردن آخرین رقم" onClick={() => setNumber(number.slice(0, -1))} className="absolute end-0 grid h-10 w-10 place-items-center rounded-full text-ink-soft transition hover:bg-ink/5 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/40">
+            {number ? (
+              <button type="button" aria-label="پاک کردن آخرین رقم" onClick={() => setNumber(number.slice(0, -1))} className="grid h-10 w-10 justify-self-center place-items-center rounded-full text-ink-soft transition hover:bg-ink/5 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/40">
                 <Icon icon={deleteIcon} />
               </button>
-            )}
+            ) : <span aria-hidden className="h-10 w-10" />}
           </div>
         )}
 
