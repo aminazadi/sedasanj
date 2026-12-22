@@ -1,5 +1,7 @@
 ## 2026-12-22 — AMINAZADI
 
+- Shipped the Asterisk XML documentation in the voice runtime (module 1.5.18); the local agent no longer aborts with "Stasis initialization failed".
+
 - Bundled the Debian 12 x86_64 voice runtime with FreePBX module 1.5.17.
 - Added optional offline FreePBX voice provisioning, local driver detection, registration diagnostics and managed removal in 1.5.16.
 

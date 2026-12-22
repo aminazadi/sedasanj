@@ -90,7 +90,8 @@ def install():
                 if item.isdir():
                     continue
                 require(item.isfile() and re.fullmatch(
-                    r'bin/voice-tunnel|sbin/asterisk|lib/libasterisk[a-z0-9_]*\.so\.[0-9.]+|lib/asterisk/modules/[a-z0-9_]+\.so', item.name))
+                    r'bin/voice-tunnel|sbin/asterisk|documentation/core-en_US\.xml'
+                    r'|lib/libasterisk[a-z0-9_]*\.so\.[0-9.]+|lib/asterisk/modules/[a-z0-9_]+\.so', item.name))
                 dest = root / item.name
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 with dest.open('xb') as out:

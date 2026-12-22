@@ -15,6 +15,12 @@ try {
         || fileowner($dir) === 0 || file_exists($dir . '/asterisk.ctl')) {
         throw new RuntimeException();
     }
+    // Asterisk loads its XML documentation from astdatadir/documentation and
+    // aborts at startup without it; the runtime keeps the read-only copy.
+    $docs = $dir . '/documentation';
+    if (!is_dir($docs) && !is_link($docs) && !@symlink('/opt/sedasanj-voice/documentation', $docs)) {
+        throw new RuntimeException();
+    }
     [$cfg, $local] = VoiceAgent::configuration();
     $tunnel = proc_open(['/opt/sedasanj-voice/bin/voice-tunnel'],
         [['pipe', 'r'], ['pipe', 'w'], ['file', '/dev/null', 'w']], $io, null, []);

@@ -103,19 +103,19 @@ if [ -n "${SEDA_SANJ_VOICE_RUNTIME_DIR:-}" ]; then
   mkdir "$RUNTIME"
   cp "$SEDA_SANJ_VOICE_RUNTIME_DIR"/*.tar.gz "$SEDA_SANJ_VOICE_RUNTIME_DIR"/*.tar.gz.sha256 "$RUNTIME/"
 fi
-if [ "$VERSION" = 1.5.16 ] || [ "$VERSION" = 1.5.17 ] || [ -d "$RUNTIME" ]; then
+if [ "$VERSION" = 1.5.16 ] || [ "$VERSION" = 1.5.17 ] || [ "$VERSION" = 1.5.18 ] || [ -d "$RUNTIME" ]; then
   python3 -I - "$WORK/recuploader" "$VERSION" <<'PY'
 import hashlib, pathlib, re, sys, tarfile
 
 module = pathlib.Path(sys.argv[1])
 runtime = module / 'assets/voice-runtime'
 archives = sorted(runtime.glob('*.tar.gz'))
-if not archives or (sys.argv[2] in ('1.5.16', '1.5.17') and runtime / 'debian-12-x86_64.tar.gz' not in archives):
+if not archives or (sys.argv[2] in ('1.5.16', '1.5.17', '1.5.18') and runtime / 'debian-12-x86_64.tar.gz' not in archives):
     sys.exit('ERROR: set SEDA_SANJ_VOICE_RUNTIME_DIR; see docs/voice-runtime-build.md')
 expected = {p.name + suffix for p in archives for suffix in ('', '.sha256')}
 if {p.name for p in runtime.iterdir()} != expected:
     sys.exit('ERROR: supply only paired runtime archives and SHA-256 files.')
-required = {'sbin/asterisk', 'bin/voice-tunnel'}
+required = {'sbin/asterisk', 'bin/voice-tunnel', 'documentation/core-en_US.xml'}
 for line in (module / 'engine/voice-agent/modules.conf').read_text().splitlines():
     if line.startswith('require='):
         required.add('lib/asterisk/modules/' + line.split('=', 1)[1].strip())
@@ -137,10 +137,15 @@ for archive in archives:
             if name in seen or entry.mode & 0o7022:
                 sys.exit(f'ERROR: rebuild {archive.name}; duplicate or unsafe permissions.')
             seen.add(name)
-            if entry.isdir() and name in {'bin', 'sbin', 'lib', 'lib/asterisk', 'lib/asterisk/modules'}:
+            if entry.isdir() and name in {'bin', 'sbin', 'lib', 'lib/asterisk', 'lib/asterisk/modules', 'documentation'}:
                 continue
             if not entry.isfile() or not (name in required or re.fullmatch(r'lib/libasterisk[a-z0-9_]*\.so\.[0-9.]+', name)):
                 sys.exit(f'ERROR: rebuild {archive.name}; unexpected runtime member {name!r}.')
+            if name == 'documentation/core-en_US.xml':
+                if entry.size < 100000:
+                    sys.exit(f'ERROR: rebuild {archive.name}; truncated Asterisk documentation.')
+                files.add(name)
+                continue
             stream = tar.extractfile(entry)
             header = stream.read(20)
             if header[:6] != b'\x7fELF\x02\x01' or int.from_bytes(header[18:20], 'little') != {'x86_64': 62, 'aarch64': 183}[arch]:

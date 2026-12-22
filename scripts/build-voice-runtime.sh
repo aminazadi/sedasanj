@@ -44,8 +44,12 @@ opts=(--disable BUILD_NATIVE --disable DONT_OPTIMIZE)
 for mod in $modules; do opts+=(--enable "$mod"); done
 menuselect/menuselect "${opts[@]}" menuselect.makeopts
 make -j"${JOBS:-2}"
+# Asterisk reads its XML documentation from astdatadir/documentation and
+# refuses to start when it is missing (Stasis initialization fails).
+make doc/core-en_US.xml
 stage=$work/runtime
-mkdir -p "$stage"/{bin,sbin,lib/asterisk/modules}
+mkdir -p "$stage"/{bin,documentation,sbin,lib/asterisk/modules}
+install -m644 doc/core-en_US.xml "$stage/documentation/core-en_US.xml"
 install -m755 main/asterisk "$stage/sbin/asterisk"
 for lib in main/libasterisk*.so.*; do
     [[ -f $lib ]] || continue
@@ -62,7 +66,7 @@ expected=$(awk -v target="voice-tunnel/voice-tunnel-$arch" '$1 !~ /^#/ && $2 == 
 verified_copy "${SEDA_SANJ_VENDOR_BIN:-$module/engine/bin}/voice-tunnel/voice-tunnel-$arch" "$expected" bin/voice-tunnel
 chmod 755 bin/voice-tunnel
 LD_LIBRARY_PATH="$stage/lib" sbin/asterisk -V | grep '^Asterisk 20\.' || fail 'Check private Asterisk libraries and version.'
-tar --format=ustar --owner=0 --group=0 -czf "$work/$name" bin lib sbin
+tar --format=ustar --owner=0 --group=0 -czf "$work/$name" bin documentation lib sbin
 cd "$work"
 sha256sum "$name" > "$name.sha256"
 mv "$name" "$name.sha256" "$out/"

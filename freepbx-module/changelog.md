@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.18 — 2026-12-22 — AMINAZADI
+
+- Ship the Asterisk XML documentation inside the offline voice runtime; without it the local Asterisk aborts with "Stasis initialization failed". Live PBX verification pending.
+
 ## 1.5.17 — 2026-12-22 — AMINAZADI
 
 - Bundle the Debian 12 x86_64 offline voice runtime (Asterisk 20.19.0, pjproject 2.16 and voice-tunnel). Live PBX verification pending.
