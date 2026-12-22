@@ -482,7 +482,7 @@ select:not([multiple], [size]) {
 .exec-delta.is-good { background: var(--color-selected); color: var(--color-primary-dark); }
 
 .voice-dock { bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px)); }
-.voice-launcher { background: #047857; color: #fff; }
+.voice-launcher { border-radius: 9999px !important; background: #047857; color: #fff; }
 :root[data-theme="dark"] .voice-launcher { background: #6ee7b7; color: #022c22; }
 @media (min-width: 1024px) {
   .voice-dock { right: var(--voice-menu-width, 0px); }

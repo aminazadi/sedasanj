@@ -38,9 +38,10 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     {children}
     {open && <div dir="rtl" className="voice-dock pointer-events-none fixed inset-x-0 z-40 flex justify-center px-4 [&>*]:pointer-events-auto">
       {target?.owner !== owner ? (
-        <button type="button" aria-label="تلفن سازمان" title="تلفن سازمان" onClick={() => open('')}
-          className="voice-launcher grid h-14 w-14 place-items-center rounded-full shadow-lg ring-4 ring-canvas transition-transform hover:scale-105 active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent motion-reduce:transition-none">
-          <Icon icon={phone} width={25} aria-hidden="true" />
+        <button type="button" title="تماس با تلفن سازمان" onClick={() => open('')}
+          className="voice-launcher inline-flex h-12 items-center justify-center gap-2 px-6 font-semibold shadow-lg ring-4 ring-canvas transition-transform hover:scale-105 active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent motion-reduce:transition-none">
+          <Icon icon={phone} width={21} aria-hidden="true" />
+          تماس
         </button>
       ) : access?.ready ? <Suspense fallback={<div role="status" className="rounded-xl bg-canvas p-4 text-ink shadow-xl">در حال بارگیری تلفن…</div>}>
         <Softphone key={`${owner}:${access.extension}`} target={target} close={() => setTarget(undefined)} />
