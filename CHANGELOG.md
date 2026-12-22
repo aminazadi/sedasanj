@@ -1,5 +1,7 @@
 ## 2026-12-21 — AMINAZADI
 
+- Prepared FreePBX module 1.5.13 for manual installation.
+
 - Fixed FreePBX extension ring targets, retained native Dial options and restored a qualified TLS destination for calls to the gateway.
 - Isolated voice backups from installer backups, preserved configuration ownership and added reload retries and rollback on partial deployment.
 - Added a host-bound PJSIP trunk renderer and an isolated TLS registration test against the Asterisk gateway.

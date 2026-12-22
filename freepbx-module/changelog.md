@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased — AMINAZADI
+## 1.5.13 — 2026-12-21 — AMINAZADI
+
+- Added an opt-in live bridge to Seda Sanj, optional loopback AMI extension status, and a managed PJSIP voice trunk that rings the operator's browser softphone together with the desk phone.
+
+- Fixed extension ring targets and the trunk TLS destination, preserved native Dial options, and isolated voice deployment backups with reload retries and rollback on partial deployment.
 
 - Changed the FreePBX log viewer interface and status messages to English.
 
