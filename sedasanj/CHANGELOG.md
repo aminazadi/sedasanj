@@ -1,5 +1,8 @@
 ## 2026-12-22 — AMINAZADI
 
+- Restricted voice container diagnostics to operational events for Loki and MCP, suppressing raw SIP, TURN and HTTP request output.
+- Added optional HTTP-01 issuance and renewal via NPM for separate Asterisk and coturn certificates, retaining manual TLS mounts when disabled.
+
 - Added opt-in NAT-aware Asterisk, voice sync and coturn deployment with a gateway heartbeat watchdog.
 - Centered the operator phone launcher and dialer below the workspace and styled the unavailable notice for dark mode.
 

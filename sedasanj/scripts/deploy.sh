@@ -83,6 +83,11 @@ declare -a TARGETS=(
 case "$(env_value VOICE_ENABLED false)" in
   true)
     export COMPOSE_FILE="${COMPOSE_FILE:-compose.yml}:voice/gateway.yml:voice/turn.yml"
+    if [ "$(env_value VOICE_ACME_EMAIL '')" != '' ]; then
+      export COMPOSE_FILE="$COMPOSE_FILE:voice/acme.yml"
+      export VOICE_TLS_DIR="$(env_value VOICE_TLS_DIR /srv/sedasanj/voice-tls)"
+      export VOICE_ACME_TAG="$(hash_of deploy/voice/challenge.conf deploy/voice/issue.py)"
+    fi
     export VOICE_TAG="$(hash_of deploy/voice/asterisk)"
     export TURN_CONFIG_TAG="$(hash_of deploy/voice/turn.sh deploy/voice/turnserver.conf)"
     TARGETS+=("sedasanj/voice-gateway:$VOICE_TAG voice-gateway")

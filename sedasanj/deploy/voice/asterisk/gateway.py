@@ -13,9 +13,11 @@ def configure() -> None:
     public = IPv4Address(os.environ["VOICE_PUBLIC_IP"])
     private = IPv4Address(os.environ.get("VOICE_PRIVATE_IP", "172.29.47.88"))
     network = IPv4Network(f"{private}/24", strict=False)
-    for name in ("voice-fullchain.pem", "voice-key.pem"):
-        if not os.access(f"/tls/{name}", os.R_OK):
-            raise SystemExit(f"SS-VOICE-0003: check read access to /tls/{name}")
+    tls = Path('/certs/current') if os.getenv('VOICE_AUTO_TLS') else Path('/tls')
+    prefix = '' if os.getenv('VOICE_AUTO_TLS') else 'voice-'
+    for name in ('fullchain.pem', 'key.pem'):
+        if not os.access(tls / (prefix + name), os.R_OK):
+            raise SystemExit('SS-VOICE-0003: check read access to gateway TLS files')
     CONFIG.mkdir(exist_ok=True)
     files = {
         "asterisk.conf": f"""[directories]
@@ -38,6 +40,7 @@ permit=pjsip show contacts
 permit=pjsip list endpoints
 permit=dialplan show
 permit=core waitfullybooted
+permit=core stop when convenient
 permit=pjsip show transports
 permit=http show status
 """,
@@ -53,7 +56,7 @@ ice_permit={private}/32
 """,
     }
     for name in ("http.conf", "pjsip.conf", "extensions.conf"):
-        text = Path(name).read_text().replace("/etc/asterisk/keys/", "/tls/")
+        text = Path(name).read_text().replace("/etc/asterisk/keys/voice-", f"{tls}/{prefix}")
         text = text.replace("#tryinclude voice-", f"#tryinclude {RUN}/voice-")
         text = text.replace("127.0.0.1:8089", f"{private}:8089")
         files[name] = text.replace(
@@ -71,14 +74,19 @@ def main() -> None:
     os.umask(0o077)
     for name in ("voice-sync.enabled", "heartbeat", "voice-peers.conf", "voice-routes.conf"):
         (RUN / name).unlink(missing_ok=True)
+    current = Path("/certs/current")
+    generation = current.resolve() if os.getenv("VOICE_AUTO_TLS") else None
     configure()
     command = ["asterisk", "-C", str(CONFIG / "asterisk.conf")]
-    with subprocess.Popen([*command, "-fn"]) as server:
+    with subprocess.Popen([*command, "-fn"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as server:
         signal.signal(signal.SIGTERM, lambda *_: server.terminate())
         try:
             while server.poll() is None and not (RUN / "asterisk.ctl").is_socket():
                 time.sleep(0.1)
-            subprocess.run([*command, "-rx", "core waitfullybooted"], check=True, timeout=20)
+            subprocess.run(
+                [*command, "-rx", "core waitfullybooted"], check=True, timeout=20, capture_output=True
+            )
+            print('{"service":"voice-gateway","level":"info","message":"Gateway booted"}', flush=True)
             (RUN / "voice-sync.enabled").touch()
             started = time.monotonic()
             while server.poll() is None:
@@ -88,12 +96,21 @@ def main() -> None:
                     last = started
                 if not 0 <= time.monotonic() - last < 20:
                     raise SystemExit("SS-VOICE-0003: restart voice-sync; account lease expired")
+                if generation and current.resolve() != generation:
+                    subprocess.run(
+                        [*command, "-rx", "core stop when convenient"], timeout=5, capture_output=True
+                    )
+                    generation = None
                 time.sleep(1)
-            raise SystemExit(server.returncode)
+            if server.returncode:
+                raise SystemExit("SS-VOICE-0003: check gateway configuration and TLS mounts")
         finally:
             (RUN / "voice-sync.enabled").unlink(missing_ok=True)
             server.kill()
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception:
+        raise SystemExit("SS-VOICE-0003: check gateway configuration and TLS mounts") from None

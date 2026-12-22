@@ -82,6 +82,11 @@ async def main() -> None:
                 known = current
                 if previous != (peers, routes):
                     await asyncio.to_thread(apply, peers, routes)
+                    if previous is None:
+                        print(
+                            '{"service":"voice-sync","level":"info","message":"Sync applied"}',
+                            flush=True,
+                        )
                     previous = (peers, routes)
                 contacts = await asyncio.to_thread(cli, "pjsip show contacts")
                 registered_trunks = set(
@@ -104,7 +109,11 @@ async def main() -> None:
                 if os.environ.get("VOICE_SYNC_DIR") and marker.stat().st_mtime_ns == generation:
                     replace("heartbeat", str(time.monotonic()))
             except Exception:
-                logging.error("SS-VOICE-0003: check gateway configuration and connections")
+                print(
+                    '{"service":"voice-sync","level":"error","message":"SS-VOICE-0003: '
+                    'check gateway configuration and connections"}',
+                    flush=True,
+                )
                 previous = None
                 await asyncio.to_thread(apply, "", "")
             await asyncio.sleep(5)
@@ -113,4 +122,8 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    logging.disable(logging.CRITICAL)
+    try:
+        asyncio.run(main())
+    except Exception:
+        raise SystemExit("SS-VOICE-0003: check gateway configuration and connections") from None

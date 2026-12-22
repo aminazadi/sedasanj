@@ -5,6 +5,9 @@ services:
       VOICE_TURN_SECRET: ${VOICE_TURN_SECRET:?Set an independent TURN secret}
 
   coturn:
+    logging:
+      driver: json-file
+      options: {max-size: '20m', max-file: '5'}
     image: coturn/coturn:4.7.0
     labels:
       ir.sedasanj.turn-config: ${TURN_CONFIG_TAG:-dev}

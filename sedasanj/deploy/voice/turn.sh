@@ -11,11 +11,16 @@ for ip in "$VOICE_PRIVATE_IP" "$VOICE_PUBLIC_IP"; do
 done
 case "$VOICE_TURN_SECRET" in *[!0-9a-f]*) fail ;; esac
 [ "${#VOICE_TURN_SECRET}" = 64 ] || fail
-for file in /tls/fullchain.pem /tls/key.pem; do
+tls=/tls
+if [ "${VOICE_AUTO_TLS:-}" = 1 ]; then
+  tls=/certs/current
+  generation=$(readlink "$tls")
+fi
+for file in "$tls/fullchain.pem" "$tls/key.pem"; do
   [ -f "$file" ] && [ -r "$file" ] && [ -s "$file" ] || fail
 done
 {
-  cat /turnserver.conf
+  sed "s|=/tls/|=$tls/|" /turnserver.conf
   printf '\nlistening-ip=%s\nrelay-ip=%s\n' "$VOICE_PRIVATE_IP" "$VOICE_PRIVATE_IP"
   printf 'external-ip=%s/%s\n' "$VOICE_PUBLIC_IP" "$VOICE_PRIVATE_IP"
   printf 'allowed-peer-ip=%s\n' "$VOICE_PRIVATE_IP" "$VOICE_PUBLIC_IP"
@@ -23,4 +28,17 @@ done
 } > /tmp/turnserver.new
 mv /tmp/turnserver.new /tmp/turnserver.conf
 unset VOICE_TURN_SECRET
-exec turnserver -c /tmp/turnserver.conf
+if [ "${VOICE_AUTO_TLS:-}" = 1 ]; then
+  server=$$
+  (
+    while sleep 60; do
+      next=$(readlink "$tls") || continue
+      if [ "$next" != "$generation" ]; then
+        kill -USR2 "$server"
+        generation=$next
+      fi
+    done
+  ) &
+fi
+echo '{"service":"coturn","level":"info","message":"Starting TURN server"}'
+exec turnserver -c /tmp/turnserver.conf >/dev/null 2>&1

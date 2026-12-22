@@ -1,0 +1,72 @@
+x-logging: &voice-logging
+  driver: json-file
+  options: {max-size: '20m', max-file: '5'}
+
+services:
+  voice-challenge:
+    logging: *voice-logging
+    image: nginx:1.28-alpine
+    user: '101:101'
+    entrypoint: [nginx, -g, 'daemon off;']
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: [/tmp]
+    ports:
+      - '${VOICE_PRIVATE_IP:-172.29.47.88}:8090:8090'
+    volumes:
+      - ./voice/challenge.conf:/etc/nginx/nginx.conf:ro
+      - voice-webroot:/webroot:ro
+    labels:
+      ir.sedasanj.acme-config: ${VOICE_ACME_TAG:-dev}
+    restart: unless-stopped
+
+  voice-certbot:
+    logging: *voice-logging
+    image: certbot/certbot:v5.12.1
+    entrypoint: [python, -B, /issue.py]
+    tmpfs: [/tmp]
+    depends_on: [voice-challenge]
+    environment:
+      VOICE_ACME_EMAIL: ${VOICE_ACME_EMAIL:?Set the ACME contact email}
+    volumes:
+      - ./voice/issue.py:/issue.py:ro
+      - voice-acme:/etc/letsencrypt
+      - voice-webroot:/webroot
+      - voice-certs:/export/voice
+      - turn-certs:/export/turn
+    security_opt: [no-new-privileges:true]
+    labels:
+      ir.sedasanj.acme-config: ${VOICE_ACME_TAG:-dev}
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, python, -B, /issue.py, check]
+      interval: 15s
+      timeout: 10s
+      start_period: 3m
+      retries: 3
+
+  voice-gateway:
+    depends_on:
+      voice-certbot: {condition: service_healthy}
+    volumes: !override
+      - voice-runtime:/run/voice
+      - voice-certs:/certs:ro
+    environment:
+      VOICE_AUTO_TLS: '1'
+
+  coturn:
+    depends_on:
+      voice-certbot: {condition: service_healthy}
+    volumes: !override
+      - ./voice/turnserver.conf:/turnserver.conf:ro
+      - ./voice/turn.sh:/turn.sh:ro
+      - turn-certs:/certs:ro
+    environment:
+      VOICE_AUTO_TLS: '1'
+
+volumes:
+  voice-webroot:
+  voice-acme:
+  voice-certs:
+  turn-certs:

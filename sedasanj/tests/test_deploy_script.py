@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -66,6 +67,7 @@ def _deploy(root: Path, tmp_path: Path, *args: str, env: dict[str, str] | None =
         "PATH": f"{bin_dir}:{os.environ['PATH']}",
         "DOCKER_LOG": str(log),
         "VOICE_ENABLED": "false",
+        "VOICE_ACME_EMAIL": "",
         "COMPOSE_FILE": "compose.yml",
         "PLATFORM_BACKUP_SPOOL": str(tmp_path / "backup"),
     }
@@ -107,6 +109,25 @@ def test_voice_deploy_uses_both_overlays_for_build_budget_and_up(tmp_path: Path)
     assert calls[-1].startswith("compose up -d")
     assert set((tmp_path / "docker.log.files").read_text().splitlines()) == {
         "compose.yml:voice/gateway.yml:voice/turn.yml"
+    }
+
+
+def test_voice_logs_exclude_raw_requests_and_daemon_output() -> None:
+    voice = REPO / "deploy" / "voice"
+    challenge = (voice / "challenge.conf").read_text()
+    assert "error_log /dev/null;" in challenge
+    fields = challenge.split("log_format challenge", 1)[1].split(";", 1)[0]
+    assert set(re.findall(r"\$\w+", fields)) == {"$level", "$domain", "$status"}
+    assert "exec turnserver -c /tmp/turnserver.conf >/dev/null 2>&1" in (voice / "turn.sh").read_text()
+    gateway = (voice / "asterisk" / "gateway.py").read_text()
+    assert "stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL" in gateway
+
+
+def test_voice_acme_overlay_is_last(tmp_path: Path) -> None:
+    root = _fake_tree(tmp_path)
+    _deploy(root, tmp_path, env={"VOICE_ENABLED": "true", "VOICE_ACME_EMAIL": "ops@example.org"})
+    assert set((tmp_path / "docker.log.files").read_text().splitlines()) == {
+        "compose.yml:voice/gateway.yml:voice/turn.yml:voice/acme.yml"
     }
 
 
