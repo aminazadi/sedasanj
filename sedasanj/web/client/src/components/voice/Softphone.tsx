@@ -283,11 +283,11 @@ export default function Softphone({ target, close }: { target: { number: string 
         </p>
 
         {(!active || phase === 'connected') && (
-          <div dir="ltr" className="grid grid-cols-3 justify-items-center gap-x-4 gap-y-2.5">
+          <div dir="ltr" className="grid grid-cols-[repeat(3,3.5rem)] justify-center gap-x-3 gap-y-2.5">
             {keypad.map(({ key, letters }) => (
               <button key={key} type="button" onPointerDown={event => event.preventDefault()} onClick={() => active ? action(key) : setNumber(number + key)} className="flex h-14 w-14 select-none flex-col items-center justify-center rounded-full bg-ink/[0.06] leading-none text-ink transition hover:bg-ink/10 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/40">
-                <span className="text-xl font-medium">{key}</span>
-                {letters && <span className="mt-1 text-[8px] font-semibold tracking-[0.12em] text-ink-soft">{letters}</span>}
+                <span className="text-lg font-medium">{key}</span>
+                {letters && <span className="mt-0.5 text-[8px] font-semibold tracking-[0.1em] text-ink-soft">{letters}</span>}
               </button>
             ))}
           </div>
