@@ -249,9 +249,9 @@ export default function Softphone({ target, close }: { target: { number: string 
 
   const state = status[connection];
   return (
-    <section dir="rtl" aria-label="تلفن سازمان" className="max-h-[calc(100dvh_-_3rem_-_env(safe-area-inset-bottom))] w-full max-w-xs overflow-y-auto rounded-2xl border border-accent/30 bg-canvas text-ink shadow-2xl">
+    <section dir="rtl" aria-label="تلفن سازمان" className="max-h-[calc(100dvh_-_3rem_-_env(safe-area-inset-bottom))] w-full max-w-xs overflow-x-hidden overflow-y-auto overscroll-contain rounded-2xl bg-canvas text-ink shadow-2xl ring-1 ring-[var(--color-primary)]/15 [scrollbar-width:thin]">
       <audio ref={audio} autoPlay className="hidden" onPlaying={() => setPhase(old => progress(old, 183, true))} />
-      <header className="flex items-center justify-between gap-3 bg-gradient-to-l from-[var(--color-primary)] to-[var(--color-primary-light)] px-4 py-3 text-brand-on-dark">
+      <header className="sticky top-0 z-10 flex items-center justify-between gap-3 bg-[var(--color-primary)] px-4 py-3 text-brand-on-dark">
         <div className="flex min-w-0 items-center gap-2.5">
           <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-brand-on-dark/15 text-lg"><Icon icon={phoneIcon} /></span>
           <div className="min-w-0">
@@ -263,22 +263,22 @@ export default function Softphone({ target, close }: { target: { number: string 
           </div>
         </div>
         {!active && (
-          <button type="button" aria-label="بستن تلفن" onClick={close} className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-brand-on-dark/80 transition hover:bg-brand-on-dark/15 hover:text-brand-on-dark">
+          <button type="button" aria-label="بستن تلفن" onClick={close} className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-brand-on-dark/80 transition hover:bg-brand-on-dark/15 hover:text-brand-on-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-on-dark/60">
             <Icon icon={closeIcon} />
           </button>
         )}
       </header>
 
       <div className="grid gap-3 p-4">
-        <div className="flex items-center gap-2 rounded-xl border border-accent/30 bg-accent/10 px-3 py-2">
+        <div className="flex items-center gap-2 rounded-xl bg-[var(--color-primary)] px-3 py-2 text-brand-on-dark shadow-sm">
           <input
-            className="min-w-0 flex-1 bg-transparent text-left text-2xl font-semibold tracking-[0.08em] text-ink outline-none placeholder:font-normal placeholder:tracking-normal placeholder:text-ink-soft/50"
+            className="min-w-0 flex-1 bg-transparent text-left text-2xl font-semibold tracking-[0.08em] text-brand-on-dark caret-brand-on-dark outline-none placeholder:font-normal placeholder:tracking-normal placeholder:text-brand-on-dark/50"
             dir="ltr" type="tel" inputMode="tel" placeholder="شماره مقصد"
             aria-label="شماره مقصد" value={number} readOnly={active}
             onChange={event => setNumber(fmt.latinDigits(event.target.value))}
           />
           {!active && number && (
-            <button type="button" aria-label="پاک کردن آخرین رقم" onClick={() => setNumber(number.slice(0, -1))} className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-ink-soft transition hover:bg-accent/20 hover:text-ink">
+            <button type="button" aria-label="پاک کردن آخرین رقم" onClick={() => setNumber(number.slice(0, -1))} className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-brand-on-dark/80 transition hover:bg-brand-on-dark/15 hover:text-brand-on-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-on-dark/60">
               <Icon icon={deleteIcon} />
             </button>
           )}
@@ -292,7 +292,7 @@ export default function Softphone({ target, close }: { target: { number: string 
         {(!active || phase === 'connected') && (
           <div dir="ltr" className="grid grid-cols-3 gap-2">
             {Array.from('123456789*0#').map(key => (
-              <button key={key} type="button" onClick={() => active ? action(key) : setNumber(number + key)} className="grid h-11 place-items-center rounded-xl border border-accent/30 bg-accent/10 text-lg font-semibold text-ink transition hover:bg-accent/20 active:scale-95">
+              <button key={key} type="button" onPointerDown={event => event.preventDefault()} onClick={() => active ? action(key) : setNumber(number + key)} className="grid h-11 select-none place-items-center rounded-xl bg-[var(--color-primary)] text-lg font-semibold text-brand-on-dark shadow-sm transition hover:bg-[var(--color-primary-light)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/40">
                 {key}
               </button>
             ))}
@@ -303,7 +303,7 @@ export default function Softphone({ target, close }: { target: { number: string 
           <p role="alert" className="text-xs leading-5">{failureMessage(failure, apiStatus)}</p>
         )}
         {!active && connection !== 'ready' ? (
-          <button type="button" disabled={connection === 'connecting'} onClick={connect} className="flex items-center justify-center gap-2 rounded-xl bg-[var(--color-primary)] px-4 py-2.5 text-sm font-semibold text-brand-on-dark transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60">
+          <button type="button" disabled={connection === 'connecting'} onClick={connect} className="flex items-center justify-center gap-2 rounded-xl bg-[var(--color-primary)] px-4 py-2.5 text-sm font-semibold text-brand-on-dark shadow-sm transition hover:bg-[var(--color-primary-light)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/40 disabled:cursor-not-allowed disabled:opacity-60">
             <Icon icon={headphonesIcon} /> {connection === 'connecting' ? 'در حال اتصال…' : 'فعال‌سازی صدا و اتصال'}
           </button>
         ) : phase === 'incoming' ? (
@@ -332,7 +332,7 @@ export default function Softphone({ target, close }: { target: { number: string 
             </button>
           </div>
         ) : (
-          <button type="button" disabled={!number || connection !== 'ready'} onClick={dial} className="flex items-center justify-center gap-2 rounded-xl bg-[var(--color-primary)] px-4 py-2.5 text-sm font-semibold text-brand-on-dark transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50">
+          <button type="button" disabled={!number || connection !== 'ready'} onClick={dial} className="flex items-center justify-center gap-2 rounded-xl bg-[var(--color-primary)] px-4 py-2.5 text-sm font-semibold text-brand-on-dark shadow-sm transition hover:bg-[var(--color-primary-light)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/40 disabled:cursor-not-allowed disabled:opacity-50">
             <Icon icon={phoneIcon} /> تماس
           </button>
         )}
