@@ -51,6 +51,7 @@ def _deploy(root: Path, tmp_path: Path, *args: str, env: dict[str, str] | None =
         bin_dir,
         "docker",
         'printf "%s\\n" "$*" >> "$DOCKER_LOG"\n'
+        'printf "%s\\n" "$COMPOSE_FILE" >> "$DOCKER_LOG.files"\n'
         'case "$*" in\n'
         '  "image inspect "*) exit 1 ;;\n'
         '  "compose --profile platform-backup config --format json") echo \'{"services": {}}\' ;;\n'
@@ -64,6 +65,8 @@ def _deploy(root: Path, tmp_path: Path, *args: str, env: dict[str, str] | None =
         **os.environ,
         "PATH": f"{bin_dir}:{os.environ['PATH']}",
         "DOCKER_LOG": str(log),
+        "VOICE_ENABLED": "false",
+        "COMPOSE_FILE": "compose.yml",
         "PLATFORM_BACKUP_SPOOL": str(tmp_path / "backup"),
     }
     environment.pop("DEPLOY_PULL_POLICY", None)
@@ -95,6 +98,16 @@ def test_deploy_honours_the_pull_policy_override(tmp_path) -> None:
     calls = _deploy(root, tmp_path, env={"DEPLOY_PULL_POLICY": "missing"})
 
     assert calls[-1] == "compose up -d --no-build --pull missing --remove-orphans"
+
+
+def test_voice_deploy_uses_both_overlays_for_build_budget_and_up(tmp_path: Path) -> None:
+    root = _fake_tree(tmp_path)
+    calls = _deploy(root, tmp_path, env={"VOICE_ENABLED": "true"})
+    assert any(c.startswith("compose build ") and "voice-gateway" in c for c in calls)
+    assert calls[-1].startswith("compose up -d")
+    assert set((tmp_path / "docker.log.files").read_text().splitlines()) == {
+        "compose.yml:voice/gateway.yml:voice/turn.yml"
+    }
 
 
 def test_build_only_does_not_start(tmp_path) -> None:

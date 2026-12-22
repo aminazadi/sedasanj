@@ -480,6 +480,18 @@ select:not([multiple], [size]) {
 
 .exec-delta { display: inline-flex; flex-shrink: 0; align-items: center; gap: 0.2rem; padding: 0 0.4rem; font-size: 0.72rem; font-weight: 600; line-height: 1.35rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .exec-delta.is-good { background: var(--color-selected); color: var(--color-primary-dark); }
+
+.voice-dock { bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px)); }
+.voice-launcher { background: #047857; color: #fff; }
+:root[data-theme="dark"] .voice-launcher { background: #6ee7b7; color: #022c22; }
+@media (min-width: 1024px) {
+  .voice-dock { right: var(--voice-menu-width, 0px); }
+  :root:has(#client-desktop-menu.w-72) .voice-dock { --voice-menu-width: 18rem; }
+  :root:has(#client-desktop-menu.w-20) .voice-dock { --voice-menu-width: 5rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .voice-dock { transition: right 500ms cubic-bezier(0.22,1,0.36,1); }
+}
 .exec-delta.is-bad { background: rgb(var(--color-rust-rgb) / .18); color: var(--color-rust); }
 .exec-delta.is-flat { background: var(--line); color: var(--color-neutral); font-weight: 400; }
 

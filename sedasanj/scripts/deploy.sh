@@ -80,6 +80,17 @@ declare -a TARGETS=(
   "sedasanj/mcp-logs:$MCP_TAG mcp"
 )
 
+case "$(env_value VOICE_ENABLED false)" in
+  true)
+    export COMPOSE_FILE="${COMPOSE_FILE:-compose.yml}:voice/gateway.yml:voice/turn.yml"
+    export VOICE_TAG="$(hash_of deploy/voice/asterisk)"
+    export TURN_CONFIG_TAG="$(hash_of deploy/voice/turn.sh deploy/voice/turnserver.conf)"
+    TARGETS+=("sedasanj/voice-gateway:$VOICE_TAG voice-gateway")
+    ;;
+  false) ;;
+  *) echo 'SS-VOICE-0003: set VOICE_ENABLED to true or false' >&2; exit 1 ;;
+esac
+
 to_build=()
 for entry in "${TARGETS[@]}"; do
   image="${entry%% *}"

@@ -1,0 +1,41 @@
+services:
+  api:
+    environment:
+      VOICE_GATEWAY_SECRET: ${VOICE_GATEWAY_SECRET:?Set an independent gateway secret}
+      VOICE_TURN_SECRET: ${VOICE_TURN_SECRET:?Set an independent TURN secret}
+
+  coturn:
+    image: coturn/coturn:4.7.0
+    labels:
+      ir.sedasanj.turn-config: ${TURN_CONFIG_TAG:-dev}
+    restart: unless-stopped
+    network_mode: host
+    user: '65534:65534'
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp:mode=0700,uid=65534,gid=65534,noexec,nosuid,nodev
+    environment:
+      VOICE_PUBLIC_IP: ${VOICE_PUBLIC_IP:?Set the public NAT IPv4 address}
+      VOICE_PRIVATE_IP: ${VOICE_PRIVATE_IP:-172.29.47.88}
+      VOICE_TURN_SECRET: ${VOICE_TURN_SECRET:?Set an independent TURN secret}
+    volumes:
+      - ./voice/turnserver.conf:/turnserver.conf:ro
+      - ./voice/turn.sh:/turn.sh:ro
+      - type: bind
+        source: ${VOICE_TLS_DIR:?Set the voice TLS directory}/turn-fullchain.pem
+        target: /tls/fullchain.pem
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${VOICE_TLS_DIR:?Set the voice TLS directory}/turn-key.pem
+        target: /tls/key.pem
+        read_only: true
+        bind: {create_host_path: false}
+    entrypoint: [/bin/sh, /turn.sh]
+    healthcheck:
+      test: [CMD-SHELL, 'openssl s_client -connect "$${VOICE_PRIVATE_IP}:5349" -servername turn.sedasanj.ir -verify_hostname turn.sedasanj.ir -verify_return_error </dev/null >/dev/null 2>&1']
+      interval: 30s
+      timeout: 5s
+      retries: 3

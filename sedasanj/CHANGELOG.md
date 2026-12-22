@@ -1,3 +1,8 @@
+## 2026-12-22 — AMINAZADI
+
+- Added opt-in NAT-aware Asterisk, voice sync and coturn deployment with a gateway heartbeat watchdog.
+- Centered the operator phone launcher and dialer below the workspace and styled the unavailable notice for dark mode.
+
 ## 2026-12-21 — AMINAZADI
 
 - Redesigned the organization ID and API credit panels on the integrations tab: the ID is shown as a monospace code with an icon-only copy action, and API usage is summarized as metric tiles with a status chip and a help link.

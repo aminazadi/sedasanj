@@ -4,14 +4,16 @@ import asyncio
 import logging
 import os
 import re
+import socket
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 from app.config import get_settings
 from app.services import ratelimit, voice_accounts
 
-ROOT = Path("/etc/asterisk")
+ROOT = Path(os.environ.get("VOICE_SYNC_DIR", "/etc/asterisk"))
 
 
 def replace(name: str, content: str) -> None:
@@ -26,6 +28,23 @@ def replace(name: str, content: str) -> None:
 
 
 def cli(command: str) -> str:
+    if os.environ.get("VOICE_SYNC_DIR"):
+        # Asterisk 20 remote console protocol used by asterisk -rx.
+        with socket.socket(socket.AF_UNIX) as client:
+            client.settimeout(5)
+            client.connect(str(ROOT / "asterisk.ctl"))
+            with client.makefile("rb") as stream:
+                if not stream.readline(512).endswith(b"\n"):
+                    raise ConnectionError("Check Asterisk console greeting")
+                client.sendall(f"cli quit after {command}\0".encode())
+                output = stream.read().decode()
+        expected = {
+            "dialplan reload": "Dialplan reloaded.",
+            "module reload res_pjsip.so": "reloaded successfully",
+        }
+        if not output or expected.get(command, "") not in output or "Permission denied" in output:
+            raise RuntimeError("Check Asterisk console permissions and modules")
+        return output
     return subprocess.run(
         ["asterisk", "-rx", command], capture_output=True, text=True, timeout=5, check=True
     ).stdout
@@ -40,13 +59,17 @@ def apply(peers: str, routes: str) -> None:
 
 
 async def main() -> None:
-    if not (ROOT / "voice-sync.enabled").is_file():
+    marker = ROOT / "voice-sync.enabled"
+    if not marker.is_file():
         raise RuntimeError("Enable sync only on a dedicated gateway")
     key = get_settings().voice_gateway_secret
     previous = None
     known: set[str] = set()
     try:
         while True:
+            generation = marker.stat().st_mtime_ns
+            if not (ROOT / "voice-peers.conf").exists():
+                previous = None
             try:
                 redis = ratelimit.redis_connection()
                 if not redis or not key:
@@ -78,6 +101,8 @@ async def main() -> None:
                             else:
                                 pipe.delete(name)
                     await pipe.execute()
+                if os.environ.get("VOICE_SYNC_DIR") and marker.stat().st_mtime_ns == generation:
+                    replace("heartbeat", str(time.monotonic()))
             except Exception:
                 logging.error("SS-VOICE-0003: check gateway configuration and connections")
                 previous = None

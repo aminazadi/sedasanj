@@ -36,13 +36,19 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const open = access?.owner === owner ? (number: string) => setTarget({ owner, number }) : null;
   return <Dial.Provider value={open}>
     {children}
-    {open && (target?.owner !== owner ? <button type="button" className="btn-primary fixed bottom-20 left-4 z-40" onClick={() => open('')}>تلفن سازمان</button>
-      : access?.ready ? <Suspense fallback={<div role="status">در حال بارگیری تلفن…</div>}>
+    {open && <div dir="rtl" className="voice-dock pointer-events-none fixed inset-x-0 z-40 flex justify-center px-4 [&>*]:pointer-events-auto">
+      {target?.owner !== owner ? (
+        <button type="button" aria-label="تلفن سازمان" title="تلفن سازمان" onClick={() => open('')}
+          className="voice-launcher grid h-14 w-14 place-items-center rounded-full shadow-lg ring-4 ring-canvas transition-transform hover:scale-105 active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent motion-reduce:transition-none">
+          <Icon icon={phone} width={25} aria-hidden="true" />
+        </button>
+      ) : access?.ready ? <Suspense fallback={<div role="status" className="rounded-xl bg-canvas p-4 text-ink shadow-xl">در حال بارگیری تلفن…</div>}>
         <Softphone key={`${owner}:${access.extension}`} target={target} close={() => setTarget(undefined)} />
-      </Suspense> : <div role="status" className="fixed bottom-20 left-4 z-50 rounded-xl bg-white p-4 text-slate-900 shadow-xl">
-        دروازهٔ تلفن آماده نیست؛ از مدیر سازمان پیگیری کنید.
-        <button type="button" className="mr-3 underline" onClick={() => setTarget(undefined)}>بستن</button>
-      </div>)}
+      </Suspense> : <div className="flex max-w-sm items-center gap-3 rounded-2xl border border-accent/30 bg-canvas p-4 text-sm leading-6 text-ink shadow-xl">
+        <span role="status">دروازهٔ تلفن آماده نیست؛ از مدیر سازمان پیگیری کنید.</span>
+        <button type="button" className="p-2 underline underline-offset-4" onClick={() => setTarget(undefined)}>بستن</button>
+      </div>}
+    </div>}
   </Dial.Provider>;
 }
 

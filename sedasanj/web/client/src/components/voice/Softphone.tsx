@@ -229,7 +229,7 @@ export default function Softphone({ target, close }: { target: { number: string 
 
   const state = status[connection];
   return (
-    <section dir="rtl" aria-label="تلفن سازمان" className="fixed bottom-20 left-4 z-50 w-[min(20rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-accent/30 bg-canvas text-ink shadow-2xl">
+    <section dir="rtl" aria-label="تلفن سازمان" className="max-h-[calc(100dvh-3rem-env(safe-area-inset-bottom))] w-full max-w-xs overflow-y-auto rounded-2xl border border-accent/30 bg-canvas text-ink shadow-2xl">
       <audio ref={audio} autoPlay className="hidden" onPlaying={() => setPhase(old => progress(old, 183, true))} />
       <header className="flex items-center justify-between gap-3 bg-gradient-to-l from-[var(--color-primary)] to-[var(--color-primary-light)] px-4 py-3 text-brand-on-dark">
         <div className="flex min-w-0 items-center gap-2.5">

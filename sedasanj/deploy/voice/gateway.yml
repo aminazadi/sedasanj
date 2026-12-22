@@ -1,0 +1,79 @@
+services:
+  voice-gateway:
+    image: sedasanj/voice-gateway:${VOICE_TAG:-dev}
+    build:
+      context: ./voice/asterisk
+    network_mode: host
+    restart: unless-stopped
+    user: "1000:999"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: ["/tmp:mode=1777,noexec,nosuid,nodev"]
+    environment:
+      VOICE_PUBLIC_IP: ${VOICE_PUBLIC_IP:?Set VOICE_PUBLIC_IP to the NAT IPv4 address}
+      VOICE_PRIVATE_IP: ${VOICE_PRIVATE_IP:-172.29.47.88}
+    volumes:
+      - voice-runtime:/run/voice
+      - type: bind
+        source: ${VOICE_TLS_DIR:?Set VOICE_TLS_DIR to the dedicated certificate directory}
+        target: /tls
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: [CMD-SHELL, 'test -f /run/voice/voice-sync.enabled && asterisk -C /tmp/asterisk/asterisk.conf -rx "pjsip show transports" | grep -q voice-tls && asterisk -C /tmp/asterisk/asterisk.conf -rx "http show status" | grep -q ":8089"']
+      interval: 3s
+      timeout: 3s
+      retries: 5
+
+  voice-sync:
+    image: sedasanj/api-base:${API_TAG:-dev}
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.api
+      target: base
+    command: [python, -m, app.voice_sync]
+    restart: unless-stopped
+    user: "1000:999"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [default]
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      voice-gateway: {condition: service_healthy}
+    volumes:
+      - voice-runtime:/run/voice
+    environment:
+      SERVICE_NAME: voice-sync
+      CONTROL_DATABASE_POOL_SIZE: 2
+      CONTROL_DATABASE_POOL_OVERFLOW: 0
+      TENANT_DATABASE_POOL_SIZE: 1
+      VOICE_SYNC_DIR: /run/voice
+      VOICE_GATEWAY_SECRET: ${VOICE_GATEWAY_SECRET:?Set VOICE_GATEWAY_SECRET}
+      DATABASE_URL: postgresql+asyncpg://cbi_app:${APP_DB_PASSWORD:?Set APP_DB_PASSWORD}@postgres:5432/cbi
+      TENANT_DATABASE_MASTER_KEY: ${TENANT_DATABASE_MASTER_KEY:?Set TENANT_DATABASE_MASTER_KEY}
+      TENANT_DATABASES_ENABLED: ${TENANT_DATABASES_ENABLED:-true}
+      REDIS_URL: redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD}@redis:6379/0
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+      API_KEY_PEPPER: ${API_KEY_PEPPER:?Set API_KEY_PEPPER}
+      PLATFORM_SECRETS_KEY: ${PLATFORM_SECRETS_KEY:?Set PLATFORM_SECRETS_KEY}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD}
+      METRICS_TOKEN: ${METRICS_TOKEN:?Set METRICS_TOKEN}
+      CORS_ORIGINS: https://${APP_DOMAIN:?Set APP_DOMAIN}
+    healthcheck:
+      test: [CMD, python, -c, "import time; assert 0 <= time.monotonic() - float(open('/run/voice/heartbeat').read()) < 20"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+
+volumes:
+  voice-runtime:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: uid=1000,gid=999,mode=0700,size=32m,noexec,nosuid,nodev
