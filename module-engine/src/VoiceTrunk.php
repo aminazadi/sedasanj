@@ -310,8 +310,11 @@ CONF;
             if (!is_executable($binary)) {
                 continue;
             }
+            // A working directory the Asterisk CLI cannot read makes it print
+            // "Unable to access the running directory", which cli() would
+            // mistake for a failed reload. "/" is always readable.
             $process = @proc_open([$binary, '-rx', $command],
-                [1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes);
+                [1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes, '/');
             if (!is_resource($process)) {
                 return '';
             }
