@@ -1,3 +1,7 @@
+## 2026-12-23 — AMINAZADI
+
+- The browser phone now preloads when the voice account is ready and offers a retry when its code chunk fails to load, instead of an endless loading box after a deploy.
+
 ## 2026-12-22 — AMINAZADI
 
 - Added a lease-authenticated WebSocket relay for encrypted PBX traffic and operator diagnostics for unavailable voice accounts.

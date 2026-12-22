@@ -126,9 +126,9 @@ test('operator status recovers, retains call on network error and closes on deni
   await poll(Error('offline'));
   assert.match(message(), /دوباره تلاش کنید/);
   await poll({ enabled: true, ready: true, extension: '100' });
-  assert.equal(ui().children[1].props.children.props.children.key, 't:u:100');
+  assert.equal(ui().children[1].props.children.key, 't:u:100');
   await poll(Error('offline'));
-  assert.equal(ui().children[1].props.children.props.children.key, 't:u:100');
+  assert.equal(ui().children[1].props.children.key, 't:u:100');
   await poll(new ApiError());
   assert.equal(ui().value, null);
   await poll({ enabled: true, ready: true });

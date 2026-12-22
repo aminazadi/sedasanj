@@ -1,4 +1,4 @@
-import { createContext, lazy, Suspense, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type ComponentType, type ReactNode } from 'react';
 import { Icon } from '@iconify/react';
 import phone from '@iconify-icons/lucide/phone';
 import { ApiError, request } from '../../api';
@@ -20,7 +20,33 @@ function readinessMessage(reason?: string | null) {
   }
 }
 
-const Softphone = lazy(() => import('./Softphone'));
+type PhoneProps = { target: { number: string }; close: () => void };
+// A failed chunk import must stay recoverable: Retry re-fetches instead of
+// leaving an endless loading box (a fresh deploy can invalidate old chunks).
+const loadPhone = () => import('./Softphone');
+
+function VoicePhone(props: PhoneProps) {
+  const [Phone, setPhone] = useState<ComponentType<PhoneProps> | null>(null);
+  const [delayed, setDelayed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let live = true;
+    const timer = window.setTimeout(() => { if (live) setDelayed(true); }, 20000);
+    loadPhone().then(
+      module => { if (live) setPhone(() => module.default); },
+      () => { if (live) setDelayed(true); },
+    ).finally(() => window.clearTimeout(timer));
+    return () => { live = false; window.clearTimeout(timer); };
+  }, [attempt]);
+  if (Phone) return <Phone {...props} />;
+  return <div role="status" className="rounded-xl bg-canvas p-4 text-ink shadow-xl">
+    در حال بارگیری تلفن…
+    {delayed && <button type="button" className="mt-2 block underline underline-offset-4" onClick={() => { setDelayed(false); setAttempt(value => value + 1); }}>
+      بارگیری نشد؛ تلاش دوباره
+    </button>}
+  </div>;
+}
+
 const Dial = createContext<((number: string) => void) | null>(null);
 
 export function VoiceProvider({ children }: { children: ReactNode }) {
@@ -48,6 +74,9 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       setAccess(status.enabled ? { ...status, owner } : undefined);
     }, 15000, false);
   }, [owner]);
+  useEffect(() => {
+    if (access?.ready) void loadPhone().catch(() => undefined);
+  }, [access?.ready]);
   const open = access?.owner === owner ? (number: string) => setTarget({ owner, number }) : null;
   return <Dial.Provider value={open}>
     {children}
@@ -58,9 +87,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
           <Icon icon={phone} width={21} aria-hidden="true" />
           تماس
         </button>
-      ) : access?.ready ? <Suspense fallback={<div role="status" className="rounded-xl bg-canvas p-4 text-ink shadow-xl">در حال بارگیری تلفن…</div>}>
-        <Softphone key={`${owner}:${access.extension}`} target={target} close={() => setTarget(undefined)} />
-      </Suspense> : <div className="flex max-w-sm items-center gap-3 rounded-2xl border border-accent/30 bg-canvas p-4 text-sm leading-6 text-ink shadow-xl">
+      ) : access?.ready ? <VoicePhone key={`${owner}:${access.extension}`} target={target} close={() => setTarget(undefined)} /> : <div className="flex max-w-sm items-center gap-3 rounded-2xl border border-accent/30 bg-canvas p-4 text-sm leading-6 text-ink shadow-xl">
         <span role="status">{readinessMessage(access?.reason)}</span>
         <button type="button" className="p-2 underline underline-offset-4" onClick={() => setTarget(undefined)}>بستن</button>
       </div>}
