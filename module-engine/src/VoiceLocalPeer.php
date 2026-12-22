@@ -7,22 +7,25 @@ final class VoiceLocalPeer
 {
     public const SIP_FILE = '/etc/asterisk/sip_custom.conf';
 
-    // Dial only the user's own device. FreePBX routes and follow-me can forward externally.
+    // Dial the user's own device directly; every other number follows FreePBX
+    // routing so outbound routes and permissions stay the authority. Emergency
+    // numbers are refused here because a browser cannot report a location.
     private const DIALPLAN = <<<'CONF'
 [sedasanj-agent-in]
 exten => _X!,1,Set(SS_DEST=${FILTER(0-9,${EXTEN})})
 same => n,GotoIf($[${LEN(${EXTEN})} != ${LEN(${SS_DEST})}]?deny)
-same => n,GotoIf($[${REGEX("^[1-9][0-9]{1,7}$" ${SS_DEST})} != 1]?deny)
 same => n,GotoIf(${REGEX("^(110|112|115|125|911)$" ${SS_DEST})}?deny)
-same => n,GotoIf(${DB_EXISTS(AMPUSER/${SS_DEST}/device)}?:deny)
-same => n,GotoIf(${DIALPLAN_EXISTS(ext-local,${SS_DEST},1)}?:deny)
-same => n,GotoIf($["u${DB(DEVICE/${SS_DEST}/user)}" != "u${SS_DEST}"]?deny)
+same => n,GotoIf(${DB_EXISTS(AMPUSER/${SS_DEST}/device)}?:pbx)
+same => n,GotoIf(${DIALPLAN_EXISTS(ext-local,${SS_DEST},1)}?:pbx)
+same => n,GotoIf($["u${DB(DEVICE/${SS_DEST}/user)}" != "u${SS_DEST}"]?pbx)
 same => n,Set(SS_DIAL=${DB(DEVICE/${SS_DEST}/dial)})
 same => n,GotoIf($["${SS_DIAL}" = "PJSIP/${SS_DEST}"]?pjsip)
-same => n,GotoIf($["${SS_DIAL}" != "SIP/${SS_DEST}"]?deny)
+same => n,GotoIf($["${SS_DIAL}" != "SIP/${SS_DEST}"]?pbx)
 same => n,Dial(SIP/${SS_DEST},30,i)
 same => n,Hangup()
 same => n(pjsip),Dial(PJSIP/${SS_DEST},30,i)
+same => n,Hangup()
+same => n(pbx),Goto(from-internal,${SS_DEST},1)
 same => n(deny),Hangup(21)
 CONF;
 

@@ -50,7 +50,6 @@ def render_gateway(
     operators: dict[str, tuple[UUID, SecretStr]],
     *,
     module_key: UUID,
-    domestic: bool = False,
     tunnel_address: str | None = None,
 ) -> tuple[str, str]:
     """Return private PJSIP and dialplan fragments for one bound PBX."""
@@ -83,14 +82,12 @@ def render_gateway(
             ]
         )
     outgoing.append(f"[out-{trunk}]")
-    destinations = sorted(operators)
-    if domestic:
-        destinations.append("_0[1-9]XXXXXXXXX")
-    for number in destinations:
-        outgoing.extend(
-            [
-                f"exten => {number},1,Dial(PJSIP/${{EXTEN}}@{trunk},60,i)",
-                "same => n,Hangup()",
-            ]
-        )
+    # FreePBX is the policy authority for numbers the browser dials: hand the
+    # call over and let outbound routes, permissions and feature codes decide.
+    outgoing.extend(
+        [
+            "exten => _X!,1,Dial(PJSIP/${EXTEN}@trunk,60,i)",
+            "same => n,Hangup()",
+        ]
+    )
     return "\n".join(peers), "\n".join(routes + outgoing) + "\n"

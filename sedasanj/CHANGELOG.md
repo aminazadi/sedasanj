@@ -1,5 +1,6 @@
 ## 2026-12-23 — AMINAZADI
 
+- The voice gateway forwards every number an operator dials to the PBX, so FreePBX outbound routes and permissions decide which calls are allowed instead of the gateway dropping external numbers.
 - The browser phone now preloads when the voice account is ready and offers a retry when its code chunk fails to load, instead of an endless loading box after a deploy.
 - The browser phone now says which setup step failed (panel request, server connection or registration) instead of one generic error, keeps its panel inside the viewport with a valid `max-height` rule, and outlines the dialpad keys.
 

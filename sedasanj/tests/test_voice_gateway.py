@@ -21,7 +21,7 @@ def test_gateway_isolation():
     operators = {"101": (user, secret())}
     peers, routes = render_gateway(tenant, host, secret(), operators, module_key=module_key)
     assert "callerid=<101>" in peers and "password=" not in routes
-    assert "exten => 101," in routes and "_0" not in routes
+    assert "exten => _X!," in routes and "Dial(PJSIP/${EXTEN}@" in routes
     for other in [(uuid4(), host), (tenant, uuid4())]:
         _, other_routes = render_gateway(*other, secret(), operators, module_key=module_key)
         contexts = {line for line in routes.splitlines() if line.startswith("[")}
@@ -46,7 +46,6 @@ def test_gateway_asterisk():
         trunk_secret,
         {"101": (uuid4(), secret())},
         module_key=uuid4(),
-        domestic=True,
     )
     trunk = peers.split("]", 1)[0][1:]
     source = Path(__file__).parents[2] / "module-engine/src/VoiceTrunk.php"
@@ -154,4 +153,4 @@ def test_gateway_asterisk():
     for line in peers.splitlines():
         if line.startswith("aors="):
             assert line[5:] in output.split("Objects found:")[0]
-    assert "_0[1-9]XXXXXXXXX" in output and "Dial(PJSIP/b" in output
+    assert f"Dial(PJSIP/${{EXTEN}}@{trunk}" in output and "Dial(PJSIP/b" in output

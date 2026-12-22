@@ -21,14 +21,12 @@ final class VoiceTrunk
 
     /**
      * Inbound context of the trunk endpoint: a call from the browser enters the
-     * PBX as if the operator dialed it from their own extension. Only existing
-     * FreePBX users (AMPUSER) are accepted, so the trunk can never reach
-     * outbound routes or feature codes.
+     * PBX as if the operator dialed it from their own extension. FreePBX owns
+     * the policy for every number, internal or external, so its outbound routes
+     * and permissions decide what this trunk may reach.
      */
     const DIALPLAN = '[sedasanj-voice-in]' . "\n"
-        . 'exten => _X!,1,GotoIf($["${DB(AMPUSER/${EXTEN}/cidname)}" = ""]?deny)' . "\n"
-        . 'exten => _X!,n,Goto(from-internal,${EXTEN},1)' . "\n"
-        . 'exten => _X!,n(deny),Hangup(21)' . "\n";
+        . 'exten => _X!,1,Goto(from-internal,${EXTEN},1)' . "\n";
 
     public static function render(array $data): string
     {
