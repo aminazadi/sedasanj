@@ -11,7 +11,7 @@ import phoneIncomingIcon from '@iconify-icons/lucide/phone-incoming';
 import phoneOffIcon from '@iconify-icons/lucide/phone-off';
 import playIcon from '@iconify-icons/lucide/play';
 import { ApiError, fmt, request } from '../../api';
-import { BrandLogo } from '../BrandLogo';
+import ProcessingIndicator from '../ProcessingIndicator';
 import { createManager } from './sessionManager';
 import { blockedDestination, dialNumber, labels, progress, rejection, tone, type Phase } from './phone';
 
@@ -392,11 +392,11 @@ export default function Softphone({ target, close }: { target: { number: string 
               aria-label={connection === 'ready' ? 'تماس' : 'تلاش دوباره برای اتصال'}
               disabled={connection === 'ready' ? !number : connection === 'connecting'}
               onClick={connection === 'ready' ? dial : activate}
-              className={`grid h-14 w-14 justify-self-center place-items-center overflow-hidden rounded-full text-2xl text-white shadow-md transition hover:opacity-90 active:scale-95 focus-visible:outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-40 ${connection === 'ready' ? 'bg-[var(--color-success)] focus-visible:ring-[var(--color-success)]/40' : 'bg-[var(--color-primary)] focus-visible:ring-[var(--color-primary)]/40'}`}
+              className={`grid h-14 w-14 justify-self-center place-items-center overflow-hidden rounded-full text-2xl text-white shadow-md transition hover:opacity-90 active:scale-95 focus-visible:outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-40 ${connection === 'ready' ? 'bg-[var(--color-success)] focus-visible:ring-[var(--color-success)]/40' : 'bg-[var(--color-primary)]/10 ring-1 ring-[var(--color-primary)]/20 focus-visible:ring-[var(--color-primary)]/40'}`}
             >
               {connection === 'ready'
                 ? <Icon icon={phoneIcon} />
-                : <BrandLogo key={attempt} animated color="#ffffff" className="w-10" duration={1.2} />}
+                : <ProcessingIndicator size="md" label="در حال اتصال به سرور تلفن" />}
             </button>
             {number ? (
               <button type="button" aria-label="پاک کردن آخرین رقم" onClick={() => setNumber(number.slice(0, -1))} className="grid h-10 w-10 justify-self-center place-items-center rounded-full text-ink-soft transition hover:bg-ink/5 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/40">
