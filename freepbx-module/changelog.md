@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.16 — 2026-12-22 — AMINAZADI
+
+- Added opt-in voice installation from a matching offline runtime, SIP driver detection, registration status and managed removal. Requires root activation and a verified backup. Live PBX verification pending.
+
 ## 1.5.15 — 2026-12-22 — AMINAZADI
 
 - Replaced direct voice provisioning with renewable WireGuard leases, a loopback-only private trunk and operator-staged chan_sip or PJSIP local peers. Lab verification pending.

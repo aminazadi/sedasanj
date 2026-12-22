@@ -155,7 +155,7 @@ CONF;
         return self::update([$file => $block], $backupDir);
     }
 
-    private static function update(array $blocks, string $backupDir): bool
+    private static function update(array $blocks, string $backupDir, bool $local = false): bool
     {
         if (is_link($backupDir) || (!is_dir($backupDir) && !@mkdir($backupDir, 0700, true) && !is_dir($backupDir))) {
             throw new \RuntimeException('SS-SYS-1007 Check the private voice backup directory.');
@@ -175,8 +175,11 @@ CONF;
                 if ($existing === false) {
                     throw new \RuntimeException('SS-CFG-1003 Check read permissions: ' . $file);
                 }
+                if ($local && $block !== null && preg_match('/^\h*\[sedasanj-(?:local(?:-auth)?|agent-in)\]/mi', self::merge($existing ?? '', null))) {
+                    throw new \RuntimeException('SS-VOICE-0007 Resolve the existing local peer or context first.');
+                }
                 $merged = self::merge($existing ?? '', $block);
-                $private = $file === self::PJSIP_FILE && $block !== null;
+                $private = in_array($file, [self::PJSIP_FILE, VoiceLocalPeer::SIP_FILE], true) && $block !== null;
                 if ($merged === ($existing ?? '') && (!$private || (fileperms($file) & 0007) === 0)) {
                     continue;
                 }
@@ -267,6 +270,16 @@ CONF;
     }
 
     public const AGENT_CONFIG = '/etc/asterisk-recording-uploader/voice-agent.ini';
+    public const AUTO_CONFIG = '/etc/sedasanj-voice/agent.ini';
+
+    public static function localPeer(array $settings, bool $enabled): bool
+    {
+        $blocks = VoiceLocalPeer::blocks($settings);
+        foreach ($blocks as $file => $block) {
+            if (!$enabled) { $blocks[$file] = null; }
+        }
+        return self::update($blocks, self::BACKUP_DIR, true);
+    }
 
     public static function nativeReady(?string $modules = null): bool
     {
@@ -284,13 +297,14 @@ CONF;
     public static function cli(string $command): bool
     {
         $output = self::output($command);
-        if ($command === 'module reload res_pjsip.so') {
-            return strpos($output, "Module 'res_pjsip.so' reloaded successfully") !== false;
+        if (in_array($command, ['module reload res_pjsip.so', 'module reload chan_sip.so'], true)) {
+            $module = substr($command, strlen('module reload '));
+            return strpos($output, "Module '$module' reloaded successfully") !== false;
         }
         return $output !== '' && !preg_match('/failed|error|not found|no such command|unable to/i', $output);
     }
 
-    private static function output(string $command): string
+    public static function output(string $command): string
     {
         foreach (array('/usr/sbin/asterisk', '/usr/bin/asterisk', '/sbin/asterisk') as $binary) {
             if (!is_executable($binary)) {

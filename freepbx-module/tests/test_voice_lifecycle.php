@@ -48,4 +48,13 @@ foreach ([false, true] as $success) {
         }
     }
 }
+foreach (['enable', 'stage', ['remove']] as $action) {
+    $_POST['voice_action'] = $action;
+    $module = new VoiceLifecycleModule();
+    $module->doConfigPageInit('recuploader');
+    if ($module->events || strpos((string) $module->getLastSaveError(), 'SS-VOICE-0007') !== 0) {
+        throw new LogicException('Voice setup bypassed live connection or action checks');
+    }
+}
+unset($_POST['voice_action']);
 echo "Voice lifecycle tests passed\n";

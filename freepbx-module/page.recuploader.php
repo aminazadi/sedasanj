@@ -503,9 +503,16 @@ $helpIcon = function ($title, $content) {
 							<span class="slider round"></span>
 						</label>
 						<span class="help-block">Uses the module API key and automatically creates a local AMI account to show extension status. Click Apply Config after changing this setting. Check the connection under Phone Servers in your organization. This setting alone does not enable voice calls.</span>
-						<span class="help-block"><strong>Voice routing:</strong> <?php echo is_file('/etc/asterisk-recording-uploader/voice-agent.ini')
-							? 'Local agent selected. Verify the loopback peer and agent registration separately.'
-							: 'Presence only. For calls, follow the isolated WireGuard agent guide. No drivers are enabled automatically.'; ?></span>
+						<span class="help-block" role="status"><strong>Voice agent:</strong> <?php echo PHP_VERSION_ID >= 70400
+							? htmlspecialchars(\Engine\VoiceSetup::status(), ENT_QUOTES, 'UTF-8') : 'Upgrade PHP to 7.4 or newer to enable calling.'; ?></span>
+						<?php if (PHP_VERSION_ID >= 70400 && !is_file(\Engine\VoiceTrunk::AGENT_CONFIG)): ?>
+							<span class="help-block">Use saved settings only. Verify your backup first. Changes reload the local SIP driver and dialplan. Click Apply Config afterwards.</span>
+							<button type="submit" form="voice-agent-form" name="voice_action" value="enable" class="btn btn-sj" onclick="return confirm('Install or reconnect the private agent and configure the local peer? Confirm a verified backup first.')">Enable calls</button>
+							<?php if (is_file(\Engine\VoiceTrunk::AUTO_CONFIG)): ?>
+								<button type="submit" form="voice-agent-form" name="voice_action" value="disable" class="btn btn-default" onclick="return confirm('Stop the agent and disconnect browser calls?')">Disable calls</button>
+								<button type="submit" form="voice-agent-form" name="voice_action" value="remove" class="btn btn-danger" onclick="return confirm('Stop browser calls and remove the managed agent, local secret and peer? Confirm a verified backup first.')">Remove agent</button>
+							<?php endif; ?>
+						<?php endif; ?>
 					</div>
 				</div>
 
@@ -858,6 +865,9 @@ $helpIcon = function ($title, $content) {
 
 	<!-- Standalone GET form referenced by the log-viewer controls via the
 	     HTML5 form="log-viewer-form" attribute (see #tab-logging). -->
+	<form id="voice-agent-form" method="post" action="config.php?display=recuploader">
+		<input type="hidden" name="sj_csrf" value="<?php echo htmlspecialchars($recuploader->csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
+	</form>
 	<form id="log-viewer-form" method="get" action="config.php"></form>
 
 	<!-- ================= Service Information ================= -->

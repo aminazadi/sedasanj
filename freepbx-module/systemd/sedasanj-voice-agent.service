@@ -1,7 +1,8 @@
 [Unit]
 Description=SedaSanj optional loopback voice agent
 After=network-online.target asterisk.service asterisk-recording-uploader.service
-ConditionPathExists=/etc/asterisk-recording-uploader/voice-agent.ini
+ConditionPathExists=|/etc/sedasanj-voice/agent.ini
+ConditionPathExists=|/etc/asterisk-recording-uploader/voice-agent.ini
 
 [Service]
 Type=simple

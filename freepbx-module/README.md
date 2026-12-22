@@ -1,4 +1,16 @@
-# Seda Sanj FreePBX Module 1.5.15
+# Seda Sanj FreePBX Module 1.5.16
+
+## Enable private calls from Module Admin
+
+Use the signed updater on an activated installation. A fresh unprivileged GUI install still requires one administrator activation. Root provisioning stages only the runtime matching `/etc/os-release` and CPU; no installations from network URLs. Calling requires PHP 7.4+, Python 3.9+, systemd, compatible libraries and an archive for this exact platform. Do not install over a manual agent.
+
+1. Verify a current backup and schedule a maintenance window. Reserve loopback UDP 15060, TCP 15062–15063 and UDP 30000–32199 outside existing allocations. Confirm the local custom includes and a trusted host.
+2. Save the module key and **Live connection**. Click **Enable calls**, then **Apply Config**. No separate customer WireGuard secret is needed. Setup selects a running UDP driver with SRTP and installs the private runtime, service, peer and restricted direct-device context. No outbound routes or forwarding. Existing SIP drivers are reloaded, never installed or switched.
+3. Refresh the page for registration status. Registration alone does not verify audio. **Disable calls** stops the managed service and removes managed PBX blocks. **Remove agent** also deletes its isolated runtime, unit and generated secret. Apply Config after either action. The offline installer remains available for reinstallation.
+
+`SS-VOICE-0007`: verify root activation, exact release target, systemd, SRTP, local CLI access, available ports and custom-file permissions. Resolve conflicting peers or retire the previous trunk before retrying. Never remove an unmanaged installation automatically. `SS-VOICE-0004`: check the live key, private runtime dependencies, lease and UDP 51820. Do not expose SIP. ⚠ needs lab confirmation: FreePBX includes, service startup, direct-device mapping, registration, audio and cleanup.
+
+The separate manual provisioning instructions below are for legacy agents only.
 
 ## License and rights
 

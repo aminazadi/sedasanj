@@ -470,10 +470,14 @@ if ! "$PHP_BIN" -r 'exit(function_exists("sodium_crypto_sign_verify_detached") ?
   echo "         stay disabled until it is installed (e.g. 'apt-get install php-sodium')." >&2
 fi
 
-echo "==> sudoers drop-in (lets the FreePBX GUI restart just this service and run the update helper)"
+if ! /usr/bin/python3 -I "$MODULE_DIR/bin/voice-control.py" stage; then
+  echo 'SS-VOICE-0007: Optional calling unavailable. Check runtime compatibility before enabling calls.' >&2
+fi
+echo "==> sudoers drop-in (uploader, update helper and fixed voice operations)"
 cat > /etc/sudoers.d/asterisk-recording-uploader <<'EOF'
 Defaults:asterisk !requiretty
 asterisk ALL=(root) NOPASSWD: /bin/systemctl start asterisk-recording-uploader.service, /bin/systemctl stop asterisk-recording-uploader.service, /bin/systemctl restart asterisk-recording-uploader.service, /bin/systemctl enable asterisk-recording-uploader.service, /bin/systemctl disable asterisk-recording-uploader.service, /bin/systemctl status asterisk-recording-uploader.service, /usr/local/sbin/sedasanj-recuploader-update
+asterisk ALL=(root) NOPASSWD: /etc/sedasanj-voice/control prepare, /etc/sedasanj-voice/control start, /etc/sedasanj-voice/control stop, /etc/sedasanj-voice/control remove
 EOF
 chmod 440 /etc/sudoers.d/asterisk-recording-uploader
 # A malformed drop-in can break sudo for the whole box; validate before use.

@@ -188,7 +188,8 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 		}
 		$settings = $this->getSettings();
 		if (isset($settings['voice_bridge_enabled']) && $settings['voice_bridge_enabled'] === '1') {
-			$driver = \FreePBX\modules\Recuploader\VoiceRingHook::driver(self::CONF_DIR . '/voice-agent.ini');
+			$agent = PHP_VERSION_ID >= 70400 && \Engine\VoiceSetup::enabled() ? \Engine\VoiceTrunk::AUTO_CONFIG : self::CONF_DIR . '/voice-agent.ini';
+			$driver = \FreePBX\modules\Recuploader\VoiceRingHook::driver($agent);
 			$voice = \FreePBX\modules\Recuploader\VoiceRingHook::apply($ext, $major, $driver);
 			$state['voice'] = array(
 				'ok' => $voice['ok'],
@@ -370,6 +371,7 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 			$this->installEngine();
 			$this->writeConfigIniIfMissing();
 			$this->installSystemdUnit();
+			$this->shell('/usr/bin/python3 -I ' . escapeshellarg(__DIR__ . '/bin/voice-control.py') . ' stage 2>/dev/null');
 			$this->installSudoers();
 			$this->installUpdateHelper();
 			if ($mode['mode'] === 'off') {
@@ -501,10 +503,21 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 			return;
 		}
 		try {
+			if (is_file(\Engine\VoiceTrunk::AUTO_CONFIG)) {
+				\Engine\VoiceSetup::change('disable');
+				if (function_exists('needreload')) { needreload(); }
+				return;
+			}
 			if (\Engine\VoiceTrunk::remove() && function_exists('needreload')) {
 				needreload();
 			}
-			if (!\Engine\VoiceTrunk::reloadPending()) {
+			if (!\Engine\VoiceTrunk::reloadPending(\Engine\VoiceTrunk::BACKUP_DIR, function ($command) {
+				if ($command === 'module reload res_pjsip.so') {
+					$modules = \Engine\VoiceTrunk::output('module show');
+					if (preg_match('/^chan_sip\.so\s+.*\sRunning\b/m', $modules) && !preg_match('/^res_pjsip\.so\s/m', $modules)) { return true; }
+				}
+				return \Engine\VoiceTrunk::cli($command);
+			})) {
 				$this->lastSaveError = 'SS-VOICE-0004: Run fwconsole reload to apply the removal of voice settings.';
 			}
 		} catch (\Throwable $exc) {
@@ -541,6 +554,7 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 		if ($this->lastSaveError) {
 			throw new \RuntimeException($this->lastSaveError);
 		}
+		if (is_file(\Engine\VoiceTrunk::AUTO_CONFIG)) { \Engine\VoiceSetup::change('remove'); }
 		$this->patchCallRecording('restore', 0);
 		$this->serviceControl('disable');
 		if (file_exists(self::SYSTEMD_UNIT)) {
@@ -652,6 +666,25 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 		// Start the session and mint the token before any page output, so the view
 		// never has to call session_start() after headers were sent.
 		$this->csrfToken();
+		if (isset($_POST['voice_action'])) {
+			$action = $_POST['voice_action'];
+			if (!$this->csrfValid() || !in_array($action, array('enable', 'disable', 'remove'), true) || PHP_VERSION_ID < 70400) {
+				$this->lastSaveError = 'SS-VOICE-0007: Reload the page and retry on PHP 7.4 or newer.';
+				return;
+			}
+			if ($action === 'enable' && $this->getSettings()['voice_bridge_enabled'] !== '1') {
+				$this->lastSaveError = 'SS-VOICE-0007: Save the live connection and module key before enabling calls.';
+				return;
+			}
+			try {
+				\Engine\VoiceSetup::change($action);
+			} catch (\Throwable $exc) {
+				$this->lastSaveError = strpos($exc->getMessage(), 'SS-VOICE-0007 ') === 0 ? $exc->getMessage()
+					: 'SS-VOICE-0007: Check systemd, custom file permissions and the local SIP driver before retrying.';
+			}
+			if (function_exists('needreload')) { needreload(); }
+			return;
+		}
 		if (isset($_REQUEST['recuploader_import_preview']) || isset($_REQUEST['recuploader_import_apply']) || isset($_REQUEST['recuploader_save']) || isset($_REQUEST['recuploader_bundle'])) {
 			if (!$this->csrfValid()) {
 				$this->lastSaveError = 'The request was rejected: it must be a POST with a valid security token. Reload the page and try again.';
@@ -2100,6 +2133,12 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 			'bin/voice-bridge.php',
 			'src/VoiceBridge.php',
 			'src/VoiceTrunk.php',
+			'src/VoiceLocalPeer.php',
+			'src/VoiceSetup.php',
+			'src/VoiceAgent.php',
+			'bin/voice-agent.php',
+			'voice-agent/extensions.conf',
+			'voice-agent/modules.conf',
 			'src/VoiceBridgeWorker.php',
 			'src/AmiPresence.php',
 			'src/FreePbxAmi.php',
@@ -2382,7 +2421,8 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 			. "/bin/systemctl enable " . self::SERVICE_NAME . ", "
 			. "/bin/systemctl disable " . self::SERVICE_NAME . ", "
 			. "/bin/systemctl status " . self::SERVICE_NAME . ", "
-			. self::UPDATE_HELPER . "\n";
+			. self::UPDATE_HELPER . "\n"
+			. "asterisk ALL=(root) NOPASSWD: /etc/sedasanj-voice/control prepare, /etc/sedasanj-voice/control start, /etc/sedasanj-voice/control stop, /etc/sedasanj-voice/control remove\n";
 		if (@file_put_contents(self::SUDOERS_FILE, $line) === false) {
 			error_log('recuploader: failed to write ' . self::SUDOERS_FILE . ' - check ownership/permissions');
 		}

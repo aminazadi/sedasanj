@@ -89,7 +89,7 @@ CONF;
     public static function configuration(): array
     {
         clearstatcache();
-        $file = VoiceTrunk::AGENT_CONFIG;
+        $file = is_file(VoiceTrunk::AUTO_CONFIG) ? VoiceTrunk::AUTO_CONFIG : VoiceTrunk::AGENT_CONFIG;
         $cfg = Config::load();
         if (empty($cfg['general']['voice_bridge_enabled']) || !is_file($file) || is_link($file)
             || fileowner($file) !== 0 || (fileperms($file) & 0037) !== 0) {

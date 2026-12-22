@@ -97,6 +97,63 @@ done
 # Pin the exact binaries that go into the artifact. Replacing a binary is a manifest
 # change and must be reviewed like any other code change.
 sh "$ROOT/scripts/verify-vendor-binaries.sh" "$WORK/recuploader/engine/bin" || exit 1
+# Never inherit a runtime from a previous release. Validate the staged bytes before signing.
+RUNTIME="$WORK/recuploader/assets/voice-runtime"
+if [ -n "${SEDA_SANJ_VOICE_RUNTIME_DIR:-}" ]; then
+  mkdir "$RUNTIME"
+  cp "$SEDA_SANJ_VOICE_RUNTIME_DIR"/*.tar.gz "$SEDA_SANJ_VOICE_RUNTIME_DIR"/*.tar.gz.sha256 "$RUNTIME/"
+fi
+if [ "$VERSION" = 1.5.16 ] || [ -d "$RUNTIME" ]; then
+  python3 -I - "$WORK/recuploader" "$VERSION" <<'PY'
+import hashlib, pathlib, re, sys, tarfile
+
+module = pathlib.Path(sys.argv[1])
+runtime = module / 'assets/voice-runtime'
+archives = sorted(runtime.glob('*.tar.gz'))
+if not archives or (sys.argv[2] == '1.5.16' and runtime / 'debian-12-x86_64.tar.gz' not in archives):
+    sys.exit('ERROR: set SEDA_SANJ_VOICE_RUNTIME_DIR; see docs/voice-runtime-build.md')
+expected = {p.name + suffix for p in archives for suffix in ('', '.sha256')}
+if {p.name for p in runtime.iterdir()} != expected:
+    sys.exit('ERROR: supply only paired runtime archives and SHA-256 files.')
+required = {'sbin/asterisk', 'bin/voice-tunnel'}
+for line in (module / 'engine/voice-agent/modules.conf').read_text().splitlines():
+    if line.startswith('require='):
+        required.add('lib/asterisk/modules/' + line.split('=', 1)[1].strip())
+for archive in archives:
+    target = re.fullmatch(r'[a-z0-9]+-[0-9]+(?:\.[0-9]+)*-(x86_64|aarch64)\.tar\.gz', archive.name)
+    if not target:
+        sys.exit(f'ERROR: rebuild invalid runtime target {archive.name}.')
+    arch = target[1]
+    tunnel = (module / 'engine/bin/voice-tunnel' / ('voice-tunnel-' + arch)).read_bytes()
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    checksum = (runtime / (archive.name + '.sha256')).read_text()
+    if checksum.split() not in ([digest], [digest, archive.name]):
+        sys.exit(f'ERROR: rebuild {archive.name}; SHA-256 mismatch.')
+    seen = set()
+    files = set()
+    with tarfile.open(archive, 'r:gz') as tar:
+        for entry in tar:
+            name = entry.name
+            if name in seen or entry.mode & 0o7022:
+                sys.exit(f'ERROR: rebuild {archive.name}; duplicate or unsafe permissions.')
+            seen.add(name)
+            if entry.isdir() and name in {'bin', 'sbin', 'lib', 'lib/asterisk', 'lib/asterisk/modules'}:
+                continue
+            if not entry.isfile() or not (name in required or re.fullmatch(r'lib/libasterisk[a-z0-9_]*\.so\.[0-9.]+', name)):
+                sys.exit(f'ERROR: rebuild {archive.name}; unexpected runtime member {name!r}.')
+            stream = tar.extractfile(entry)
+            header = stream.read(20)
+            if header[:6] != b'\x7fELF\x02\x01' or int.from_bytes(header[18:20], 'little') != {'x86_64': 62, 'aarch64': 183}[arch]:
+                sys.exit(f'ERROR: rebuild {archive.name}; wrong ELF target for {name}.')
+            if name in ('bin/voice-tunnel', 'sbin/asterisk') and not entry.mode & 0o001:
+                sys.exit(f'ERROR: restore executable permissions for {name}.')
+            if name == 'bin/voice-tunnel' and header + stream.read() != tunnel:
+                sys.exit(f'ERROR: rebuild {archive.name} with the pinned voice-tunnel.')
+            files.add(name)
+    if required - files:
+        sys.exit(f'ERROR: rebuild {archive.name}; missing {sorted(required - files)}.')
+PY
+fi
 # Tests and VCS files are not needed on a PBX.
 rm -rf "$WORK/recuploader/tests" "$WORK/recuploader/.gitignore"
 chmod 755 "$WORK/recuploader/bin/sedasanj-recuploader-update.sh" "$WORK/recuploader"/*.sh
