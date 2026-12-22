@@ -156,13 +156,45 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   return (await response.json()) as T;
 }
 
+export interface DownloadOptions {
+  signal?: AbortSignal;
+  /** Called as the response body streams in; total is null when the server omits Content-Length. */
+  onProgress?: (loaded: number, total: number | null) => void;
+}
+
 /** Downloads an authenticated file (CSV export, template) through the browser's save dialog. */
-export async function downloadFile(path: string, filename: string): Promise<void> {
-  const send = () => fetch(path, { headers: { Authorization: `Bearer ${tokens.access() ?? ""}` } });
+export async function downloadFile(path: string, filename: string, options: DownloadOptions = {}): Promise<void> {
+  const send = () => fetch(path, {
+    headers: { Authorization: `Bearer ${tokens.access() ?? ""}` },
+    signal: options.signal,
+  });
   let response = await send();
   if (response.status === 401 && (await refreshSession())) response = await send();
   if (!response.ok) throw await parseError(response);
-  const url = URL.createObjectURL(await response.blob());
+  const header = response.headers.get("Content-Length");
+  const headerTotal = header === null ? NaN : Number(header);
+  const total = Number.isFinite(headerTotal) && headerTotal > 0 ? headerTotal : null;
+  let blob: Blob;
+  if (response.body) {
+    const reader = response.body.getReader();
+    const chunks: BlobPart[] = [];
+    let loaded = 0;
+    options.onProgress?.(0, total);
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        chunks.push(value as BlobPart);
+        loaded += value.byteLength;
+        options.onProgress?.(loaded, total);
+      }
+    }
+    blob = new Blob(chunks, { type: response.headers.get("Content-Type") ?? "application/octet-stream" });
+  } else {
+    blob = await response.blob();
+    options.onProgress?.(blob.size, total ?? blob.size);
+  }
+  const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
   anchor.download = filename;

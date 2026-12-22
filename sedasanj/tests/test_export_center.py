@@ -7,7 +7,7 @@ from zipfile import ZipFile
 import pytest
 
 from app.errors import ApiError
-from app.models import ExportJob
+from app.models import Call, ExportJob
 from app.services.export_center import jobs, params, reports
 from app.services.export_center.bundle import BundleWriter, safe_name
 from app.services.storage import MemoryStorage
@@ -148,6 +148,32 @@ def test_view_exposes_download_only_for_a_live_artifact() -> None:
     failed = jobs.view(_job(status="failed", object_key=None))
     assert failed["can_retry"] is True
     assert failed["can_download"] is False
+
+
+def test_call_audio_filename_includes_numbers_once_and_a_unique_id() -> None:
+    from app.services.export_center import calls
+
+    started = datetime(2026, 12, 20, 10, tzinfo=UTC)
+    same_number = Call(
+        id=uuid4(),
+        caller_number="۰۹۱۲۱۲۳۴۵۶۷",
+        dialed_number="+989121234567",
+        started_at=started,
+    )
+    assert calls.audio_filename(same_number) == (
+        f"audio/2026-12-20/09121234567-{same_number.id}.wav"
+    )
+    distinct = Call(
+        id=uuid4(),
+        caller_number="09121234567",
+        dialed_number="02188888888",
+        started_at=started,
+    )
+    assert calls.audio_filename(distinct) == (
+        f"audio/2026-12-20/09121234567-02188888888-{distinct.id}.wav"
+    )
+    empty = Call(id=uuid4(), caller_number=None, dialed_number=None, started_at=None)
+    assert calls.audio_filename(empty) == f"audio/unknown/unknown-{empty.id}.wav"
 
 
 async def test_a_hung_call_query_is_reported_as_worker_timeout() -> None:

@@ -22,3 +22,4 @@ export function downloadName(
   job: { filename?: string | null } | null | undefined,
   kind: string,
 ): string;
+export function downloadPercent(loaded: number, total: number | null): number | null;

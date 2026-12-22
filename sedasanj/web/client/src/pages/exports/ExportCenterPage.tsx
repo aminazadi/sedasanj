@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import FormDialog from "../../components/FormDialog";
+import ProcessingIndicator from "../../components/ProcessingIndicator";
 import reportArt from "../../assets/scheduled-report.svg";
 import { useAuth } from "../../auth";
 import SearchSelect from "../../components/SearchSelect";
@@ -23,6 +24,7 @@ import { SkeletonTable } from "@cbi/web-shared/components/Skeleton";
 import { exportErrorMessage } from "../../lib/exportErrors.mjs";
 import {
   downloadName,
+  downloadPercent,
   expiryLabel,
   formatBytes,
   isActive,
@@ -132,6 +134,13 @@ const ISSUE_LABELS: Record<string, string> = {
 
 type DateSelection = { range: string; from?: string; to?: string };
 
+type DownloadState = {
+  jobId: string;
+  filename: string;
+  loaded: number;
+  total: number | null;
+};
+
 function actionMessage(cause: unknown) {
   return exportErrorMessage((cause as { code?: string })?.code, "درخواست انجام نشد؛ اتصال را بررسی کنید و دوباره تلاش کنید.");
 }
@@ -163,6 +172,8 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [busyJob, setBusyJob] = useState<string | null>(null);
+  const [downloading, setDownloading] = useState<DownloadState | null>(null);
+  const downloadAbort = useRef<AbortController | null>(null);
   const listUrl = `/v1/exports${query({ kind, page, page_size: pageSize, status: jobStatus, ...historySpan })}`;
 
   const span = rangeValues(source);
@@ -356,13 +367,35 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
   }
 
   async function download(job: Job) {
+    if (downloading) return;
     setActionError(null);
+    const controller = new AbortController();
+    downloadAbort.current = controller;
+    const filename = downloadName(job, kind);
+    setDownloading({ jobId: job.id, filename, loaded: 0, total: job.size_bytes });
     try {
-      await downloadFile(`/v1/exports/${job.id}/download`, downloadName(job, kind));
+      await downloadFile(`/v1/exports/${job.id}/download`, filename, {
+        signal: controller.signal,
+        onProgress: (loaded, total) => setDownloading((current) =>
+          current && current.jobId === job.id
+            ? { ...current, loaded, total: total ?? current.total }
+            : current),
+      });
     } catch (cause) {
-      setActionError(actionMessage(cause));
+      if (!controller.signal.aborted) setActionError(actionMessage(cause));
+    } finally {
+      if (downloadAbort.current === controller) downloadAbort.current = null;
+      setDownloading((current) => current?.jobId === job.id ? null : current);
     }
   }
+
+  function cancelDownload() {
+    downloadAbort.current?.abort();
+    downloadAbort.current = null;
+    setDownloading(null);
+  }
+
+  useEffect(() => () => downloadAbort.current?.abort(), []);
 
   function textField(id: keyof FilterState, label: string, placeholder: string, dir?: "ltr"): FilterBarField {
     return {
@@ -510,6 +543,9 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
   const cannotSubmit = cannotEstimate || estimate?.items === 0 || Boolean(estimate?.truncated);
   const hasPrevious = page > 1;
   const hasNext = jobs ? page * pageSize < jobs.total : false;
+  const downloadingPercent = downloading
+    ? downloadPercent(downloading.loaded, downloading.total)
+    : null;
 
   return (
     <div className="space-y-4">
@@ -743,6 +779,62 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
       </FormDialog>
 
       {filterBar.fields}
+      {downloading && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/50 p-4" role="presentation">
+          <div
+            className="w-full max-w-sm border border-[color:var(--line)] bg-canvas p-5 shadow-2xl"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="export-download-title"
+            aria-describedby="export-download-description"
+            dir="rtl"
+          >
+            <div className="flex items-start gap-3">
+              <ProcessingIndicator size="lg" label="در حال آماده‌سازی فایل جهت دانلود" />
+              <div className="min-w-0 flex-1">
+                <h2 id="export-download-title" className="text-base font-bold text-[var(--color-primary)]">
+                  در حال آماده‌سازی فایل جهت دانلود…
+                </h2>
+                <p id="export-download-description" className="mt-1 truncate text-xs text-slate-500" dir="ltr">
+                  {downloading.filename}
+                </p>
+              </div>
+            </div>
+            <div className="mt-5">
+              <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
+                <span>
+                  {downloadingPercent === null ? "در حال دریافت…" : `${fmt.int(downloadingPercent)}٪`}
+                </span>
+                <span>
+                  {downloading.total
+                    ? `${formatBytes(downloading.loaded)} از ${formatBytes(downloading.total)}`
+                    : formatBytes(downloading.loaded)}
+                </span>
+              </div>
+              <div
+                className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100"
+                role="progressbar"
+                aria-label="پیشرفت آماده‌سازی فایل"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={downloadingPercent ?? undefined}
+              >
+                <div
+                  className={`h-full rounded-full bg-[var(--color-primary)] ${
+                    downloadingPercent === null ? "w-1/3 animate-pulse" : "transition-all"
+                  }`}
+                  style={downloadingPercent === null ? undefined : { width: `${downloadingPercent}%` }}
+                />
+              </div>
+            </div>
+            <div className="mt-5 flex justify-end">
+              <button type="button" className="btn-ghost text-xs" onClick={cancelDownload}>
+                انصراف
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {!dialogOpen && <ErrorBox message={actionError} />}
       {notice && <p role="status" className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{notice}</p>}
 
@@ -810,7 +902,7 @@ export default function ExportCenterPage({ kind }: { kind: ExportKind }) {
                     {job.expires_at ? expiryLabel(job.expires_at) : "—"}
                   </td>
                   <td>
-                    <fieldset disabled={busyJob !== null || Boolean(loadError)} className="flex flex-wrap gap-1">
+                    <fieldset disabled={busyJob !== null || Boolean(loadError) || Boolean(downloading)} className="flex flex-wrap gap-1">
                       {busyJob === job.id && <span role="status" className="text-xs">در حال ثبت…</span>}
                       {job.can_download ? (
                         <button className="btn-ghost text-xs" type="button" onClick={() => void download(job)}>

@@ -86,3 +86,9 @@ export function expiryLabel(expiresAt, now = new Date()) {
 export function downloadName(job, kind) {
   return job?.filename || `sedasanj-${kind}.zip`;
 }
+
+/** Null while the total size is unknown; otherwise a bounded whole-number percent. */
+export function downloadPercent(loaded, total) {
+  if (!total || total <= 0) return null;
+  return Math.max(0, Math.min(100, Math.round((loaded / total) * 100)));
+}

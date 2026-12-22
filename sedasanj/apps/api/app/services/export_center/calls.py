@@ -22,6 +22,7 @@ from app.services.audio_lifecycle import protect_tenant_media
 from app.services.call_export import to_jalali
 from app.services.export_center import jobs, params
 from app.services.export_center.bundle import BundleWriter, too_large
+from app.services.phone_numbers import normalize_call_number
 from app.services.storage import Storage
 
 CALL_FILTERS = ("from", "to", "q", "intent", "sentiment", "number", "direction", "status")
@@ -100,6 +101,23 @@ async def estimate(job: ExportJob, session: AsyncSession) -> tuple[int, int]:
     return items, audio_bytes
 
 
+def audio_filename(call: Call) -> str:
+    """Readable audio path with the call numbers and a unique ID suffix.
+
+    Both the caller and dialed number are included once (internal calls often have
+    distinct extensions), and the call UUID prevents collisions between calls that
+    share the same pair of numbers.
+    """
+    numbers: list[str] = []
+    for raw in (call.caller_number, call.dialed_number):
+        number = normalize_call_number(raw) if raw else ""
+        if number and number not in numbers:
+            numbers.append(number)
+    label = "-".join(numbers) or "unknown"
+    day = call.started_at.date().isoformat() if call.started_at else "unknown"
+    return f"audio/{day}/{label}-{call.id}{AUDIO_SUFFIX}"
+
+
 def _metadata_row(
     call: Call, transcript: Transcript | None, audio: AudioObject | None
 ) -> dict[str, object]:
@@ -164,10 +182,8 @@ async def build(
                 elif audio.expires_at is not None and audio.expires_at <= now:
                     reason = "audio_expired"
                 if reason is None and audio is not None:
-                    day = call.started_at.date().isoformat() if call.started_at else "unknown"
-                    name = f"audio/{day}/{call.id}{AUDIO_SUFFIX}"
                     try:
-                        await bundle.add_storage(name, storage, audio.object_key)
+                        await bundle.add_storage(audio_filename(call), storage, audio.object_key)
                     except ApiError:
                         raise
                     except Exception:

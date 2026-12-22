@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   downloadName,
+  downloadPercent,
   expiryLabel,
   formatBytes,
   isActive,
@@ -72,6 +73,14 @@ test("retention label is empty without a date and relative with one", () => {
 test("download name prefers the server filename", () => {
   assert.equal(downloadName({ filename: "calls.zip" }, "calls"), "calls.zip");
   assert.equal(downloadName({ filename: null }, "meetings"), "sedasanj-meetings.zip");
+});
+
+test("download progress stays unknown without a total and clamps to 0..100", () => {
+  assert.equal(downloadPercent(10, null), null);
+  assert.equal(downloadPercent(10, 0), null);
+  assert.equal(downloadPercent(0, 100), 0);
+  assert.equal(downloadPercent(50, 100), 50);
+  assert.equal(downloadPercent(150, 100), 100);
 });
 
 test("error messages are Persian and fall back safely", () => {

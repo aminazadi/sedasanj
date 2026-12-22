@@ -1,5 +1,6 @@
 ## 2026-12-22 — AMINAZADI
 
+- Added a download progress dialog with the shared processing indicator while export files download, and named call audio entries in export bundles with deduplicated caller/dialed numbers plus the unique call ID.
 - Added opt-in private WireGuard voice transport, module-key leases, isolated gateway firewall and per-installation SIP access controls.
 
 - Fixed coturn 4.7.0 startup (exit 126) by retaining only NET_BIND_SERVICE for its non-root executable.
