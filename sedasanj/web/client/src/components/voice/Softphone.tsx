@@ -16,7 +16,7 @@ import { createManager } from './sessionManager';
 import { blockedDestination, dialNumber, labels, progress, rejection, tone, type Phase } from './phone';
 
 type Credentials = {
-  domain: string; username: string; password: string; emergency: string[];
+  domain: string; extension?: string; username: string; password: string; emergency: string[];
 };
 
 type Connection = 'off' | 'connecting' | 'ready' | 'retry' | 'failed';
@@ -153,7 +153,7 @@ export default function Softphone({ target, close }: { target: { number: string 
       if (id !== generation.current) return;
       if (!/^[a-z0-9.-]+\.sedasanj\.ir$/i.test(config.domain) || !/^[\w-]+$/.test(config.username) || !config.password || !Array.isArray(config.emergency)) throw new Error();
       credentials.current = config;
-      setExtension(config.username);
+      setExtension(config.extension || config.username);
       const createHandler = Web.defaultSessionDescriptionHandlerFactory();
       const client = createManager(`wss://${config.domain}`, {
         aor: `sip:${config.username}@${config.domain}`, maxSimultaneousSessions: 1,

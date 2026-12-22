@@ -272,6 +272,7 @@ async def voice_credentials(
     response.headers["Cache-Control"] = "no-store"
     return {
         "domain": "voice.sedasanj.ir",
+        "extension": status.extension,
         "username": account[0],
         "password": account[1].get_secret_value(),
         "emergency": sorted(voice_gateway.EMERGENCY),

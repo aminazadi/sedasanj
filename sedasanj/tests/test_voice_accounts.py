@@ -71,6 +71,7 @@ async def test_gateway_inventory_and_access(monkeypatch, tmp_path):
     }
     result = client.post("/v1/voice/credentials")
     assert result.headers["cache-control"] == "no-store"
+    assert result.json()["extension"] == "101"
     assert result.json()["username"] in routes
     assert result.json()["password"] in peers
     for values in [[None, generation, binding], ["online", "rotated", binding]]:
