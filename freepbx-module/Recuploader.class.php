@@ -371,7 +371,12 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 			$this->installEngine();
 			$this->writeConfigIniIfMissing();
 			$this->installSystemdUnit();
-			$this->shell('/usr/bin/python3 -I ' . escapeshellarg(__DIR__ . '/bin/voice-control.py') . ' stage 2>/dev/null');
+			$voiceStatus = 1;
+			$voiceOutput = array();
+			@exec('/usr/bin/python3 -I ' . escapeshellarg(__DIR__ . '/bin/voice-control.py') . ' stage 2>/dev/null', $voiceOutput, $voiceStatus);
+			if ($voiceStatus !== 0) {
+				error_log('SS-VOICE-0007 Voice staging failed. Check signed runtime compatibility, managed files and systemd; retry root activation.');
+			}
 			$this->installSudoers();
 			$this->installUpdateHelper();
 			if ($mode['mode'] === 'off') {

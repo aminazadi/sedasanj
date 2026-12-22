@@ -43,6 +43,13 @@ $reject(fn() => $detect('0.0.0.0:5160', '127.0.0.1:5070'));
 $reject(fn() => $detect('', "127.0.0.1:5060\n Transport: other udp 0 0 0.0.0.0:5160"));
 $reject(fn() => $detect('192.0.2.1:5060', ''));
 $reject(fn() => $detect('', '127.0.0.1:15060'));
+$cli = ['sip show peer sedasanj-local' => "  * Name       : sedasanj-local\n",
+    'pjsip show endpoint sedasanj-local' => " Endpoint:  sedasanj-local  Not in use\n",
+    'dialplan show sedasanj-agent-in' => "[ Context 'sedasanj-agent-in' created by 'pbx_config' ]\n"];
+foreach ([true, false] as $legacy) {
+    $check(VoiceLocalPeer::loaded($legacy, static fn($cmd) => $cli[$cmd]) === [true, true], 'Loaded peer missed');
+    $check(VoiceLocalPeer::loaded($legacy, static fn() => "Peer sedasanj-local not found.\nThere is no existence of 'sedasanj-agent-in' context") === [false, false], 'Missing peer accepted');
+}
 $settings = $sip + ['local_secret' => str_repeat('a', 64)];
 foreach (['0', '15060', '15062', '15063', '65536', "5060\n", 5060] as $port) {
     $reject(fn() => VoiceLocalPeer::blocks(['pbx_port' => $port] + $settings));

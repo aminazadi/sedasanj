@@ -1,7 +1,7 @@
 import json
 from uuid import UUID
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Response, WebSocket
 from pydantic import BaseModel, ConfigDict, PrivateAttr, SecretStr, StrictBool
 from sqlalchemy import select
 
@@ -17,11 +17,17 @@ from app.services import (
     ratelimit,
     voice_accounts,
     voice_gateway,
+    voice_relay,
     voice_tunnels,
     voice_turn,
 )
 
 router = APIRouter(prefix="/v1", tags=["voice"])
+
+
+@router.websocket("/ingest/module/voice/relay")
+async def module_relay(websocket: WebSocket) -> None:
+    await voice_relay.serve(websocket)
 
 
 @router.get("/ingest/module/voice/{host}")
@@ -104,8 +110,12 @@ async def _module_credentials(
                 raise unavailable
             if tunnel.public_key == server or not voice_tunnels.valid_key(tunnel.public_key):
                 raise ApiError("SS-VOICE-0002", "کلید عمومی تونل ماژول را بررسی کنید.")
+            token = voice_relay.new_token()
             connection = {
-                "address": await voice_tunnels.reserve(redis, presence, trunk, tunnel.public_key),
+                "address": await voice_tunnels.reserve(
+                    redis, presence, trunk, tunnel.public_key, voice_relay.digest(token)
+                ),
+                "relay_token": token,
                 "gateway": "10.203.0.1",
                 "endpoint": "voice.sedasanj.ir:51820",
                 "public_key": server,
@@ -131,6 +141,7 @@ class VoiceStatus(BaseModel):
     enabled: bool = False
     extension: str | None = None
     ready: bool = False
+    reason: str | None = None
     _account: tuple[str, SecretStr] | None = PrivateAttr(default=None)
 
 
@@ -241,7 +252,9 @@ async def voice_status(principal: UserDep, session: TenantSession) -> VoiceStatu
         select(Tenant.pbx_host_uuid).where(Tenant.id == tenant, Tenant.status == "active")
     )
     if tenant and isinstance(host, UUID):
-        result._account = await voice_accounts.active_account(tenant, host, principal.id, extension)
+        result._account, result.reason = await voice_accounts.account_status(
+            tenant, host, principal.id, extension
+        )
         result.ready = result._account is not None
     return result
 

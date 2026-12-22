@@ -28,27 +28,43 @@ def account(
 async def active_account(
     tenant: UUID, host: UUID, user: UUID, extension: str
 ) -> tuple[str, SecretStr] | None:
+    credentials, _ = await account_status(tenant, host, user, extension)
+    return credentials
+
+
+async def account_status(
+    tenant: UUID, host: UUID, user: UUID, extension: str
+) -> tuple[tuple[str, SecretStr] | None, str | None]:
     settings = get_settings()
-    key = settings.voice_gateway_secret
-    if not key or not settings.voice_turn_secret or key == settings.voice_turn_secret:
-        return None
-    if not re.fullmatch(r"[0-9a-f]{64}", settings.voice_turn_secret.get_secret_value()):
-        return None
+    key, turn = settings.voice_gateway_secret, settings.voice_turn_secret
+    if (
+        not key
+        or not turn
+        or key == turn
+        or not re.fullmatch(r"[0-9a-f]{64}", key.get_secret_value())
+        or not re.fullmatch(r"[0-9a-f]{64}", turn.get_secret_value())
+    ):
+        return None, "gateway_config"
     try:
         redis = ratelimit.redis_connection()
         if redis is None:
-            return None
+            return None, "status_unavailable"
         name = account_key(tenant, host, user)
         online, generation, ready = await redis.mget(
             pbx_bridge.presence_key(tenant, host), name, name + ":ready"
         )
-        if online and generation and ready:
-            username, secret = account(key, tenant, host, user, generation)
-            if ready == f"{extension}:{username}":
-                return username, secret
+        if not online:
+            return None, "bridge_offline"
+        if not generation or not ready:
+            return None, "sync_pending"
+        if ready in ("trunk_unregistered", "routes_pending"):
+            return None, ready
+        username, secret = account(key, tenant, host, user, generation)
+        if ready == f"{extension}:{username}":
+            return (username, secret), None
+        return None, "sync_pending"
     except Exception:
-        return None
-    return None
+        return None, "status_unavailable"
 
 
 async def _installations() -> list[tuple[UUID, UUID, UUID]]:

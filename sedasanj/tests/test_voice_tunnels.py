@@ -14,6 +14,7 @@ from redis.asyncio import Redis
 
 from app import voice_sync
 from app.errors import ApiError
+from app.services import voice_relay as relay
 from app.services import voice_tunnels as tunnels
 
 
@@ -72,7 +73,28 @@ async def test_atomic_tunnel_reservations(monkeypatch):
                 assert 88 <= lease["expires_at"] - int(time.time()) <= 90
                 for name in (f"trunk:{owner}", f"ip:{address}", f"key:{public}"):
                     assert 0 < await redis.pttl("voice:wg:" + name) <= 90000
+                first, second = (relay.digest(relay.new_token()) for _ in range(2))
+                await tunnels.reserve(redis, "live", owner, public, first)
+                assert not await relay._check(redis, first, "", "a")
+                await redis.set(f"voice:trunk:{owner}", "1", ex=20)
+                assert await relay._check(redis, first, "", "a") == owner
+                assert not await relay._check(redis, first, "", "b")
+                await tunnels.reserve(redis, "live", owner, public, second)
+                assert not await redis.exists(f"voice:wg:token:{first}")
+                assert 0 < await redis.ttl(f"voice:wg:token:{second}") <= tunnels.TTL
+                assert await relay._check(redis, "", owner, "a") == owner
+                await redis.delete(f"voice:wg:session:{owner}")
+                assert not await relay._check(redis, first, "", "a")
+                assert await relay._check(redis, second, "", "b") == owner
+                assert not await relay._check(redis, "", owner, "a")
+                await redis.pexpire(f"voice:wg:relay:{owner}", 500)
+                assert not await relay._check(redis, "", owner, "b")
+                await tunnels.reserve(redis, "live", owner, public, second)
+                await redis.delete("live")
+                assert not await relay._check(redis, "", owner, "b")
+                await redis.set("live", "1")
                 await redis.delete(f"voice:wg:key:{public}")
+                assert not await relay._check(redis, "", owner, "b")
                 assert not await tunnels.active(redis, owner, server)
         finally:
             if process.returncode is None:

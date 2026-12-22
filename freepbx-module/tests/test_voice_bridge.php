@@ -31,6 +31,21 @@ $grant = VoiceBridge::tunnel($cfg, $client, static function ($target, $headers, 
     return json_encode($data);
 });
 if (Engine\VoiceAgent::lease($grant) !== json_encode($lease) . "\n") { throw new LogicException('Unsafe tunnel stdin'); }
+foreach ([str_repeat('a', 64), str_repeat('b', 64)] as $token) {
+    $renewal = $grant + ['relay_token' => $token];
+    if (Engine\VoiceAgent::lease($renewal) !== json_encode($lease + ['relay_token' => $token]) . "\n"
+        || Engine\VoiceTrunk::render($renewal) !== Engine\VoiceTrunk::render($grant)) {
+        throw new LogicException('Relay rotation changed SIP configuration or leaked grant fields');
+    }
+}
+foreach ([null, [], 1, '', str_repeat('A', 64), str_repeat('a', 63), $token . "\n"] as $bad) {
+    try {
+        Engine\VoiceAgent::lease($grant + ['relay_token' => $bad]);
+        throw new LogicException('Invalid relay token accepted');
+    } catch (RuntimeException $e) {
+        if (strpos($e->getMessage(), 'SS-VOICE-0004') !== 0) { throw $e; }
+    }
+}
 foreach (['address' => '10.203.0.1', 'gateway' => '127.0.0.1', 'endpoint' => 'bad', 'public_key' => 'bad', 'expires_in' => 0] as $field => $bad) {
     try {
         Engine\VoiceAgent::lease([$field => $bad] + $data);

@@ -103,14 +103,14 @@ if [ -n "${SEDA_SANJ_VOICE_RUNTIME_DIR:-}" ]; then
   mkdir "$RUNTIME"
   cp "$SEDA_SANJ_VOICE_RUNTIME_DIR"/*.tar.gz "$SEDA_SANJ_VOICE_RUNTIME_DIR"/*.tar.gz.sha256 "$RUNTIME/"
 fi
-if [ "$VERSION" = 1.5.16 ] || [ "$VERSION" = 1.5.17 ] || [ "$VERSION" = 1.5.18 ] || [ -d "$RUNTIME" ]; then
+if [ -f "$WORK/recuploader/bin/voice-control.py" ] || [ -d "$RUNTIME" ]; then
   python3 -I - "$WORK/recuploader" "$VERSION" <<'PY'
 import hashlib, pathlib, re, sys, tarfile
 
 module = pathlib.Path(sys.argv[1])
 runtime = module / 'assets/voice-runtime'
 archives = sorted(runtime.glob('*.tar.gz'))
-if not archives or (sys.argv[2] in ('1.5.16', '1.5.17', '1.5.18') and runtime / 'debian-12-x86_64.tar.gz' not in archives):
+if runtime / 'debian-12-x86_64.tar.gz' not in archives:
     sys.exit('ERROR: set SEDA_SANJ_VOICE_RUNTIME_DIR; see docs/voice-runtime-build.md')
 expected = {p.name + suffix for p in archives for suffix in ('', '.sha256')}
 if {p.name for p in runtime.iterdir()} != expected:

@@ -18,7 +18,9 @@ final class VoiceSetup
         if (!is_resource($process)) { throw new \RuntimeException(self::FAILURE); }
         fwrite($pipes[0], $input);
         fclose($pipes[0]);
-        if (proc_close($process) !== 0) { throw new \RuntimeException(self::FAILURE); }
+        if (proc_close($process) !== 0) {
+            throw new \RuntimeException('SS-VOICE-0007 Voice control ' . $action . ' failed. Check sudoers, signed runtime and systemd; rerun root activation.');
+        }
         clearstatcache();
     }
 
@@ -39,23 +41,58 @@ final class VoiceSetup
                 throw new \RuntimeException('SS-VOICE-0007 Disable the previous managed trunk and apply configuration first.');
             }
         }
-        foreach (['sip show peer sedasanj-local', 'pjsip show endpoint sedasanj-local', 'dialplan show sedasanj-agent-in'] as $cmd) {
-            if (preg_match('/(?:Peername\s*:|\* Name\s*:|Endpoint:\s+sedasanj-local|Context .sedasanj-agent-in)/i', VoiceTrunk::output($cmd))) {
-                throw new \RuntimeException('SS-VOICE-0007 Resolve the existing peer or dialplan context first.');
+    }
+
+    private static function sync(array $settings, bool $enable): void
+    {
+        $sip = $settings['driver'] === 'chan_sip';
+        $file = $sip ? VoiceLocalPeer::SIP_FILE : VoiceTrunk::PJSIP_FILE;
+        $reload = static function ($command) use ($sip) {
+            return VoiceTrunk::cli($sip && $command === 'module reload res_pjsip.so' ? 'module reload chan_sip.so' : $command);
+        };
+        if ($enable) {
+            [$peer, $context] = VoiceLocalPeer::loaded($sip);
+            foreach ([$file => $peer, VoiceTrunk::DIALPLAN_FILE => $context] as $path => $loaded) {
+                if ($loaded && strpos((string) @file_get_contents($path), VoiceTrunk::BEGIN) === false) {
+                    throw new \RuntimeException('SS-VOICE-0007 Resolve the unmanaged local peer or dialplan context before retrying.');
+                }
             }
         }
+        $changed = VoiceTrunk::localPeer($settings, $enable);
+        $pending = is_dir(VoiceTrunk::BACKUP_DIR . '/.reload-pending');
+        if (!VoiceTrunk::reloadPending(VoiceTrunk::BACKUP_DIR, $reload)
+            || ($enable && !$changed && !$pending && (!$peer || !$context) && !VoiceTrunk::reload($reload))) {
+            throw new \RuntimeException('SS-VOICE-0007 Apply FreePBX configuration and check SIP and dialplan reload permissions.');
+        }
+        if (!$enable || (!$changed && !$pending && $peer && $context)) { return; }
+        for ($i = 0; $i < 10; ++$i) {
+            if (VoiceLocalPeer::loaded($sip) === [true, true]) { return; }
+            usleep(200000);
+        }
+        throw new \RuntimeException('SS-VOICE-0007 Check Asterisk includes for ' . basename($file) . ' and extensions_custom.conf, then retry Enable calls.');
     }
 
     public static function change(string $action): void
     {
-        $lock = @fopen(VoiceTrunk::BACKUP_DIR . '/.agent.lock', 'c');
-        if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) { throw new \RuntimeException(self::FAILURE); }
+        $dir = VoiceTrunk::BACKUP_DIR;
+        if (is_link($dir) || (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir))) {
+            throw new \RuntimeException('SS-VOICE-0007 Allow asterisk to create the private voice-backups directory.');
+        }
+        $lock = @fopen($dir . '/.agent.lock', 'c');
+        if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) {
+            throw new \RuntimeException('SS-VOICE-0007 Retry after setup finishes or check voice-backups permissions.');
+        }
         try {
             clearstatcache();
             $file = VoiceTrunk::AUTO_CONFIG;
-            if (!in_array($action, ['enable', 'disable', 'remove'], true)) { throw new \RuntimeException(self::FAILURE); }
-            $enable = $action === 'enable';
+            if (!in_array($action, ['enable', 'disable', 'remove', 'repair'], true)) { throw new \RuntimeException(self::FAILURE); }
+            $repair = $action === 'repair';
+            if ($repair && !self::enabled()) { return; }
+            $enable = $action === 'enable' || $repair;
             if ($enable) {
+                if (is_file(VoiceTrunk::AGENT_CONFIG)) {
+                    throw new \RuntimeException('SS-VOICE-0007 Resolve the manual agent configuration before automatic setup.');
+                }
                 $detected = VoiceLocalPeer::detect();
                 if (!is_file($file)) {
                     self::preflight();
@@ -66,13 +103,12 @@ final class VoiceSetup
                 throw new \RuntimeException(self::FAILURE);
             }
             $settings = @parse_ini_file($file, false, INI_SCANNER_RAW);
-            if (!$settings || ($enable && array_diff_assoc($detected, $settings))) { throw new \RuntimeException(self::FAILURE); }
+            if (!$settings || ($enable && array_diff_assoc($detected, $settings))) {
+                throw new \RuntimeException('SS-VOICE-0007 Check agent.ini against the local SIP listener. Remove and enable calls again after a driver or port change.');
+            }
             if (!$enable) { self::control('stop'); }
-            VoiceTrunk::localPeer($settings, $enable);
-            $sip = $settings['driver'] === 'chan_sip';
-            if (!VoiceTrunk::reloadPending(VoiceTrunk::BACKUP_DIR, static function ($command) use ($sip) {
-                return VoiceTrunk::cli($sip && $command === 'module reload res_pjsip.so' ? 'module reload chan_sip.so' : $command);
-            })) { throw new \RuntimeException(self::FAILURE); }
+            self::sync($settings, $enable);
+            if ($repair) { return; }
             if ($enable) {
                 self::control('start');
             } elseif ($action === 'remove') {
@@ -93,13 +129,20 @@ final class VoiceSetup
         if (is_file(VoiceTrunk::AGENT_CONFIG)) { return 'Manual agent detected. Manage it separately; automatic setup will not replace it.'; }
         if (!is_executable(self::CONTROL)) { return 'SS-VOICE-0007: Install the signed release for this OS and CPU using root activation.'; }
         if (!is_file(VoiceTrunk::AUTO_CONFIG)) { return 'Not installed. Save the live connection settings, then enable calls.'; }
+        if (@file_get_contents('/etc/sedasanj-voice/digest') !== @file_get_contents('/etc/sedasanj-voice/installed')) {
+            return 'SS-VOICE-0007: Runtime update pending. Retry root activation and check the managed runtime manifest.';
+        }
         if (!self::enabled()) { return 'Stopped. Enable calls to reconnect or remove the managed agent.'; }
+        $settings = @parse_ini_file(VoiceTrunk::AUTO_CONFIG, false, INI_SCANNER_RAW);
+        if (!function_exists('proc_open') || !$settings || VoiceLocalPeer::loaded(($settings['driver'] ?? '') === 'chan_sip') !== [true, true]) {
+            return 'SS-VOICE-0007: Local peer or dialplan unavailable. Check Asterisk CLI access and custom includes, then retry Enable calls.';
+        }
         if (!function_exists('shell_exec') || !file_exists(VoiceAgent::DIR . '/asterisk.ctl')) {
             return 'SS-VOICE-0004: Starting or offline. Check the module key, live connection and runtime dependencies.';
         }
         $result = @shell_exec('/usr/bin/timeout 3 /opt/sedasanj-voice/sbin/asterisk -C /run/sedasanj-voice/asterisk.conf -rx "pjsip show registrations" 2>/dev/null');
         return preg_match('/^\s*sedasanj-voice\/.*\bRegistered\b/m', (string) $result)
             ? 'Gateway registered. Verify two-way audio before rollout.'
-            : 'SS-VOICE-0004: Not registered. Check the tunnel lease and UDP 51820 connectivity.';
+            : 'SS-VOICE-0004: Not registered. Check the tunnel lease, UDP 51820 or HTTPS relay access, then retry Enable calls.';
     }
 }

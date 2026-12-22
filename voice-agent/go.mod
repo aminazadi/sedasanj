@@ -1,8 +1,11 @@
 module sedasanj.ir/voice-agent
 
-go 1.23.1
+go 1.26.0
 
-require golang.zx2c4.com/wireguard v0.0.0-20261024220952-b3bc704ef0ee
+require (
+	github.com/coder/websocket v1.8.17
+	golang.zx2c4.com/wireguard v0.0.0-20261024220952-b3bc704ef0ee
+)
 
 require (
 	github.com/google/btree v1.1.2 // indirect

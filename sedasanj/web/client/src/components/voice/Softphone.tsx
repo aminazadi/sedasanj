@@ -279,6 +279,9 @@ export default function Softphone({ target, close }: { target: { number: string 
           </div>
         )}
 
+        {!active && connection === 'failed' && (
+          <p role="alert" className="text-xs leading-5">اتصال تلفن مرورگر برقرار نشد. دسترسی میکروفن را بررسی کنید و از مدیر سازمان دربارهٔ فعال بودن تماس مرورگری بپرسید.</p>
+        )}
         {!active && connection !== 'ready' ? (
           <button type="button" disabled={connection === 'connecting'} onClick={connect} className="flex items-center justify-center gap-2 rounded-xl bg-[var(--color-primary)] px-4 py-2.5 text-sm font-semibold text-brand-on-dark transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60">
             <Icon icon={headphonesIcon} /> {connection === 'connecting' ? 'در حال اتصال…' : 'فعال‌سازی صدا و اتصال'}

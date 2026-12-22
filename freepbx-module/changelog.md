@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.19 — 2026-12-22 — AMINAZADI
+
+- Fall back to an authenticated outbound WebSocket on TCP 443 when direct WireGuard is unavailable. Repair managed agent upgrades and local peer setup. Live PBX verification pending.
+
 ## 1.5.18 — 2026-12-22 — AMINAZADI
 
 - Ship the Asterisk XML documentation inside the offline voice runtime; without it the local Asterisk aborts with "Stasis initialization failed". Live PBX verification pending.

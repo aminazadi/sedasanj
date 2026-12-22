@@ -1,5 +1,7 @@
 ## 2026-12-22 — AMINAZADI
 
+- Added outbound WSS fallback for the private WireGuard agent and managed installation recovery in FreePBX module 1.5.19.
+
 - Shipped the Asterisk XML documentation in the voice runtime (module 1.5.18); the local agent no longer aborts with "Stasis initialization failed".
 
 - Bundled the Debian 12 x86_64 voice runtime with FreePBX module 1.5.17.

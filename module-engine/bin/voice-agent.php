@@ -9,6 +9,7 @@ if (PHP_SAPI !== 'cli') { exit(2); }
 require dirname(__DIR__) . '/autoload.php';
 
 $child = $tunnel = null;
+$hint = 'Check systemd RuntimeDirectory and restart the managed agent.';
 try {
     $dir = VoiceAgent::DIR;
     if (getcwd() !== $dir || is_link($dir) || (fileperms($dir) & 0077) !== 0
@@ -21,7 +22,9 @@ try {
     if (!is_dir($docs) && !is_link($docs) && !@symlink('/opt/sedasanj-voice/documentation', $docs)) {
         throw new RuntimeException();
     }
+    $hint = 'Check live connection, agent.ini ownership and the local SIP port.';
     [$cfg, $local] = VoiceAgent::configuration();
+    $hint = 'Check the signed voice-tunnel runtime and CPU compatibility; rerun root activation.';
     $tunnel = proc_open(['/opt/sedasanj-voice/bin/voice-tunnel'],
         [['pipe', 'r'], ['pipe', 'w'], ['file', '/dev/null', 'w']], $io, null, []);
     if (!is_resource($tunnel)) { throw new RuntimeException(); }
@@ -39,7 +42,9 @@ try {
         return $config;
     };
     $next = hrtime(true) + 30000000000;
+    $hint = 'Check host registration, module key and tunnel lease connectivity.';
     $config = $refresh();
+    $hint = 'Check the agent Asterisk runtime, dependencies and loopback ports.';
     $paths = "[directories]\nastmoddir => /opt/sedasanj-voice/lib/asterisk/modules\n";
     foreach (['astetcdir', 'astcachedir', 'astvarlibdir', 'astdbdir', 'astkeydir', 'astdatadir',
         'astagidir', 'astspooldir', 'astrundir', 'astlogdir'] as $key) {
@@ -58,7 +63,9 @@ try {
         [['file', '/dev/null', 'r'], ['file', '/dev/null', 'w'], ['file', '/dev/null', 'w']], $pipes, null, []);
     while (is_resource($child) && proc_get_status($child)['running'] && proc_get_status($tunnel)['running']) {
         sleep(1);
+        $hint = 'Check live connection and agent configuration.';
         if (VoiceAgent::configuration() !== [$cfg, $local]) { break; }
+        $hint = 'Check module authorization and tunnel lease renewal.';
         if (hrtime(true) >= $next) {
             $next = hrtime(true) + 30000000000;
             try {
@@ -69,6 +76,11 @@ try {
                 $next = hrtime(true) + 5000000000;
             }
         }
+    }
+    if (!proc_get_status($tunnel)['running']) {
+        $hint = 'Check lease renewal, UDP 51820 or HTTPS relay access and the installed tunnel runtime.';
+    } elseif (!is_resource($child) || !proc_get_status($child)['running']) {
+        $hint = 'Check the agent Asterisk runtime, dependencies and loopback ports.';
     }
 } catch (Throwable $e) {
     // Never print the generated configuration or a parser exception.
@@ -84,5 +96,5 @@ try {
         proc_close($child);
     }
 }
-fwrite(STDERR, "SS-VOICE-0004 Check agent prerequisites, live connection and fresh trunk grant. Retrying.\n");
+fwrite(STDERR, "SS-VOICE-0004 $hint Retrying.\n");
 exit(1);

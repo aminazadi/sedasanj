@@ -82,8 +82,15 @@ CONF;
             || ($grant['expires_in'] ?? null) !== 90 || !is_string($grant['public_key'] ?? null)) {
             throw new \RuntimeException('SS-VOICE-0004 Check the gateway and tunnel lease.');
         }
-        return json_encode(['address' => $address, 'gateway' => $grant['gateway'], 'endpoint' => $grant['endpoint'],
-            'public_key' => self::publicKey($grant['public_key']), 'expires_in' => $grant['expires_in']], JSON_THROW_ON_ERROR) . "\n";
+        $lease = ['address' => $address, 'gateway' => $grant['gateway'], 'endpoint' => $grant['endpoint'],
+            'public_key' => self::publicKey($grant['public_key']), 'expires_in' => $grant['expires_in']];
+        if (array_key_exists('relay_token', $grant)) {
+            if (!is_string($grant['relay_token']) || !preg_match('/^[a-f0-9]{64}$/D', $grant['relay_token'])) {
+                throw new \RuntimeException('SS-VOICE-0004 Request a new tunnel lease with a valid relay token.');
+            }
+            $lease['relay_token'] = $grant['relay_token'];
+        }
+        return json_encode($lease, JSON_THROW_ON_ERROR) . "\n";
     }
 
     public static function configuration(): array

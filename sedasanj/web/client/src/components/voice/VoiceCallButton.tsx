@@ -6,7 +6,19 @@ import { watchBridge } from './bridge';
 import { useAuth } from '../../auth';
 import { dialNumber } from './phone';
 
-type VoiceStatus = { enabled: boolean; ready: boolean; extension?: string | null };
+type VoiceStatus = { enabled: boolean; ready: boolean; extension?: string | null; reason?: string | null };
+
+function readinessMessage(reason?: string | null) {
+  switch (reason) {
+    case 'bridge_offline': return 'ارتباط با مرکز تلفن قطع است. از مدیر سازمان بخواهید اتصال ماژول را بررسی کند.';
+    case 'trunk_unregistered': return 'ثبت ترانک مرکز تلفن تأیید نشد. از مدیر سازمان بخواهید وضعیت ثبت ترانک را بررسی کند.';
+    case 'routes_pending': return 'مسیر تماس داخلی آماده نیست. از مدیر سازمان بخواهید تنظیمات داخلی و مسیر تماس را بررسی کند.';
+    case 'sync_pending': return 'همگام‌سازی داخلی تأیید نشد. کمی صبر کنید؛ اگر مشکل ادامه داشت، از مدیر سازمان بخواهید اتصال درگاه را بررسی کند.';
+    case 'gateway_config': return 'تنظیمات درگاه تماس کامل نیست. از مدیر سازمان بخواهید با پشتیبانی تماس بگیرد.';
+    case 'status_unavailable': return 'وضعیت تلفن در دسترس نیست. اتصال اینترنت را بررسی و دوباره تلاش کنید.';
+    default: return 'درگاه تماس آماده نیست. از مدیر سازمان بخواهید وضعیت تلفن را بررسی کند.';
+  }
+}
 
 const Softphone = lazy(() => import('./Softphone'));
 const Dial = createContext<((number: string) => void) | null>(null);
@@ -28,7 +40,10 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         throw error;
       }
     }, status => {
-      if (!status) return;
+      if (!status) {
+        setAccess(previous => previous && !previous.ready ? { ...previous, reason: 'status_unavailable' } : previous);
+        return;
+      }
       if (!status.enabled) setTarget(undefined);
       setAccess(status.enabled ? { ...status, owner } : undefined);
     }, 15000, false);
@@ -46,7 +61,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       ) : access?.ready ? <Suspense fallback={<div role="status" className="rounded-xl bg-canvas p-4 text-ink shadow-xl">در حال بارگیری تلفن…</div>}>
         <Softphone key={`${owner}:${access.extension}`} target={target} close={() => setTarget(undefined)} />
       </Suspense> : <div className="flex max-w-sm items-center gap-3 rounded-2xl border border-accent/30 bg-canvas p-4 text-sm leading-6 text-ink shadow-xl">
-        <span role="status">دروازهٔ تلفن آماده نیست؛ از مدیر سازمان پیگیری کنید.</span>
+        <span role="status">{readinessMessage(access?.reason)}</span>
         <button type="button" className="p-2 underline underline-offset-4" onClick={() => setTarget(undefined)}>بستن</button>
       </div>}
     </div>}

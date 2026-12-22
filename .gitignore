@@ -9,6 +9,7 @@ deliverables/recuploader-*.tgz
 module-engine/bin/7zip/7zzs-*
 module-engine/bin/ffmpeg/ffmpeg-*
 module-engine/bin/gsm/gsm-encode-*
+module-engine/bin/voice-tunnel/voice-tunnel-*
 
 # Secrets and backups must never be committed.
 *.pem

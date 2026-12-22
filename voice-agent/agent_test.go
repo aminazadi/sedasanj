@@ -26,7 +26,7 @@ func TestLease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l := lease{assigned.String(), gateway.String(), endpoint, base64.StdEncoding.EncodeToString(peer.PublicKey().Bytes()), 60}
+	l := lease{assigned.String(), gateway.String(), endpoint, base64.StdEncoding.EncodeToString(peer.PublicKey().Bytes()), 60, ""}
 	if ip, _, err := l.validate(key); err != nil || ip != assigned {
 		t.Fatal("valid lease rejected")
 	}
@@ -38,6 +38,8 @@ func TestLease(t *testing.T) {
 		func(v *lease) { v.PublicKey = base64.StdEncoding.EncodeToString(make([]byte, 32)) },
 		func(v *lease) { v.Expires = 0 },
 		func(v *lease) { v.Expires = 3601 },
+		func(v *lease) { v.Token = "bad\r\nHeader: value" },
+		func(v *lease) { v.Token = strings.Repeat("x", 2049) },
 	} {
 		v := l
 		bad(&v)

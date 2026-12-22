@@ -67,6 +67,7 @@ async def test_gateway_inventory_and_access(monkeypatch, tmp_path):
         "enabled": True,
         "extension": "101",
         "ready": True,
+        "reason": None,
     }
     result = client.post("/v1/voice/credentials")
     assert result.headers["cache-control"] == "no-store"
@@ -200,7 +201,11 @@ async def test_module_trunk_requires_bound_installation_and_live_gateway(monkeyp
     assert request(public).status_code == 409
     answer = request(public)
     assert answer.headers["cache-control"] == "no-store"
-    assert answer.json() == {
+    payload = answer.json()
+    token = payload.pop("relay_token")
+    assert len(token) == 64 and bytes.fromhex(token).hex() == token
+    assert voice.voice_relay.digest(token) == redis.eval.await_args.args[-1]
+    assert payload == {
         **result,
         "address": "10.203.3.4",
         "gateway": "10.203.0.1",

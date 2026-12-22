@@ -143,6 +143,7 @@ function service_main(array $argv): int
     };
     $reportHookState();
 
+    $nextPeerCheck = 0.0;
     $bridge = null;
     if (!empty($cfg['general']['voice_bridge_enabled'])) {
         $bridge = new Engine\VoiceBridgeWorker();
@@ -152,6 +153,16 @@ function service_main(array $argv): int
         $now = microtime(true);
         if ($bridge !== null && !$bridge->tick($now, $configPath ?: Config::DEFAULT_CONFIG_PATH)) {
             $log->coded('SS-SVC-1003', 'Voice bridge unavailable; check PHP process permissions, host registration and module key. Retrying in 60 seconds.');
+        }
+
+        if ($bridge !== null && $now >= $nextPeerCheck) {
+            $nextPeerCheck = $now + 60;
+            clearstatcache();
+            try {
+                if (Engine\VoiceSetup::enabled()) { Engine\VoiceSetup::change('repair'); }
+            } catch (Throwable $e) {
+                $log->coded('SS-VOICE-0007', 'Local peer repair failed. Check SIP listener, custom includes and voice-backups permissions. Retry Enable calls.');
+            }
         }
 
         if ($now >= $nextQueueTick) {

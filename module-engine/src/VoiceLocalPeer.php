@@ -70,6 +70,15 @@ CONF;
         return ['driver' => $driver, 'pbx_port' => $ports[$driver]];
     }
 
+    public static function loaded(bool $sip, ?callable $run = null): array
+    {
+        $run = $run ?? [VoiceTrunk::class, 'output'];
+        $peer = $sip ? preg_match('/^\h*\*\h+Name\h*:\h*sedasanj-local\h*$/mi', $run('sip show peer sedasanj-local'))
+            : preg_match('/^\h*Endpoint:\h+sedasanj-local(?:\/|\s|$)/mi', $run('pjsip show endpoint sedasanj-local'));
+        $context = preg_match("/^\\h*\\[ Context 'sedasanj-agent-in' /m", $run('dialplan show sedasanj-agent-in'));
+        return [(bool) $peer, (bool) $context];
+    }
+
     public static function blocks(array $settings): array
     {
         $secret = $settings['local_secret'] ?? null;

@@ -1,4 +1,6 @@
-# Seda Sanj FreePBX Module 1.5.18
+# Seda Sanj FreePBX Module 1.5.19
+
+Voice transport requires outbound HTTPS and WebSocket upgrade on TCP 443 to `sedasanj.ir`. The module prefers direct UDP to `voice.sedasanj.ir:51820` when available. Otherwise it carries encrypted WireGuard packets over WSS using a short-lived grant obtained with the existing module key. No inbound customer port, static IP, DNS override or public SIP service is required. Deploy the relay API before upgrading the module.
 
 Includes the optional offline voice runtime for Debian 12 x86_64 (Asterisk 20.19.0 with pjproject 2.16, its XML documentation and the Seda Sanj tunnel). System libraries are still required. Live calls have not been verified.
 

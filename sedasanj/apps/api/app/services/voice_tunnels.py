@@ -38,7 +38,7 @@ def valid_key(value: str) -> bool:
 # All three reservations must agree. Never replace a live key, even for the same trunk.
 _RESERVE = """
 if not redis.call('GET', KEYS[1]) then return 'offline' end
-local trunk, public, address, ttl = unpack(ARGV)
+local trunk, public, address, ttl, digest = unpack(ARGV)
 local current = redis.call('GET', KEYS[2])
 if current then
     if string.sub(current, 1, 45) ~= public .. ':' then return 'conflict' end
@@ -51,6 +51,15 @@ if (owner and owner ~= trunk) or (holder and holder ~= trunk) then return 'confl
 redis.call('SET', ip, trunk, 'EX', ttl)
 redis.call('SET', KEYS[3], trunk, 'EX', ttl)
 redis.call('SET', KEYS[2], public .. ':' .. address, 'EX', ttl)
+local relay = 'voice:wg:relay:' .. trunk
+local previous = redis.call('GET', relay)
+if previous then redis.call('DEL', 'voice:wg:token:' .. previous) end
+if not current then redis.call('DEL', 'voice:wg:session:' .. trunk) end
+if digest ~= '' then
+    redis.call('SET', 'voice:wg:token:' .. digest, trunk, 'EX', ttl)
+    redis.call('SET', relay, digest, 'EX', ttl)
+    redis.call('SET', relay .. ':presence', KEYS[1], 'EX', ttl)
+end
 return address
 """
 
@@ -72,7 +81,9 @@ def check_address(address: str) -> None:
         raise ValueError("Check voice tunnel subnet")
 
 
-async def reserve(redis: Redis, presence: str, trunk: str, public: str) -> str:
+async def reserve(
+    redis: Redis, presence: str, trunk: str, public: str, relay_digest: str = ""
+) -> str:
     candidate = str(IPv4Address(BASE + secrets.randbelow(65533) + 2))
     result = await redis.eval(  # type: ignore[misc]  # redis-py shares sync and async overloads.
         _RESERVE,
@@ -84,6 +95,7 @@ async def reserve(redis: Redis, presence: str, trunk: str, public: str) -> str:
         public,
         candidate,
         str(TTL),
+        relay_digest,
     )
     if result == "conflict":
         raise ApiError("SS-VOICE-0006", "کلید تونل را بررسی و پس از ۹۰ ثانیه دوباره تلاش کنید.")

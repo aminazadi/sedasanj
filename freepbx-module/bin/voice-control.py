@@ -17,6 +17,7 @@ BASE = Path('/etc/sedasanj-voice')
 PREFIX = Path('/opt/sedasanj-voice')
 UNIT = Path('/etc/systemd/system/sedasanj-voice-agent.service')
 INI = BASE / 'agent.ini'
+MANUAL = Path('/etc/asterisk-recording-uploader/voice-agent.ini')
 MARK = '.sedasanj-managed'
 
 
@@ -26,7 +27,8 @@ def require(condition):
 
 
 def system(*args):
-    subprocess.run(['/bin/systemctl', *args], check=True, timeout=45, stdin=subprocess.DEVNULL)
+    subprocess.run(['/bin/systemctl', *args], check=True, timeout=45, stdin=subprocess.DEVNULL,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def atomic(path, data, mode=0o644):
@@ -58,6 +60,14 @@ def managed():
             and marker.read_bytes() == (BASE / 'installed').read_bytes())
 
 
+def verify_tree():
+    require(managed() and not os.path.ismount(PREFIX))
+    paths = list(PREFIX.rglob('*'))
+    require(all(not p.is_symlink() and not os.path.ismount(p) and (p.is_dir() or p.is_file())
+                and p.stat().st_uid == 0 and not p.stat().st_mode & 0o022 for p in paths))
+    require(sorted(str(p.relative_to(PREFIX)) for p in paths) == (BASE / 'manifest').read_text().splitlines())
+
+
 def stage():
     module = Path(__file__).resolve().parents[1]
     archive = module / 'assets/voice-runtime' / (target() + '.tar.gz')
@@ -68,11 +78,29 @@ def stage():
     require(not UNIT.is_symlink() and (not UNIT.exists() or
             ((BASE / 'unit').is_file() and UNIT.read_bytes() == (BASE / 'unit').read_bytes() == unit)))
     require(managed())
+    if PREFIX.exists():
+        verify_tree()
+        require(not MANUAL.exists())
+        require(not INI.is_symlink() and (not INI.exists() or
+                (INI.is_file() and INI.stat().st_uid == 0 and not INI.stat().st_mode & 0o037)))
+    if PREFIX.exists() and (BASE / 'digest').read_text() != digest:
+        backup = Path(tempfile.mkdtemp(prefix='.previous-', dir=BASE))
+        for name in ('control', 'runtime.tar.gz', 'digest', 'target', 'unit'):
+            source = BASE / name
+            require(source.is_file() and not source.is_symlink() and source.stat().st_uid == 0)
+            os.link(source, backup / name)
+            require(source.samefile(backup / name))
     atomic(BASE / 'runtime.tar.gz', data, 0o600)
     atomic(BASE / 'digest', digest.encode())
     atomic(BASE / 'target', target().encode())
     atomic(BASE / 'unit', unit)
     atomic(BASE / 'control', Path(__file__).read_bytes(), 0o755)
+    if PREFIX.exists():
+        if (BASE / 'installed').read_text() != digest:
+            install()
+        wants = UNIT.parent / 'multi-user.target.wants' / UNIT.name
+        if INI.is_file() and UNIT.is_file() and wants.is_symlink() and wants.resolve() == UNIT:
+            system('restart', UNIT.name)
 
 
 def install():
@@ -80,7 +108,11 @@ def install():
     archive = BASE / 'runtime.tar.gz'
     digest = (BASE / 'digest').read_text()
     require(hashlib.sha256(archive.read_bytes()).hexdigest() == digest)
-    require(not PREFIX.exists() and not PREFIX.is_symlink())
+    require(managed())
+    if PREFIX.exists():
+        verify_tree()
+        if (BASE / 'installed').read_text() == digest:
+            return
     PREFIX.parent.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=PREFIX.parent) as tmp:
         root = Path(tmp) / 'runtime'
@@ -99,9 +131,27 @@ def install():
                 dest.chmod(0o755)
         require((root / 'sbin/asterisk').is_file() and (root / 'bin/voice-tunnel').is_file())
         (root / MARK).write_text(digest)
-        atomic(BASE / 'installed', digest.encode())
-        atomic(BASE / 'manifest', '\n'.join(sorted(str(p.relative_to(root)) for p in root.rglob('*'))).encode())
-        root.rename(PREFIX)
+        manifest = '\n'.join(sorted(str(p.relative_to(root)) for p in root.rglob('*'))).encode()
+        backup = None
+        if PREFIX.exists():
+            backup = Path(tempfile.mkdtemp(prefix='.sedasanj-voice-backup-', dir=PREFIX.parent))
+            for name in ('installed', 'manifest'):
+                atomic(backup / name, (BASE / name).read_bytes(), 0o600)
+                require((backup / name).read_bytes() == (BASE / name).read_bytes())
+            PREFIX.rename(backup / 'runtime')
+        try:
+            root.rename(PREFIX)
+            atomic(BASE / 'manifest', manifest)
+            atomic(BASE / 'installed', digest.encode())
+            verify_tree()
+        except Exception:
+            if not root.exists():
+                PREFIX.rename(root)
+            if backup:
+                (backup / 'runtime').rename(PREFIX)
+                for name in ('installed', 'manifest'):
+                    atomic(BASE / name, (backup / name).read_bytes())
+            raise
 
 
 def control(action):
@@ -112,24 +162,23 @@ def control(action):
         driver, port = sys.stdin.readline(32).strip().split()
         require(driver in ('chan_sip', 'pjsip') and re.fullmatch('[1-9][0-9]{0,4}', port)
                 and int(port) <= 65535 and port not in ('15060', '15062', '15063'))
-        require(not INI.exists() and not Path('/etc/asterisk-recording-uploader/voice-agent.ini').exists())
-        if not PREFIX.exists():
-            install()
-        require((PREFIX / MARK).read_bytes() == (BASE / 'digest').read_bytes())
+        require(not INI.exists() and not MANUAL.exists())
+        install()
         atomic(UNIT, unit)
         system('daemon-reload')
         atomic(INI, f'driver={driver}\npbx_port={port}\nlocal_secret={secrets.token_hex(32)}\n'.encode(), 0o640)
     elif action == 'start':
-        require(INI.is_file() and UNIT.is_file() and (PREFIX / MARK).is_file())
-        system('enable', '--now', UNIT.name)
+        require(INI.is_file() and not INI.is_symlink() and UNIT.is_file()
+                and not MANUAL.exists())
+        install()
+        system('enable', UNIT.name)
+        system('restart', UNIT.name)
     elif action in ('stop', 'remove'):
         if UNIT.exists():
             system('disable', '--now', UNIT.name)
         if action == 'remove':
             if PREFIX.exists():
-                paths = list(PREFIX.rglob('*'))
-                require(not any(p.is_symlink() or os.path.ismount(p) for p in paths))
-                require(sorted(str(p.relative_to(PREFIX)) for p in paths) == (BASE / 'manifest').read_text().splitlines())
+                verify_tree()
             if UNIT.exists():
                 UNIT.unlink()
                 system('daemon-reload')

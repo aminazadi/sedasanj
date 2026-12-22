@@ -29,8 +29,8 @@ def test_voice_access(monkeypatch):
     patch = f"/v1/extensions/{row.id}/voice"
     assert request_sections(status, "GET") == request_sections(credentials, "POST") == ()
     assert request_sections(patch, "PATCH") == ("extensions",)
-    disabled = {"enabled": False, "extension": None, "ready": False}
-    enabled = {"enabled": True, "extension": "101", "ready": False}
+    disabled = {"enabled": False, "extension": None, "ready": False, "reason": None}
+    enabled = {"enabled": True, "extension": "101", "ready": False, "reason": None}
     session.scalar.return_value = None
     response = client.get(status)
     assert response.status_code == 200 and response.json() == disabled

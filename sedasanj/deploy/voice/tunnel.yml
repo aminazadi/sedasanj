@@ -1,5 +1,8 @@
 services:
   api:
+    networks:
+      voice-edge-net:
+        ipv4_address: 172.31.203.3
     environment:
       VOICE_WG_PUBLIC_KEY: ${VOICE_WG_PUBLIC_KEY:?Set the gateway public key}
   voice-sync:
