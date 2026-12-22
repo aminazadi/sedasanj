@@ -1,6 +1,6 @@
 ## 2026-12-22 — AMINAZADI
 
-- Fixed the voice gateway startup deadlock: it now allows 180 seconds for the first `voice-sync` heartbeat instead of exiting after 20, so a freshly recreated `voice-sync` can start after the gateway becomes healthy.
+- Fixed the voice gateway startup deadlock: it now allows 180 seconds for the first `voice-sync` heartbeat instead of exiting after 20, so a freshly recreated `voice-sync` can start after the gateway becomes healthy. Also clear the stale Asterisk console socket and pid file left by a killed process, which stopped every restart from booting, and report the error type in `SS-VOICE-0003`.
 - Added a download progress dialog with the shared processing indicator while export files download, and named call audio entries in export bundles with deduplicated caller/dialed numbers plus the unique call ID.
 - Added opt-in private WireGuard voice transport, module-key leases, isolated gateway firewall and per-installation SIP access controls.
 

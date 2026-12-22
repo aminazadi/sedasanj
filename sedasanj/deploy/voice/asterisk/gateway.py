@@ -96,7 +96,16 @@ symmetric_transport=yes
 
 def main() -> None:
     os.umask(0o077)
-    for name in ("voice-sync.enabled", "heartbeat", "voice-peers.conf", "voice-routes.conf"):
+    for name in (
+        "voice-sync.enabled",
+        "heartbeat",
+        "voice-peers.conf",
+        "voice-routes.conf",
+        # A killed Asterisk leaves its console socket and pid file behind, and the
+        # next start refuses to boot without this cleanup.
+        "asterisk.ctl",
+        "asterisk.pid",
+    ):
         (RUN / name).unlink(missing_ok=True)
     current = Path("/certs/current")
     generation = current.resolve() if os.getenv("VOICE_AUTO_TLS") else None
@@ -152,5 +161,8 @@ def main() -> None:
 if __name__ == "__main__":
     try:
         main()
-    except Exception:
-        raise SystemExit("SS-VOICE-0003: check gateway configuration and TLS mounts") from None
+    except Exception as error:
+        raise SystemExit(
+            "SS-VOICE-0003: check gateway configuration and TLS mounts"
+            f" ({type(error).__name__})"
+        ) from None
