@@ -65,6 +65,7 @@ export default function Softphone({ target, close }: { target: { number: string 
   const [phase, setPhase] = useState<Phase>('idle');
   const [connection, setConnection] = useState<Connection>('off');
   const [attempt, setAttempt] = useState(0);
+  const [extension, setExtension] = useState('');
   const [failure, setFailure] = useState<Failure>('server');
   const [apiStatus, setApiStatus] = useState<number>();
   const [muted, setMuted] = useState(false);
@@ -152,6 +153,7 @@ export default function Softphone({ target, close }: { target: { number: string 
       if (id !== generation.current) return;
       if (!/^[a-z0-9.-]+\.sedasanj\.ir$/i.test(config.domain) || !/^[\w-]+$/.test(config.username) || !config.password || !Array.isArray(config.emergency)) throw new Error();
       credentials.current = config;
+      setExtension(config.username);
       const createHandler = Web.defaultSessionDescriptionHandlerFactory();
       const client = createManager(`wss://${config.domain}`, {
         aor: `sip:${config.username}@${config.domain}`, maxSimultaneousSessions: 1,
@@ -313,7 +315,7 @@ export default function Softphone({ target, close }: { target: { number: string 
         <div className="flex min-w-0 items-center gap-2">
           <p className="flex min-w-0 items-center gap-1.5 text-[11px] leading-4 text-ink-soft">
             <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${state.dot}`} />
-            <span className="truncate">{state.label}</span>
+            <span className="truncate">{state.label}{extension && connection !== 'off' ? ` · داخلی ${extension}` : ''}</span>
           </p>
         </div>
         {!active && (
