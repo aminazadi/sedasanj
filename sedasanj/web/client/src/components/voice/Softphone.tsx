@@ -33,6 +33,8 @@ const status: Record<Connection, { label: string; dot: string }> = {
 
 const livePhases: Phase[] = ['incoming', 'dialing', 'ringing', 'earlyMedia', 'answering'];
 const badPhases: Phase[] = ['ended', 'busy', 'failed', 'unavailable', 'rejected'];
+const keyLetters: Record<string, string> = { '2': 'ABC', '3': 'DEF', '4': 'GHI', '5': 'JKL', '6': 'MNO', '7': 'PQRS', '8': 'TUV', '9': 'WXYZ', '0': '+' };
+const keypad = Array.from('123456789*0#', key => ({ key, letters: keyLetters[key] }));
 
 function failureMessage(step: Failure, code?: number): string {
   if (step === 'api') {
@@ -249,51 +251,43 @@ export default function Softphone({ target, close }: { target: { number: string 
 
   const state = status[connection];
   return (
-    <section dir="rtl" aria-label="تلفن سازمان" className="max-h-[calc(100dvh_-_3rem_-_env(safe-area-inset-bottom))] w-full max-w-xs overflow-x-hidden overflow-y-auto overscroll-contain rounded-2xl bg-canvas text-ink shadow-2xl ring-1 ring-[var(--color-primary)]/15 [scrollbar-width:thin]">
+    <section dir="rtl" aria-label="تلفن سازمان" className="max-h-[calc(100dvh_-_3rem_-_env(safe-area-inset-bottom))] w-full max-w-xs overflow-x-hidden overflow-y-auto overscroll-contain rounded-2xl border border-ink/10 bg-canvas text-ink shadow-2xl [scrollbar-width:thin]">
       <audio ref={audio} autoPlay className="hidden" onPlaying={() => setPhase(old => progress(old, 183, true))} />
-      <header className="sticky top-0 z-10 flex items-center justify-between gap-3 bg-[var(--color-primary)] px-4 py-3 text-brand-on-dark">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-brand-on-dark/15 text-lg"><Icon icon={phoneIcon} /></span>
-          <div className="min-w-0">
-            <p className="truncate text-sm font-semibold leading-5">تلفن سازمان</p>
-            <p className="flex items-center gap-1.5 text-[11px] leading-4 text-brand-on-dark/75">
-              <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${state.dot}`} />
-              {state.label}
-            </p>
-          </div>
+      <header className="sticky top-0 z-10 flex items-center justify-between gap-3 bg-canvas/95 px-4 pb-1 pt-3 text-ink backdrop-blur">
+        <div className="flex min-w-0 items-center gap-2">
+          <p className="flex min-w-0 items-center gap-1.5 text-[11px] leading-4 text-ink-soft">
+            <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${state.dot}`} />
+            <span className="truncate">{state.label}</span>
+          </p>
         </div>
         {!active && (
-          <button type="button" aria-label="بستن تلفن" onClick={close} className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-brand-on-dark/80 transition hover:bg-brand-on-dark/15 hover:text-brand-on-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-on-dark/60">
+          <button type="button" aria-label="بستن تلفن" onClick={close} className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-ink-soft transition hover:bg-ink/5 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/40">
             <Icon icon={closeIcon} />
           </button>
         )}
       </header>
 
       <div className="grid gap-3 p-4">
-        <div className="flex items-center gap-2 rounded-xl bg-[var(--color-primary)] px-3 py-2 text-brand-on-dark shadow-sm">
+        <div className="px-2 pt-1">
           <input
-            className="min-w-0 flex-1 bg-transparent text-left text-2xl font-semibold tracking-[0.08em] text-brand-on-dark caret-brand-on-dark outline-none placeholder:font-normal placeholder:tracking-normal placeholder:text-brand-on-dark/50"
+            className="w-full bg-transparent text-center text-3xl font-semibold tracking-[0.04em] text-ink caret-[var(--color-primary)] outline-none placeholder:text-base placeholder:font-normal placeholder:tracking-normal placeholder:text-ink-soft/50"
             dir="ltr" type="tel" inputMode="tel" placeholder="شماره مقصد"
             aria-label="شماره مقصد" value={number} readOnly={active}
             onChange={event => setNumber(fmt.latinDigits(event.target.value))}
           />
-          {!active && number && (
-            <button type="button" aria-label="پاک کردن آخرین رقم" onClick={() => setNumber(number.slice(0, -1))} className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-brand-on-dark/80 transition hover:bg-brand-on-dark/15 hover:text-brand-on-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-on-dark/60">
-              <Icon icon={deleteIcon} />
-            </button>
-          )}
         </div>
 
-        <p aria-live="polite" className={`flex min-h-5 items-center gap-2 text-xs font-medium ${phaseTone(phase)}`}>
+        <p aria-live="polite" className={`flex min-h-5 items-center justify-center gap-2 text-xs font-medium ${phaseTone(phase)}`}>
           {livePhases.includes(phase) && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current" />}
           {labels[phase]}
         </p>
 
         {(!active || phase === 'connected') && (
-          <div dir="ltr" className="grid grid-cols-3 gap-2">
-            {Array.from('123456789*0#').map(key => (
-              <button key={key} type="button" onPointerDown={event => event.preventDefault()} onClick={() => active ? action(key) : setNumber(number + key)} className="grid h-11 select-none place-items-center rounded-xl bg-[var(--color-primary)] text-lg font-semibold text-brand-on-dark shadow-sm transition hover:bg-[var(--color-primary-light)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/40">
-                {key}
+          <div dir="ltr" className="grid grid-cols-3 justify-items-center gap-x-4 gap-y-2.5">
+            {keypad.map(({ key, letters }) => (
+              <button key={key} type="button" onPointerDown={event => event.preventDefault()} onClick={() => active ? action(key) : setNumber(number + key)} className="flex h-14 w-14 select-none flex-col items-center justify-center rounded-full bg-ink/[0.06] leading-none text-ink transition hover:bg-ink/10 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/40">
+                <span className="text-xl font-medium">{key}</span>
+                {letters && <span className="mt-1 text-[8px] font-semibold tracking-[0.12em] text-ink-soft">{letters}</span>}
               </button>
             ))}
           </div>
@@ -303,38 +297,47 @@ export default function Softphone({ target, close }: { target: { number: string 
           <p role="alert" className="text-xs leading-5">{failureMessage(failure, apiStatus)}</p>
         )}
         {!active && connection !== 'ready' ? (
-          <button type="button" disabled={connection === 'connecting'} onClick={connect} className="flex items-center justify-center gap-2 rounded-xl bg-[var(--color-primary)] px-4 py-2.5 text-sm font-semibold text-brand-on-dark shadow-sm transition hover:bg-[var(--color-primary-light)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/40 disabled:cursor-not-allowed disabled:opacity-60">
+          <button type="button" disabled={connection === 'connecting'} onClick={connect} className="flex items-center justify-center gap-2 rounded-full bg-[var(--color-primary)] px-4 py-3 text-sm font-semibold text-brand-on-dark shadow-sm transition hover:bg-[var(--color-primary-light)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/40 disabled:cursor-not-allowed disabled:opacity-60">
             <Icon icon={headphonesIcon} /> {connection === 'connecting' ? 'در حال اتصال…' : 'فعال‌سازی صدا و اتصال'}
           </button>
         ) : phase === 'incoming' ? (
-          <div className="flex gap-2">
-            <button type="button" onClick={() => action('answer')} className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-[var(--color-success)] px-3 py-2.5 text-sm font-semibold text-white transition hover:opacity-90">
-              <Icon icon={phoneIncomingIcon} /> پاسخ
+          <div className="flex items-center justify-center gap-4 py-1">
+            <button type="button" onClick={() => action('answer')} aria-label="پاسخ" className="grid h-14 w-14 place-items-center rounded-full bg-[var(--color-success)] text-xl text-white shadow-md transition hover:opacity-90 active:scale-95">
+              <Icon icon={phoneIncomingIcon} />
             </button>
-            <button type="button" onClick={() => action('end')} className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-[var(--color-danger)] px-3 py-2.5 text-sm font-semibold text-white transition hover:opacity-90">
-              <Icon icon={phoneOffIcon} /> رد تماس
+            <button type="button" onClick={() => action('end')} aria-label="رد تماس" className="grid h-14 w-14 place-items-center rounded-full bg-[var(--color-danger)] text-xl text-white shadow-md transition hover:opacity-90 active:scale-95">
+              <Icon icon={phoneOffIcon} />
             </button>
           </div>
         ) : active ? (
-          <div className="flex items-center gap-2">
+          <div className="flex items-center justify-center gap-3 py-1">
             {answered && (
-              <button type="button" aria-pressed={muted} onClick={() => action('mute')} className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-accent/40 px-2 py-2.5 text-xs font-medium text-ink transition hover:bg-accent/10">
-                <Icon icon={muted ? micOffIcon : micIcon} /> {muted ? 'وصل صدا' : 'بی‌صدا'}
+              <button type="button" aria-pressed={muted} onClick={() => action('mute')} className="flex h-12 w-12 flex-col items-center justify-center gap-0.5 rounded-full bg-ink/[0.06] text-ink transition hover:bg-ink/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/40">
+                <Icon icon={muted ? micOffIcon : micIcon} className="text-lg" />
+                <span className="text-[9px]">{muted ? 'وصل صدا' : 'بی‌صدا'}</span>
               </button>
             )}
             {answered && (
-              <button type="button" onClick={() => action('hold')} className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-accent/40 px-2 py-2.5 text-xs font-medium text-ink transition hover:bg-accent/10">
-                <Icon icon={phase === 'held' ? playIcon : pauseIcon} /> {phase === 'held' ? 'ادامه' : 'انتظار'}
+              <button type="button" onClick={() => action('hold')} className="flex h-12 w-12 flex-col items-center justify-center gap-0.5 rounded-full bg-ink/[0.06] text-ink transition hover:bg-ink/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/40">
+                <Icon icon={phase === 'held' ? playIcon : pauseIcon} className="text-lg" />
+                <span className="text-[9px]">{phase === 'held' ? 'ادامه' : 'انتظار'}</span>
               </button>
             )}
-            <button type="button" disabled={phase === 'ending'} onClick={() => action('end')} className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-[var(--color-danger)] px-3 py-2.5 text-sm font-semibold text-white transition hover:opacity-90 disabled:opacity-50">
-              <Icon icon={phoneOffIcon} /> قطع
+            <button type="button" disabled={phase === 'ending'} onClick={() => action('end')} aria-label="قطع تماس" className="grid h-14 w-14 place-items-center rounded-full bg-[var(--color-danger)] text-xl text-white shadow-md transition hover:opacity-90 active:scale-95 disabled:opacity-50">
+              <Icon icon={phoneOffIcon} />
             </button>
           </div>
         ) : (
-          <button type="button" disabled={!number || connection !== 'ready'} onClick={dial} className="flex items-center justify-center gap-2 rounded-xl bg-[var(--color-primary)] px-4 py-2.5 text-sm font-semibold text-brand-on-dark shadow-sm transition hover:bg-[var(--color-primary-light)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/40 disabled:cursor-not-allowed disabled:opacity-50">
-            <Icon icon={phoneIcon} /> تماس
-          </button>
+          <div className="relative flex items-center justify-center py-1">
+            <button type="button" aria-label="تماس" disabled={!number || connection !== 'ready'} onClick={dial} className="grid h-14 w-14 place-items-center rounded-full bg-[var(--color-success)] text-2xl text-white shadow-md transition hover:opacity-90 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-success)]/40 disabled:cursor-not-allowed disabled:opacity-40">
+              <Icon icon={phoneIcon} />
+            </button>
+            {number && (
+              <button type="button" aria-label="پاک کردن آخرین رقم" onClick={() => setNumber(number.slice(0, -1))} className="absolute end-0 grid h-10 w-10 place-items-center rounded-full text-ink-soft transition hover:bg-ink/5 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/40">
+                <Icon icon={deleteIcon} />
+              </button>
+            )}
+          </div>
         )}
 
         {error && <p role="alert" className="rounded-lg border border-[var(--color-danger)] px-3 py-2 text-xs leading-5 text-[var(--color-danger)]">{error}</p>}
