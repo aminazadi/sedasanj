@@ -120,13 +120,20 @@ def main() -> None:
             )
             (RUN / "voice-sync.enabled").touch()
             started = time.monotonic()
+            seen = False
             while server.poll() is None:
                 try:
                     last = float((RUN / "heartbeat").read_text())
-                except FileNotFoundError:
-                    last = started
-                if not 0 <= time.monotonic() - last < 20:
+                except (FileNotFoundError, ValueError):
+                    last = None
+                fresh = last is not None and 0 <= time.monotonic() - last < 20
+                seen = seen or fresh
+                # voice-sync starts only after this container is healthy, so the
+                # first heartbeat needs a startup grace period; later gaps mean it died.
+                if seen and not fresh:
                     raise SystemExit("SS-VOICE-0003: restart voice-sync; account lease expired")
+                if not seen and time.monotonic() - started >= 180:
+                    raise SystemExit("SS-VOICE-0003: restart voice-sync; no heartbeat")
                 if generation and current.resolve() != generation:
                     subprocess.run(
                         [*command, "-rx", "core stop when convenient"],
