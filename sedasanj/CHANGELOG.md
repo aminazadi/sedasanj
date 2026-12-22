@@ -1,5 +1,6 @@
 ## 2026-12-22 — AMINAZADI
 
+- Fixed coturn 4.7.0 startup (exit 126) by retaining only NET_BIND_SERVICE for its non-root executable.
 - Fixed the floating call button radius under the global CSS reset and added a visible Persian call label.
 - Restricted voice container diagnostics to operational events for Loki and MCP, suppressing raw SIP, TURN and HTTP request output.
 - Added optional HTTP-01 issuance and renewal via NPM for separate Asterisk and coturn certificates, retaining manual TLS mounts when disabled.

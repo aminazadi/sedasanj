@@ -112,6 +112,13 @@ def test_voice_deploy_uses_both_overlays_for_build_budget_and_up(tmp_path: Path)
     }
 
 
+def test_coturn_retains_only_bind_capability() -> None:
+    turn = (REPO / "deploy" / "voice" / "turn.yml").read_text()
+    assert "cap_drop: [ALL]" in turn
+    assert "cap_add: [NET_BIND_SERVICE]" in turn
+    assert "no-new-privileges:true" in turn
+
+
 def test_voice_logs_exclude_raw_requests_and_daemon_output() -> None:
     voice = REPO / "deploy" / "voice"
     challenge = (voice / "challenge.conf").read_text()

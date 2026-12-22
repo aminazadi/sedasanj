@@ -16,6 +16,7 @@ services:
     user: '65534:65534'
     read_only: true
     cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
     security_opt: [no-new-privileges:true]
     tmpfs:
       - /tmp:mode=0700,uid=65534,gid=65534,noexec,nosuid,nodev
