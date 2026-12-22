@@ -1,0 +1,57 @@
+services:
+  api:
+    environment:
+      VOICE_WG_PUBLIC_KEY: ${VOICE_WG_PUBLIC_KEY:?Set the gateway public key}
+  voice-sync:
+    environment:
+      VOICE_WG_PUBLIC_KEY: ${VOICE_WG_PUBLIC_KEY:?Set the gateway public key}
+  voice-edge:
+    build: ./voice/edge
+    image: sedasanj/voice-edge:${VOICE_EDGE_TAG:-dev}
+    restart: unless-stopped
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN, DAC_OVERRIDE]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    sysctls:
+      net.ipv4.ip_forward: '0'
+    environment:
+      VOICE_WG_PUBLIC_KEY: ${VOICE_WG_PUBLIC_KEY:?Set the gateway public key}
+    volumes:
+      - voice-runtime:/run/voice:ro
+      - type: bind
+        source: ${VOICE_WG_KEY_FILE:?Set the protected gateway key path}
+        target: /run/wg-private
+        read_only: true
+        bind: {create_host_path: false}
+    networks:
+      voice-edge-net:
+        ipv4_address: 172.31.203.2
+    ports:
+      - '${VOICE_PRIVATE_IP:-172.29.47.88}:51820:51820/udp'
+      - '${VOICE_PRIVATE_IP:-172.29.47.88}:8089:8089/tcp'
+    healthcheck:
+      test: [CMD-SHELL, 'test "$$(wg show wg0 public-key)" = "$$VOICE_WG_PUBLIC_KEY" && ip link show up dev wg0 | grep -q wg0']
+      interval: 3s
+      timeout: 2s
+      retries: 5
+    logging:
+      driver: json-file
+      options: {max-size: '20m', max-file: '5'}
+  voice-gateway:
+    network_mode: service:voice-edge
+    depends_on:
+      voice-edge: {condition: service_healthy, restart: true}
+    environment:
+      VOICE_PRIVATE_IP: 172.31.203.2
+      VOICE_TUNNEL: '1'
+    healthcheck:
+      test: [CMD-SHELL, 'test -f /run/voice/voice-sync.enabled && asterisk -C /tmp/asterisk/asterisk.conf -rx "pjsip show transports" | grep -q voice-private && asterisk -C /tmp/asterisk/asterisk.conf -rx "http show status" | grep -q ":8089"']
+  coturn:
+    environment:
+      VOICE_RELAY_TARGET: 172.31.203.2
+networks:
+  voice-edge-net:
+    ipam:
+      config:
+        - subnet: 172.31.203.0/29

@@ -1,19 +1,19 @@
-# بازیابی پنل پس از آپلود ماژول
+# Recovering the admin panel after a module upload
 
-## علائم
+## Symptoms
 
-بعد از آپلود نسخه‌های `1.4.0` یا `1.5.0`، پنل خطای `stristr() expects parameter 1 to be string, array given` در `admin/bootstrap.php` نمایش می‌دهد. این تصویر به‌تنهایی توقف سرویس Asterisk را اثبات نمی‌کند.
+After uploading `1.4.0` or `1.5.0`, the panel displays `stristr() expects parameter 1 to be string, array given` in `admin/bootstrap.php`. This error screen alone does not prove that Asterisk has stopped.
 
-## علت
+## Cause
 
-تکرار `phpcomponent` در `module.xml` مقدار وابستگی را به آرایه تبدیل می‌کند. راه‌انداز FreePBX 16 آن را مستقیم به `stristr()` می‌دهد. نسخه `1.5.1` تنها یک ورودی دارد و تمام افزونه‌های ضروری PHP را هنگام نصب بررسی می‌کند؛ نبودن افزونه با `SS-DEP-1002` و دستور نصب مجدد گزارش می‌شود.
+Repeated `phpcomponent` entries in `module.xml` turn the dependency value into an array. The FreePBX 16 bootstrap passes it directly to `stristr()`. Version `1.5.1` has a single entry and checks all required PHP extensions during installation. A missing extension triggers `SS-DEP-1002` with reinstallation instructions.
 
-منابع رسمی: [راه‌انداز FreePBX 16](https://github.com/FreePBX/framework/blob/release/16.0/amp_conf/htdocs/admin/bootstrap.php)، [بررسی وابستگی‌ها](https://github.com/FreePBX/framework/blob/release/16.0/amp_conf/htdocs/admin/libraries/modulefunctions.class.php).
+Official sources: [FreePBX 16 bootstrap](https://github.com/FreePBX/framework/blob/release/16.0/amp_conf/htdocs/admin/bootstrap.php), [dependency checks](https://github.com/FreePBX/framework/blob/release/16.0/amp_conf/htdocs/admin/libraries/modulefunctions.class.php).
 
-## راه‌حل
+## Recovery
 
-1. آرشیو `asterisk-module-1.5.1.zip` را در مسیر `/tmp` سرور PBX قرار دهید.
-2. دستورات زیر را در نشست روت SSH اجرا کنید. ابتدا فقط فایل متادیتا پشتیبان‌گیری و صحت آن بررسی می‌شود؛ هیچ فایل هسته FreePBX تغییر نمی‌کند. در صورت خطا ادامه ندهید و فضای دیسک، مسیر آرشیو و دسترسی‌ها را بررسی کنید.
+1. Place `asterisk-module-1.5.1.zip` in `/tmp` on the PBX server.
+2. Run the following commands in a root SSH session. They first back up only the metadata file and verify the backup. No FreePBX core files change. On error, stop and check disk space, the archive path, and permissions.
 
 ```bash
 bash <<'RECOVERY'
@@ -36,29 +36,29 @@ echo "Verified metadata backup: $backup/module.xml"
 RECOVERY
 ```
 
-3. پنل را دوباره باز کنید و آرشیو کامل `1.5.1` را از Module Admin آپلود و نصب کنید. مرحله قبل فقط متادیتا را جایگزین کرده است و جای نصب کامل نسخه جدید را نمی‌گیرد. نصب کامل مسیر پشتیبان‌گیری معمول ماژول را دارد.
-4. اگر پنل همچنان همین خطا را دارد، خروجی خطای جدید و وضعیت ماژول را بررسی کنید؛ فایل `bootstrap.php` را ویرایش نکنید. برای مشکل مستقل تلفنی وضعیت سرویس را با دستور فقط‌خواندنی زیر بررسی کنید:
+3. Reopen the panel and upload and install the full `1.5.1` archive through Module Admin. The previous step replaces only the metadata and does not replace a full upgrade. Full installation uses the module's normal backup procedure.
+4. If the same error persists, check the latest error output and module status. Do not edit `bootstrap.php`. For a separate telephony issue, check service status with this read-only command:
 
 ```bash
 systemctl status asterisk --no-pager
 ```
 
-## تأیید
+## Verification
 
-پنل ورود باید بدون خطای آرایه باز شود؛ پس از نصب کامل، نسخه فایل‌ها و نسخه ثبت‌شده باید `1.5.1` باشند. یک تماس ورودی و یک تماس خروجی و ارسال ضبط آن‌ها را بررسی کنید. ماتریس بازیابی روی PBX واقعی: ⚠ needs lab confirmation.
+The login panel should open without the array error. After full installation, both the files and the registered version should be `1.5.1`. Check one inbound and one outbound call and verify that both recordings upload. Recovery matrix on a real PBX: ⚠ needs lab confirmation.
 
-## پیشگیری
+## Prevention
 
-تست `ModuleXmlTest.php` از انتشار وابستگی آرایه‌ای جلوگیری می‌کند؛ تست `RuntimeRequirementsTest.php` بررسی می‌کند که حذف ورودی‌های تکراری باعث پذیرش افزونه‌های PHP مفقود نشود. اگر صفحه خطا اطلاعات ورود را نمایش داده است، رمز ورود پنل را تغییر دهید و تصویر آن را به اشتراک نگذارید.
+`ModuleXmlTest.php` guards against releasing array-valued dependencies. `RuntimeRequirementsTest.php` checks that removing duplicate entries does not allow missing PHP extensions. If the error page exposed login credentials, change the panel password and do not share the screenshot.
 
-## توقف ارسال پیام صوتی با `SS-SVC-1006`
+## Voicemail uploads stopped with `SS-SVC-1006`
 
-1. فضای دیسک و دسترسی نوشتن کاربر سرویس به پوشهٔ وضعیت را بررسی کنید.
-2. اگر `voicemail-enabled-at` آسیب دیده، مقدار قبلی را از پشتیبان بازیابی کنید. اگر پیش از اختلال هیچ مرزی ذخیره نشده بود، برای ارسال پیام‌های زمان اختلال، `backfill` را فعال کنید. این گزینه پیام‌های قدیمی واجد شرایط را هم بررسی می‌کند.
-3. پس از رفع مشکل، `php /usr/local/bin/asterisk-recording-uploader/bin/sweeper.php --report --voicemail` را اجرا کنید. سپس ثبت یک پیام آزمایشی در پنل را تأیید کنید.
+1. Check disk space and the service user's write access to the state directory.
+2. If `voicemail-enabled-at` is corrupt, restore its previous value from backup. If no cutoff was saved before the outage, enable `backfill` to upload messages received during the outage. This also checks older eligible messages.
+3. After fixing the problem, run `php /usr/local/bin/asterisk-recording-uploader/bin/sweeper.php --report --voicemail`. Then verify that a test message appears in the panel.
 
-⚠ lab-required — توقف روی دیسک پر و ادامهٔ کار پس از راه‌اندازی مجدد در PBX واقعی بررسی شود.
+⚠ lab-required — Verify on a real PBX that processing stops when the disk is full and resumes after restart.
 
-## نام فایل ضبط و `SS-HOOK-1002`
+## Recording filenames and `SS-HOOK-1002`
 
-ماژول نام فایل هر سمت و آرگومان نام فایل فرمان پس از ضبط را با `FILTER()` محدود می‌کند. اگر این کد پس از ارتقا ثبت شد، بلوک مدیریت‌شدهٔ MixMonitor و dialplan تولیدشده را بررسی کنید، تنظیمات ماژول را اعمال کنید و یک تماس آزمایشی بگیرید. وجود هر دو فایل صوتی و ثبت ضبط نهایی را بررسی کنید. ⚠ lab-required — بازخوانی dialplan و ضبط واقعی در FreePBX و Issabel.
+The module uses `FILTER()` to restrict each leg's filename and the filename argument to the post-recording command. If this code appears after an upgrade, inspect the managed MixMonitor block and generated dialplan, apply the module settings, and make a test call. Verify that both audio files exist and the final recording is registered. ⚠ lab-required — Verify dialplan reload and actual recording on FreePBX and Issabel.

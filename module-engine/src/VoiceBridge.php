@@ -12,7 +12,7 @@ final class VoiceBridge
     private const DENIED = 'SS-UPL-0403 Check module key and host registration.';
     private const TIMEOUT = 'SS-UPL-2004 Check bridge connectivity and proxy timeouts.';
 
-    public static function connect(array $cfg, callable $confirmed, bool $once): void
+    private static function credentials(array $cfg): array
     {
         $url = $cfg['general']['endpoint'];
         $parts = parse_url($url);
@@ -26,69 +26,38 @@ final class VoiceBridge
             throw new RuntimeException('SS-CFG-1003 Register this host and save the module API key.', 2);
         }
         $origin = 'https://' . $parts['host'] . (isset($parts['port']) ? ':' . $parts['port'] : '');
+        return [$origin, $key, $host, strcasecmp($cfg['general']['auth_header'] ?? '', 'X-API-Key') === 0];
+    }
+
+    public static function connect(array $cfg, callable $confirmed, bool $once): void
+    {
+        [$origin, $key, $host, $useKeyHeader] = self::credentials($cfg);
         $presence = null;
-        $nextTrunk = 0;
-        $ready = static function () use (&$presence, $confirmed, $once, &$nextTrunk, $origin, $host, $cfg): void {
+        $ready = static function () use (&$presence, $confirmed, $once): void {
             $confirmed();
             if (!$once && !$presence) {
                 $presence = AmiPresence::configured();
-            }
-            if (!$once && time() >= $nextTrunk) {
-                $nextTrunk = time() + 60;
-                $state = dirname(Config::sqlitePath($cfg));
-                $auth = strcasecmp($cfg['general']['auth_header'] ?? '', 'X-API-Key') === 0
-                    ? 'X-API-Key: ' : 'Authorization: Bearer ';
-                try {
-                    $body = self::request($origin . '/v1/ingest/module/voice/' . $host,
-                        [$auth . $cfg['general']['api_key'], 'Cache-Control: no-store'], null, 4000);
-                    self::stageTrunk($body, $host, $state . '/voice-trunk.sealed');
-                } catch (\Throwable $e) {
-                    // A missing gateway must not interrupt the presence channel.
-                    return;
-                }
-                try {
-                    VoiceTrunk::apply(VoiceTrunk::staged($state));
-                    if (!VoiceTrunk::reloadPending()) {
-                        error_log('SS-VOICE-0004 Check the service user and run "fwconsole reload". Retrying on next sync.');
-                    }
-                } catch (\Throwable $e) {
-                    error_log($e->getMessage());
-                }
             }
         };
         $transport = static function ($url, $headers, $post, $timeout) use (&$presence): string {
             return self::request($url, $headers, $post, $timeout, $post === null ? $presence : null);
         };
-        $useKeyHeader = strcasecmp($cfg['general']['auth_header'] ?? '', 'X-API-Key') === 0;
         self::session($origin, $key, $host, $transport, $ready, $once, $useKeyHeader);
     }
 
-    public static function stageTrunk(string $body, string $host, string $path): void
+    public static function tunnel(array $cfg, string $publicKey, ?callable $request = null): array
     {
-        $data = json_decode($body, true, 4);
-        if (!is_array($data) || count($data) !== 3 || !preg_match(self::UUID, $host)
-            || ($data['domain'] ?? '') !== 'voice.sedasanj.ir'
-            || !is_string($data['username'] ?? null) || !preg_match('/^t[a-f0-9]{32}$/D', $data['username'])
-            || !is_string($data['password'] ?? null) || !preg_match('/^[a-f0-9]{64}$/D', $data['password'])) {
-            throw new RuntimeException(self::INVALID);
-        }
-        $data['host_uuid'] = $host;
-        $data['expires_at'] = time() + 150;
-        $sealed = SecretBox::load()->seal(json_encode($data, JSON_THROW_ON_ERROR));
-        $tmp = tempnam(dirname($path), '.trunk-');
-        if (!$tmp) { throw new RuntimeException('SS-SYS-1007 Check state directory.'); }
-        try {
-            if (dirname($tmp) !== realpath(dirname($path)) || !chmod($tmp, 0600)
-                || file_put_contents($tmp, $sealed) !== strlen($sealed) || !rename($tmp, $path)) {
-                throw new RuntimeException('SS-SYS-1007 Check state directory.');
-            }
-        } finally {
-            if (is_file($tmp)) { unlink($tmp); }
-        }
+        [$origin, $key, $host, $useKeyHeader] = self::credentials($cfg);
+        $auth = ($useKeyHeader ? 'X-API-Key: ' : 'Authorization: Bearer ') . $key;
+        $request = $request ?? [self::class, 'request'];
+        $body = $request($origin . '/v1/ingest/module/voice/' . $host . '/tunnel',
+            [$auth, 'Content-Type: application/json', 'Cache-Control: no-store'],
+            json_encode(['public_key' => $publicKey], JSON_THROW_ON_ERROR), 8000, null, true);
+        return json_decode($body, true, 4, JSON_THROW_ON_ERROR);
     }
 
     private static function request(string $url, array $headers, ?string $post, int $timeout,
-        ?AmiPresence $presence = null): string
+        ?AmiPresence $presence = null, bool $json = false): string
     {
         $ch = curl_init($url);
         $body = '';
@@ -146,7 +115,7 @@ final class VoiceBridge
         if (!$ok) {
             throw new RuntimeException(ErrorCatalog::forCurlErrno($errno) . ' Check HTTPS connectivity.');
         }
-        if ($status !== 200 || ($post !== null && trim($body) !== 'OK' && trim($body) !== 'ok')) {
+        if ($status !== 200 || (!$json && $post !== null && trim($body) !== 'OK' && trim($body) !== 'ok')) {
             throw new RuntimeException(self::INVALID);
         }
         return $body;

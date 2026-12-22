@@ -30,43 +30,21 @@ final class VoiceTrunk
         . 'exten => _X!,n,Goto(from-internal,${EXTEN},1)' . "\n"
         . 'exten => _X!,n(deny),Hangup(21)' . "\n";
 
-    public static function staged(string $dir): string
+    public static function render(array $data): string
     {
-        $host = trim((string) @file_get_contents($dir . '/host_uuid'));
-        $sealed = (string) @file_get_contents($dir . '/voice-trunk.sealed');
-        if (!$host || !SecretBox::isSealed($sealed)) {
-            throw new \RuntimeException('SS-CFG-1003 Check module registration and staged trunk.');
-        }
-        $data = json_decode(SecretBox::load()->open($sealed), true, 4);
-        foreach (['/etc/ssl/certs/ca-certificates.crt', '/etc/pki/tls/certs/ca-bundle.crt'] as $ca) {
-            if (is_array($data) && is_readable($ca)) {
-                return self::render($data, $host, $ca);
-            }
-        }
-        throw new \RuntimeException('SS-CFG-1003 Check staged trunk and system CA bundle.');
-    }
-
-    public static function render(array $data, string $host, string $ca): string
-    {
-        if (($data['host_uuid'] ?? null) !== $host || ($data['domain'] ?? null) !== 'voice.sedasanj.ir'
-            || !is_int($data['expires_at'] ?? null) || $data['expires_at'] <= time()
-            || $data['expires_at'] > time() + 150
+        if (($data['domain'] ?? null) !== 'voice.sedasanj.ir'
             || !is_string($data['username'] ?? null) || !preg_match('/^t[a-f0-9]{32}$/D', $data['username'])
-            || !is_string($data['password'] ?? null) || !preg_match('/^[a-f0-9]{64}$/D', $data['password'])
-            || !in_array($ca, ['/etc/ssl/certs/ca-certificates.crt', '/etc/pki/tls/certs/ca-bundle.crt'], true)) {
-            throw new \RuntimeException('SS-CFG-1003 Check trunk binding, expiry and trust store.');
+            || !is_string($data['password'] ?? null) || !preg_match('/^[a-f0-9]{64}$/D', $data['password'])) {
+            throw new \RuntimeException('SS-CFG-1003 Check the tunnel trunk grant.');
         }
         $user = $data['username'];
         $secret = $data['password'];
         return <<<CONF
 ; Managed by SedaSanj
-[sedasanj-voice-tls]
+[sedasanj-voice-tcp]
 type=transport
-protocol=tls
-bind=0.0.0.0:15061
-method=tlsv1_2
-verify_server=yes
-ca_list_file={$ca}
+protocol=tcp
+bind=127.0.0.1:15062
 
 [sedasanj-voice-auth]
 type=auth
@@ -76,20 +54,22 @@ password={$secret}
 
 [sedasanj-voice]
 type=aor
-contact=sip:voice.sedasanj.ir:5061\;transport=tls
+contact=sip:127.0.0.1:15063\;transport=tcp
 qualify_frequency=30
 qualify_timeout=3.0
 
 [sedasanj-voice-identify]
 type=identify
 endpoint=sedasanj-voice
-match=voice.sedasanj.ir
+match=127.0.0.1:15063
 
 [sedasanj-voice]
 type=endpoint
-transport=sedasanj-voice-tls
+transport=sedasanj-voice-tcp
 context=sedasanj-voice-in
 aors=sedasanj-voice
+outbound_proxy=sip:127.0.0.1:15063\;transport=tcp\;lr
+rewrite_contact=yes
 outbound_auth=sedasanj-voice-auth
 from_user={$user}
 from_domain=voice.sedasanj.ir
@@ -98,6 +78,11 @@ allow=ulaw,alaw
 media_encryption=sdes
 media_encryption_optimistic=no
 direct_media=no
+deny=0.0.0.0/0
+permit=127.0.0.1/32
+media_address=127.0.0.1
+bind_rtp_to_media_address=yes
+ice_support=no
 rtp_symmetric=yes
 force_rport=yes
 trust_id_inbound=yes
@@ -108,9 +93,9 @@ dtmf_mode=rfc4733
 
 [sedasanj-voice]
 type=registration
-transport=sedasanj-voice-tls
+transport=sedasanj-voice-tcp
 outbound_auth=sedasanj-voice-auth
-server_uri=sip:voice.sedasanj.ir:5061\;transport=tls
+server_uri=sip:127.0.0.1:15063\;transport=tcp
 client_uri=sip:{$user}@voice.sedasanj.ir
 contact_user={$user}
 line=yes
@@ -191,7 +176,8 @@ CONF;
                     throw new \RuntimeException('SS-CFG-1003 Check read permissions: ' . $file);
                 }
                 $merged = self::merge($existing ?? '', $block);
-                if ($merged === ($existing ?? '')) {
+                $private = $file === self::PJSIP_FILE && $block !== null;
+                if ($merged === ($existing ?? '') && (!$private || (fileperms($file) & 0007) === 0)) {
                     continue;
                 }
                 if ($existing !== null && !is_writable($file)) {
@@ -199,6 +185,9 @@ CONF;
                 }
                 self::backup($file, $existing ?? '', $backupDir);
                 $staged[$file] = self::stage($file, $merged);
+                if ($private && !@chmod($staged[$file], fileperms($staged[$file]) & 0770)) {
+                    throw new \RuntimeException('SS-SYS-1007 Restrict access to the PJSIP configuration.');
+                }
                 $original[$file] = $existing === null ? null : self::stage($file, $existing);
             }
             if (!$staged) {
@@ -277,26 +266,50 @@ CONF;
         return $run('module reload res_pjsip.so') && $run('dialplan reload');
     }
 
-    /** Run one Asterisk CLI command; false when the binary or the socket is unavailable. */
+    public const AGENT_CONFIG = '/etc/asterisk-recording-uploader/voice-agent.ini';
+
+    public static function nativeReady(?string $modules = null): bool
+    {
+        $modules = $modules ?? self::output('module show');
+        foreach (['chan_pjsip', 'res_pjsip', 'res_pjsip_outbound_registration',
+            'res_pjsip_outbound_authenticator_digest', 'res_pjsip_endpoint_identifier_ip',
+            'res_pjsip_sdp_rtp', 'res_srtp'] as $name) {
+            if (!preg_match('/^' . $name . '\.so\s+.*?\s+\d+\s+Running\b/m', $modules)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     public static function cli(string $command): bool
+    {
+        $output = self::output($command);
+        if ($command === 'module reload res_pjsip.so') {
+            return strpos($output, "Module 'res_pjsip.so' reloaded successfully") !== false;
+        }
+        return $output !== '' && !preg_match('/failed|error|not found|no such command|unable to/i', $output);
+    }
+
+    private static function output(string $command): string
     {
         foreach (array('/usr/sbin/asterisk', '/usr/bin/asterisk', '/sbin/asterisk') as $binary) {
             if (!is_executable($binary)) {
                 continue;
             }
-            $process = @proc_open(escapeshellarg($binary) . ' -rx ' . escapeshellarg($command),
-                array(1 => array('pipe', 'w'), 2 => array('pipe', 'w')), $pipes);
+            $process = @proc_open([$binary, '-rx', $command],
+                [1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes);
             if (!is_resource($process)) {
-                return false;
+                return '';
             }
-            $output = (string) stream_get_contents($pipes[1]) . (string) stream_get_contents($pipes[2]);
+            stream_set_timeout($pipes[1], 3);
+            $output = (string) stream_get_contents($pipes[1], 524288);
+            if (!feof($pipes[1])) {
+                proc_terminate($process, 9);
+            }
             fclose($pipes[1]);
-            fclose($pipes[2]);
-            $status = proc_close($process);
-            return $status === 0 && stripos($output, 'No such command') === false
-                && stripos($output, 'Unable to connect') === false;
+            return proc_close($process) === 0 ? $output : '';
         }
-        return false;
+        return '';
     }
 
     private static function backup(string $file, string $content, string $backupDir): void

@@ -53,9 +53,8 @@ def test_gateway_asterisk():
     php = (
         source.read_text()
         + """
-    echo VoiceTrunk::render(['host_uuid'=>'lab','domain'=>'voice.sedasanj.ir',
-        'expires_at'=>time()+120,'username'=>'USER','password'=>'PASSWORD'],
-        'lab','/etc/ssl/certs/ca-certificates.crt');
+    echo VoiceTrunk::render(['domain'=>'voice.sedasanj.ir',
+        'username'=>'USER','password'=>'PASSWORD']);
     """.replace("USER", trunk).replace("PASSWORD", trunk_secret.get_secret_value())
     )
     client = subprocess.run(
@@ -76,7 +75,8 @@ def test_gateway_asterisk():
         text=True,
         check=True,
         timeout=20,
-    ).stdout.replace("/etc/ssl/certs/ca-certificates.crt", "/etc/asterisk/keys/voice-fullchain.pem")
+    ).stdout
+    peers += "\n[voice-private]\ntype=transport\nprotocol=tcp\nbind=127.0.0.1:15063\n"
     data = io.BytesIO()
     with tarfile.open(fileobj=data, mode="w") as archive:
         for path in (Path(__file__).parents[1] / "deploy/voice/asterisk").glob("*.conf"):
@@ -114,7 +114,7 @@ def test_gateway_asterisk():
     asterisk -rx 'pjsip show registrations'
     asterisk -rx 'pjsip show contacts'
     asterisk -rx 'pjsip show aor sedasanj-voice'
-    grep -q "Transport 'sedasanj-voice-tls'.* - OK" /tmp/boot
+    grep -q "Transport 'sedasanj-voice-tcp'.* - OK" /tmp/boot
     """
     result = subprocess.run(
         [
@@ -138,11 +138,11 @@ def test_gateway_asterisk():
         check=True,
     )
     output = result.stdout.decode()
-    assert "voice-wss" in output and "voice-tls" in output and "/ws" in output
+    assert "voice-wss" in output and "voice-private" in output and "/ws" in output
     assert output.count("Objects found: 3") >= 2
     assert "Registered" in output and f"{trunk}/sip:" in output
     assert any(
-        line.strip().startswith("Contact:  sedasanj-voice/sip:127.0.0.1:5061;")
+        line.strip().startswith("Contact:  sedasanj-voice/sip:127.0.0.1:15063;")
         and "Avail" in line.split()
         for line in output.splitlines()
     )

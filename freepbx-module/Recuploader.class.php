@@ -188,7 +188,8 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 		}
 		$settings = $this->getSettings();
 		if (isset($settings['voice_bridge_enabled']) && $settings['voice_bridge_enabled'] === '1') {
-			$voice = \FreePBX\modules\Recuploader\VoiceRingHook::apply($ext, $major);
+			$driver = \FreePBX\modules\Recuploader\VoiceRingHook::driver(self::CONF_DIR . '/voice-agent.ini');
+			$voice = \FreePBX\modules\Recuploader\VoiceRingHook::apply($ext, $major, $driver);
 			$state['voice'] = array(
 				'ok' => $voice['ok'],
 				'applied' => $voice['applied'],
@@ -493,9 +494,7 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 	/**
 	 * Remove the managed voice trunk when the feature is switched off.
 	 *
-	 * While the bridge runs the engine owns this block (it needs the staged
-	 * credentials); the GUI only cleans up after the service has restarted
-	 * with voice disabled.
+	 * Cleanup only for upgrades from the retired native trunk.
 	 */
 	protected function syncVoiceTrunk($enabled) {
 		if ($enabled) {
@@ -506,10 +505,10 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 				needreload();
 			}
 			if (!\Engine\VoiceTrunk::reloadPending()) {
-				$this->lastSaveError = 'SS-VOICE-0004: برای اعمال حذف تنظیمات صدا، fwconsole reload را اجرا کنید.';
+				$this->lastSaveError = 'SS-VOICE-0004: Run fwconsole reload to apply the removal of voice settings.';
 			}
 		} catch (\Throwable $exc) {
-			$this->lastSaveError = 'SS-CFG-1003 حذف تنظیمات صدا از Asterisk انجام نشد. مجوز فایل‌های /etc/asterisk را بررسی کنید.';
+			$this->lastSaveError = 'SS-CFG-1003 Could not remove voice settings from Asterisk. Check file permissions in /etc/asterisk.';
 			error_log('SS-CFG-1003 Could not remove the managed voice trunk configuration.');
 		}
 	}
@@ -528,7 +527,7 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 				needreload();
 			}
 		} catch (\Throwable $exc) {
-			$this->lastSaveError = 'SS-AMI-1001: تنظیم حساب محلی انجام نشد. ماژول Asterisk Managers، مجوز پوشه و تداخل نام sedasanj_presence را بررسی کنید و دوباره ذخیره کنید.';
+			$this->lastSaveError = 'SS-AMI-1001: Could not configure the local account. Check the Asterisk Managers module, directory permissions and possible name conflicts for sedasanj_presence, then save again.';
 			error_log('SS-AMI-1001 Check FreePBX Manager, state permissions and account ownership.');
 		}
 	}
@@ -690,7 +689,7 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 			if ($this->writeConfigIni($settings)) {
 				$this->setConfig('recuploader_update_cache', '');
 				if (!$this->serviceControl('restart') || !$this->serviceIsActive()) {
-					$this->lastSaveError = 'SS-SVC-1003: وضعیت سرویس آپلود را بررسی و دوباره ذخیره کنید.';
+					$this->lastSaveError = 'SS-SVC-1003: Check the upload service status and save again.';
 					return;
 				}
 				$enabled = $settings['voice_bridge_enabled'] === '1';
@@ -1913,7 +1912,7 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 				$this->writeConfigIni($oldSettings);
 			}
 			if (!$this->serviceControl($wasActive ? 'restart' : 'stop') || $this->serviceIsActive() !== $wasActive) {
-				$this->lastSaveError = 'SS-SVC-1003: وضعیت سرویس و تنظیمات صدا را پس از بازگردانی بررسی کنید.';
+				$this->lastSaveError = 'SS-SVC-1003: Check the service status and voice settings after restoring.';
 				return;
 			}
 			if (isset($enabled)) {

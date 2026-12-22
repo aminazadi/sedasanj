@@ -1,3 +1,4 @@
+import base64
 import secrets
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -40,7 +41,8 @@ async def test_gateway_inventory_and_access(monkeypatch, tmp_path):
     monkeypatch.setattr(
         accounts, "_installations", AsyncMock(return_value=[(tenant, host, module_key)])
     )
-    peers, routes, targets = await accounts.inventory(redis, settings.voice_gateway_secret)
+    peers, routes, targets, tunnels = await accounts.inventory(redis, settings.voice_gateway_secret)
+    assert not tunnels
     generation = pipe.set.call_args.args[1]
     redis.mget.side_effect = None
     binding = next(iter(next(iter(targets.values())).values()))
@@ -74,7 +76,7 @@ async def test_gateway_inventory_and_access(monkeypatch, tmp_path):
         redis.mget.return_value = values
         assert client.post("/v1/voice/credentials").status_code == 503
     redis.mget.return_value = [None]
-    assert await accounts.inventory(redis, settings.voice_gateway_secret) == ("", "", {})
+    assert await accounts.inventory(redis, settings.voice_gateway_secret) == ("", "", {}, [])
     bad = uuid4()
     monkeypatch.setattr(
         accounts,
@@ -93,7 +95,33 @@ async def test_gateway_inventory_and_access(monkeypatch, tmp_path):
         peers,
         routes,
         targets,
+        [],
     )
+    monkeypatch.setattr(
+        accounts, "_installations", AsyncMock(return_value=[(tenant, host, module_key)])
+    )
+    server = base64.b64encode(b"s" * 32).decode()
+    public = base64.b64encode(b"p" * 32).decode()
+    redis.mget.side_effect = [["live"], ["live"], [generation]]
+    redis.eval.side_effect = [None, [public, "10.203.2.3", 1234567890]]
+    assert await accounts.inventory(redis, settings.voice_gateway_secret, server) == (
+        "",
+        "",
+        {},
+        [],
+    )
+    private, _, _, leases = await accounts.inventory(redis, settings.voice_gateway_secret, server)
+    assert "transport=voice-private\ndeny=0.0.0.0/0\npermit=10.203.2.3/32" in private
+    assert "deny=10.203.0.0/16" in private.split("(voice-browser)")[1]
+    assert "deny=" not in peers
+    assert leases == [
+        {
+            "username": next(iter(targets)),
+            "public_key": public,
+            "address": "10.203.2.3",
+            "expires_at": 1234567890,
+        }
+    ]
 
 
 @pytest.mark.asyncio
@@ -109,7 +137,9 @@ async def test_module_trunk_requires_bound_installation_and_live_gateway(monkeyp
     session, redis = AsyncMock(), AsyncMock()
     monkeypatch.setattr(voice.ratelimit, "redis_connection", lambda: redis)
     settings = SimpleNamespace(
-        voice_gateway_secret=SecretStr(secrets.token_hex(32)), voice_turn_secret=None
+        voice_gateway_secret=SecretStr(secrets.token_hex(32)),
+        voice_turn_secret=None,
+        voice_wg_public_key="",
     )
     monkeypatch.setattr(voice, "get_settings", lambda: settings)
     response = voice.Response()
@@ -138,3 +168,43 @@ async def test_module_trunk_requires_bound_installation_and_live_gateway(monkeyp
     assert SecretStr(result["password"]) == voice.voice_gateway.password(
         settings.voice_gateway_secret, trunk, "trunk"
     )
+    public = base64.b64encode(b"p" * 32).decode()
+    server = base64.b64encode(b"s" * 32).decode()
+    app = FastAPI()
+    app.include_router(voice.router)
+    install_error_handlers(app)
+    app.dependency_overrides[voice.ModuleKeyDep.__metadata__[0].dependency] = lambda: principal
+    app.dependency_overrides[voice.ApiKeySession.__metadata__[0].dependency] = lambda: session
+    client = TestClient(app)
+    url = f"/v1/ingest/module/voice/{host}"
+
+    def request(value):
+        return client.post(url + "/tunnel", json={"public_key": value})
+
+    assert request(public).status_code == 403
+    settings.voice_wg_public_key = server
+    assert client.get(url).status_code == 403
+    for invalid in (
+        server,
+        "!" * 44,
+        base64.b64encode(bytes(32)).decode(),
+        base64.b64encode(b"\xff" * 32).decode(),
+    ):
+        assert request(invalid).status_code == 403
+    control.scalar.return_value = None
+    assert request(public).status_code == 403
+    redis.eval.assert_not_awaited()
+    control.scalar.return_value = uuid4()
+    redis.eval.side_effect = ["offline", "conflict", "10.203.3.4"]
+    assert request(public).status_code == 503
+    assert request(public).status_code == 409
+    answer = request(public)
+    assert answer.headers["cache-control"] == "no-store"
+    assert answer.json() == {
+        **result,
+        "address": "10.203.3.4",
+        "gateway": "10.203.0.1",
+        "endpoint": "voice.sedasanj.ir:51820",
+        "public_key": server,
+        "expires_in": 90,
+    }

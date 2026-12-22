@@ -65,8 +65,8 @@ class FakeVoiceExtensions
 $core = new ext_dial('${DSTRING}', '${ARG1},${D_OPTIONS}${CWRING}b(func-apply-sipheaders^s^1)');
 $leg = '${IF($[${REGEX("^[1-9][0-9]{1,7}$" ${DEXTEN})}'
     . ' & !${REGEX("^(110|112|115|125|911)$" ${DEXTEN})}'
-    . ' & ${REGEX("^(NOT_INUSE|INUSE|RINGING|RINGINUSE|ONHOLD)$" ${DEVICE_STATE(PJSIP/sedasanj-voice)})}]'
-    . '?&PJSIP/${FILTER(0-9,${DEXTEN})}@sedasanj-voice:)}';
+    . ' & ${REGEX("^(NOT_INUSE|INUSE|RINGING|RINGINUSE|ONHOLD)$" ${DEVICE_STATE(PJSIP/sedasanj-local)})}]'
+    . '?&PJSIP/${FILTER(0-9,${DEXTEN})}@sedasanj-local:)}';
 
 foreach (array(15, 16) as $major) {
     $ext = new FakeVoiceExtensions();
@@ -81,6 +81,17 @@ foreach (array(15, 16) as $major) {
     if ($dial->number !== $core->number . $leg || $dial->options !== $core->options) {
         $fail($major . ': replacement data is wrong: ' . $dial->output());
     }
+}
+
+$legacy = new FakeVoiceExtensions();
+$legacy->add('macro-dial-one', 's', 'dial', clone $core);
+$result = VoiceRingHook::apply($legacy, 16, null);
+if ($legacy->replaced) { $fail('Missing agent must not add a voice leg'); }
+$result = VoiceRingHook::apply($legacy, 16, 'chan_sip');
+$legacyDial = $legacy->command('macro-dial-one', 's', 0);
+if (!$result['ok'] || strpos($legacyDial->number, '&SIP/sedasanj-local/${FILTER(0-9,${DEXTEN})}') === false
+    || strpos($legacyDial->number, 'DEVICE_STATE(SIP/sedasanj-local)') === false || $legacyDial->options !== $core->options) {
+    $fail('Local agent must preserve the original dial options and use only the loopback peer');
 }
 
 // 2. Missing tag: report, never append behind the original Dial().

@@ -189,6 +189,7 @@ ERROR_STATUS: dict[str, int] = {
     "SS-VOICE-0003": status.HTTP_503_SERVICE_UNAVAILABLE,
     "SS-VOICE-0004": status.HTTP_503_SERVICE_UNAVAILABLE,
     "SS-VOICE-0005": status.HTTP_503_SERVICE_UNAVAILABLE,
+    "SS-VOICE-0006": status.HTTP_409_CONFLICT,
     "subscription_exists": status.HTTP_409_CONFLICT,
     "change_conflict": status.HTTP_409_CONFLICT,
     "plan_not_sellable": 422,

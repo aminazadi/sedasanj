@@ -1,3 +1,9 @@
+## 2026-12-22 — AMINAZADI
+
+- Unified the English FreePBX interface, branding, diagnostics and module documentation with the SedaSanj design system.
+- Added a userspace WireGuard agent with ephemeral keys and loopback-only SIP and SRTP relays for FreePBX voice integration.
+- Added module release 1.5.15 with private tunnel trunk grants and staged chan_sip/PJSIP local peer configuration.
+
 ## 2026-12-21 — AMINAZADI
 
 - Prepared FreePBX module 1.5.13 for manual installation.

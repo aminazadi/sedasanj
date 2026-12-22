@@ -88,6 +88,11 @@ case "$(env_value VOICE_ENABLED false)" in
       export VOICE_TLS_DIR="$(env_value VOICE_TLS_DIR /srv/sedasanj/voice-tls)"
       export VOICE_ACME_TAG="$(hash_of deploy/voice/challenge.conf deploy/voice/issue.py)"
     fi
+    if [ -n "$(env_value VOICE_WG_PUBLIC_KEY '')" ] || [ -n "$(env_value VOICE_WG_KEY_FILE '')" ]; then
+      export COMPOSE_FILE="$COMPOSE_FILE:voice/tunnel.yml"
+      export VOICE_EDGE_TAG="$(hash_of deploy/voice/edge)"
+      TARGETS+=("sedasanj/voice-edge:$VOICE_EDGE_TAG voice-edge")
+    fi
     export VOICE_TAG="$(hash_of deploy/voice/asterisk)"
     export TURN_CONFIG_TAG="$(hash_of deploy/voice/turn.sh deploy/voice/turnserver.conf)"
     TARGETS+=("sedasanj/voice-gateway:$VOICE_TAG voice-gateway")

@@ -19,8 +19,16 @@ class VoiceRingHook
     /** FreePBX majors whose dialplan layout is covered by targets(). */
     const SUPPORTED_MAJORS = array(15, 16, 17);
 
-    /** PJSIP endpoint of the SedaSanj voice trunk on the PBX. */
-    const TRUNK = 'sedasanj-voice';
+    public static function driver($file)
+    {
+        if (!is_file($file) || is_link($file) || fileowner($file) !== 0 || (fileperms($file) & 0037) !== 0) {
+            return null;
+        }
+        $ini = @parse_ini_file($file, false, INI_SCANNER_RAW);
+        if (!$ini) { return null; }
+        $driver = isset($ini['driver']) ? $ini['driver'] : 'chan_sip';
+        return in_array($driver, array('chan_sip', 'pjsip'), true) ? $driver : null;
+    }
 
     public static function targets($major)
     {
@@ -35,13 +43,15 @@ class VoiceRingHook
         );
     }
 
-    private static function browserLeg()
+    private static function browserLeg($driver)
     {
+        $device = $driver === 'chan_sip' ? 'SIP/sedasanj-local' : 'PJSIP/sedasanj-local';
+        $target = $driver === 'chan_sip' ? $device . '/${FILTER(0-9,${DEXTEN})}' : 'PJSIP/${FILTER(0-9,${DEXTEN})}@sedasanj-local';
         // Match voice_gateway.py. A qualified static contact may already carry other calls.
         return '${IF($[${REGEX("^[1-9][0-9]{1,7}$" ${DEXTEN})}'
             . ' & !${REGEX("^(110|112|115|125|911)$" ${DEXTEN})}'
-            . ' & ${REGEX("^(NOT_INUSE|INUSE|RINGING|RINGINUSE|ONHOLD)$" ${DEVICE_STATE(PJSIP/' . self::TRUNK . ')})}]'
-            . '?&PJSIP/${FILTER(0-9,${DEXTEN})}@' . self::TRUNK . ':)}';
+            . ' & ${REGEX("^(NOT_INUSE|INUSE|RINGING|RINGINUSE|ONHOLD)$" ${DEVICE_STATE(' . $device . ')})}]'
+            . '?&' . $target . ':)}';
     }
 
     /**
@@ -51,9 +61,12 @@ class VoiceRingHook
      * @param int $major FreePBX framework major
      * @return array{ok: bool, applied: array<int, string>, skipped: array<int, string>}
      */
-    public static function apply($ext, $major)
+    public static function apply($ext, $major, $driver = 'pjsip')
     {
         $result = array('ok' => true, 'applied' => array(), 'skipped' => array());
+        if (!in_array($driver, array('chan_sip', 'pjsip'), true)) {
+            return $result;
+        }
         if (!in_array($major, self::SUPPORTED_MAJORS, true)) {
             return array(
                 'ok' => false,
@@ -90,7 +103,7 @@ class VoiceRingHook
                 continue;
             }
             $dial = clone $command;
-            $dial->number .= self::browserLeg();
+            $dial->number .= self::browserLeg($driver);
             $replacements[] = array($target, $label, $priority, $dial);
         }
         if (!$result['ok']) {

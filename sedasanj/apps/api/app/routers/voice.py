@@ -17,6 +17,7 @@ from app.services import (
     ratelimit,
     voice_accounts,
     voice_gateway,
+    voice_tunnels,
     voice_turn,
 )
 
@@ -26,6 +27,33 @@ router = APIRouter(prefix="/v1", tags=["voice"])
 @router.get("/ingest/module/voice/{host}")
 async def module_trunk(
     host: UUID, principal: ModuleKeyDep, session: ApiKeySession, response: Response
+) -> dict[str, str]:
+    return await _module_credentials(host, principal, session, response, None)
+
+
+class TunnelRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    public_key: str
+
+
+@router.post("/ingest/module/voice/{host}/tunnel")
+async def module_tunnel(
+    host: UUID,
+    body: TunnelRequest,
+    principal: ModuleKeyDep,
+    session: ApiKeySession,
+    response: Response,
+) -> dict[str, str | int]:
+    credentials = await _module_credentials(host, principal, session, response, body)
+    return {**credentials, "expires_in": voice_tunnels.TTL}
+
+
+async def _module_credentials(
+    host: UUID,
+    principal: ModuleKeyDep,
+    session: ApiKeySession,
+    response: Response,
+    tunnel: TunnelRequest | None,
 ) -> dict[str, str]:
     tenant = principal.tenant_id
     denied = ApiError("SS-VOICE-0002", "کلید ماژول و اتصال سانترال به سازمان را بررسی کنید.")
@@ -65,18 +93,38 @@ async def module_trunk(
         redis = ratelimit.redis_connection()
         if not redis or not key or key == settings.voice_turn_secret:
             raise unavailable
-        live, provisioned = await redis.mget(
-            pbx_bridge.presence_key(tenant, host), f"voice:trunk:{trunk}"
-        )
-        if not live or not provisioned:
-            raise unavailable
+        server = settings.voice_wg_public_key
+        if bool(server) != (tunnel is not None):
+            raise denied
         secret = voice_gateway.password(key, trunk, "trunk")
+        presence = pbx_bridge.presence_key(tenant, host)
+        connection = {}
+        if tunnel is not None:
+            if not voice_tunnels.valid_key(server):
+                raise unavailable
+            if tunnel.public_key == server or not voice_tunnels.valid_key(tunnel.public_key):
+                raise ApiError("SS-VOICE-0002", "کلید عمومی تونل ماژول را بررسی کنید.")
+            connection = {
+                "address": await voice_tunnels.reserve(redis, presence, trunk, tunnel.public_key),
+                "gateway": "10.203.0.1",
+                "endpoint": "voice.sedasanj.ir:51820",
+                "public_key": server,
+            }
+        else:
+            live, provisioned = await redis.mget(presence, f"voice:trunk:{trunk}")
+            if not live or not provisioned:
+                raise unavailable
     except ApiError:
         raise
     except Exception:
         raise unavailable from None
     response.headers["Cache-Control"] = "no-store"
-    return {"domain": "voice.sedasanj.ir", "username": trunk, "password": secret.get_secret_value()}
+    return {
+        **connection,
+        "domain": "voice.sedasanj.ir",
+        "username": trunk,
+        "password": secret.get_secret_value(),
+    }
 
 
 class VoiceStatus(BaseModel):

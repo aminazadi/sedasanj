@@ -13,11 +13,11 @@ def configure() -> None:
     public = IPv4Address(os.environ["VOICE_PUBLIC_IP"])
     private = IPv4Address(os.environ.get("VOICE_PRIVATE_IP", "172.29.47.88"))
     network = IPv4Network(f"{private}/24", strict=False)
-    tls = Path('/certs/current') if os.getenv('VOICE_AUTO_TLS') else Path('/tls')
-    prefix = '' if os.getenv('VOICE_AUTO_TLS') else 'voice-'
-    for name in ('fullchain.pem', 'key.pem'):
+    tls = Path("/certs/current") if os.getenv("VOICE_AUTO_TLS") else Path("/tls")
+    prefix = "" if os.getenv("VOICE_AUTO_TLS") else "voice-"
+    for name in ("fullchain.pem", "key.pem"):
         if not os.access(tls / (prefix + name), os.R_OK):
-            raise SystemExit('SS-VOICE-0003: check read access to gateway TLS files')
+            raise SystemExit("SS-VOICE-0003: check read access to gateway TLS files")
     CONFIG.mkdir(exist_ok=True)
     files = {
         "asterisk.conf": f"""[directories]
@@ -55,10 +55,34 @@ ice_permit={private}/32
 {private} => {public}
 """,
     }
+    tunnel = os.getenv("VOICE_TUNNEL") == "1"
+    if tunnel:
+        files["rtp.conf"] = files["rtp.conf"].split("[ice_host_candidates]")[0]
     for name in ("http.conf", "pjsip.conf", "extensions.conf"):
         text = Path(name).read_text().replace("/etc/asterisk/keys/voice-", f"{tls}/{prefix}")
         text = text.replace("#tryinclude voice-", f"#tryinclude {RUN}/voice-")
         text = text.replace("127.0.0.1:8089", f"{private}:8089")
+        if tunnel and name == "pjsip.conf":
+            start = text.index("[voice-tls]")
+            end = text.index("[voice-aor]")
+            text = (
+                text[:start]
+                + """[voice-private]
+type=transport
+protocol=tcp
+bind=10.203.0.1:5062
+symmetric_transport=yes
+
+"""
+                + text[end:]
+            )
+            text = text.replace(
+                "transport=voice-tls",
+                "transport=voice-private\nmedia_address=10.203.0.1\nbind_rtp_to_media_address=yes\nice_support=no",
+            )
+            text = text.replace(
+                "webrtc=yes", f"webrtc=yes\nmedia_address={private}\nbind_rtp_to_media_address=yes"
+            )
         files[name] = text.replace(
             "bind=0.0.0.0:5061",
             f"bind={private}:5061\nlocal_net={network}\nexternal_media_address={public}"
@@ -78,15 +102,22 @@ def main() -> None:
     generation = current.resolve() if os.getenv("VOICE_AUTO_TLS") else None
     configure()
     command = ["asterisk", "-C", str(CONFIG / "asterisk.conf")]
-    with subprocess.Popen([*command, "-fn"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as server:
+    with subprocess.Popen(
+        [*command, "-fn"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+    ) as server:
         signal.signal(signal.SIGTERM, lambda *_: server.terminate())
         try:
             while server.poll() is None and not (RUN / "asterisk.ctl").is_socket():
                 time.sleep(0.1)
             subprocess.run(
-                [*command, "-rx", "core waitfullybooted"], check=True, timeout=20, capture_output=True
+                [*command, "-rx", "core waitfullybooted"],
+                check=True,
+                timeout=20,
+                capture_output=True,
             )
-            print('{"service":"voice-gateway","level":"info","message":"Gateway booted"}', flush=True)
+            print(
+                '{"service":"voice-gateway","level":"info","message":"Gateway booted"}', flush=True
+            )
             (RUN / "voice-sync.enabled").touch()
             started = time.monotonic()
             while server.poll() is None:
@@ -98,7 +129,9 @@ def main() -> None:
                     raise SystemExit("SS-VOICE-0003: restart voice-sync; account lease expired")
                 if generation and current.resolve() != generation:
                     subprocess.run(
-                        [*command, "-rx", "core stop when convenient"], timeout=5, capture_output=True
+                        [*command, "-rx", "core stop when convenient"],
+                        timeout=5,
+                        capture_output=True,
                     )
                     generation = None
                 time.sleep(1)

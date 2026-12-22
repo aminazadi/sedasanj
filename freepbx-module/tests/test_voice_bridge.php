@@ -16,44 +16,85 @@ $heartbeat = str_replace('bridge:probe', 'bridge:heartbeat', $probe);
 $ok = str_replace('bridge:probe', 'bridge:ok', $probe);
 $dir = sys_get_temp_dir() . '/voice-' . bin2hex(random_bytes(6));
 mkdir($dir, 0700);
-putenv('SEDA_SANJ_CONFIG_KEY=' . $dir . '/key');
-$box = Engine\SecretBox::load(true);
-$path = $dir . '/voice-trunk.sealed';
 file_put_contents($dir . '/host_uuid', $host);
-$data = ['domain' => 'voice.sedasanj.ir', 'username' => 't' . bin2hex(random_bytes(16)),
-    'password' => bin2hex(random_bytes(32))];
-VoiceBridge::stageTrunk(json_encode($data), $host, $path);
-$stored = file_get_contents($path);
-$decoded = json_decode($box->open($stored), true);
-if (strpos($stored, $data['password']) !== false || $decoded['host_uuid'] !== $host
-    || $decoded['password'] !== $data['password'] || $decoded['expires_at'] <= time()
-    || (fileperms($path) & 0777) !== 0600) { throw new LogicException('Invalid trunk storage'); }
-foreach (['domain' => 'invalid.example', 'username' => "bad\n", 'password' => []] as $field => $bad) {
+$client = base64_encode(random_bytes(32));
+$lease = ['address' => '10.203.2.3', 'gateway' => '10.203.0.1', 'endpoint' => 'voice.sedasanj.ir:51820',
+    'public_key' => base64_encode(random_bytes(32)), 'expires_in' => 90];
+$data = $lease + ['domain' => 'voice.sedasanj.ir', 'username' => 't' . bin2hex(random_bytes(16)),
+    'password' => bin2hex(random_bytes(32)), 'extra' => 'never forward'];
+$cfg = ['general' => ['endpoint' => $origin . '/upload', 'api_key' => 'fixture', 'auth_header' => 'X-API-Key'],
+    'state' => ['state_file' => $dir . '/state']];
+$grant = VoiceBridge::tunnel($cfg, $client, static function ($target, $headers, $body) use ($origin, $host, $client, $data) {
+    if ($target !== $origin . '/v1/ingest/module/voice/' . $host . '/tunnel'
+        || $headers[0] !== 'X-API-Key: fixture' || $headers[1] !== 'Content-Type: application/json'
+        || json_decode($body, true) !== ['public_key' => $client]) { throw new LogicException('Bad tunnel request'); }
+    return json_encode($data);
+});
+if (Engine\VoiceAgent::lease($grant) !== json_encode($lease) . "\n") { throw new LogicException('Unsafe tunnel stdin'); }
+foreach (['address' => '10.203.0.1', 'gateway' => '127.0.0.1', 'endpoint' => 'bad', 'public_key' => 'bad', 'expires_in' => 0] as $field => $bad) {
     try {
-        VoiceBridge::stageTrunk(json_encode([$field => $bad] + $data), $host, $path);
-        throw new LogicException('Accepted invalid trunk');
+        Engine\VoiceAgent::lease([$field => $bad] + $data);
+        throw new LogicException('Accepted invalid tunnel grant');
     } catch (RuntimeException $e) {
-        if (file_get_contents($path) !== $stored) { throw new LogicException('Changed trunk'); }
+        if (strpos($e->getMessage(), 'SS-VOICE-0004') !== 0) { throw $e; }
     }
 }
-$config = Engine\VoiceTrunk::staged($dir);
-if (strpos($config, 'verify_server=yes') === false || strpos($config, 'context=sedasanj-voice-in') === false
-    || strpos($config, 'match=voice.sedasanj.ir') === false) {
-    throw new LogicException('Unsafe trunk configuration');
-}
-foreach (['host_uuid' => $id, 'expires_at' => time() - 1, 'username' => "bad\n"] as $field => $bad) {
+foreach (['domain' => 'invalid.example', 'username' => "bad\n", 'password' => []] as $field => $bad) {
     try {
-        Engine\VoiceTrunk::render([$field => $bad] + $decoded, $host, '/etc/ssl/certs/ca-certificates.crt');
+        Engine\VoiceTrunk::render([$field => $bad] + $data);
         throw new LogicException('Accepted invalid configuration');
     } catch (RuntimeException $e) {
         if (strpos($e->getMessage(), 'SS-CFG-1003') !== 0) { throw $e; }
     }
 }
+$modules = '';
+foreach (['chan_pjsip', 'res_pjsip', 'res_pjsip_outbound_registration',
+    'res_pjsip_outbound_authenticator_digest', 'res_pjsip_endpoint_identifier_ip',
+    'res_pjsip_sdp_rtp', 'res_srtp'] as $module) {
+    $modules .= "$module.so  Example module  0  Running  core\n";
+}
+if (!Engine\VoiceTrunk::nativeReady($modules) || Engine\VoiceTrunk::nativeReady('chan_sip.so SIP 0 Running')
+    || Engine\VoiceTrunk::nativeReady(str_replace('Running', 'Not Running', $modules))) {
+    throw new LogicException('Incorrect live driver detection');
+}
+$agent = Engine\VoiceTrunk::render($grant);
+$local = Engine\VoiceAgent::local(['local_secret' => str_repeat('a', 64), 'pbx_port' => '5160']);
+if (strpos($agent, 'bind=127.0.0.1:15062') === false || strpos($agent, 'protocol=tcp') === false
+    || substr_count($agent, 'sip:127.0.0.1:15063\;transport=tcp') !== 3 || strpos($agent, ':5061') !== false
+    || strpos($agent, 'media_address=127.0.0.1') === false || strpos($agent, 'bind_rtp_to_media_address=yes') === false
+    || strpos($agent, 'media_encryption=sdes') === false || strpos($agent, 'media_encryption_optimistic=no') === false
+    || strpos($local, 'bind=127.0.0.1:15060') === false || strpos($local, 'contact=sip:127.0.0.1:5160') === false
+    || strpos($local, 'media_encryption=sdes') === false || strpos($local, 'outbound_auth=sedasanj-local-auth') === false) {
+    throw new LogicException('Unsafe local agent configuration');
+}
+foreach (['15060', '70000', "5060\nallow=all"] as $port) {
+    try {
+        Engine\VoiceAgent::local(['local_secret' => str_repeat('a', 64), 'pbx_port' => $port]);
+        throw new LogicException('Unsafe port accepted');
+    } catch (RuntimeException $e) {
+        if (strpos($e->getMessage(), 'SS-CFG-1003') !== 0) { throw $e; }
+    }
+}
 unlink($dir . '/host_uuid');
-unlink($path);
-unlink($dir . '/key');
+foreach (['chan_sip' => 'type=peer', 'pjsip' => 'type=endpoint'] as $driver => $type) {
+    $process = proc_open([PHP_BINARY, dirname(__DIR__, 2) . '/module-engine/bin/voice-agent-prepare.php', $driver, '5160'],
+        [1 => ['pipe', 'w']], $pipes, $dir);
+    $output = stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    if (proc_close($process) !== 0 || $output !== '') { throw new LogicException('Staging failed'); }
+    $stage = $dir . '/voice-staging';
+    $ini = parse_ini_file($stage . '/voice-agent.ini', false, INI_SCANNER_RAW);
+    $peer = file_get_contents($stage . '/local-peer.conf');
+    if ($ini['driver'] !== $driver || $ini['pbx_port'] !== '5160' || strpos($peer, $type) === false
+        || !preg_match('/^[a-f0-9]{64}$/D', $ini['local_secret']) || strpos($peer, $ini['local_secret']) === false
+        || (fileperms($stage . '/voice-agent.ini') & 0077) || (fileperms($stage . '/local-peer.conf') & 0077)) {
+        throw new LogicException('Invalid local peer staging');
+    }
+    unlink($stage . '/voice-agent.ini');
+    unlink($stage . '/local-peer.conf');
+    rmdir($stage);
+}
 rmdir($dir);
-putenv('SEDA_SANJ_CONFIG_KEY');
 $confirmed = 0;
 $run = static function (array $steps, string $failure = '') use ($host, $origin, $url, &$confirmed): void {
     $first = true;

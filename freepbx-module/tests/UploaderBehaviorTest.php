@@ -27,7 +27,7 @@ if ($status >= 200 && $status < 300) {
 } elseif ($code === 'html') {
 	echo '<html>proxy error</html>';
 } elseif ($code === 'fa') {
-	echo json_encode(['error' => ['code' => 'invalid_request', 'message' => 'رمز بسته نامعتبر است', 'request_id' => 'req-fa']]);
+	echo json_encode(['error' => ['code' => 'invalid_request', 'message' => "\u{631}\u{645}\u{632} \u{628}\u{633}\u{62a}\u{647} \u{646}\u{627}\u{645}\u{639}\u{62a}\u{628}\u{631} \u{627}\u{633}\u{62a}", 'request_id' => 'req-fa']]);
 } elseif ($code !== '-') {
 	echo json_encode(['error' => ['code' => $code, 'message' => 'stub ' . $code . ' key sk_live_LEAKME123456', 'request_id' => 'req-' . $status]]);
 }

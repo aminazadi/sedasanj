@@ -1,15 +1,15 @@
-# مشاهدهٔ لاگ استریسک و صداسنج در FreePBX
+# Viewing Asterisk and SedaSanj logs in FreePBX
 
-در تب لاگ ماژول، منبع را از فهرست انتخاب کنید. «استریسک» فایل `full` را می‌خواند که برای بررسی مراحل تماس و ضبط به کار می‌رود. منابع `messages`، `security` و `queue_log` هم جداگانه در دسترس‌اند. منبع «ارسال صداسنج» رویدادهای آماده‌سازی فایل، صف و ارسال را نشان می‌دهد.
+Select a source from the list on the module's Logs tab. Asterisk reads the `full` file for tracing calls and recordings. Separate sources are available for `messages`, `security`, and `queue_log`. The SedaSanj uploader log shows file preparation, queuing, and upload events.
 
-برای دنبال کردن یک تماس، در گزارش CDR شناسهٔ `uniqueid` یا نام کانال را پیدا کنید. ابتدا لاگ `full` و سپس لاگ ارسال را بررسی کنید. برای دیدن رویدادهای ضبط، سطح `All` را انتخاب کنید. تعداد سطر را می‌توان از `10` تا `2000` تنظیم کرد. برای حفظ ترتیب پیام‌های چندسطری استریسک، قدیمی‌ترین سطرِ نمای انتخاب‌شده بالاتر می‌آید.
+To trace a call, find its `uniqueid` or channel name in the CDR report. Check `full` first, then the uploader log. Select `All` to see recording events. Set the line count from `10` to `2000`. The oldest line in the selected view appears first to preserve the order of multiline Asterisk messages.
 
-`Copy all log lines` تمام سطرهای بارگیری‌شده را، از جمله سطرهای خارج از محدودهٔ دید، کپی می‌کند. ماژول حداکثر `2 MiB` از انتهای فایل فعال را می‌خواند و اطلاعات حساس شناخته‌شده را در متن نمایش و کپی می‌پوشاند.
+`Copy all log lines` copies every loaded line, including lines outside the visible area. The module reads up to `2 MiB` from the end of the active file and masks recognized sensitive data in both displayed and copied text.
 
-## فایل لاگ در دسترس نیست (`SS-SYS-1008`)
+## Log file unavailable (`SS-SYS-1008`)
 
-1. مسیر فایل را که زیر کادر لاگ نشان داده شده بررسی کنید. برای دیدن کانال‌های فعال استریسک، در SSH دستور `asterisk -rx 'logger show channels'` را اجرا کنید. لاگ صف را جداگانه در تنظیمات استریسک بررسی کنید.
-2. اگر خروجی لازم فعال است، بررسی کنید کاربر وب FreePBX اجازهٔ خواندن فایل را دارد. مجوز فایل را برای همهٔ کاربران باز نکنید.
-3. منبع را دوباره انتخاب کنید و `Refresh` را بزنید. یک تماس آزمایشی برقرار کنید و رویدادهای آن را در هر دو منبع بررسی کنید.
+1. Check the file path below the log pane. Run `asterisk -rx 'logger show channels'` over SSH to see active Asterisk logging channels. Check the queue log separately in the Asterisk settings.
+2. If the required output is enabled, verify that the FreePBX web user can read the file. Do not make it world-readable.
+3. Select the source again and click `Refresh`. Make a test call and check its events in both sources.
 
-سطح و مقصد پیام‌های استریسک از تنظیمات همان PBX می‌آیند. هنگام عیب‌یابی، سطح لازم را در تنظیمات استریسک فعال کنید و پس از آزمون به مقدار معمول برگردانید. [راهنمای رسمی تنظیمات لاگ استریسک](https://docs.asterisk.org/Configuration/Core-Configuration/Logging-Configuration/)
+Each PBX's Asterisk settings determine message levels and destinations. Enable the required level while troubleshooting and restore the normal level after testing. [Official Asterisk logging configuration guide](https://docs.asterisk.org/Configuration/Core-Configuration/Logging-Configuration/)

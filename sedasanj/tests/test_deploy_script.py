@@ -102,6 +102,16 @@ def test_deploy_honours_the_pull_policy_override(tmp_path) -> None:
     assert calls[-1] == "compose up -d --no-build --pull missing --remove-orphans"
 
 
+def test_voice_tunnel_overlay(tmp_path: Path) -> None:
+    root = _fake_tree(tmp_path)
+    calls = _deploy(root, tmp_path, env={"VOICE_ENABLED": "true", "VOICE_WG_PUBLIC_KEY": "test"})
+    assert any(c.startswith("compose build ") and "voice-edge" in c for c in calls)
+    assert all(
+        c.endswith(":voice/tunnel.yml")
+        for c in (tmp_path / "docker.log.files").read_text().splitlines()
+    )
+
+
 def test_voice_deploy_uses_both_overlays_for_build_budget_and_up(tmp_path: Path) -> None:
     root = _fake_tree(tmp_path)
     calls = _deploy(root, tmp_path, env={"VOICE_ENABLED": "true"})
@@ -125,7 +135,9 @@ def test_voice_logs_exclude_raw_requests_and_daemon_output() -> None:
     assert "error_log /dev/null;" in challenge
     fields = challenge.split("log_format challenge", 1)[1].split(";", 1)[0]
     assert set(re.findall(r"\$\w+", fields)) == {"$level", "$domain", "$status"}
-    assert "exec turnserver -c /tmp/turnserver.conf >/dev/null 2>&1" in (voice / "turn.sh").read_text()
+    assert (
+        "exec turnserver -c /tmp/turnserver.conf >/dev/null 2>&1" in (voice / "turn.sh").read_text()
+    )
     gateway = (voice / "asterisk" / "gateway.py").read_text()
     assert "stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL" in gateway
 

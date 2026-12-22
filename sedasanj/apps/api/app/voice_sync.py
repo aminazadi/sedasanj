@@ -1,6 +1,7 @@
 """Run as the Asterisk service user on a dedicated gateway only."""
 
 import asyncio
+import json
 import logging
 import os
 import re
@@ -62,7 +63,11 @@ async def main() -> None:
     marker = ROOT / "voice-sync.enabled"
     if not marker.is_file():
         raise RuntimeError("Enable sync only on a dedicated gateway")
-    key = get_settings().voice_gateway_secret
+    settings = get_settings()
+    key = settings.voice_gateway_secret
+    server = settings.voice_wg_public_key
+    if server or (ROOT / "voice-tunnels.json").exists():
+        replace("voice-tunnels.json", "[]")
     previous = None
     known: set[str] = set()
     try:
@@ -74,7 +79,7 @@ async def main() -> None:
                 redis = ratelimit.redis_connection()
                 if not redis or not key:
                     raise RuntimeError("Gateway settings unavailable")
-                peers, routes, targets = await voice_accounts.inventory(redis, key)
+                peers, routes, targets, tunnels = await voice_accounts.inventory(redis, key, server)
                 current = {name for group in targets.values() for name in group}
                 if known - current:
                     await redis.delete(*(known - current))
@@ -88,6 +93,8 @@ async def main() -> None:
                             flush=True,
                         )
                     previous = (peers, routes)
+                if server:
+                    replace("voice-tunnels.json", json.dumps(tunnels))
                 contacts = await asyncio.to_thread(cli, "pjsip show contacts")
                 registered_trunks = set(
                     re.findall(r"(?m)^\s*Contact:\s+(t[0-9a-f]{32})/sips?:", contacts)
@@ -115,9 +122,13 @@ async def main() -> None:
                     flush=True,
                 )
                 previous = None
+                if server:
+                    replace("voice-tunnels.json", "[]")
                 await asyncio.to_thread(apply, "", "")
             await asyncio.sleep(5)
     finally:
+        if server:
+            replace("voice-tunnels.json", "[]")
         await asyncio.to_thread(apply, "", "")
 
 

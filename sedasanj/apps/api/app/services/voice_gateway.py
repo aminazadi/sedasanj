@@ -4,6 +4,8 @@ from uuid import UUID, uuid5
 
 from pydantic import SecretStr
 
+from app.services.voice_tunnels import check_address
+
 EMERGENCY = frozenset({"110", "112", "115", "125", "911"})
 
 
@@ -49,10 +51,14 @@ def render_gateway(
     *,
     module_key: UUID,
     domestic: bool = False,
+    tunnel_address: str | None = None,
 ) -> tuple[str, str]:
     """Return private PJSIP and dialplan fragments for one bound PBX."""
     trunk = trunk_name(tenant, host, module_key)
     peers = [_peer(trunk, "trunk", trunk_secret)]
+    if tunnel_address is not None:
+        check_address(tunnel_address)
+        peers[0] += f"transport=voice-private\ndeny=0.0.0.0/0\npermit={tunnel_address}/32\n"
     routes = [f"[from-{trunk}]"]
     outgoing = []
     seen: set[UUID] = set()
@@ -64,6 +70,8 @@ def render_gateway(
         seen.add(user)
         browser = browser_name(tenant, host, user, secret)
         peers.append(_peer(browser, "browser", secret) + f"callerid=<{extension}>\n")
+        if tunnel_address is not None:
+            peers[-1] += "deny=10.203.0.0/16\n"
         routes.extend([f"exten => {extension},1,Dial(PJSIP/{browser},45,i)", "same => n,Hangup()"])
         outgoing.extend(
             [

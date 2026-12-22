@@ -1,4 +1,4 @@
-# Seda Sanj FreePBX Module 1.5.13
+# Seda Sanj FreePBX Module 1.5.15
 
 ## License and rights
 
@@ -33,7 +33,7 @@ sudo bash /var/www/html/admin/modules/recuploader/activate.sh
 4. Upload `sedasanj-freepbx-config.json`, review the masked preview, and apply it.
 5. Place inbound and outbound canary calls and monitor the queue, disk space, and ingest status.
 
-برای بازیابی پنل پس از خطای `stristr()` هنگام آپلود، [راهنمای بازیابی](docs/module-upload-recovery.md) را اجرا کنید.
+If an upload triggers a `stristr()` error, follow the [recovery guide](docs/module-upload-recovery.md) to restore the admin panel.
 
 ### Diagnostics
 
@@ -157,60 +157,83 @@ HTTP 402 responses remain in `blocked_credit`, do not consume an attempt, and re
 
 Run `sudo ./recuploader/uninstall.sh` to keep config, state, queue, and logs, or add `--purge` to remove them. Purge deletes pending and failed recordings and must only be used after a backup.
 
-### رفع خطای `SS-UPL-0422` برای مقصد `recordcheck`
+### Resolving `SS-UPL-0422` for the `recordcheck` destination
 
-نشانه: فایل صوتی آماده می‌شود، اما پاسخ سرور `422` با پیام `caller_number and dialed_number are required` است و تماس به پوشهٔ `failed` منتقل می‌شود. علت می‌تواند ثبت برچسب dialplan (مانند `recordcheck`) به‌جای شمارهٔ مقصد باشد.
+The audio file is ready, but the server returns `422` with `caller_number and dialed_number are required`, and the call moves to `failed`. This can happen when a dialplan label such as `recordcheck` is recorded instead of the destination number.
 
-از نسخهٔ 1.5.6 ماژول برچسب dialplan را هرگز به‌عنوان شماره ارسال نمی‌کند. مقدار عددی `CDR(dnid)`/`CDR(dst)` استفاده می‌شود و برچسب فقط با نام `dst_label`/`src_label` برای عیب‌یابی در sidecar می‌ماند. اگر مقصد عددی نبود، داخلی پاسخ‌دهنده یا طرفین تماس از CDR خوانده می‌شوند و در صورت نبود CDR، DID ورودی به‌عنوان آخرین گزینه به کار می‌رود. اگر شماره‌ها هنوز مشخص نباشند، تماس با کد `SS-UPL-1004` تا ۳۰ دقیقه (`queue.metadata_grace_seconds`) در صف می‌ماند و سپس در `failed` نگه داشته می‌شود؛ حذف دائمی فوری انجام نمی‌شود.
+Since 1.5.6, the module never sends dialplan labels as numbers. It uses numeric `CDR(dnid)`/`CDR(dst)` values and keeps labels only as `dst_label`/`src_label` in the sidecar for troubleshooting. For a nonnumeric destination, it looks up the answering extension or call parties in the CDR. If no CDR exists, it uses the inbound DID as a last resort. If numbers remain unresolved, the call stays queued with `SS-UPL-1004` for up to 30 minutes (`queue.metadata_grace_seconds`) and is then retained in `failed`, not immediately deleted.
 
-برای فایل‌های قبلی، ابتدا نسخه را ارتقا دهید و یک تماس پاسخ‌داده‌شده بگیرید. سپس پیش‌نمایش بازیابی را ببینید:
+For older files, upgrade first and make a call that gets answered. Then preview recovery:
 
 ```bash
 php /usr/local/bin/asterisk-recording-uploader/bin/recover-unresolved.php --dry-run
 ```
 
-و در صورت قابل‌حل بودن مقصد، اجرا کنید:
+If the destination can be resolved, back up `failed` before running:
 
 ```bash
 php /usr/local/bin/asterisk-recording-uploader/bin/recover-unresolved.php
 ```
 
-این ابزار فقط تماس‌هایی را برمی‌گرداند که شماره‌شان با اطمینان از CDR یا DID خوانده شود؛ بقیه با کد `SS-SWP-1001` در `failed` می‌مانند و هیچ فایلی حذف نمی‌شود. پیش از اجرا از پوشهٔ `failed` نسخهٔ پشتیبان بگیرید. برای اجرای دوره‌ای می‌توانید همین دستور را با `--dry-run` در cron قرار دهید.
+The tool recovers only calls whose numbers can be reliably determined from the CDR or DID. Others remain in `failed` with `SS-SWP-1001`. No files are deleted. For periodic checks, schedule the same command with `--dry-run` in cron.
 
-تأیید: شمارهٔ مقصد و داخلی پاسخ‌دهنده در پنل باید با تماس آزمایشی یکسان باشند. اگر CDR برای یک تماس چند پاسخ‌دهندهٔ متفاوت نشان دهد، ماژول شماره‌ای حدس نمی‌زند و تماس در `failed` می‌ماند؛ تنظیمات CDR و کانال پاسخ‌دهنده را بررسی کنید. ⚠ معنی دقیق `CDR(dnid)`/`CDR(dst)`/`FROM_DID` در dialplan و تأیید نسخه‌های 16/17 هنوز نیازمند lab است.
+Verify that the destination number and answering extension in the panel match the test call. If the CDR shows multiple distinct answering parties for one call, the module does not guess a number. The call remains in `failed`; check the CDR settings and answering channel. ⚠ The exact dialplan meanings of `CDR(dnid)`/`CDR(dst)`/`FROM_DID` and behavior on FreePBX 16 and 17 need lab confirmation.
 
-## ارتباط زندهٔ ماژول
+## Live module connection
 
-در تنظیمات مقصد FreePBX، «ارتباط زنده با صداسنج» را روشن و ذخیره کنید. این گزینه به‌صورت پیش‌فرض خاموش است. سرویس آپلود، ارتباط را در پردازش جداگانه با همان کاربر اجرا می‌کند. پورت ورودی و سرویس جدید لازم نیست. در پنل سازمان، «سرورهای تلفنی» را بررسی کنید. «متصل» یعنی در ۴۰ ثانیهٔ گذشته پاسخ معتبر دریافت شده، نه اینکه تماس صوتی برقرار است.
+Enable the live connection to SedaSanj in the FreePBX destination settings and save. It is off by default. The uploader runs the connection in a separate process under the same user. No inbound port or additional service is required. Check Telephony Servers in the organization panel. Connected means a valid response was received within the last 40 seconds, not that a voice call is active.
 
-برای توقف، گزینه را خاموش و ذخیره کنید. اگر `SS-SVC-1003` دیدید، مجوز اجرای `proc_open` در PHP خط فرمان، کلید و ثبت میزبان را بررسی کنید. پس از خروج پردازش، سرویس یک دقیقه بعد دوباره تلاش می‌کند. ⚠ اجرای چرخهٔ سرویس روی FreePBX 16 و 17 نیازمند تأیید آزمایشگاهی است.
+To stop the connection, disable the option and save. For `SS-SVC-1003`, check whether PHP CLI allows `proc_open`, then check the key and host registration. The service retries one minute after the process exits. ⚠ The service lifecycle on FreePBX 16 and 17 needs lab confirmation.
 
-### نمایش وضعیت داخلی‌ها با AMI (آزمایشی)
+### Extension status via AMI (experimental)
 
-ارتباط زنده از همان کلید API ماژول با مجوز `module:sync` استفاده می‌کند. مطابق تنظیمات ماژول، فقط یکی از دو هدر `Authorization: Bearer` یا `X-API-Key` را بفرستید؛ ارسال هم‌زمان هر دو رد می‌شود. با ذخیرهٔ تنظیمات در FreePBX، ماژول از طریق Asterisk Managers حساب محلی `sedasanj_presence` را با رمز تصادفی مستقل می‌سازد. نسخهٔ مورد استفادهٔ سرویس در `ami.sealed` رمزگذاری می‌شود. پس از فعال یا غیرفعال کردن، `Apply Config` را بزنید. غیرفعال‌سازی فقط حساب ساخته‌شده با مشخصات بدون تغییر را حذف می‌کند. اگر حساب هم‌نام وجود دارد یا Asterisk Managers در دسترس نیست، خطای `SS-AMI-1001` را بررسی کنید؛ اتصال به صداسنج به این حساب وابسته نیست. از حساب مدیر FreePBX استفاده نکنید. دسترسی را فقط به `127.0.0.1` محدود کنید؛ پورت `5038` را روی اینترنت باز نکنید. برای دریافت رویداد و فهرست اولیه، مجوزهای `read=call` و `write=reporting` را بررسی کنید. مجوز گزارش‌گیری می‌تواند فراتر از مشاهدهٔ وضعیت داخلی‌ها باشد. ماژول فقط `Login`، `ExtensionStateList` و `Ping` می‌فرستد.
+The live connection uses the module's existing API key with `module:sync` permission. Send either `Authorization: Bearer` or `X-API-Key` as configured, never both. Requests with both headers are rejected. When you save the FreePBX settings, the module uses Asterisk Managers to create a local `sedasanj_presence` account with a separate random password. The service's copy is encrypted in `ami.sealed`. Click `Apply Config` after enabling or disabling this feature. Disabling it removes only the module-created account, and only if its settings are unchanged. If the account name is taken or Asterisk Managers is unavailable, check `SS-AMI-1001`. The SedaSanj connection does not depend on this account.
 
-فقط برای نصب‌های دستی قدیمی: اگر از قبل فایل `/etc/sedasanj-ami.ini` دارید، حساب خودکار ساخته نمی‌شود. در این فایل با مالک `root`، گروه `asterisk` و مجوز `0640`، دو فیلد `username` و `secret` را بدون بخش وارد کنید. رمز ۱۶ تا ۱۲۸ نویسهٔ ASCII قابل چاپ بدون فاصله باشد. فایل را به پشتیبانی نفرستید. پس از تغییر حساب، تنظیمات ماژول را ذخیره کنید تا سرویس دوباره اجرا شود.
+Do not use the FreePBX administrator account. Restrict access to `127.0.0.1` and never expose port `5038` to the internet. Check `read=call` and `write=reporting` for events and the initial list. Reporting permission can grant more than extension status access. The module sends only `Login`, `ExtensionStateList`, and `Ping`.
 
-ماژول از `ext-local` فقط شماره و وضعیت حداکثر ۱۰۰۰ داخلی عددی را می‌فرستد؛ نه شمارهٔ تماس‌گیرنده و نه رمز AMI. پنل مدیر فقط داخلی‌های مجاز را نمایش می‌دهد. وضعیت داخلی معادل ثبت قطعی تماس یا آمادگی تلفن مرورگر نیست. در خطای `SS-AMI-1001` حساب، مجوز فایل، دسترسی محلی و وجود hintها را بررسی کنید. تلاش بعدی پس از یک دقیقه است. ⚠ سازگاری مجوزها و `ext-local` روی FreePBX 16 و 17 نیازمند تأیید آزمایشگاهی است.
+Legacy manual installations only: an existing `/etc/sedasanj-ami.ini` prevents automatic account creation. Set owner `root`, group `asterisk`, and mode `0640`. Enter `username` and `secret` without a section header. Use 16 to 128 printable ASCII characters without spaces for the password. Do not send this file to support. After changing the account, save the module settings to restart the service.
 
-### اتصال ترانک صوتی به درگاه صداسنج (آزمایشی)
+The module sends only the numbers and states of up to 1,000 numeric extensions from `ext-local`, never the caller number or AMI password. The admin panel shows only authorized extensions. Extension status does not confirm a logged call or browser phone readiness. For `SS-AMI-1001`, check the account, file permissions, local access, and presence of hints. The next attempt is in one minute. ⚠ Permission and `ext-local` compatibility on FreePBX 16 and 17 need lab confirmation.
 
-وقتی «ارتباط زنده با صداسنج» روشن باشد، سرویس تنظیمات ترانک را از سرور می‌گیرد و آن را در `/etc/asterisk/pjsip_custom_post.conf` و `/etc/asterisk/extensions_custom.conf` داخل بلوک `; BEGIN SedaSanj voice (managed)` می‌نویسد. پیش از هر تغییر، نسخهٔ قبلی در `/var/lib/asterisk-recording-uploader/voice-backups/` با مجوز `0600` نگهداری می‌شود (۱۰ نسخهٔ آخر هر فایل). پس از تغییر، `module reload res_pjsip.so` و `dialplan reload` از طریق CLI محلی Asterisk اجرا می‌شود. خاموش کردن گزینه، بلوک را حذف می‌کند. بلوک را دستی ویرایش نکنید؛ اگر فایل خراب شود، از پشتیبان بازگردانی کنید. خطای `SS-VOICE-0004` یعنی فایل نوشته شد ولی reload انجام نشد: مجوز `/etc/asterisk` برای کاربر `asterisk` و دسترسی سوکت کنترل را بررسی کنید. تماس مرورگر از طریق ترانک وارد context `sedasanj-voice-in` می‌شود: فقط شماره‌های داخلی موجود (کاربران FreePBX) پذیرفته و سپس مانند تماس داخلی از `from-internal` مسیریابی می‌شوند؛ شماره‌های بیرونی و کدهای سرویس از این مسیر بسته‌اند. ترانک با `type=identify` روی `voice.sedasanj.ir` شناسایی می‌شود و برای مسیر برگشت یک مقصد ثابت TLS دارد. ثبت موفق به‌تنهایی کافی نیست؛ در `pjsip show aor sedasanj-voice` دسترسی به مقصد را بررسی کنید. در صورت شکست reload، سرویس در همگام‌سازی بعدی دوباره تلاش می‌کند. هم‌زمان با زنگ تلفن رومیزی، مرورگر اپراتور هم زنگ می‌خورد: ماژول در `macro-dial-one` (و در FreePBX 17 در `dialOne-with-exten`) یک شاخهٔ اضافی به ترانک صوتی اضافه می‌کند، هر کدام زودتر پاسخ دهد برنده است و شاخهٔ دیگر قطع می‌شود. این کار فقط زمانی انجام می‌شود که مقصد ترانک در دسترس باشد و تنظیمات هیچ ماژول FreePBX را تغییر نمی‌دهد؛ اگر ترانک در دسترس نباشد، مسیر تماس دست‌نخورده می‌ماند. ⚠ نوشتن در `/etc/asterisk`، reload آن و هم‌زنگی روی FreePBX 16 و 17 نیازمند تأیید آزمایشگاهی است.
+### Connecting a voice trunk to the SedaSanj gateway (experimental)
 
-### آزمون دستی اتصال پل صوتی
+⚠ needs lab confirmation. Presence works independently. Calls require an operator-approved isolated agent. No native gateway trunk, public SIP listener or direct fallback. The ring hook adds only a qualified `sedasanj-local` peer alongside the desk phone. Without the agent settings, it adds no leg.
 
-ابتدا صفحهٔ ماژول را باز کنید تا میزبان ثبت شود. در پنل سازمان بررسی کنید که همین میزبان منبع داخلی‌ها باشد و کلید ثبت‌شدهٔ ماژول دسترسی `module:sync` داشته باشد. با کاربر سرویس اجرا کنید:
+The agent launches `voice-tunnel`, exchanges its ephemeral public key over the module's authenticated HTTPS connection every 30 seconds, and sends only the tunnel parameters to the helper. Lease lifetime: 90 seconds. Private Asterisk binds TCP `127.0.0.1:15062`, uses the loopback proxy on `15063`, and requires SDES-SRTP. Keep the host trusted: local packet capture can expose media keys.
+
+1. Use a lab clone and verify a restorable backup. Disable the live connection, apply the configuration and verify that no previous managed trunk or registration remains. Keep public SIP and WSS closed. Allow outbound HTTPS to the module API and UDP to `voice.sedasanj.ir:51820`. Upgrades do not automatically remove a previous native trunk while enabled.
+2. Provision a **separate**, trusted Asterisk 20 installation under `/opt/sedasanj-voice`. Copy the supplied `engine/bin/voice-tunnel/voice-tunnel-x86_64` or `voice-tunnel-aarch64` matching the PBX architecture to `/opt/sedasanj-voice/bin/voice-tunnel` as `root:root` mode `0755`, and verify its SHA-256 against `assets/vendor-binaries.sha256`. Provide `sbin/asterisk`, `lib/asterisk/modules` and the modules listed in `engine/voice-agent/modules.conf`. Do not replace the PBX binary, change `modules.conf` or share production runtime directories. Reserve UDP loopback `15060`, TCP `15062–15063` and UDP media `30000–32199` outside all existing allocations. Block unsolicited inbound signaling. Require a trusted single-host loopback: local SIP uses UDP with digest and SDES-SRTP, not TLS, so privileged local packet capture can expose media keys. Never use the local leg across hosts or on an untrusted machine.
+3. In a fresh private working directory outside web roots, run `php /usr/local/bin/asterisk-recording-uploader/bin/voice-agent-prepare.php chan_sip 5160` or use `pjsip 5060`. Substitute the actual existing UDP port. This creates `voice-staging/` with a new random local secret in two private files. Never share these files. Existing settings without `driver` select `chan_sip`.
+4. With administrator approval, atomically provision `voice-agent.ini` under `/etc/asterisk-recording-uploader/` as `root:asterisk`, mode `0640`. Review `local-peer.conf` and configure only the unused `sedasanj-local` peer via supported FreePBX custom configuration. Verify the selected driver accepts loopback, uses the intended UDP transport and enforces SRTP. Never change drivers. Restrict the incoming context to approved internal destinations; verify no outbound routes overlap. Example in `extensions_custom.conf`, outside managed blocks:
+
+```ini
+[sedasanj-agent-in]
+exten => _X!,1,GotoIf($[${REGEX("^[1-9][0-9]{1,7}$" ${EXTEN})} = 0]?deny)
+same => n,GotoIf($[${REGEX("^(110|112|115|125|911)$" ${EXTEN})}]?deny)
+same => n,GotoIf($["${DB(AMPUSER/${EXTEN}/cidname)}" = ""]?deny)
+same => n,Goto(from-internal,${EXTEN},1)
+same => n(deny),Hangup(21)
+```
+
+5. Install the supplied `systemd/sedasanj-voice-agent.service` manually only after checking systemd sandbox support and PHP CLI 7.4+. Enable the live connection, Apply Config and start the optional unit. Check the private instance with `/opt/sedasanj-voice/sbin/asterisk -C /run/sedasanj-voice/asterisk.conf -rx 'pjsip show registrations'` and the PBX with `sip show peer sedasanj-local` or `pjsip show endpoint sedasanj-local`. Never publish raw diagnostics. Test both directions, caller ID, bad credentials, rejected non-extension numbers, SRTP enforcement, NAT audio and desk-phone continuity if the agent stops. Do not roll out until verified.
+6. `SS-VOICE-0004`: check permissions, both installations, fresh grants and gateway connectivity. A disabled bridge, expired grant or changed credentials stops the private instance and can interrupt agent calls. For rollback, disable the live connection, stop and disable the optional unit, remove only the dedicated peer, context and agent settings after backup, then Apply Config. Do not restore a direct gateway trunk.
+
+### Manual voice bridge connection test
+
+Open the module page first to register the host. In the organization panel, verify that this host supplies the extensions and that the registered module key has `module:sync` permission. Run as the service user:
 
 ```bash
 php /usr/local/bin/asterisk-recording-uploader/bin/voice-bridge.php --once
 ```
 
-خروجی `bridge:ok` یعنی سرور پاسخ آزمون را تأیید کرده است. بدون `--once` اتصال در پیش‌زمینه می‌ماند و پس از خطای گذرا با تأخیر تصادفی دوباره تلاش می‌کند. توقف با `Ctrl+C` است. این آزمون تنظیم اجرای خودکار را تغییر نمی‌دهد و شامل انتقال صدا یا اجرای فرمان نیست.
+`bridge:ok` means the server acknowledged the test response. Without `--once`, the connection stays in the foreground and retries after a random delay on transient errors. Press `Ctrl+C` to stop. This test does not change autostart settings, transfer audio, or execute commands over the bridge.
 
-کد خروج `1`: دسترسی HTTPS و پشتیبانی پراکسی از `GET` و `POST` روی `/socket.io/` در همان میزبان و پورت مقصد آپلود را بررسی کنید. کد `2`: تنظیمات، ثبت `host_uuid` و افزونهٔ `curl` در PHP خط فرمان را بررسی کنید. کد `3`: دسترسی رد شده؛ کلید ماژول و ثبت میزبان را اصلاح و فرمان را دوباره اجرا کنید. کلید را در خط فرمان وارد نکنید.
+- Exit `1`: Check HTTPS access and proxy support for `GET` and `POST` on `/socket.io/` at the upload destination's host and port.
+- Exit `2`: Check the configuration, `host_uuid` registration, and PHP CLI `curl` extension.
+- Exit `3`: Access denied. Correct the module key and host registration, then retry. Never enter the key on the command line.
 
-## نگهداری اتصال VoIP
+## Maintaining the VoIP integration
 
-فرمان `MIXMON_POST` پس از پایان ضبط اجرا می‌شود. Asterisk متغیرهای فرمان را در آغاز ضبط مقداردهی می‌کند و ماژول برای مدت واقعی تماس از سربرگ WAV استفاده می‌کند. بررسی CDR در FreePBX و Issabel به MariaDB و تطابق منطقهٔ زمانی سیستم پایگاه داده با `calldate` وابسته است.
+`MIXMON_POST` runs after recording ends. Asterisk expands command variables when recording starts, so the module reads the WAV header for the actual call duration. CDR lookups on FreePBX and Issabel require MariaDB and a database system time zone matching `calldate`.
 
-وضعیت ضبط صف، تغییر مسیر تماس، کنفرانس و مهاجرت به hook بدون وصله در [ماتریس آزمون](../docs/plans/voip-remediation-status.md) ثبت شده است.
+The [test matrix](../docs/plans/voip-remediation-status.md) tracks queue recording, call rerouting, conferences, and migration to a patch-free hook.

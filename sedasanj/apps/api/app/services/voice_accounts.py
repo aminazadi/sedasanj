@@ -11,7 +11,7 @@ from sqlalchemy import func, or_, select
 from app import db
 from app.config import get_settings
 from app.models import ApiKey, ModuleInstallation, PbxExtension, Tenant, User
-from app.services import pbx_bridge, ratelimit, voice_gateway
+from app.services import pbx_bridge, ratelimit, voice_gateway, voice_tunnels
 
 
 def account_key(tenant: UUID, host: UUID, user: UUID) -> str:
@@ -74,16 +74,24 @@ async def _installations() -> list[tuple[UUID, UUID, UUID]]:
         ]
 
 
-async def inventory(redis: Redis, key: SecretStr) -> tuple[str, str, dict[str, dict[str, str]]]:
+async def inventory(
+    redis: Redis, key: SecretStr, server: str = ""
+) -> tuple[str, str, dict[str, dict[str, str]], list[voice_tunnels.Lease]]:
+    if server and not voice_tunnels.valid_key(server):
+        raise ValueError("Check voice gateway public key")
     installations = await _installations()
     if not installations:
-        return "", "", {}
+        return "", "", {}, []
     leases = await redis.mget([pbx_bridge.presence_key(t, h) for t, h, _ in installations])
     limit = asyncio.Semaphore(8)
 
     async def render(
         tenant: UUID, host: UUID, module_key: UUID
-    ) -> tuple[str, str, str, dict[str, str]] | None:
+    ) -> tuple[str, str, str, dict[str, str], voice_tunnels.Lease | None] | None:
+        trunk = voice_gateway.trunk_name(tenant, host, module_key)
+        lease = await voice_tunnels.active(redis, trunk, server) if server else None
+        if server and not lease:
+            return None
         async with limit, asyncio.timeout(5), db.session_scope(tenant) as session:
             if (
                 await session.scalar(select(Tenant.pbx_host_uuid).where(Tenant.id == tenant))
@@ -102,7 +110,6 @@ async def inventory(redis: Redis, key: SecretStr) -> tuple[str, str, dict[str, d
                 )
                 .order_by(PbxExtension.extension)
             )
-        trunk = voice_gateway.trunk_name(tenant, host, module_key)
         valid = [
             (ext, user, account_key(tenant, host, user))
             for ext, user in rows
@@ -127,8 +134,9 @@ async def inventory(redis: Redis, key: SecretStr) -> tuple[str, str, dict[str, d
             voice_gateway.password(key, trunk, "trunk"),
             operators,
             module_key=module_key,
+            tunnel_address=lease["address"] if lease else None,
         )
-        return fragment, dialplan, trunk, bindings
+        return fragment, dialplan, trunk, bindings, lease
 
     results = await asyncio.gather(
         *(render(*item) for item, live in zip(installations, leases, strict=True) if live),
@@ -136,12 +144,15 @@ async def inventory(redis: Redis, key: SecretStr) -> tuple[str, str, dict[str, d
     )
     peers, routes = [], []
     targets: dict[str, dict[str, str]] = {}
+    tunnels: list[voice_tunnels.Lease] = []
     for result in results:
         if isinstance(result, BaseException):
             logging.error("SS-VOICE-0003: check tenant database and voice account configuration")
         elif result:
-            fragment, dialplan, trunk, bindings = result
+            fragment, dialplan, trunk, bindings, lease = result
+            if lease:
+                tunnels.append(lease)
             peers.append(fragment)
             routes.append(dialplan)
             targets[trunk] = bindings
-    return "\n".join(peers), "\n".join(routes), targets
+    return "\n".join(peers), "\n".join(routes), targets, tunnels

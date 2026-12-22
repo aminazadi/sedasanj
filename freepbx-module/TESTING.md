@@ -42,15 +42,15 @@ Everything below was verified only in containers (PHP 7.4 to 8.3, stub servers, 
 - Rollback test (optional, on a snapshot): in a copy of the release make `module.xml` valid but break `Recuploader.class.php` with a syntax error before zipping, publish it and update. Expected: the install/activate step fails, the helper reports `rolled_back`, and the previous version, service and hook work again (check the update log shown on the page).
 
 ## 6. Help center and fleet
-- Admin > مرکز راهنما > کدهای خطا > "افزودن کدهای ماژول", then create/publish an article for `SS-UPL-0401` and open `/help/errors/SS-UPL-0401` logged out.
-- Admin > سرورهای FreePBX > گزارش سلامت shows the host after about 5 to 10 minutes (the service reports hourly; run `doctor.php --report` to force one).
+- Select Admin > Help Center > Error Codes > "Add module codes", then create/publish an article for `SS-UPL-0401` and open `/help/errors/SS-UPL-0401` logged out.
+- Admin > FreePBX Servers > Health Report shows the host after about 5 to 10 minutes (the service reports hourly; run `doctor.php --report` to force one).
 
 ## What to send back
 Exact error codes and messages, `doctor.php --json` output, the log lines around any failure and the Health tab screenshot. A support bundle (Health tab, or `support-bundle.php`) contains all of it with secrets removed.
 
-## آزمون‌های اصلاح VoIP
+## VoIP remediation tests
 
-- `RecordingDirectionTest.php` و `HookPipelineTest.php` نگاشت context و خواندن مدت از WAV را پس از ارسال آرگومان خالی CDR بررسی می‌کنند.
-- `VoicemailCutoffTest.php` توقف پویش در صورت نامعتبر بودن مرز زمانی، پایداری مقدار ذخیره‌شده و اجرای گزارش بدون ذخیرهٔ مرز را بررسی می‌کند.
-- `CdrSourceTest.php` تنظیم نشست MariaDB و واکنش به خطای آن را بررسی می‌کند.
-- ⚠ lab-required — ضبط و ارتقا روی PBX واقعی، تغییر ساعت تابستانی و بازیابی پیام‌گیر روی دیسک پر در [ماتریس](../docs/plans/voip-remediation-status.md) باز هستند.
+- `RecordingDirectionTest.php` and `HookPipelineTest.php` check context mapping and WAV duration extraction when an empty CDR argument is passed.
+- `VoicemailCutoffTest.php` checks that invalid cutoffs stop scanning, saved values persist, and report mode does not save a cutoff.
+- `CdrSourceTest.php` checks MariaDB session setup and error handling.
+- ⚠ lab-required — Recording and upgrades on a real PBX, daylight saving time transitions, and voicemail recovery on a full disk remain open in the [matrix](../docs/plans/voip-remediation-status.md).

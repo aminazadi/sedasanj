@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.5.15 — 2026-12-22 — AMINAZADI
+
+- Replaced direct voice provisioning with renewable WireGuard leases, a loopback-only private trunk and operator-staged chan_sip or PJSIP local peers. Lab verification pending.
+
+## 1.5.14 — 2026-12-22 — AMINAZADI
+
+- Unified the English interface, branding, error messages and documentation.
+- Check running PJSIP and SRTP modules before native provisioning and restrict trunk file access.
+- Added an optional, separately provisioned loopback agent for chan_sip. Live PBX verification pending.
+
 ## 1.5.13 — 2026-12-21 — AMINAZADI
 
 - Added an opt-in live bridge to Seda Sanj, optional loopback AMI extension status, and a managed PJSIP voice trunk that rings the operator's browser softphone together with the desk phone.
@@ -152,7 +162,7 @@
 
 - Added in-page update checks: every visit to Admin > Seda Sanj asks the Seda Sanj API for newer releases and shows a banner with the release notes.
 - Added one-click automatic updates: the release is downloaded, checked against its SHA-256 and Ed25519 signature, backed up, installed and health-checked by a root-owned helper, with automatic rollback on failure and live step-by-step progress.
-- Added a "تغییرات نسخه‌ها" (release history) tab.
+- Added a release history tab.
 - The installer now provisions `/usr/local/sbin/sedasanj-recuploader-update`, the release signing key and the matching sudoers entry. Automatic updates require the PHP sodium extension.
 - This release must be installed manually once (install.sh or `fwconsole ma install`); later releases can be applied from the page.
 

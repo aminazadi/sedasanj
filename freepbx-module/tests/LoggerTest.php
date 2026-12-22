@@ -36,11 +36,14 @@ if (substr(sprintf('%o', fileperms($file)), -4) !== '0640') { $fail('log file mo
 
 // English-only: localized text (server messages, caller names) is dropped, the
 // rest of the line stays readable, and the log file never contains non-ASCII bytes.
-$log->info('Upload failed: اعتبار کافی نیست (credit)', ['caller' => 'شرکت ایران', 'note' => 'سلام']);
+$greeting = "\u{633}\u{644}\u{627}\u{645}";
+$creditError = "\u{627}\u{639}\u{62a}\u{628}\u{627}\u{631} \u{6a9}\u{627}\u{641}\u{6cc} \u{646}\u{6cc}\u{633}\u{62a}";
+$caller = "\u{634}\u{631}\u{6a9}\u{62a} \u{627}\u{6cc}\u{631}\u{627}\u{646}";
+$log->info("Upload failed: $creditError (credit)", ['caller' => $caller, 'note' => $greeting]);
 $out = file_get_contents($file);
 if (preg_match('/[^\x20-\x7e\r\n]/', $out)) { $fail('non-ASCII text reached the log'); }
 if (strpos($out, 'Upload failed:') === false || strpos($out, '(credit)') === false) { $fail('English text around localized text was lost'); }
-if (trim(Logger::ascii('سلام ok')) !== 'ok') { $fail('ascii() did not keep the English part'); }
+if (trim(Logger::ascii("$greeting ok")) !== 'ok') { $fail('ascii() did not keep the English part'); }
 
 // Rotation: oversize file is rotated exactly once under the lock.
 file_put_contents($file, str_repeat('x', Logger::MAX_BYTES + 10));

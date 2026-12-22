@@ -37,6 +37,7 @@ class Settings(BaseSettings):
     platform_secrets_key: str | None = None
     voice_turn_secret: SecretStr | None = None
     voice_gateway_secret: SecretStr | None = None
+    voice_wg_public_key: str = ""
     # Base64 32-byte Ed25519 seed used to sign FreePBX module releases.
     module_release_signing_key: str | None = None
     module_release_signing_key_file: str | None = None
