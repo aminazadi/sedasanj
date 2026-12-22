@@ -56,6 +56,7 @@ export default function Softphone({ target, close }: { target: { number: string 
   const [number, setNumber] = useState(target.number);
   const [phase, setPhase] = useState<Phase>('idle');
   const [connection, setConnection] = useState<Connection>('off');
+  const [attempt, setAttempt] = useState(0);
   const [failure, setFailure] = useState<Failure>('server');
   const [apiStatus, setApiStatus] = useState<number>();
   const [muted, setMuted] = useState(false);
@@ -66,6 +67,8 @@ export default function Softphone({ target, close }: { target: { number: string 
   const session = useRef<Session>();
   const credentials = useRef<Credentials>();
   const generation = useRef(0);
+  const retryAttempt = useRef(0);
+  const retryTimer = useRef(0);
   const ice = useRef<RTCIceServer[]>([]);
   const mediaAttempt = useRef(0);
 
@@ -83,9 +86,21 @@ export default function Softphone({ target, close }: { target: { number: string 
   useEffect(() => () => {
     generation.current++;
     mediaAttempt.current++;
+    window.clearTimeout(retryTimer.current);
     void manager.current?.disconnect().catch(() => undefined);
     void context.current?.close();
   }, []);
+  // Safety net: if the transport never recovers on its own, rebuild it.
+  useEffect(() => {
+    if (connection !== 'retry') return;
+    const timer = window.setTimeout(() => {
+      if (!manager.current) return;
+      retryAttempt.current = 0;
+      setAttempt(0);
+      void connect(++generation.current);
+    }, 30000);
+    return () => window.clearTimeout(timer);
+  }, [connection]);
   useEffect(() => {
     const pattern = tone(phase);
     const device = context.current;
@@ -108,8 +123,9 @@ export default function Softphone({ target, close }: { target: { number: string 
     return () => { clearTimeout(timer); gain.disconnect(); };
   }, [phase]);
 
-  async function connect() {
-    const id = ++generation.current;
+  async function connect(id = ++generation.current) {
+    if (id !== generation.current) return;
+    window.clearTimeout(retryTimer.current);
     setConnection('connecting');
     setError('');
     setApiStatus(undefined);
@@ -129,7 +145,7 @@ export default function Softphone({ target, close }: { target: { number: string 
       const createHandler = Web.defaultSessionDescriptionHandlerFactory();
       const client = createManager(`wss://${config.domain}`, {
         aor: `sip:${config.username}@${config.domain}`, maxSimultaneousSessions: 1,
-        reconnectionAttempts: 6, reconnectionDelay: 3, registrationRetry: true,
+        reconnectionAttempts: 10, reconnectionDelay: 2, registrationRetry: true,
         sendDTMFUsingSessionDescriptionHandler: true,
         media: { constraints: { audio: true, video: false }, remote: { audio: audio.current! } },
         userAgentOptions: {
@@ -140,7 +156,12 @@ export default function Softphone({ target, close }: { target: { number: string 
           }),
         },
         delegate: {
-          onRegistered() { if (id === generation.current) setConnection('ready'); },
+          onRegistered() {
+            if (id !== generation.current) return;
+            retryAttempt.current = 0;
+            setAttempt(0);
+            setConnection('ready');
+          },
           onUnregistered() { if (id === generation.current) setConnection('retry'); },
           onServerDisconnect() { if (id === generation.current) setConnection('retry'); },
           onCallCreated(call) {
@@ -179,12 +200,34 @@ export default function Softphone({ target, close }: { target: { number: string 
       await client.phone.register();
     } catch (error) {
       if (id !== generation.current) return;
-      generation.current++;
       void manager.current?.disconnect().catch(() => undefined);
+      manager.current = undefined;
+      credentials.current = undefined;
       setFailure(step);
       setApiStatus(error instanceof ApiError ? error.status : undefined);
-      setConnection('failed');
+      // Missing voice access is an account decision, not a transient fault.
+      if (step === 'api' && error instanceof ApiError && error.status === 403) {
+        setConnection('failed');
+        return;
+      }
+      scheduleRetry(id);
     }
+  }
+
+  // Keep retrying with capped exponential backoff until the socket stabilizes.
+  function scheduleRetry(id: number) {
+    window.clearTimeout(retryTimer.current);
+    const next = ++retryAttempt.current;
+    setAttempt(next);
+    setConnection('retry');
+    const delay = Math.min(30, 2 ** Math.min(next, 4));
+    retryTimer.current = window.setTimeout(() => { if (id === generation.current) void connect(id); }, delay * 1000);
+  }
+
+  function activate() {
+    retryAttempt.current = 0;
+    setAttempt(0);
+    void connect(++generation.current);
   }
 
   async function dial() {
@@ -293,12 +336,15 @@ export default function Softphone({ target, close }: { target: { number: string 
           </div>
         )}
 
-        {!active && connection === 'failed' && (
+        {!active && (connection === 'failed' || connection === 'retry') && (
           <p role="alert" className="text-xs leading-5">{failureMessage(failure, apiStatus)}</p>
         )}
+        {!active && connection === 'retry' && (
+          <p className="text-center text-[11px] leading-4 text-ink-soft">تلاش خودکار {attempt} در جریان است؛ اتصال را دوباره برقرار می‌کنم.</p>
+        )}
         {!active && connection !== 'ready' ? (
-          <button type="button" disabled={connection === 'connecting'} onClick={connect} className="flex items-center justify-center gap-2 rounded-full bg-[var(--color-primary)] px-4 py-3 text-sm font-semibold text-brand-on-dark shadow-sm transition hover:bg-[var(--color-primary-light)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/40 disabled:cursor-not-allowed disabled:opacity-60">
-            <Icon icon={headphonesIcon} /> {connection === 'connecting' ? 'در حال اتصال…' : 'فعال‌سازی صدا و اتصال'}
+          <button type="button" disabled={connection === 'connecting'} onClick={activate} className="flex items-center justify-center gap-2 rounded-full bg-[var(--color-primary)] px-4 py-3 text-sm font-semibold text-brand-on-dark shadow-sm transition hover:bg-[var(--color-primary-light)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/40 disabled:cursor-not-allowed disabled:opacity-60">
+            <Icon icon={headphonesIcon} /> {connection === 'connecting' ? 'در حال اتصال…' : connection === 'retry' ? 'تلاش فوری' : 'فعال‌سازی صدا و اتصال'}
           </button>
         ) : phase === 'incoming' ? (
           <div className="flex items-center justify-center gap-4 py-1">
