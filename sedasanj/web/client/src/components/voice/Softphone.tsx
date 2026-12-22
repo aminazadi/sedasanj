@@ -11,7 +11,7 @@ import phoneIcon from '@iconify-icons/lucide/phone';
 import phoneIncomingIcon from '@iconify-icons/lucide/phone-incoming';
 import phoneOffIcon from '@iconify-icons/lucide/phone-off';
 import playIcon from '@iconify-icons/lucide/play';
-import { fmt, request } from '../../api';
+import { ApiError, fmt, request } from '../../api';
 import { createManager } from './sessionManager';
 import { blockedDestination, dialNumber, labels, progress, rejection, tone, type Phase } from './phone';
 
@@ -20,6 +20,8 @@ type Credentials = {
 };
 
 type Connection = 'off' | 'connecting' | 'ready' | 'retry' | 'failed';
+// Which step of the browser phone setup failed, so the message is actionable.
+type Failure = 'api' | 'server' | 'register';
 
 const status: Record<Connection, { label: string; dot: string }> = {
   off: { label: 'تلفن خاموش است', dot: 'bg-brand-on-dark/40' },
@@ -32,6 +34,16 @@ const status: Record<Connection, { label: string; dot: string }> = {
 const livePhases: Phase[] = ['incoming', 'dialing', 'ringing', 'earlyMedia', 'answering'];
 const badPhases: Phase[] = ['ended', 'busy', 'failed', 'unavailable', 'rejected'];
 
+function failureMessage(step: Failure, code?: number): string {
+  if (step === 'api') {
+    if (code === 403) return 'تماس برای داخلی شما فعال نیست. از مدیر سازمان بخواهید تماس را فعال کند.';
+    if (code === 503) return 'درگاه تماس آماده نیست. کمی بعد دوباره تلاش کنید یا با پشتیبانی تماس بگیرید.';
+    return 'درخواست اتصال از پنل انجام نشد. اتصال اینترنت را بررسی و دوباره تلاش کنید.';
+  }
+  if (step === 'register') return 'ثبت‌نام تلفن در مرکز تلفن انجام نشد. از مدیر سازمان بخواهید وضعیت ترانک و داخلی را بررسی کند.';
+  return 'اتصال به سرور تلفن برقرار نشد. دسترسی شبکه، مجوز میکروفن و فعال بودن تماس مرورگری را بررسی کنید.';
+}
+
 function phaseTone(value: Phase): string {
   if (value === 'connected') return 'text-[var(--color-success)]';
   if (value === 'held') return 'text-[var(--color-warning)]';
@@ -42,6 +54,8 @@ export default function Softphone({ target, close }: { target: { number: string 
   const [number, setNumber] = useState(target.number);
   const [phase, setPhase] = useState<Phase>('idle');
   const [connection, setConnection] = useState<Connection>('off');
+  const [failure, setFailure] = useState<Failure>('server');
+  const [apiStatus, setApiStatus] = useState<number>();
   const [muted, setMuted] = useState(false);
   const [error, setError] = useState('');
   const audio = useRef<HTMLAudioElement>(null);
@@ -96,6 +110,8 @@ export default function Softphone({ target, close }: { target: { number: string 
     const id = ++generation.current;
     setConnection('connecting');
     setError('');
+    setApiStatus(undefined);
+    let step: Failure = 'api';
     try {
       context.current ??= new AudioContext();
       await context.current.resume();
@@ -154,13 +170,17 @@ export default function Softphone({ target, close }: { target: { number: string 
         },
       });
       manager.current = client;
+      step = 'server';
       await client.phone.connect();
       if (id !== generation.current) return void client.disconnect().catch(() => undefined);
+      step = 'register';
       await client.phone.register();
-    } catch {
+    } catch (error) {
       if (id !== generation.current) return;
       generation.current++;
       void manager.current?.disconnect().catch(() => undefined);
+      setFailure(step);
+      setApiStatus(error instanceof ApiError ? error.status : undefined);
       setConnection('failed');
     }
   }
@@ -229,7 +249,7 @@ export default function Softphone({ target, close }: { target: { number: string 
 
   const state = status[connection];
   return (
-    <section dir="rtl" aria-label="تلفن سازمان" className="max-h-[calc(100dvh-3rem-env(safe-area-inset-bottom))] w-full max-w-xs overflow-y-auto rounded-2xl border border-accent/30 bg-canvas text-ink shadow-2xl">
+    <section dir="rtl" aria-label="تلفن سازمان" className="max-h-[calc(100dvh_-_3rem_-_env(safe-area-inset-bottom))] w-full max-w-xs overflow-y-auto rounded-2xl border border-accent/30 bg-canvas text-ink shadow-2xl">
       <audio ref={audio} autoPlay className="hidden" onPlaying={() => setPhase(old => progress(old, 183, true))} />
       <header className="flex items-center justify-between gap-3 bg-gradient-to-l from-[var(--color-primary)] to-[var(--color-primary-light)] px-4 py-3 text-brand-on-dark">
         <div className="flex min-w-0 items-center gap-2.5">
@@ -272,7 +292,7 @@ export default function Softphone({ target, close }: { target: { number: string 
         {(!active || phase === 'connected') && (
           <div dir="ltr" className="grid grid-cols-3 gap-2">
             {Array.from('123456789*0#').map(key => (
-              <button key={key} type="button" onClick={() => active ? action(key) : setNumber(number + key)} className="grid h-11 place-items-center rounded-xl bg-accent/10 text-lg font-semibold text-ink transition hover:bg-accent/20 active:scale-95">
+              <button key={key} type="button" onClick={() => active ? action(key) : setNumber(number + key)} className="grid h-11 place-items-center rounded-xl border border-accent/30 bg-accent/10 text-lg font-semibold text-ink transition hover:bg-accent/20 active:scale-95">
                 {key}
               </button>
             ))}
@@ -280,7 +300,7 @@ export default function Softphone({ target, close }: { target: { number: string 
         )}
 
         {!active && connection === 'failed' && (
-          <p role="alert" className="text-xs leading-5">اتصال تلفن مرورگر برقرار نشد. دسترسی میکروفن را بررسی کنید و از مدیر سازمان دربارهٔ فعال بودن تماس مرورگری بپرسید.</p>
+          <p role="alert" className="text-xs leading-5">{failureMessage(failure, apiStatus)}</p>
         )}
         {!active && connection !== 'ready' ? (
           <button type="button" disabled={connection === 'connecting'} onClick={connect} className="flex items-center justify-center gap-2 rounded-xl bg-[var(--color-primary)] px-4 py-2.5 text-sm font-semibold text-brand-on-dark transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60">
