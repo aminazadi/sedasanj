@@ -46,6 +46,7 @@ aors=sedasanj-local
 auth=sedasanj-local-auth
 outbound_auth=sedasanj-local-auth
 from_user=sedasanj-local
+trust_id_inbound=yes
 send_pai=yes
 deny=0.0.0.0/0
 permit=127.0.0.1/32

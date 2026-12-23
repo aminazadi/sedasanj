@@ -5,7 +5,7 @@ import ts from 'typescript';
 
 const source = await readFile(new URL('../src/components/voice/phone.ts', import.meta.url), 'utf8');
 const js = ts.transpile(source, { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 });
-const { blockedDestination, dialNumber, rejection, progress, tone } = await import(`data:text/javascript,${encodeURIComponent(js)}`);
+const { blockedDestination, dialNumber, dialUri, rejection, progress, tone } = await import(`data:text/javascript,${encodeURIComponent(js)}`);
 
 const code = await readFile(new URL('../src/components/voice/bridge.ts', import.meta.url), 'utf8');
 const { watchBridge, hintLabel } = await import(`data:text/javascript,${encodeURIComponent(ts.transpile(code, { module: ts.ModuleKind.ESNext }))}`);
@@ -61,12 +61,22 @@ test('bridge hides stale status, refreshes on return and stops on unmount', asyn
   assert.equal(pending.length, 2);
 });
 
-test('voice accepts localized digits but blocks unsafe targets before SIP dialing', () => {
+test('voice accepts localized digits and feature codes but blocks emergencies and unsafe targets', () => {
   assert.equal(dialNumber('۰۹۱۲-٣٤٥ ٦٧٨٩'), '09123456789');
-  for (const raw of ['۱۱۰', '٠١١٥', '112', '125', '998', '*21#', '123@host', '+44123', '0044123', '111\r\nX']) {
-    assert.equal(blockedDestination(dialNumber(raw), ['998']), true, raw);
+  assert.equal(dialNumber('+44 (123)'), '+44123');
+  assert.equal(dialNumber('0044123'), '0044123');
+  assert.equal(dialNumber('*21#'), '*21#');
+  assert.equal(dialNumber('#21#'), '#21#');
+  assert.equal(dialUri('*21#', 'pbx.example'), 'sip:*21%23@pbx.example');
+  for (const raw of ['۱۱۰', '٠١١٥', '112', '125', '*911#', '#110', '+911', '00112',
+    '123@host', '111\r\nX', '', '*#', '1'.repeat(33)]) {
+    assert.equal(dialNumber(raw), '', raw);
   }
+  assert.equal(blockedDestination(dialNumber('998'), ['998']), true);
   assert.equal(blockedDestination(dialNumber('1001'), []), false);
+  assert.equal(blockedDestination(dialNumber('+44123'), []), false);
+  assert.equal(blockedDestination(dialNumber('*21#'), []), false);
+  assert.equal(blockedDestination('', []), true);
 });
 
 test('ringback stops on media and late progress cannot reopen a finished call', () => {

@@ -27,7 +27,7 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export LC_ALL=C
 
 JOB="${1:-}"
-if ! [[ "$JOB" =~ ^[a-f0-9]{32}$ ]]; then
+if [[ $# != 1 ]] || ! [[ "$JOB" =~ ^[a-f0-9]{32}$ ]]; then
   echo "usage: $0 <32-hex job id>" >&2
   exit 2
 fi

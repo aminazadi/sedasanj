@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Harden voice activation: validate the sudoers policy for the exact panel commands, stage the signed runtime with actionable `SS-VOICE-0007` failures, and fail provisioning unless the uploader service is enabled and running.
+- Keep the browser phone registered while minimized so incoming calls ring in the panel, with distinct tones per call state and support for feature codes and every number FreePBX allows.
+- Route browser calls through FreePBX policy and trust caller identity only from the loopback PBX peer.
+
 ## 1.5.20 — 2026-12-23 — AMINAZADI
 
 - Let the browser phone reach any number FreePBX allows: the voice trunk hands calls to FreePBX routing instead of rejecting non-extension numbers with 603. Live PBX verification pending.

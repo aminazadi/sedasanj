@@ -20,10 +20,11 @@ def test_gateway_requires_registered_trunk_and_matching_routes():
     routes = f"""[ Context 'from-{trunk}' created by 'pbx_config' ]
   '101' =>          1. Dial(PJSIP/{browser},45,i)
 [ Context 'from-{browser}' created by 'pbx_config' ]
-  '_X!' =>          1. Set(CALLERID(num)=101)
+  '_[0-9+*#]!' =>   1. Set(CALLERID(num)=101)
                     2. Goto(out-{trunk},${{EXTEN}},1)
 [ Context 'out-{trunk}' created by 'pbx_config' ]
-  '101' =>          1. Dial(PJSIP/${{EXTEN}}@{trunk},60,i)
+  '_[0-9+*#]!' =>   1. GotoIf(1?:deny)
+                    2. Dial(PJSIP/${{EXTEN}}@{trunk},60,i)
 """
     for status in ("Unavail  nan", "Unknown  nan", "", "Avail"):
         state = voice_sync.gateway_state(targets, contact + status, endpoints, routes)
@@ -32,7 +33,12 @@ def test_gateway_requires_registered_trunk_and_matching_routes():
     for status in ("NonQual         nan", "Avail     14.213"):
         state = voice_sync.gateway_state(targets, contact + status, endpoints, routes)
         assert state["account:ready"] == binding
-    for broken in (routes.replace("'101'", "'102'"), routes.replace("Goto", "Hangup")):
+    for broken in (
+        routes.replace("'101'", "'102'"),
+        routes.replace("CALLERID(num)=101", "CALLERID(num)=102"),
+        routes.replace("Goto", "Hangup"),
+        routes.replace(f"@{trunk}", "@trunk"),
+    ):
         state = voice_sync.gateway_state(targets, contact + "Avail 1.000", endpoints, broken)
         assert state["account:ready"] == "routes_pending"
 

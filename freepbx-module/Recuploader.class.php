@@ -371,14 +371,8 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 			$this->installEngine();
 			$this->writeConfigIniIfMissing();
 			$this->installSystemdUnit();
-			$voiceStatus = 1;
-			$voiceOutput = array();
-			@exec('/usr/bin/python3 -I ' . escapeshellarg(__DIR__ . '/bin/voice-control.py') . ' stage 2>/dev/null', $voiceOutput, $voiceStatus);
-			if ($voiceStatus !== 0) {
-				error_log('SS-VOICE-0007 Voice staging failed. Check signed runtime compatibility, managed files and systemd; retry root activation.');
-			}
-			$this->installSudoers();
 			$this->installUpdateHelper();
+			$this->installSudoers();
 			if ($mode['mode'] === 'off') {
 				// hook_mode=off: remove the MixMonitor globals so callrecording keeps its
 				// upstream behaviour (record to disk, no post-processing/upload).
@@ -395,8 +389,9 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 						. $state['detail'] . ' (SS-HOOK-1005).');
 				}
 			}
-			$this->serviceControl('enable');
-			$this->serviceControl('restart');
+			if (!$this->serviceControl('enable') || !$this->serviceControl('restart') || !$this->serviceIsActive()) {
+				throw new \RuntimeException('SS-SVC-1003 Check the uploader unit and systemd, then retry activation.');
+			}
 		} catch (\Throwable $exc) {
 			if ($mode['mode'] === 'patch' && !$patchStateExisted) {
 				$this->patchCallRecording('restore', 0);
@@ -526,6 +521,10 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 				$this->lastSaveError = 'SS-VOICE-0004: Run fwconsole reload to apply the removal of voice settings.';
 			}
 		} catch (\Throwable $exc) {
+			if (strpos($exc->getMessage(), 'SS-VOICE-0007 ') === 0) {
+				$this->lastSaveError = $exc->getMessage();
+				return;
+			}
 			$this->lastSaveError = 'SS-CFG-1003 Could not remove voice settings from Asterisk. Check file permissions in /etc/asterisk.';
 			error_log('SS-CFG-1003 Could not remove the managed voice trunk configuration.');
 		}
@@ -555,11 +554,14 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 			throw new \RuntimeException('SS-SVC-1003 Stop the uploader service and retry uninstall.');
 		}
 		$this->syncVoiceManager(false);
-		$this->syncVoiceTrunk(false);
+		if (is_file(\Engine\VoiceTrunk::AUTO_CONFIG)) {
+			if (!$this->lastSaveError) { \Engine\VoiceSetup::change('remove'); }
+		} else {
+			$this->syncVoiceTrunk(false);
+		}
 		if ($this->lastSaveError) {
 			throw new \RuntimeException($this->lastSaveError);
 		}
-		if (is_file(\Engine\VoiceTrunk::AUTO_CONFIG)) { \Engine\VoiceSetup::change('remove'); }
 		$this->patchCallRecording('restore', 0);
 		$this->serviceControl('disable');
 		if (file_exists(self::SYSTEMD_UNIT)) {
@@ -1083,7 +1085,7 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 		$job = bin2hex(random_bytes(8));
 		$log = $dir . '/' . $job . '.log';
 		$setsid = $this->runQuiet('command -v setsid') ? 'setsid ' : '';
-		$inner = escapeshellarg($fwconsole) . ' ma downloadinstall ' . escapeshellarg($module) . '; echo; echo EXIT:$?';
+		$inner = escapeshellarg($fwconsole) . ' ma downloadinstall ' . escapeshellarg($module) . '; rc=$?; echo; echo EXIT:$rc';
 		@exec($setsid . 'nohup sh -c ' . escapeshellarg($inner) . ' > ' . escapeshellarg($log) . ' 2>&1 < /dev/null &');
 		return array('status' => true, 'job' => $job, 'module' => $module);
 	}
@@ -1593,7 +1595,7 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 	 */
 	protected function launchUpdateHelper($job, $jobDir) {
 		$setsid = trim((string) @shell_exec('command -v setsid 2>/dev/null')) !== '' ? 'setsid ' : '';
-		$command = $setsid . 'nohup sudo -n ' . escapeshellarg(self::UPDATE_HELPER) . ' ' . escapeshellarg($job)
+		$command = $setsid . 'nohup /usr/bin/sudo -n ' . escapeshellarg(self::UPDATE_HELPER) . ' ' . escapeshellarg($job)
 			. ' > ' . escapeshellarg($jobDir . '/launch.log') . ' 2>&1 < /dev/null &';
 		@exec($command);
 	}
@@ -2417,21 +2419,15 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 	 * without needing broader root access.
 	 */
 	protected function installSudoers() {
-		// The update helper is launched from the GUI with no TTY, which
-		// older SNG7 sudoers configs reject via "Defaults requiretty".
-		$line = "Defaults:asterisk !requiretty\n"
-			. "asterisk ALL=(root) NOPASSWD: /bin/systemctl start " . self::SERVICE_NAME . ", "
-			. "/bin/systemctl stop " . self::SERVICE_NAME . ", "
-			. "/bin/systemctl restart " . self::SERVICE_NAME . ", "
-			. "/bin/systemctl enable " . self::SERVICE_NAME . ", "
-			. "/bin/systemctl disable " . self::SERVICE_NAME . ", "
-			. "/bin/systemctl status " . self::SERVICE_NAME . ", "
-			. self::UPDATE_HELPER . "\n"
-			. "asterisk ALL=(root) NOPASSWD: /etc/sedasanj-voice/control prepare, /etc/sedasanj-voice/control start, /etc/sedasanj-voice/control stop, /etc/sedasanj-voice/control remove\n";
-		if (@file_put_contents(self::SUDOERS_FILE, $line) === false) {
-			error_log('recuploader: failed to write ' . self::SUDOERS_FILE . ' - check ownership/permissions');
+		$status = 1;
+		$output = array();
+		@exec('/bin/bash ' . escapeshellarg(__DIR__ . '/bin/provision-panel.sh') . ' 2>&1', $output, $status);
+		$message = (string) end($output);
+		if ($status !== 0) {
+			throw new \RuntimeException(strpos($message, 'SS-VOICE-0007 ') === 0 ? $message
+				: 'SS-VOICE-0007 Check sudo, visudo and the signed module files, then run activation again.');
 		}
-		@chmod(self::SUDOERS_FILE, 0440);
+		if (strpos($message, 'SS-VOICE-0007 ') === 0) { error_log($message); }
 	}
 
 	/**
@@ -2457,18 +2453,12 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 	}
 
 	protected function serviceControl($action) {
-		// Try direct first (works when running as root, e.g. via
-		// `fwconsole ma installlocal`), fall back to sudo (works when the
-		// GUI process is the asterisk user and installSudoers() ran ok).
-		if (!function_exists('exec')) {
+		if (!function_exists('exec') || !in_array($action, array('stop', 'restart', 'enable', 'disable'), true)) {
 			return false;
 		}
-		$command = 'systemctl ' . escapeshellarg($action) . ' ' . self::SERVICE_NAME . ' 2>&1';
+		$command = ($this->isRoot() ? '' : '/usr/bin/sudo -n ') . '/bin/systemctl ' . $action . ' ' . self::SERVICE_NAME;
 		$status = 1;
-		@exec($command, $unused, $status);
-		if ($status !== 0) {
-			@exec('sudo -n ' . $command, $unused, $status);
-		}
+		@exec($command . ' 2>&1', $unused, $status);
 		return $status === 0;
 	}
 

@@ -1,5 +1,6 @@
 import io
 import os
+import re
 import secrets
 import subprocess
 import tarfile
@@ -21,7 +22,10 @@ def test_gateway_isolation():
     operators = {"101": (user, secret())}
     peers, routes = render_gateway(tenant, host, secret(), operators, module_key=module_key)
     assert "callerid=<101>" in peers and "password=" not in routes
-    assert "exten => _X!," in routes and "Dial(PJSIP/${EXTEN}@" in routes
+    trunk = peers.split("]", 1)[0][1:]
+    assert f"Goto(out-{trunk},${{EXTEN}},1)" in routes
+    assert f"Dial(PJSIP/${{EXTEN}}@{trunk},60,i)" in routes
+    assert "Dial(PJSIP/${EXTEN}@trunk," not in routes
     for other in [(uuid4(), host), (tenant, uuid4())]:
         _, other_routes = render_gateway(*other, secret(), operators, module_key=module_key)
         contexts = {line for line in routes.splitlines() if line.startswith("[")}
@@ -35,6 +39,29 @@ def test_gateway_isolation():
         render_gateway(
             tenant, host, SecretStr("bad\ncontext=default"), operators, module_key=module_key
         )
+
+
+def test_browser_routes_match_on_all_hops():
+    engine = Path(__file__).parents[2] / "module-engine"
+    _, routes = render_gateway(uuid4(), uuid4(), secret(), {}, module_key=uuid4())
+    agent = (engine / "voice-agent/extensions.conf").read_text()
+    local = (engine / "src/VoiceLocalPeer.php").read_text()
+    guards = [line for line in routes.splitlines() if 'REGEX("' in line]
+    assert len(guards) == 3
+    for hop in (agent.split("[from-local]")[0], local):
+        assert "exten => _[0-9+*#]!,1," in hop
+        assert all(line.split("GotoIf(")[1] in hop for line in guards)
+    assert agent.count("same => n,Hangup()\nsame => n(deny),Hangup(21)") == 2
+    assert 'REGEX("^[1-9][0-9]{1,7}$" ${EXTEN})' in agent.split("[from-local]")[1]
+    valid, digit, blocked = [line.split('"')[1] for line in guards]
+
+    def permitted(dest):
+        return re.search(valid, dest) and re.search(digit, dest) and not re.search(blocked, dest)
+
+    for dest in ["0", "101", "02155555555", "+982155555555", "0098", "*97", "#21#", "*1*2#"]:
+        assert permitted(dest)
+    for dest in ["*#", "++1", "*911#", "+00115", "125", "123&456", "1@pbx", "1,2", "1" * 33]:
+        assert not permitted(dest)
 
 
 @pytest.mark.skipif(not os.getenv("VOICE_LAB"), reason="requires Docker Asterisk 20")
@@ -113,7 +140,7 @@ def test_gateway_asterisk():
     asterisk -rx 'pjsip show registrations'
     asterisk -rx 'pjsip show contacts'
     asterisk -rx 'pjsip show aor sedasanj-voice'
-    grep -q "Transport 'sedasanj-voice-tcp'.* - OK" /tmp/boot
+    asterisk -rx 'pjsip show transport sedasanj-voice-tcp' | grep -q '127.0.0.1:15062'
     """
     result = subprocess.run(
         [

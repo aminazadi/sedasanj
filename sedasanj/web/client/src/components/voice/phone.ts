@@ -8,15 +8,39 @@ export const labels: Record<Phase, string> = {
   failed: 'تماس برقرار نشد؛ اتصال و مجوز میکروفون را بررسی کنید.', ended: 'تماس پایان یافت',
 };
 
+// Asterisk's built-in emergency numbers plus the ones the deployment lists.
+const EMERGENCY = ['110', '112', '115', '125', '911'];
+
+function emergencyDigits(value: string): string {
+  return value.replace(/[^0-9]/g, '').replace(/^0+/, '');
+}
+
+/**
+ * Normalize a typed destination or return '' when it is not safe to place in a SIP URI.
+ * Accepted: 1-32 digits with an optional single leading '+', or a feature code made of
+ * digits, '*' and '#' (at most 32 characters, at least one digit). Emergency numbers are
+ * refused in every spelling because a browser cannot report its location.
+ */
 export function dialNumber(input: string): string {
-  const normalized = input.replace(/[۰-۹٠-٩]/g, digit => String(digit.charCodeAt(0) & 15)).replace(/[ ()-]/g, '');
-  return /^\+?[0-9]{2,15}$/.test(normalized) ? normalized : '';
+  const normalized = input.replace(/[۰-۹٠-٩]/g, digit => String(digit.charCodeAt(0) & 15))
+    .replace(/[\s()\-]/g, '');
+  const plain = /^\+?[0-9]{1,32}$/.test(normalized);
+  const feature = /^[0-9*#]{1,32}$/.test(normalized) && /[0-9]/.test(normalized) && /[*#]/.test(normalized);
+  if (!plain && !feature) return '';
+  const digits = emergencyDigits(normalized);
+  if ([...EMERGENCY].includes(digits)) return '';
+  return normalized;
 }
 
 export function blockedDestination(number: string, emergency: string[]): boolean {
-  if (!number || /^(?:\+|00)/.test(number)) return true;
-  const local = number.replace(/^0+/, '');
-  return ['110', '112', '115', '125', ...emergency].includes(local);
+  if (!number) return true;
+  const digits = emergencyDigits(number);
+  return [...EMERGENCY, ...emergency].some(code => emergencyDigits(String(code)) === digits);
+}
+
+/** SIP user part: '#' is not legal raw in a URI user, so send it escaped. */
+export function dialUri(destination: string, domain: string): string {
+  return `sip:${destination.replace(/#/g, '%23')}@${domain}`;
 }
 
 export function rejection(code: number): Phase {
@@ -32,13 +56,15 @@ export function progress(current: Phase, status: number, playing: boolean): Phas
   return status === 180 || status === 183 ? 'ringing' : current;
 }
 
+// Distinct audible feedback per state: ring, ringback, busy, congestion, rejection.
 export function tone(phase: Phase) {
   switch (phase) {
-    case 'incoming': return { hz: 660, on: 0.8, off: 2, count: Infinity };
+    case 'incoming': return { hz: 440, on: 1, off: 3, count: Infinity };
     case 'ringing': return { hz: 425, on: 1, off: 4, count: Infinity };
     case 'busy': return { hz: 425, on: 0.5, off: 0.5, count: 3 };
     case 'failed': case 'unavailable': return { hz: 425, on: 0.25, off: 0.25, count: 3 };
-    case 'ended': case 'rejected': return { hz: 360, on: 0.15, off: 0, count: 1 };
+    case 'rejected': return { hz: 400, on: 0.2, off: 0.1, count: 2 };
+    case 'ended': return { hz: 360, on: 0.12, off: 0, count: 1 };
     default: return null;
   }
 }

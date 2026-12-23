@@ -64,6 +64,10 @@ fi
 # Recuploader::uninstall() does when FreePBX runs `fwconsole ma uninstall`.
 echo "==> Unregistering module from FreePBX (best-effort)"
 fwconsole ma uninstall recuploader || true
+if [ -e /etc/sedasanj-voice/agent.ini ]; then
+  echo 'SS-VOICE-0007 Managed agent still installed. Repair root activation, remove the agent from the panel and retry uninstall.' >&2
+  exit 1
+fi
 
 echo "==> Stopping and removing the service"
 systemctl disable --now asterisk-recording-uploader.service 2>/dev/null || true

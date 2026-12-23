@@ -7,25 +7,19 @@ final class VoiceLocalPeer
 {
     public const SIP_FILE = '/etc/asterisk/sip_custom.conf';
 
-    // Dial the user's own device directly; every other number follows FreePBX
-    // routing so outbound routes and permissions stay the authority. Emergency
-    // numbers are refused here because a browser cannot report a location.
+    // The gateway sets the authenticated caller. Never bypass FreePBX routing,
+    // recording, DND or forwarding by dialing a desk device directly.
     private const DIALPLAN = <<<'CONF'
 [sedasanj-agent-in]
-exten => _X!,1,Set(SS_DEST=${FILTER(0-9,${EXTEN})})
-same => n,GotoIf($[${LEN(${EXTEN})} != ${LEN(${SS_DEST})}]?deny)
-same => n,GotoIf(${REGEX("^(110|112|115|125|911)$" ${SS_DEST})}?deny)
-same => n,GotoIf(${DB_EXISTS(AMPUSER/${SS_DEST}/device)}?:pbx)
-same => n,GotoIf(${DIALPLAN_EXISTS(ext-local,${SS_DEST},1)}?:pbx)
-same => n,GotoIf($["u${DB(DEVICE/${SS_DEST}/user)}" != "u${SS_DEST}"]?pbx)
-same => n,Set(SS_DIAL=${DB(DEVICE/${SS_DEST}/dial)})
-same => n,GotoIf($["${SS_DIAL}" = "PJSIP/${SS_DEST}"]?pjsip)
-same => n,GotoIf($["${SS_DIAL}" != "SIP/${SS_DEST}"]?pbx)
-same => n,Dial(SIP/${SS_DEST},30,i)
-same => n,Hangup()
-same => n(pjsip),Dial(PJSIP/${SS_DEST},30,i)
-same => n,Hangup()
-same => n(pbx),Goto(from-internal,${SS_DEST},1)
+exten => _[0-9+*#]!,1,GotoIf(${REGEX("^[1-9][0-9]{1,7}$" ${CALLERID(num)})}?:deny)
+same => n,GotoIf(${DB_EXISTS(AMPUSER/${CALLERID(num)}/device)}?:deny)
+same => n,GotoIf(${REGEX("^([+]?[0-9]{1,32}|[*#][0-9*#]{1,31})$" ${EXTEN})}?:deny)
+same => n,GotoIf(${REGEX("[0-9]" ${EXTEN})}?:deny)
+same => n,GotoIf(${REGEX("^[+*#0]*(110|112|115|125|911)[*#]*$" ${EXTEN})}?deny)
+same => n,GotoIf(${DIALPLAN_EXISTS(from-internal,${EXTEN},1)}?:unknown)
+same => n,Set(__SS_BROWSER_CALLER=${CALLERID(num)})
+same => n,Goto(from-internal,${EXTEN},1)
+same => n(unknown),Hangup(1)
 same => n(deny),Hangup(21)
 CONF;
 

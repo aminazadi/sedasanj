@@ -10,18 +10,30 @@ final class VoiceSetup
 
     private static function control(string $action, string $input = ''): void
     {
+        if (!is_executable(self::CONTROL) || is_link(self::CONTROL) || fileowner(self::CONTROL) !== 0
+            || (fileperms(self::CONTROL) & 0022) || !function_exists('proc_open')) {
+            throw new \RuntimeException('SS-VOICE-0007 Check PHP proc_open and rerun root activation with the signed runtime for this OS and CPU.');
+        }
         $cmd = [self::CONTROL, $action];
         if (!function_exists('posix_geteuid') || posix_geteuid() !== 0) {
             array_unshift($cmd, '/usr/bin/sudo', '-n');
         }
-        $process = @proc_open($cmd, [['pipe', 'r'], ['file', '/dev/null', 'w'], ['file', '/dev/null', 'w']], $pipes);
+        $process = @proc_open($cmd, [['pipe', 'r'], ['file', '/dev/null', 'w'], ['file', '/dev/null', 'w']], $pipes, '/');
         if (!is_resource($process)) { throw new \RuntimeException(self::FAILURE); }
-        fwrite($pipes[0], $input);
+        if ($input !== '') { @fwrite($pipes[0], $input); }
         fclose($pipes[0]);
-        if (proc_close($process) !== 0) {
-            throw new \RuntimeException('SS-VOICE-0007 Voice control ' . $action . ' failed. Check sudoers, signed runtime and systemd; rerun root activation.');
-        }
+        $exit = proc_close($process);
         clearstatcache();
+        if ($exit !== 0) {
+            $errors = [
+                20 => 'Check systemctl status sedasanj-voice-agent.service and retry.',
+                21 => 'Check missing managed files and rerun root activation with the signed runtime.',
+                22 => 'Check the managed unit, runtime manifest, manual agent and file ownership before retrying.',
+                23 => 'Check Python, disk space and managed file permissions, then rerun root activation.',
+            ];
+            $hint = $errors[$exit] ?? 'Verify sudo -l -U asterisk and rerun root activation with sudo and Python installed.';
+            throw new \RuntimeException('SS-VOICE-0007 Voice control ' . $action . ' failed (' . $exit . '). ' . $hint);
+        }
     }
 
     private static function preflight(): void

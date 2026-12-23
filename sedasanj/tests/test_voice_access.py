@@ -73,6 +73,13 @@ def test_voice_access(monkeypatch):
     assert client.get(presence).json()["error"]["code"] == "SS-VOICE-0005"
     session.scalars.return_value = [operator]
     assert client.get("/v1/voice/operators").json() == [str(operator)]
+    for invalid in ("1", "010", "110", "911"):
+        row.extension = invalid
+        session.scalar.return_value = row
+        response = client.patch(patch, json=grant)
+        assert response.status_code == 409 and response.json()["error"]["code"] == "SS-VOICE-0001"
+        assert row.voice_user_id is None
+    row.extension = "101"
     session.scalar.side_effect = [None, row, row, None, row, operator, row]
     assert client.patch(patch, json=grant).status_code == 404
     assert client.patch(patch, json={**grant, "user_id": str(admin)}).status_code == 409

@@ -77,7 +77,7 @@ def render_gateway(
                 f"[from-{browser}]",
                 # The PBX treats the trunk like any authenticated peer, so the browser's
                 # extension must travel as caller ID instead of the shared trunk identity.
-                f"exten => _X!,1,Set(CALLERID(num)={extension})",
+                f"exten => _[0-9+*#]!,1,Set(CALLERID(num)={extension})",
                 f"same => n,Goto(out-{trunk},${{EXTEN}},1)",
             ]
         )
@@ -86,8 +86,13 @@ def render_gateway(
     # call over and let outbound routes, permissions and feature codes decide.
     outgoing.extend(
         [
-            "exten => _X!,1,Dial(PJSIP/${EXTEN}@trunk,60,i)",
+            'exten => _[0-9+*#]!,1,GotoIf(${REGEX("^([+]?[0-9]{1,32}|[*#][0-9*#]{1,31})$" '
+            "${EXTEN})}?:deny)",
+            'same => n,GotoIf(${REGEX("[0-9]" ${EXTEN})}?:deny)',
+            'same => n,GotoIf(${REGEX("^[+*#0]*(110|112|115|125|911)[*#]*$" ${EXTEN})}?deny)',
+            f"same => n,Dial(PJSIP/${{EXTEN}}@{trunk},60,i)",
             "same => n,Hangup()",
+            "same => n(deny),Hangup(21)",
         ]
     )
     return "\n".join(peers), "\n".join(routes + outgoing) + "\n"

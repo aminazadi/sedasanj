@@ -14,6 +14,10 @@ from app.models import ApiKey, ModuleInstallation, PbxExtension, Tenant, User
 from app.services import pbx_bridge, ratelimit, voice_gateway, voice_tunnels
 
 
+def eligible_extension(ext: str) -> bool:
+    return bool(re.fullmatch(r"[1-9][0-9]{1,7}", ext)) and ext not in voice_gateway.EMERGENCY
+
+
 def account_key(tenant: UUID, host: UUID, user: UUID) -> str:
     return f"voice:account:{tenant}:{host}:{user}"
 
@@ -129,7 +133,7 @@ async def inventory(
         valid = [
             (ext, user, account_key(tenant, host, user))
             for ext, user in rows
-            if re.fullmatch(r"[1-9][0-9]{1,7}", ext) and ext not in voice_gateway.EMERGENCY
+            if eligible_extension(ext)
         ]
         if not valid:
             return None

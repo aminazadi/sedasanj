@@ -305,6 +305,10 @@ async def update_voice(
     )
     if row is None:
         raise ApiError("not_found", "داخلی پیدا نشد؛ فهرست داخلی‌ها را تازه کنید.")
+    if payload.enabled and not voice_accounts.eligible_extension(row.extension):
+        raise ApiError(
+            "SS-VOICE-0001", "داخلی ۲ تا ۸ رقمی، بدون صفر ابتدایی و غیراضطراری انتخاب کنید."
+        )
     if payload.enabled and not (
         row.active
         and row.user_id

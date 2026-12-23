@@ -20,7 +20,7 @@ function readinessMessage(reason?: string | null) {
   }
 }
 
-type PhoneProps = { target: { number: string }; close: () => void };
+type PhoneProps = { target: { number: string }; close: () => void; collapsed?: boolean; onIncoming?: () => void };
 // A failed chunk import must stay recoverable: Retry re-fetches instead of
 // leaving an endless loading box (a fresh deploy can invalidate old chunks).
 const loadPhone = () => import('./Softphone');
@@ -80,14 +80,18 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const open = access?.owner === owner ? (number: string) => setTarget({ owner, number }) : null;
   return <Dial.Provider value={open}>
     {children}
-    {open && <div dir="rtl" className="voice-dock pointer-events-none fixed inset-x-0 z-40 flex justify-center px-4 [&>*]:pointer-events-auto">
-      {target?.owner !== owner ? (
-        <button type="button" title="تماس با تلفن سازمان" onClick={() => open('')}
+    {access && <div dir="rtl" className="voice-dock pointer-events-none fixed inset-x-0 z-40 flex justify-center px-4 [&>*]:pointer-events-auto">
+      {target?.owner !== owner && (
+        <button type="button" title="تماس با تلفن سازمان" onClick={() => setTarget({ owner, number: '' })}
           className="voice-launcher inline-flex h-12 items-center justify-center gap-2 px-6 font-semibold shadow-lg ring-4 ring-canvas transition-transform hover:scale-105 active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent motion-reduce:transition-none">
           <Icon icon={phone} width={21} aria-hidden="true" />
           تماس
         </button>
-      ) : access?.ready ? <VoicePhone key={`${owner}:${access.extension}`} target={target} close={() => setTarget(undefined)} /> : <div className="flex max-w-sm items-center gap-3 rounded-2xl border border-accent/30 bg-canvas p-4 text-sm leading-6 text-ink shadow-xl">
+      )}
+      {access.ready && <VoicePhone key={`${owner}:${access.extension}`} target={target ?? { number: '' }}
+        collapsed={target?.owner !== owner} onIncoming={() => setTarget({ owner, number: '' })}
+        close={() => setTarget(undefined)} />}
+      {target?.owner === owner && !access.ready && <div className="flex max-w-sm items-center gap-3 rounded-2xl border border-accent/30 bg-canvas p-4 text-sm leading-6 text-ink shadow-xl">
         <span role="status">{readinessMessage(access?.reason)}</span>
         <button type="button" className="p-2 underline underline-offset-4" onClick={() => setTarget(undefined)}>بستن</button>
       </div>}

@@ -13,7 +13,7 @@ import playIcon from '@iconify-icons/lucide/play';
 import { ApiError, fmt, request } from '../../api';
 import ProcessingIndicator from '../ProcessingIndicator';
 import { createManager } from './sessionManager';
-import { blockedDestination, dialNumber, labels, progress, rejection, tone, type Phase } from './phone';
+import { blockedDestination, dialNumber, dialUri, labels, progress, rejection, tone, type Phase } from './phone';
 
 type Credentials = {
   domain: string; extension?: string; username: string; password: string; emergency: string[];
@@ -60,7 +60,14 @@ function phaseTone(value: Phase): string {
   return badPhases.includes(value) ? 'text-[var(--color-danger)]' : 'text-[var(--color-primary)]';
 }
 
-export default function Softphone({ target, close }: { target: { number: string }; close: () => void }) {
+type SoftphoneProps = {
+  target: { number: string };
+  close: () => void;
+  collapsed?: boolean;
+  onIncoming?: () => void;
+};
+
+export default function Softphone({ target, close, collapsed = false, onIncoming }: SoftphoneProps) {
   const [number, setNumber] = useState(target.number);
   const [phase, setPhase] = useState<Phase>('idle');
   const [connection, setConnection] = useState<Connection>('off');
@@ -70,8 +77,13 @@ export default function Softphone({ target, close }: { target: { number: string 
   const [apiStatus, setApiStatus] = useState<number>();
   const [muted, setMuted] = useState(false);
   const [error, setError] = useState('');
+  const [audioReady, setAudioReady] = useState(false);
   const audio = useRef<HTMLAudioElement>(null);
   const context = useRef<AudioContext>();
+  const collapsedRef = useRef(collapsed);
+  const incomingRef = useRef(onIncoming);
+  collapsedRef.current = collapsed;
+  incomingRef.current = onIncoming;
   const manager = useRef<ReturnType<typeof createManager>>();
   const session = useRef<Session>();
   const credentials = useRef<Credentials>();
@@ -86,6 +98,24 @@ export default function Softphone({ target, close }: { target: { number: string 
     if (!servers.length) throw new Error();
     if (attempt === mediaAttempt.current) ice.current = servers;
   }
+  // Browsers start audio suspended until the user interacts with the page. The
+  // first gesture resumes it so ring and call-progress tones are audible.
+  function unlockAudio() {
+    context.current ??= new AudioContext();
+    const device = context.current;
+    if (device.state !== 'suspended') { setAudioReady(true); return; }
+    void device.resume().then(() => setAudioReady(device.state === 'running')).catch(() => undefined);
+  }
+  useEffect(() => {
+    if (audioReady) return;
+    const unlock = () => unlockAudio();
+    window.addEventListener('pointerdown', unlock, { once: true, capture: true });
+    window.addEventListener('keydown', unlock, { once: true, capture: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock, true);
+      window.removeEventListener('keydown', unlock, true);
+    };
+  }, [audioReady]);
   const active = ['incoming', 'answering', 'dialing', 'ringing', 'earlyMedia', 'connected', 'held', 'ending'].includes(phase);
   const answered = phase === 'connected' || phase === 'held';
 
@@ -115,7 +145,7 @@ export default function Softphone({ target, close }: { target: { number: string 
   useEffect(() => {
     const pattern = tone(phase);
     const device = context.current;
-    if (!pattern || !device) return;
+    if (!pattern || !device || !audioReady) return;
     const gain = device.createGain();
     gain.gain.value = 0.06;
     gain.connect(device.destination);
@@ -132,7 +162,7 @@ export default function Softphone({ target, close }: { target: { number: string 
     }
     pulse();
     return () => { clearTimeout(timer); gain.disconnect(); };
-  }, [phase]);
+  }, [phase, audioReady]);
 
   async function connect(id = ++generation.current) {
     if (id !== generation.current) return;
@@ -142,9 +172,8 @@ export default function Softphone({ target, close }: { target: { number: string 
     setApiStatus(undefined);
     let step: Failure = 'api';
     try {
-      context.current ??= new AudioContext();
       // Audio needs a user gesture; connecting must not wait for it.
-      if (context.current.state === 'suspended') void context.current.resume().catch(() => undefined);
+      unlockAudio();
       await manager.current?.disconnect();
       if (id !== generation.current) return;
       manager.current = undefined;
@@ -194,6 +223,7 @@ export default function Softphone({ target, close }: { target: { number: string 
             mediaAttempt.current++;
             setNumber(call.remoteIdentity.uri.user ?? 'ناشناس');
             setPhase('incoming');
+            if (collapsedRef.current) incomingRef.current?.();
           },
           onCallAnswered(call) { if (session.current === call) setPhase('connected'); },
           onCallHold(call, held) { if (session.current === call) setPhase(held ? 'held' : 'connected'); },
@@ -258,7 +288,7 @@ export default function Softphone({ target, close }: { target: { number: string 
     try {
       await prepareMedia(attempt);
       if (!current() || session.current) return;
-      await phone.call(`sip:${destination}@${config.domain}`, { earlyMedia: true }, { requestDelegate: {
+      await phone.call(dialUri(destination, config.domain), { earlyMedia: true }, { requestDelegate: {
         onProgress: response => {
           if (current()) setPhase(old => progress(old, response.message.statusCode ?? 0, audio.current?.paused === false));
         },
@@ -308,9 +338,12 @@ export default function Softphone({ target, close }: { target: { number: string 
   }
 
   const state = status[connection];
+  // Stay mounted while collapsed so the SIP registration (and incoming calls) survive.
+  const visible = !collapsed || active;
   return (
-    <section dir="rtl" aria-label="تلفن سازمان" className="max-h-[calc(100dvh_-_3rem_-_env(safe-area-inset-bottom))] w-full max-w-xs overflow-x-hidden overflow-y-auto overscroll-contain rounded-2xl border border-ink/10 bg-canvas text-ink shadow-2xl [scrollbar-width:thin]">
+    <>
       <audio ref={audio} autoPlay className="hidden" onPlaying={() => setPhase(old => progress(old, 183, true))} />
+      {visible && <section dir="rtl" aria-label="تلفن سازمان" className="max-h-[calc(100dvh_-_3rem_-_env(safe-area-inset-bottom))] w-full max-w-xs overflow-x-hidden overflow-y-auto overscroll-contain rounded-2xl border border-ink/10 bg-canvas text-ink shadow-2xl [scrollbar-width:thin]">
       <header className="sticky top-0 z-10 flex items-center justify-between gap-3 bg-canvas/95 px-4 pb-1 pt-3 text-ink backdrop-blur">
         <div className="flex min-w-0 items-center gap-2">
           <p className="flex min-w-0 items-center gap-1.5 text-[11px] leading-4 text-ink-soft">
@@ -408,6 +441,7 @@ export default function Softphone({ target, close }: { target: { number: string 
 
         {error && <p role="alert" className="rounded-lg border border-[var(--color-danger)] px-3 py-2 text-xs leading-5 text-[var(--color-danger)]">{error}</p>}
       </div>
-    </section>
+      </section>}
+    </>
   );
 }

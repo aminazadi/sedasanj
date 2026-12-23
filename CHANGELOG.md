@@ -2,6 +2,8 @@
 
 - The browser phone can now reach any number FreePBX allows: the SedaSanj trunk hands calls to FreePBX routing instead of rejecting non-extension numbers with `603`.
 - Released FreePBX module 1.5.20 with this routing change; live PBX verification pending.
+- Hardened FreePBX voice activation: the sudoers policy is validated for the exact panel commands, the signed runtime is staged with actionable `SS-VOICE-0007` failures, and provisioning now fails unless the uploader service is enabled and running.
+- Fixed the voice ring hook to append the browser leg to FreePBX 15-17 `Dial()` priorities without duplicating it, and kept the original dial options.
 
 ## 2026-12-22 — AMINAZADI
 

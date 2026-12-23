@@ -71,6 +71,8 @@ def verify_tree():
 def stage():
     module = Path(__file__).resolve().parents[1]
     archive = module / 'assets/voice-runtime' / (target() + '.tar.gz')
+    if not archive.is_file():
+        sys.exit(3)
     data = archive.read_bytes()
     digest = hashlib.sha256(data).hexdigest()
     require(digest == Path(str(archive) + '.sha256').read_text().split()[0])
@@ -156,26 +158,31 @@ def install():
 
 def control(action):
     unit = (BASE / 'unit').read_bytes()
-    require(not UNIT.is_symlink() and (not UNIT.exists() or UNIT.read_bytes() == unit))
-    require(managed())
+    require(not UNIT.is_symlink() and (not UNIT.exists() or
+            (UNIT.stat().st_uid == 0 and not UNIT.stat().st_mode & 0o022 and UNIT.read_bytes() == unit)))
+    require(not MANUAL.exists() and not MANUAL.is_symlink() and not INI.is_symlink())
+    # A damaged runtime must not prevent stopping our own verified unit. Never delete it blindly.
+    if action != 'stop':
+        require(managed())
     if action == 'prepare':
         driver, port = sys.stdin.readline(32).strip().split()
         require(driver in ('chan_sip', 'pjsip') and re.fullmatch('[1-9][0-9]{0,4}', port)
                 and int(port) <= 65535 and port not in ('15060', '15062', '15063'))
-        require(not INI.exists() and not MANUAL.exists())
+        require(not INI.exists())
         install()
         atomic(UNIT, unit)
         system('daemon-reload')
         atomic(INI, f'driver={driver}\npbx_port={port}\nlocal_secret={secrets.token_hex(32)}\n'.encode(), 0o640)
     elif action == 'start':
-        require(INI.is_file() and not INI.is_symlink() and UNIT.is_file()
-                and not MANUAL.exists())
+        require(INI.is_file() and INI.stat().st_uid == 0 and not INI.stat().st_mode & 0o037
+                and UNIT.is_file())
         install()
         system('enable', UNIT.name)
         system('restart', UNIT.name)
     elif action in ('stop', 'remove'):
         if UNIT.exists():
-            system('disable', '--now', UNIT.name)
+            system('stop', UNIT.name)
+            system('disable', UNIT.name)
         if action == 'remove':
             if PREFIX.exists():
                 verify_tree()
@@ -209,5 +216,11 @@ def main():
 if __name__ == '__main__':
     try:
         main()
+    except (subprocess.SubprocessError, FileNotFoundError) as exc:
+        if isinstance(exc, subprocess.SubprocessError) or exc.filename == '/bin/systemctl':
+            sys.exit(20)
+        sys.exit(21)
+    except ValueError:
+        sys.exit(22)
     except Exception:
-        sys.exit('SS-VOICE-0007 Check the signed runtime, ownership, systemd and host compatibility.')
+        sys.exit(23)

@@ -62,8 +62,9 @@ function nodes(node) {
 }
 
 test('pending ICE locks destination; cancelled INVITE cannot change or hang up next call', async t => {
-  globalThis.AudioContext = class { async resume() {} };
-  t.after(() => { delete globalThis.AudioContext; });
+  globalThis.AudioContext = class { state = 'running'; async resume() {} };
+  globalThis.window = Object.assign(new EventTarget(), { setTimeout, clearTimeout });
+  t.after(() => { delete globalThis.AudioContext; delete globalThis.window; });
   let delegate, resolveIce;
   const calls = [], hungUp = [];
   const phone = {
@@ -77,6 +78,7 @@ test('pending ICE locks destination; cancelled INVITE cannot change or hang up n
     async hangup(call) { hungUp.push(call); delegate.onCallHangup(call); },
   };
   const render = renderComponent('Softphone.tsx', 'default', {
+    '../ProcessingIndicator': { default: () => null },
     './phone': { ...load('phone.ts'), tone: () => null },
     './sessionManager': { createManager(_, options) { delegate = options.delegate; return { phone }; } },
     '../../api': { request: async path => path.endsWith('ice') ? new Promise(resolve => { resolveIce = resolve; }) :
@@ -84,16 +86,17 @@ test('pending ICE locks destination; cancelled INVITE cannot change or hang up n
   });
   let target = { number: '101' };
   const ui = () => nodes(render({ target }));
-  const click = text => ui().find(n => n.type === 'button' && [n.props.children].flat().some(child => typeof child === 'string' && child.trim() === text)).props.onClick();
-  await click('فعال‌سازی صدا و اتصال');
-  const pending = click('تماس');
+  const press = label => ui().find(n => n.type === 'button' && n.props['aria-label'] === label).props.onClick();
+  ui();
+  await new Promise(setImmediate);
+  const pending = press('تماس');
   target = { number: '202' };
   ui();
   assert.equal(ui().find(n => n.type === 'input').props.value, '101');
   resolveIce([{}]);
   await new Promise(setImmediate);
   assert.match(calls[0].uri, /^sip:101@/);
-  await click('قطع');
+  await press('قطع تماس');
   const next = { remoteIdentity: { uri: { user: '303' } } };
   delegate.onCallCreated(next);
   delegate.onCallReceived(next);
@@ -101,7 +104,7 @@ test('pending ICE locks destination; cancelled INVITE cannot change or hang up n
   calls[0].reject(Error('cancelled'));
   await pending;
   assert.deepEqual(hungUp, [calls[0]]);
-  assert.ok(ui().some(n => n.type === 'button' && n.props.children.includes?.(' پاسخ')));
+  assert.ok(ui().find(n => n.type === 'button' && n.props['aria-label'] === 'پاسخ'));
 });
 
 test('operator status recovers, retains call on network error and closes on denied permission', async () => {
@@ -126,11 +129,11 @@ test('operator status recovers, retains call on network error and closes on deni
   await poll(Error('offline'));
   assert.match(message(), /دوباره تلاش کنید/);
   await poll({ enabled: true, ready: true, extension: '100' });
-  assert.equal(ui().children[1].props.children.key, 't:u:100');
+  assert.ok(nodes(ui().children[1]).some(n => n.key === 't:u:100'));
   await poll(Error('offline'));
-  assert.equal(ui().children[1].props.children.key, 't:u:100');
+  assert.ok(nodes(ui().children[1]).some(n => n.key === 't:u:100'));
   await poll(new ApiError());
   assert.equal(ui().value, null);
   await poll({ enabled: true, ready: true });
-  assert.equal(ui().children[1].props.children.type, 'button');
+  assert.ok(nodes(ui().children[1]).some(n => n.type === 'button' && n.props.title === 'تماس با تلفن سازمان'));
 });

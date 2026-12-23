@@ -79,7 +79,9 @@ if (strpos($agent, 'bind=127.0.0.1:15062') === false || strpos($agent, 'protocol
     || strpos($agent, 'media_address=127.0.0.1') === false || strpos($agent, 'bind_rtp_to_media_address=yes') === false
     || strpos($agent, 'media_encryption=sdes') === false || strpos($agent, 'media_encryption_optimistic=no') === false
     || strpos($local, 'bind=127.0.0.1:15060') === false || strpos($local, 'contact=sip:127.0.0.1:5160') === false
-    || strpos($local, 'media_encryption=sdes') === false || strpos($local, 'outbound_auth=sedasanj-local-auth') === false) {
+    || strpos($local, 'media_encryption=sdes') === false || strpos($local, 'outbound_auth=sedasanj-local-auth') === false
+    || strpos($local, "\nauth=sedasanj-local-auth\n") === false || strpos($local, 'permit=127.0.0.1/32') === false
+    || strpos($local, 'trust_id_inbound=yes') === false || strpos($local, 'send_pai=yes') === false) {
     throw new LogicException('Unsafe local agent configuration');
 }
 foreach (['15060', '70000', "5060\nallow=all"] as $port) {
