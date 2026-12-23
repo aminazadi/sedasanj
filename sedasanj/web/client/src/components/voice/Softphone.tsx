@@ -13,7 +13,7 @@ import playIcon from '@iconify-icons/lucide/play';
 import { ApiError, fmt, request } from '../../api';
 import ProcessingIndicator from '../ProcessingIndicator';
 import { createManager } from './sessionManager';
-import { blockedDestination, dialNumber, dialUri, labels, progress, rejection, tone, type Phase } from './phone';
+import { blockedDestination, dialNumber, dialUri, formatDuration, labels, progress, rejection, tone, type Phase } from './phone';
 
 type Credentials = {
   domain: string; extension?: string; username: string; password: string; emergency: string[];
@@ -118,6 +118,21 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
   }, [audioReady]);
   const active = ['incoming', 'answering', 'dialing', 'ringing', 'earlyMedia', 'connected', 'held', 'ending'].includes(phase);
   const answered = phase === 'connected' || phase === 'held';
+  const [elapsed, setElapsed] = useState(0);
+
+  // Talk time starts when the call is answered and keeps running through hold.
+  useEffect(() => {
+    if (!answered) {
+      setElapsed(0);
+      return;
+    }
+    const timer = window.setInterval(() => setElapsed(value => value + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, [answered]);
+  // Browsers may hold remote audio until the answer gesture; ask again once answered.
+  useEffect(() => {
+    if (answered) void audio.current?.play().catch(() => undefined);
+  }, [answered]);
 
   useEffect(() => {
     if (!active && !session.current) setNumber(target.number);
@@ -371,9 +386,10 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
         <p aria-live="polite" className={`flex min-h-5 items-center justify-center gap-2 text-xs font-medium ${phaseTone(phase)}`}>
           {livePhases.includes(phase) && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current" />}
           {labels[phase]}
+          {answered && <span dir="ltr" aria-label="مدت مکالمه" className="tabular-nums">{formatDuration(elapsed)}</span>}
         </p>
 
-        {(!active || phase === 'connected') && (
+        {(!active || answered) && (
           <div dir="ltr" className="grid grid-cols-[repeat(3,3.5rem)] justify-center gap-x-3 gap-y-2.5">
             {keypad.map(({ key, letters }) => (
               <button key={key} type="button" onPointerDown={event => event.preventDefault()} onClick={() => active ? action(key) : setNumber(number + key)} className="flex h-14 w-14 select-none flex-col items-center justify-center rounded-full bg-ink/[0.06] leading-none text-ink transition hover:bg-ink/10 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/40">

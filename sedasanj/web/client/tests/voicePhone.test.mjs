@@ -5,7 +5,7 @@ import ts from 'typescript';
 
 const source = await readFile(new URL('../src/components/voice/phone.ts', import.meta.url), 'utf8');
 const js = ts.transpile(source, { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 });
-const { blockedDestination, dialNumber, dialUri, rejection, progress, tone } = await import(`data:text/javascript,${encodeURIComponent(js)}`);
+const { blockedDestination, dialNumber, dialUri, formatDuration, rejection, progress, tone } = await import(`data:text/javascript,${encodeURIComponent(js)}`);
 
 const code = await readFile(new URL('../src/components/voice/bridge.ts', import.meta.url), 'utf8');
 const { watchBridge, hintLabel } = await import(`data:text/javascript,${encodeURIComponent(ts.transpile(code, { module: ts.ModuleKind.ESNext }))}`);
@@ -86,6 +86,16 @@ test('ringback stops on media and late progress cannot reopen a finished call', 
     assert.equal(tone(progress('ringing', code, true)), null);
     for (const state of ['connected', 'ended', 'busy', 'incoming', 'held']) assert.equal(progress(state, code, true), state);
   }
+});
+
+test('call duration is shown as mm:ss and grows past an hour', () => {
+  assert.equal(formatDuration(0), '00:00');
+  assert.equal(formatDuration(9), '00:09');
+  assert.equal(formatDuration(65), '01:05');
+  assert.equal(formatDuration(600), '10:00');
+  assert.equal(formatDuration(3661), '1:01:01');
+  assert.equal(formatDuration(-5), '00:00');
+  assert.equal(formatDuration(12.9), '00:12');
 });
 
 test('busy, congestion, cancellation and rejection produce distinct outcomes', () => {

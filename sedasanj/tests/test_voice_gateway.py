@@ -79,7 +79,7 @@ def test_gateway_asterisk():
     php = (
         source.read_text()
         + """
-    echo VoiceTrunk::render(['domain'=>'voice.sedasanj.ir',
+    echo VoiceTrunk::render(['domain'=>'voice.sedasanj.ir','address'=>'10.203.0.2',
         'username'=>'USER','password'=>'PASSWORD']);
     """.replace("USER", trunk).replace("PASSWORD", trunk_secret.get_secret_value())
     )

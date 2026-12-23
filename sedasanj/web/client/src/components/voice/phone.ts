@@ -43,6 +43,16 @@ export function dialUri(destination: string, domain: string): string {
   return `sip:${destination.replace(/#/g, '%23')}@${domain}`;
 }
 
+/** mm:ss, or h:mm:ss past one hour. */
+export function formatDuration(total: number): string {
+  const seconds = Math.max(0, Math.floor(total));
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const rest = seconds % 60;
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${hours ? hours + ':' : ''}${pad(minutes)}:${pad(rest)}`;
+}
+
 export function rejection(code: number): Phase {
   if (code === 486 || code === 600) return 'busy';
   if (code === 603 || code === 403) return 'rejected';

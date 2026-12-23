@@ -35,8 +35,16 @@ final class VoiceTrunk
             || !is_string($data['password'] ?? null) || !preg_match('/^[a-f0-9]{64}$/D', $data['password'])) {
             throw new \RuntimeException('SS-CFG-1003 Check the tunnel trunk grant.');
         }
+        $address = $data['address'] ?? null;
+        if (!is_string($address) || !filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)
+            || strpos($address, '10.203.') !== 0) {
+            throw new \RuntimeException('SS-CFG-1003 Check the tunnel trunk grant.');
+        }
         $user = $data['username'];
         $secret = $data['password'];
+        // Signaling reaches the tunnel on loopback, but the gateway is remote:
+        // media must advertise the tunnel address or RTP is sent back to the
+        // gateway itself instead of crossing to this Asterisk.
         return <<<CONF
 ; Managed by SedaSanj
 [sedasanj-voice-tcp]
@@ -78,8 +86,8 @@ media_encryption_optimistic=no
 direct_media=no
 deny=0.0.0.0/0
 permit=127.0.0.1/32
-media_address=127.0.0.1
-bind_rtp_to_media_address=yes
+media_address={$address}
+bind_rtp_to_media_address=no
 ice_support=no
 rtp_symmetric=yes
 force_rport=yes
