@@ -7,6 +7,20 @@
         "action": "Check the local AMI account, permissions and extension hints."
     },
     {
+        "code": "SS-VOICE-0004",
+        "severity": "error",
+        "retryable": true,
+        "title": "Voice gateway is not registered",
+        "action": "Check the live connection and the tunnel lease (UDP 51820 or the HTTPS relay), then retry Enable calls."
+    },
+    {
+        "code": "SS-VOICE-0007",
+        "severity": "error",
+        "retryable": true,
+        "title": "Voice agent setup or control failed",
+        "action": "Rerun root activation (sudo bash activate.sh), then check sudo -l -U asterisk, the signed runtime for this OS and CPU, and systemctl status sedasanj-voice-agent.service."
+    },
+    {
         "code": "SS-SYS-1010",
         "severity": "error",
         "retryable": false,

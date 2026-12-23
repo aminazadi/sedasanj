@@ -1009,7 +1009,7 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 	/** HTML-escapes $text and turns every [SS-AREA-NNNN] code into a link to its help article. */
 	public function linkifyErrorCodes($text) {
 		$escaped = htmlspecialchars((string) $text, ENT_QUOTES, 'UTF-8');
-		return preg_replace_callback('/\(?\[?(SS-[A-Z]{3,4}-\d{4})\]?\)?/', function ($m) {
+		return preg_replace_callback('/\(?\[?(SS-[A-Z]{3,6}-\d{4})\]?\)?/', function ($m) {
 			$url = \Engine\ErrorCatalog::helpUrl($m[1]);
 			return '<a href="' . htmlspecialchars($url, ENT_QUOTES, 'UTF-8') . '" target="_blank" rel="noopener">[' . $m[1] . ']</a>';
 		}, $escaped);

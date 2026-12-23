@@ -52,7 +52,7 @@ if (!is_file("$file.1") || filesize($file) > 1000) { $fail('rotation did not hap
 
 // Catalog integrity: codes well-formed, lookup, HTTP and curl mapping.
 foreach (ErrorCatalog::ENTRIES as $code => $entry) {
-	if (!preg_match('/^SS-[A-Z]{3,4}-\d{4}$/', $code)) { $fail("bad code $code"); }
+	if (!preg_match('/^SS-[A-Z]{3,6}-\d{4}$/', $code)) { $fail("bad code $code"); }
 	if (count($entry) !== 4 || !in_array($entry[0], ['info', 'warning', 'error', 'critical'], true)) { $fail("bad entry $code"); }
 }
 foreach ([400, 401, 402, 403, 404, 413, 415, 422, 429, 500, 503, 418] as $status) {

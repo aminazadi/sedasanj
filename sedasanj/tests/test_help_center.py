@@ -111,7 +111,7 @@ def test_module_error_catalog_is_well_formed() -> None:
     codes = [entry["code"] for entry in catalog]
     assert len(codes) == len(set(codes)) and len(codes) >= 70
     for entry in catalog:
-        assert re.match(r"^SS-[A-Z]{3,4}-\d{4}$", entry["code"])
+        assert re.match(r"^SS-[A-Z]{3,6}-\d{4}$", entry["code"])
         assert entry["severity"] in {"info", "warning", "error", "critical"}
         assert entry["title"] and entry["action"]
         assert hc.ERROR_CODE_RE.match(entry["code"])
@@ -128,7 +128,7 @@ def test_module_error_catalog_matches_the_php_source_when_present() -> None:
     if not php.exists():
         pytest.skip("freepbx-module ErrorCatalog.php is not on this branch")
     source = php.read_text(encoding="utf-8")
-    php_codes = re.findall(r"^\s+'(SS-[A-Z]{3,4}-\d{4})' => \[", source, flags=re.MULTILINE)
+    php_codes = re.findall(r"^\s+'(SS-[A-Z]{3,6}-\d{4})' => \[", source, flags=re.MULTILINE)
     assert sorted(php_codes) == sorted(e["code"] for e in hc.module_error_catalog()), (
         "Regenerate app/data/module_error_codes.json from ErrorCatalog.php "
         "(see docs/help-center.md)"

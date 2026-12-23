@@ -175,7 +175,7 @@ function doctor_run(array $cfg, bool $network): array
                 fseek($fh, $size - 1048576);
             }
             while (($line = fgets($fh)) !== false) {
-                if (preg_match('/\b(ERROR|WARNING)\b.*code=(SS-[A-Z]{3,4}-\d{4})/', $line, $m)) {
+                if (preg_match('/\b(ERROR|WARNING)\b.*code=(SS-[A-Z]{3,6}-\d{4})/', $line, $m)) {
                     $codes[$m[2]] = ($codes[$m[2]] ?? 0) + 1;
                 }
             }

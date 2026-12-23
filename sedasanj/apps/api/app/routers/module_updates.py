@@ -838,7 +838,7 @@ async def ingest_module_update_report(
     return {"accepted": True}
 
 
-_CODE_RE = re.compile(r"^(SS-[A-Z]{3,4}-\d{4}|[a-z0-9_]{2,40})$")
+_CODE_RE = re.compile(r"^(SS-[A-Z]{3,6}-\d{4}|[a-z0-9_]{2,40})$")
 MAX_DIAGNOSTICS_KEPT = 20
 _HOOK_CHECKS = frozenset({"core_patch", "mixmon_globals"})
 
