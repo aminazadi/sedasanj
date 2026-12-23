@@ -20,10 +20,12 @@ from app.services import voice_accounts as accounts
 async def test_gateway_inventory_and_access(monkeypatch, tmp_path):
     tenant, host, user = uuid4(), uuid4(), uuid4()
     settings = SimpleNamespace(
+        voice_enabled=True,
         voice_gateway_secret=SecretStr(secrets.token_hex(32)),
         voice_turn_secret=SecretStr(secrets.token_hex(32)),
     )
     monkeypatch.setattr(accounts, "get_settings", lambda: settings)
+    monkeypatch.setattr(voice, "get_settings", lambda: settings)
     redis = AsyncMock()
     module_key = uuid4()
     redis.mget.side_effect = [["online"], [None]]
@@ -44,6 +46,7 @@ async def test_gateway_inventory_and_access(monkeypatch, tmp_path):
     peers, routes, targets, tunnels = await accounts.inventory(redis, settings.voice_gateway_secret)
     assert not tunnels
     generation = pipe.set.call_args.args[1]
+    assert all(not call.args[0].endswith(":ready") for call in pipe.set.call_args_list)
     redis.mget.side_effect = None
     binding = next(iter(next(iter(targets.values())).values()))
     redis.mget.return_value = ["online", generation, binding]
@@ -63,11 +66,16 @@ async def test_gateway_inventory_and_access(monkeypatch, tmp_path):
     api_session.scalar.side_effect = ["101", host] * 4
     app.dependency_overrides[tenant_session] = lambda: api_session
     client = TestClient(app)
-    assert client.get("/v1/voice/status").json() == {
+    status = client.get("/v1/voice/status")
+    assert status.headers["cache-control"] == "no-store"
+    assert status.json() == {
         "enabled": True,
         "extension": "101",
         "ready": True,
         "reason": None,
+        "bridge_online": True,
+        "gateway_routes_ready": True,
+        "trunk_registered": True,
     }
     result = client.post("/v1/voice/credentials")
     assert result.headers["cache-control"] == "no-store"
@@ -139,6 +147,7 @@ async def test_module_trunk_requires_bound_installation_and_live_gateway(monkeyp
     session, redis = AsyncMock(), AsyncMock()
     monkeypatch.setattr(voice.ratelimit, "redis_connection", lambda: redis)
     settings = SimpleNamespace(
+        voice_enabled=True,
         voice_gateway_secret=SecretStr(secrets.token_hex(32)),
         voice_turn_secret=None,
         voice_wg_public_key="",
@@ -214,3 +223,36 @@ async def test_module_trunk_requires_bound_installation_and_live_gateway(monkeyp
         "public_key": server,
         "expires_in": 90,
     }
+
+
+@pytest.mark.asyncio
+async def test_module_voice_disabled_fails_closed(monkeypatch):
+    tenant, host = uuid4(), uuid4()
+    principal = Principal(
+        kind="api_key", id=uuid4(), tenant_id=tenant, role="agent", key_kind="integration"
+    )
+    settings = SimpleNamespace(voice_enabled=False)
+    monkeypatch.setattr(voice, "get_settings", lambda: settings)
+    control_scope = MagicMock()
+    redis_connection = MagicMock()
+    monkeypatch.setattr(voice, "control_session_scope", control_scope)
+    monkeypatch.setattr(voice.ratelimit, "redis_connection", redis_connection)
+    session = AsyncMock()
+
+    for request in (
+        voice.module_trunk(host, principal, session, voice.Response()),
+        voice.module_tunnel(
+            host,
+            voice.TunnelRequest(public_key=base64.b64encode(b"p" * 32).decode()),
+            principal,
+            session,
+            voice.Response(),
+        ),
+    ):
+        with pytest.raises(voice.ApiError) as denied:
+            await request
+        assert denied.value.status_code == 503
+        assert denied.value.code == "SS-VOICE-0003"
+    control_scope.assert_not_called()
+    redis_connection.assert_not_called()
+    session.scalar.assert_not_awaited()

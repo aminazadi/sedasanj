@@ -9,6 +9,7 @@ from fastapi import WebSocket, WebSocketDisconnect
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
+from app.config import get_settings
 from app.errors import ApiError
 from app.services import ratelimit, voice_tunnels
 
@@ -131,6 +132,8 @@ async def _bridge(ws: WebSocket, redis: Redis, trunk: str, owner: str) -> int:
 async def _connect(ws: WebSocket) -> int:
     headers = ws.headers.getlist("authorization")
     if ws.scope["query_string"] or len(headers) != 1 or "origin" in ws.headers:
+        return 1008
+    if not get_settings().voice_enabled:
         return 1008
     match = re.fullmatch(r"Bearer ([0-9a-f]{64})", headers[0])
     redis = ratelimit.redis_connection()

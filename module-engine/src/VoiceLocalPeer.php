@@ -11,14 +11,13 @@ final class VoiceLocalPeer
     // recording, DND or forwarding by dialing a desk device directly.
     private const DIALPLAN = <<<'CONF'
 [sedasanj-agent-in]
-exten => _[0-9+*#]!,1,GotoIf(${REGEX("^[1-9][0-9]{1,7}$" ${CALLERID(num)})}?:deny)
+exten => _[+0-9]!,1,GotoIf(${REGEX("^[1-9][0-9]{1,7}$" ${CALLERID(num)})}?:deny)
 same => n,GotoIf(${DB_EXISTS(AMPUSER/${CALLERID(num)}/device)}?:deny)
-same => n,GotoIf(${REGEX("^([+]?[0-9]{1,32}|[*#][0-9*#]{1,31})$" ${EXTEN})}?:deny)
-same => n,GotoIf(${REGEX("[0-9]" ${EXTEN})}?:deny)
-same => n,GotoIf(${REGEX("^[+*#0]*(110|112|115|125|911)[*#]*$" ${EXTEN})}?deny)
+same => n,GotoIf(${REGEX("^[+]?[0-9]{1,32}$" ${EXTEN})}?:deny)
+same => n,GotoIf(${REGEX("^[+]?(0+|0*(110|112|115|125|911|999))$" ${EXTEN})}?deny)
 same => n,Set(__SS_BROWSER_CALLER=${CALLERID(num)})
-; FreePBX decides: feature codes, internal extensions and outbound routes all live
-; behind from-internal and its includes. A real 404 comes back when nothing matches.
+; FreePBX decides numeric destinations: internal extensions and outbound routes
+; live behind from-internal. Feature codes stay blocked until each has a policy.
 same => n,Goto(from-internal,${EXTEN},1)
 same => n(deny),Hangup(21)
 CONF;

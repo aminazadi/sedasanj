@@ -1,4 +1,5 @@
 import socket
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -35,6 +36,10 @@ def test_relay_handshake_and_binary_datagrams(monkeypatch):
             ):
                 pytest.fail("Unexpected upgrade")
         redis.eval.assert_not_awaited()
+        monkeypatch.setattr(relay, "get_settings", lambda: SimpleNamespace(voice_enabled=False))
+        with pytest.raises(WebSocketDisconnect), client.websocket_connect(PATH, headers=auth):
+            pytest.fail("Disabled voice relay accepted")
+        monkeypatch.setattr(relay, "get_settings", lambda: SimpleNamespace(voice_enabled=True))
         redis.eval.return_value = None
         with pytest.raises(WebSocketDisconnect), client.websocket_connect(PATH, headers=auth):
             pytest.fail("Unknown token accepted")

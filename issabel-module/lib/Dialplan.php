@@ -8,7 +8,7 @@ class SedaSanjDialplan
         if (!$enabled) {
             return true;
         }
-        if (!preg_match('~^/[A-Za-z0-9_./-]+$~D', $monitorDir)
+        if (!is_string($monitorDir) || !preg_match('~^/[A-Za-z0-9_./-]+$~D', $monitorDir)
             || in_array('..', explode('/', $monitorDir), true)) {
             $drift = 'invalid monitor directory';
             return false;
@@ -20,8 +20,13 @@ class SedaSanjDialplan
 
         $base = rtrim($monitorDir, '/') . '/${YEAR}/${MONTH}/${DAY}/';
         $filename = '${FILTER(0-9A-Za-z*#+_.\x2d,${CALLFILENAME})}';
+        // Keep the mono mix and both legs in the same absolute directory. On a
+        // stock Issabel MIXMON_DIR is empty, so the core MixMonitor file would
+        // otherwise be relative to the Asterisk spool while the legs are not,
+        // and the post-recording hook could not find the original file.
+        $targetFile = $base . $filename . '.wav';
         $legs = 'r(' . $base . 'recv_' . $filename . '.wav)t(' . $base . 'trans_' . $filename . '.wav)';
-        $post = '/usr/local/sbin/sedasanj-recording-hook "' . $base . '" "' . $filename . '" "${FILTER(0-9.,${UNIQUEID})}" "${FILTER(0-9A-Za-z*#+_.\\x2d,${CALLERID(num)})}" "${FILTER(0-9A-Za-z*#+_.\\x2d,${CDR(dnid)})}" "${FILTER(0-9.,${CDR(duration)})}" "${FILTER(0-9A-Za-z*#+_.\\x2d,${CDR(dst)})}" "${FILTER(0-9A-Za-z*#+_.\\x2d,${FROM_DID})}"';
+        $post = '/usr/local/sbin/sedasanj-recording-hook "' . $base . '" "' . $filename . '" "${FILTER(0-9.,${UNIQUEID})}" "${FILTER(0-9A-Za-z*#+_.\\x2d,${CALLERID(num)})}" "${FILTER(0-9A-Za-z*#+_.\\x2d,${CDR(dnid)})}" "${FILTER(0-9.,${CDR(duration)})}" "${FILTER(0-9A-Za-z*#+_.\\x2d,${CDR(dst)})}" "${FILTER(0-9A-Za-z*#+_.\\x2d,${FROM_DID})}" "${FILTER(0-9A-Za-z_\\x2d,${CDR(dcontext)})}"';
         $files = array(
             '${MIXMON_DIR}${YEAR}/${MONTH}/${DAY}/${CALLFILENAME}.${MIXMON_FORMAT}',
             '${MONITOR_FILENAME}.${MIXMON_FORMAT}'
@@ -40,7 +45,8 @@ class SedaSanjDialplan
                 $vars = get_object_vars($entry['cmd']);
                 $label = 'sub-record-check/' . $extension . ' priority ' . $priority;
                 if (!isset($vars['file'], $vars['options'], $vars['postcommand'])
-                    || !is_string($vars['options']) || !in_array($vars['file'], $files, true)) {
+                    || !is_string($vars['options'])
+                    || ($vars['file'] !== $targetFile && !in_array($vars['file'], $files, true))) {
                     $drift = $label . ': unexpected MixMonitor filename or option fields';
                     return false;
                 }
@@ -52,7 +58,7 @@ class SedaSanjDialplan
                     $drift = $label . ': conflicting MixMonitor post command or recording legs';
                     return false;
                 }
-                $targets[] = array($extension, $priority, $vars['file'], $vars['options'] . $legs);
+                $targets[] = array($extension, $priority, $vars['options'] . $legs);
             }
             if ($count !== 1) {
                 $drift = 'sub-record-check/' . $extension . ': expected one MixMonitor, found ' . $count;
@@ -60,8 +66,8 @@ class SedaSanjDialplan
             }
         }
         foreach ($targets as $target) {
-            list($extension, $priority, $file, $options) = $target;
-            $ext->replace('sub-record-check', $extension, $priority, new ext_mixmonitor($file, $options, $post));
+            list($extension, $priority, $options) = $target;
+            $ext->replace('sub-record-check', $extension, $priority, new ext_mixmonitor($targetFile, $options, $post));
         }
         return true;
     }

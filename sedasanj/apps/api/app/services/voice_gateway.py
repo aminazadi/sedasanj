@@ -6,7 +6,8 @@ from pydantic import SecretStr
 
 from app.services.voice_tunnels import check_address
 
-EMERGENCY = frozenset({"110", "112", "115", "125", "911"})
+# Deployment denylist, not an exhaustive international emergency-number registry.
+EMERGENCY = frozenset({"000", "110", "112", "115", "125", "911", "999"})
 
 
 def trunk_name(tenant: UUID, host: UUID, module_key: UUID) -> str:
@@ -30,8 +31,11 @@ def _peer(name: str, kind: str, password: SecretStr) -> str:
     value = password.get_secret_value()
     if not re.fullmatch(r"[0-9a-f]{48,64}", value):
         raise ValueError("Invalid gateway password format")
+    # Each tab/device registers its own contact; every device rings and the
+    # first answer wins. The trunk keeps the template's single-contact replace.
+    contacts = "max_contacts=5\nremove_existing=no\n" if kind == "browser" else ""
     return f"""[{name}](voice-aor)
-[{name}-auth]
+{contacts}[{name}-auth]
 type=auth
 auth_type=userpass
 username={name}
@@ -77,19 +81,17 @@ def render_gateway(
                 f"[from-{browser}]",
                 # The PBX treats the trunk like any authenticated peer, so the browser's
                 # extension must travel as caller ID instead of the shared trunk identity.
-                f"exten => _[0-9+*#]!,1,Set(CALLERID(num)={extension})",
+                f"exten => _[+0-9]!,1,Set(CALLERID(num)={extension})",
                 f"same => n,Goto(out-{trunk},${{EXTEN}},1)",
             ]
         )
     outgoing.append(f"[out-{trunk}]")
-    # FreePBX is the policy authority for numbers the browser dials: hand the
-    # call over and let outbound routes, permissions and feature codes decide.
+    # FreePBX is the policy authority for numeric destinations. Feature codes stay
+    # disabled until each feature has an explicit browser authorization policy.
     outgoing.extend(
         [
-            'exten => _[0-9+*#]!,1,GotoIf(${REGEX("^([+]?[0-9]{1,32}|[*#][0-9*#]{1,31})$" '
-            "${EXTEN})}?:deny)",
-            'same => n,GotoIf(${REGEX("[0-9]" ${EXTEN})}?:deny)',
-            'same => n,GotoIf(${REGEX("^[+*#0]*(110|112|115|125|911)[*#]*$" ${EXTEN})}?deny)',
+            'exten => _[+0-9]!,1,GotoIf(${REGEX("^[+]?[0-9]{1,32}$" ${EXTEN})}?:deny)',
+            'same => n,GotoIf(${REGEX("^[+]?(0+|0*(110|112|115|125|911|999))$" ${EXTEN})}?deny)',
             f"same => n,Dial(PJSIP/${{EXTEN}}@{trunk},60,i)",
             "same => n,Hangup()",
             "same => n(deny),Hangup(21)",

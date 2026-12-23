@@ -26,10 +26,15 @@ for VERSION in "${@:-5.6 7.4 8.2}"; do
       php /m/tests/DialplanTest.php
       php /m/tests/WebSecurityTest.php
       php /m/tests/NativeAclTest.php
+      php /m/tests/FunctionsHookTest.php
+      php /m/tests/VoiceRingTest.php
       if php -r "exit(PHP_VERSION_ID >= 70400 ? 0 : 1);"; then
         find /m/engine /m/bin -name "*.php" -print0 | xargs -0 -n1 php -l
         php /m/tests/SettingsTest.php
         php /m/tests/TarArchiveTest.php
+        php /m/tests/RecordingRecoveryTest.php
+        php /m/tests/ControlOpsTest.php
+        php /m/tests/AmiSyncTest.php
       fi'
   done
 done

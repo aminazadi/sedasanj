@@ -8,7 +8,7 @@ require_once dirname(__DIR__, 2) . '/module-engine/autoload.php';
 [$local, $pbx] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
 stream_set_blocking($local, false);
 stream_set_timeout($pbx, 1);
-$presence = new AmiPresence();
+$presence = new AmiPresence('ext-local,custom-hints');
 $socket = new ReflectionProperty(AmiPresence::class, 'socket');
 $socket->setAccessible(true);
 $socket->setValue($presence, $local);
@@ -34,6 +34,17 @@ $next->setAccessible(true);
 $next->setValue($presence, 0.0);
 if ($presence->tick() !== [['extension' => '001', 'status' => 0]]) {
     throw new LogicException('Live event was lost');
+}
+$custom = str_replace(['ext-local', '001'], ['custom-hints', '102'], $event);
+fwrite($pbx, $custom);
+$next->setValue($presence, 0.0);
+if ($presence->tick() !== [['extension' => '001', 'status' => 0], ['extension' => '102', 'status' => 9]]) {
+    throw new LogicException('Configured hint context was lost');
+}
+fwrite($pbx, str_replace('Status: 9', 'Status: -2', $custom));
+$next->setValue($presence, 0.0);
+if ($presence->tick() !== [['extension' => '001', 'status' => 0]]) {
+    throw new LogicException('Removed extension stayed in presence');
 }
 // Exercise a presence POST while the Engine.IO GET remains outstanding.
 $server = stream_socket_server('tcp://127.0.0.1:0');
@@ -64,4 +75,28 @@ fclose($pbx);
 if ($presence->tick() !== [] || $presence->tick() !== null) {
     throw new LogicException('Disconnect must clear states and back off');
 }
+if (AmiPresence::normalizeContexts(' ext-local, custom-hints ') !== 'ext-local,custom-hints') {
+    throw new LogicException('Context normalization failed');
+}
+foreach (['', 'ext-local,ext-local', 'bad context', 'a,b,c,d,e,f,g,h,i'] as $invalid) {
+    try {
+        AmiPresence::normalizeContexts($invalid);
+        throw new LogicException('Invalid contexts accepted');
+    } catch (RuntimeException $e) {
+        if (strpos($e->getMessage(), 'SS-CFG-1003') !== 0) { throw $e; }
+    }
+}
+[$emptyLocal, $emptyPbx] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
+stream_set_blocking($emptyLocal, false);
+stream_set_timeout($emptyPbx, 1);
+$empty = new AmiPresence();
+$socket->setValue($empty, $emptyLocal);
+fwrite($emptyPbx, "Response: Success\r\nActionID: login\r\n\r\n");
+$empty->tick();
+fwrite($emptyPbx, "Event: ExtensionStateListComplete\r\nActionID: hints\r\n\r\n");
+if ($empty->tick() !== [] || $empty->tick() !== null) {
+    throw new LogicException('Empty snapshot must be valid and must not reconnect');
+}
+fclose($emptyPbx);
+$empty->tick();
 echo "AMI presence tests passed\n";

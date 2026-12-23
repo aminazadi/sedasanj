@@ -36,7 +36,7 @@ final class VoiceBridge
         $ready = static function () use (&$presence, $confirmed, $once): void {
             $confirmed();
             if (!$once && !$presence) {
-                $presence = AmiPresence::configured();
+                $presence = AmiPresence::configured($cfg['general']['voice_presence_contexts'] ?? 'ext-local');
             }
         };
         $transport = static function ($url, $headers, $post, $timeout) use (&$presence): string {

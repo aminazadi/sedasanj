@@ -43,18 +43,29 @@ class IssabelRecording
                 $rows = CdrSource::connect()->recordingRows((string) ($args[3] ?? ''));
                 $row = $rows[0] ?? [];
                 $known = [];
-                foreach (($host['extensions'] ?? []) as $extension) { $known[(string) ($extension[0] ?? $extension['extension'] ?? '')] = true; }
+                foreach ((array) ($host['extensions'] ?? []) as $extension) { $known[(string) ($extension[0] ?? $extension['extension'] ?? '')] = true; }
                 $src = (string) ($row['src'] ?? ''); $dst = (string) ($row['dst'] ?? '');
-                if ($src !== '' && isset($known[$src])) { $args[9] = isset($known[$dst]) ? 'internal' : 'outbound'; }
-                elseif ($dst !== '' && isset($known[$dst])) { $args[9] = 'inbound'; }
-                elseif (strpos((string) ($row['dcontext'] ?? ''), 'from-internal') === 0) { $args[9] = 'outbound'; }
+                $context = (string) ($row['dcontext'] ?? '');
+                if ($context !== '') {
+                    // The CDR context is authoritative (ext-did/from-trunk is inbound,
+                    // from-internal is internal or outbound); the filename is the fallback.
+                    $args[9] = $context;
+                } elseif (!isset($args[9]) || $args[9] === '') {
+                    if ($src !== '' && isset($known[$src])) { $args[9] = isset($known[$dst]) ? 'internal' : 'outbound'; }
+                    elseif ($dst !== '' && isset($known[$dst])) { $args[9] = 'inbound'; }
+                }
                 if (preg_match('/^[0-9A-Za-z*#+_.-]+$/', $src)) { $args[4] = $src; }
-                if (($args[9] ?? '') !== 'inbound' && preg_match('/^[0-9A-Za-z*#+_.-]+$/', $dst)) { $args[5] = $dst; }
+                if (RecordingDirection::resolve((string) ($args[9] ?? ''), $name) !== 'inbound'
+                    && preg_match('/^[0-9A-Za-z*#+_.-]+$/', $dst)) { $args[5] = $dst; }
             } catch (\Throwable $exception) {
                 // Missing or late CDR does not discard the original or block audio delivery.
             }
-            ksort($args);
-            $arguments = array_merge([PHP_BINARY, __DIR__ . '/../bin/mix-stereo.php'], array_slice($args, 1));
+            // Keep all nine positional arguments: mix-stereo reads $argv[9] and a
+            // shorter list would silently shift or drop the context.
+            $arguments = [PHP_BINARY, __DIR__ . '/../bin/mix-stereo.php'];
+            for ($index = 1; $index <= 9; $index++) {
+                $arguments[] = isset($args[$index]) ? (string) $args[$index] : '';
+            }
             $command = implode(' ', array_map('escapeshellarg', $arguments));
             passthru($command, $exit);
             // A sidecar or tracked state proves that recovery can finish a failed first attempt.

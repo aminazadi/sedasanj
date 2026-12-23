@@ -6,10 +6,14 @@ import { watchBridge } from './bridge';
 import { useAuth } from '../../auth';
 import { dialNumber } from './phone';
 
-type VoiceStatus = { enabled: boolean; ready: boolean; extension?: string | null; reason?: string | null };
+type VoiceStatus = {
+  enabled: boolean; ready: boolean; extension?: string | null; reason?: string | null;
+  bridge_online?: boolean; gateway_routes_ready?: boolean; trunk_registered?: boolean;
+};
 
 function readinessMessage(reason?: string | null) {
   switch (reason) {
+    case 'disabled': return 'تماس مرورگری در پلتفرم غیرفعال است. برای فعال‌سازی آزمایشی با پشتیبانی تماس بگیرید.';
     case 'bridge_offline': return 'ارتباط با مرکز تلفن قطع است. از مدیر سازمان بخواهید اتصال ماژول را بررسی کند.';
     case 'trunk_unregistered': return 'ثبت ترانک مرکز تلفن تأیید نشد. از مدیر سازمان بخواهید وضعیت ثبت ترانک را بررسی کند.';
     case 'routes_pending': return 'مسیر تماس داخلی آماده نیست. از مدیر سازمان بخواهید تنظیمات داخلی و مسیر تماس را بررسی کند.';
@@ -20,7 +24,7 @@ function readinessMessage(reason?: string | null) {
   }
 }
 
-type PhoneProps = { target: { number: string }; close: () => void; collapsed?: boolean; onIncoming?: () => void };
+type PhoneProps = { target: { number: string }; close: () => void; collapsed?: boolean; onIncoming?: () => void; lockKey: string };
 // A failed chunk import must stay recoverable: Retry re-fetches instead of
 // leaving an endless loading box (a fresh deploy can invalidate old chunks).
 const loadPhone = () => import('./Softphone');
@@ -88,7 +92,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
           تماس
         </button>
       )}
-      {access.ready && <VoicePhone key={`${owner}:${access.extension}`} target={target ?? { number: '' }}
+      {access.ready && <VoicePhone key={`${owner}:${access.extension}`} target={target ?? { number: '' }} lockKey={owner}
         collapsed={target?.owner !== owner} onIncoming={() => setTarget({ owner, number: '' })}
         close={() => setTarget(undefined)} />}
       {target?.owner === owner && !access.ready && <div className="flex max-w-sm items-center gap-3 rounded-2xl border border-accent/30 bg-canvas p-4 text-sm leading-6 text-ink shadow-xl">

@@ -505,14 +505,33 @@ $helpIcon = function ($title, $content) {
 						<span class="help-block">Uses the module API key and automatically creates a local AMI account to show extension status. Click Apply Config after changing this setting. Check the connection under Phone Servers in your organization. This setting alone does not enable voice calls.</span>
 						<span class="help-block" role="status"><strong>Voice agent:</strong> <?php echo PHP_VERSION_ID >= 70400
 							? htmlspecialchars(\Engine\VoiceSetup::status(), ENT_QUOTES, 'UTF-8') : 'Upgrade PHP to 7.4 or newer to enable calling.'; ?></span>
+						<?php
+						$voiceConfigured = is_file(\Engine\VoiceTrunk::AUTO_CONFIG);
+						$voiceEnabled = $voiceConfigured && \Engine\VoiceSetup::enabled();
+						$voiceStatus = PHP_VERSION_ID >= 70400 ? \Engine\VoiceSetup::status() : '';
+						$voiceReady = strpos($voiceStatus, 'Gateway registered.') === 0;
+						?>
 						<?php if (PHP_VERSION_ID >= 70400 && !is_file(\Engine\VoiceTrunk::AGENT_CONFIG)): ?>
 							<span class="help-block">Use saved settings only. Verify your backup first. Changes reload the local SIP driver and dialplan. Click Apply Config afterwards.</span>
-							<button type="submit" form="voice-agent-form" name="voice_action" value="enable" class="btn btn-sj" onclick="return confirm('Install or reconnect the private agent and configure the local peer? Confirm a verified backup first.')">Enable calls</button>
-							<?php if (is_file(\Engine\VoiceTrunk::AUTO_CONFIG)): ?>
-								<button type="submit" form="voice-agent-form" name="voice_action" value="disable" class="btn btn-default" onclick="return confirm('Stop the agent and disconnect browser calls?')">Disable calls</button>
+							<?php if (!$voiceConfigured || !$voiceEnabled || !$voiceReady): ?>
+								<button type="submit" form="voice-agent-form" name="voice_action" value="enable" class="btn btn-sj" onclick="return confirm('Install or reconnect the private agent and configure the local peer? Confirm a verified backup first.')"><?php echo $voiceConfigured ? 'Reconnect calls' : 'Enable calls'; ?></button>
+							<?php endif; ?>
+							<?php if ($voiceConfigured): ?>
+								<?php if ($voiceEnabled): ?>
+									<button type="submit" form="voice-agent-form" name="voice_action" value="disable" class="btn btn-default" onclick="return confirm('Stop the agent and disconnect browser calls?')">Disable calls</button>
+								<?php endif; ?>
 								<button type="submit" form="voice-agent-form" name="voice_action" value="remove" class="btn btn-danger" onclick="return confirm('Stop browser calls and remove the managed agent, local secret and peer? Confirm a verified backup first.')">Remove agent</button>
 							<?php endif; ?>
 						<?php endif; ?>
+					</div>
+				</div>
+
+				<div class="form-group">
+					<label class="col-sm-3 control-label" for="voice_presence_contexts">Presence hint contexts</label>
+					<div class="col-sm-6">
+						<input type="text" class="form-control" id="voice_presence_contexts" name="voice_presence_contexts"
+							value="<?php echo htmlspecialchars($s['voice_presence_contexts'], ENT_QUOTES, 'UTF-8'); ?>" maxlength="519" dir="ltr">
+						<span class="help-block">Comma-separated dialplan contexts that contain extension hints, for example <span dir="ltr">ext-local</span>. Use unique names only; the API still shows only extensions assigned to authorized operators.</span>
 					</div>
 				</div>
 

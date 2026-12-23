@@ -10,7 +10,9 @@ require $bootstrap;
 if (!function_exists('core_users_list') && isset($amp_conf['AMPWEBROOT'])) {
     require_once $amp_conf['AMPWEBROOT'] . '/admin/modules/core/functions.inc.php';
 }
-$rows = function_exists('core_users_list') ? core_users_list() : array();
+$rows = function_exists('core_users_list') ? core_users_list(true) : array();
+// core_users_list() returns null when no extension is in the admin range.
+if (!is_array($rows)) { $rows = array(); }
 ob_end_clean();
 if ($mode === 'extensions') { echo json_encode($rows); exit; }
 if (!function_exists('posix_geteuid') || posix_geteuid() !== 0) { exit(1); }

@@ -1,4 +1,4 @@
-# Seda Sanj FreePBX Module 1.5.21
+# Seda Sanj FreePBX Module 1.5.22
 
 Voice transport requires outbound HTTPS and WebSocket upgrade on TCP 443 to `sedasanj.ir`. The module prefers direct UDP to `voice.sedasanj.ir:51820` when available. Otherwise it carries encrypted WireGuard packets over WSS using a short-lived grant obtained with the existing module key. No inbound customer port, static IP, DNS override or public SIP service is required. Deploy the relay API before upgrading the module.
 
@@ -205,15 +205,15 @@ To stop the connection, disable the option and save. For `SS-SVC-1003`, check wh
 
 The live connection uses the module's existing API key with `module:sync` permission. Send either `Authorization: Bearer` or `X-API-Key` as configured, never both. Requests with both headers are rejected. When you save the FreePBX settings, the module uses Asterisk Managers to create a local `sedasanj_presence` account with a separate random password. The service's copy is encrypted in `ami.sealed`. Click `Apply Config` after enabling or disabling this feature. Disabling it removes only the module-created account, and only if its settings are unchanged. If the account name is taken or Asterisk Managers is unavailable, check `SS-AMI-1001`. The SedaSanj connection does not depend on this account.
 
-Do not use the FreePBX administrator account. Restrict access to `127.0.0.1` and never expose port `5038` to the internet. Check `read=call` and `write=reporting` for events and the initial list. Reporting permission can grant more than extension status access. The module sends only `Login`, `ExtensionStateList`, and `Ping`.
+Do not use the FreePBX administrator account. Restrict access to `127.0.0.1` and never expose port `5038` to the internet. Check `read=call` and `write=reporting` for events and the initial list. Reporting permission can grant more than extension status access. The module sends only `Login`, `ExtensionStateList`, and `Ping`. Set `Presence hint contexts` to up to 8 unique comma-separated dialplan contexts; the default is `ext-local`. An empty snapshot is valid and stays connected, while status `-1` or `-2` removes the extension from the published state.
 
 Legacy manual installations only: an existing `/etc/sedasanj-ami.ini` prevents automatic account creation. Set owner `root`, group `asterisk`, and mode `0640`. Enter `username` and `secret` without a section header. Use 16 to 128 printable ASCII characters without spaces for the password. Do not send this file to support. After changing the account, save the module settings to restart the service.
 
-The module sends only the numbers and states of up to 1,000 numeric extensions from `ext-local`, never the caller number or AMI password. The admin panel shows only authorized extensions. Extension status does not confirm a logged call or browser phone readiness. For `SS-AMI-1001`, check the account, file permissions, local access, and presence of hints. The next attempt is in one minute. ⚠ Permission and `ext-local` compatibility on FreePBX 16 and 17 need lab confirmation.
+The module sends only the numbers and states of up to 1,000 numeric extensions from the configured presence contexts, never the caller number or AMI password. The admin panel shows only authorized extensions. Extension status does not confirm a logged call or browser phone readiness. For `SS-AMI-1001`, check the account, file permissions, local access, configured contexts and presence of hints. The next attempt after a real failure is in one minute. ⚠ Permission and context compatibility on FreePBX 16 and 17 need lab confirmation.
 
 ### Connecting a voice trunk to the SedaSanj gateway (experimental)
 
-⚠ needs lab confirmation. Presence works independently. Calls require an operator-approved isolated agent. No native gateway trunk, public SIP listener or direct fallback. The ring hook adds only a qualified `sedasanj-local` peer alongside the desk phone. Without the agent settings, it adds no leg.
+⚠ needs lab confirmation. Presence works independently. Calls require an operator-approved isolated agent. No native gateway trunk, public SIP listener or direct fallback. The ring hook adds only a qualified `sedasanj-local` peer alongside the desk phone. Without the agent settings, it adds no leg. Browser dialing accepts only digits with one optional leading `+`; feature codes such as `*21#` and `*97` are disabled until each feature has an explicit authorization policy. The emergency denylist is deployment-specific and is not a worldwide emergency-number registry.
 
 The agent launches `voice-tunnel`, exchanges its ephemeral public key over the module's authenticated HTTPS connection every 30 seconds, and sends only the tunnel parameters to the helper. Lease lifetime: 90 seconds. Private Asterisk binds TCP `127.0.0.1:15062`, uses the loopback proxy on `15063`, and requires SDES-SRTP. Keep the host trusted: local packet capture can expose media keys.
 
@@ -224,8 +224,8 @@ The agent launches `voice-tunnel`, exchanges its ephemeral public key over the m
 
 ```ini
 [sedasanj-agent-in]
-exten => _X!,1,GotoIf($[${REGEX("^[1-9][0-9]{1,7}$" ${EXTEN})} = 0]?deny)
-same => n,GotoIf($[${REGEX("^(110|112|115|125|911)$" ${EXTEN})}]?deny)
+exten => _[+0-9]!,1,GotoIf($[${REGEX("^[+]?[0-9]{1,32}$" ${EXTEN})} = 0]?deny)
+same => n,GotoIf($[${REGEX("^[+]?(0+|0*(110|112|115|125|911|999))$" ${EXTEN})}]?deny)
 same => n,GotoIf($["${DB(AMPUSER/${EXTEN}/cidname)}" = ""]?deny)
 same => n,Goto(from-internal,${EXTEN},1)
 same => n(deny),Hangup(21)

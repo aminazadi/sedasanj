@@ -1,8 +1,13 @@
 services:
   api:
     environment:
+      VOICE_ENABLED: ${VOICE_ENABLED:-false}
       VOICE_GATEWAY_SECRET: ${VOICE_GATEWAY_SECRET:?Set an independent gateway secret}
       VOICE_TURN_SECRET: ${VOICE_TURN_SECRET:?Set an independent TURN secret}
+
+  voice-sync:
+    environment:
+      VOICE_ENABLED: ${VOICE_ENABLED:-false}
 
   coturn:
     logging:

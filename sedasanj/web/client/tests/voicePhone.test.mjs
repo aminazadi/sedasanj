@@ -61,21 +61,19 @@ test('bridge hides stale status, refreshes on return and stops on unmount', asyn
   assert.equal(pending.length, 2);
 });
 
-test('voice accepts localized digits and feature codes but blocks emergencies and unsafe targets', () => {
+test('voice accepts localized numeric destinations but blocks feature codes and unsafe targets', () => {
   assert.equal(dialNumber('۰۹۱۲-٣٤٥ ٦٧٨٩'), '09123456789');
   assert.equal(dialNumber('+44 (123)'), '+44123');
   assert.equal(dialNumber('0044123'), '0044123');
-  assert.equal(dialNumber('*21#'), '*21#');
-  assert.equal(dialNumber('#21#'), '#21#');
   assert.equal(dialUri('*21#', 'pbx.example'), 'sip:*21%23@pbx.example');
-  for (const raw of ['۱۱۰', '٠١١٥', '112', '125', '*911#', '#110', '+911', '00112',
+  for (const raw of ['۱۱۰', '٠١١٥', '112', '125', '999', '+999', '000', '*21#', '#21#', '*97', '*911#', '#110', '+911', '00112',
     '123@host', '111\r\nX', '', '*#', '1'.repeat(33)]) {
     assert.equal(dialNumber(raw), '', raw);
   }
   assert.equal(blockedDestination(dialNumber('998'), ['998']), true);
   assert.equal(blockedDestination(dialNumber('1001'), []), false);
   assert.equal(blockedDestination(dialNumber('+44123'), []), false);
-  assert.equal(blockedDestination(dialNumber('*21#'), []), false);
+  assert.equal(blockedDestination(dialNumber('*21#'), []), true);
   assert.equal(blockedDestination('', []), true);
 });
 

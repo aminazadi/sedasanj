@@ -1,6 +1,6 @@
 <?php
 
-require __DIR__ . '/../../module-engine/autoload.php';
+require __DIR__ . '/../engine/autoload.php';
 
 use Engine\IssabelRecording;
 

@@ -26,11 +26,17 @@ def test_gateway_isolation():
     assert f"Goto(out-{trunk},${{EXTEN}},1)" in routes
     assert f"Dial(PJSIP/${{EXTEN}}@{trunk},60,i)" in routes
     assert "Dial(PJSIP/${EXTEN}@trunk," not in routes
+    aors = re.findall(r"^\[([a-z0-9]+)\]\(voice-aor\)$", peers, re.M)
+    assert len(aors) == 2
+    for name in aors:
+        block = peers.split(f"[{name}](voice-aor)", 1)[1].split("\n[", 1)[0]
+        assert ("max_contacts=5" in block) == name.startswith("b")
+        assert ("remove_existing=no" in block) == name.startswith("b")
     for other in [(uuid4(), host), (tenant, uuid4())]:
         _, other_routes = render_gateway(*other, secret(), operators, module_key=module_key)
         contexts = {line for line in routes.splitlines() if line.startswith("[")}
         assert contexts.isdisjoint(other_routes.splitlines())
-    for number in ["110", "112", "115", "125", "911", "00", "101\n[default]", "*21"]:
+    for number in ["000", "110", "112", "115", "125", "911", "999", "00", "101\n[default]", "*21"]:
         with pytest.raises(ValueError):
             render_gateway(
                 tenant, host, secret(), {number: (user, secret())}, module_key=module_key
@@ -47,20 +53,34 @@ def test_browser_routes_match_on_all_hops():
     agent = (engine / "voice-agent/extensions.conf").read_text()
     local = (engine / "src/VoiceLocalPeer.php").read_text()
     guards = [line for line in routes.splitlines() if 'REGEX("' in line]
-    assert len(guards) == 3
+    assert len(guards) == 2
     for hop in (agent.split("[from-local]")[0], local):
-        assert "exten => _[0-9+*#]!,1," in hop
+        assert "exten => _[+0-9]!,1," in hop
         assert all(line.split("GotoIf(")[1] in hop for line in guards)
     assert agent.count("same => n,Hangup()\nsame => n(deny),Hangup(21)") == 2
     assert 'REGEX("^[1-9][0-9]{1,7}$" ${EXTEN})' in agent.split("[from-local]")[1]
-    valid, digit, blocked = [line.split('"')[1] for line in guards]
+    valid, blocked = [line.split('"')[1] for line in guards]
 
     def permitted(dest):
-        return re.search(valid, dest) and re.search(digit, dest) and not re.search(blocked, dest)
+        return re.search(valid, dest) and not re.search(blocked, dest)
 
-    for dest in ["0", "101", "02155555555", "+982155555555", "0098", "*97", "#21#", "*1*2#"]:
+    for dest in ["101", "02155555555", "+982155555555", "0098"]:
         assert permitted(dest)
-    for dest in ["*#", "++1", "*911#", "+00115", "125", "123&456", "1@pbx", "1,2", "1" * 33]:
+    for dest in [
+        "0",
+        "000",
+        "*#",
+        "++1",
+        "*911#",
+        "+00115",
+        "125",
+        "999",
+        "+999",
+        "123&456",
+        "1@pbx",
+        "1,2",
+        "1" * 33,
+    ]:
         assert not permitted(dest)
 
 
@@ -165,7 +185,8 @@ def test_gateway_asterisk():
     )
     output = result.stdout.decode()
     assert "voice-wss" in output and "voice-private" in output and "/ws" in output
-    assert output.count("Objects found: 3") >= 2
+    # Three endpoints are listed once; later per-AOR checks validate the contacts directly.
+    assert "Objects found: 3" in output
     assert "Registered" in output and f"{trunk}/sip:" in output
     assert any(
         line.strip().startswith("Contact:  sedasanj-voice/sip:127.0.0.1:15063;")

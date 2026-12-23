@@ -168,42 +168,50 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 		} catch (\RuntimeException $exc) {
 			$major = null;
 		}
-		$mode = $this->hookMode();
-		$state = array(
-			'mode' => $mode['valid'] ? $mode['mode'] : 'invalid',
-			'priority' => (int) $priority,
-			'time' => gmdate('c'),
-		);
-		if ($mode['valid'] && $mode['mode'] === 'dialplan') {
-			$result = \FreePBX\modules\Recuploader\DialplanHook::apply($ext, $major);
-			$state['ok'] = $result['ok'];
-			$state['applied'] = $result['applied'];
-			$state['skipped'] = $result['skipped'];
-			if (!$result['ok']) {
-				// The generated dialplan is only written after every hook ran, so the authoritative
-				// check is the diagnostics pass over extensions_additional.conf (SS-HOOK-1005);
-				// this line makes the cause visible in the FreePBX log even before that.
-				error_log('SS-HOOK-1005: recuploader dialplan hook incomplete. Check the FreePBX version and reload after resolving: ' . implode('; ', $result['skipped']));
-			}
-		}
-		$settings = $this->getSettings();
-		if (isset($settings['voice_bridge_enabled']) && $settings['voice_bridge_enabled'] === '1') {
-			$agent = PHP_VERSION_ID >= 70400 && \Engine\VoiceSetup::enabled() ? \Engine\VoiceTrunk::AUTO_CONFIG : self::CONF_DIR . '/voice-agent.ini';
-			$driver = \FreePBX\modules\Recuploader\VoiceRingHook::driver($agent);
-			$voice = \FreePBX\modules\Recuploader\VoiceRingHook::apply($ext, $major, $driver);
-			$state['voice'] = array(
-				'ok' => $voice['ok'],
-				'applied' => $voice['applied'],
-				'skipped' => $voice['skipped'],
+		$state = array('ok' => false);
+		try {
+			$mode = $this->hookMode();
+			$state = array(
+				'mode' => $mode['valid'] ? $mode['mode'] : 'invalid',
+				'priority' => (int) $priority,
+				'time' => gmdate('c'),
 			);
-			if (!isset($state['ok'])) {
-				$state['ok'] = $voice['ok'];
-				$state['applied'] = $voice['applied'];
-				$state['skipped'] = $voice['skipped'];
+			if ($mode['valid'] && $mode['mode'] === 'dialplan') {
+				$result = \FreePBX\modules\Recuploader\DialplanHook::apply($ext, $major);
+				$state['ok'] = $result['ok'];
+				$state['applied'] = $result['applied'];
+				$state['skipped'] = $result['skipped'];
+				if (!$result['ok']) {
+					// The generated dialplan is only written after every hook ran, so the authoritative
+					// check is the diagnostics pass over extensions_additional.conf (SS-HOOK-1005);
+					// this line makes the cause visible in the FreePBX log even before that.
+					error_log('SS-HOOK-1005: recuploader dialplan hook incomplete. Check the FreePBX version and reload after resolving: ' . implode('; ', $result['skipped']));
+				}
 			}
-			if (!$voice['ok']) {
-				error_log('SS-HOOK-1005: recuploader voice ring hook incomplete: ' . implode('; ', $voice['skipped']));
+			$settings = $this->getSettings();
+			if (isset($settings['voice_bridge_enabled']) && $settings['voice_bridge_enabled'] === '1') {
+				$agent = PHP_VERSION_ID >= 70400 && \Engine\VoiceSetup::enabled() ? \Engine\VoiceTrunk::AUTO_CONFIG : self::CONF_DIR . '/voice-agent.ini';
+				$driver = \FreePBX\modules\Recuploader\VoiceRingHook::driver($agent);
+				$voice = \FreePBX\modules\Recuploader\VoiceRingHook::apply($ext, $major, $driver);
+				$state['voice'] = array(
+					'ok' => $voice['ok'],
+					'applied' => $voice['applied'],
+					'skipped' => $voice['skipped'],
+				);
+				if (!isset($state['ok'])) {
+					$state['ok'] = $voice['ok'];
+					$state['applied'] = $voice['applied'];
+					$state['skipped'] = $voice['skipped'];
+				}
+				if (!$voice['ok']) {
+					error_log('SS-HOOK-1005: recuploader voice ring hook incomplete: ' . implode('; ', $voice['skipped']));
+				}
 			}
+		} catch (\Throwable $exc) {
+			// Never abort retrieve_conf with a generic reload error because of this hook.
+			$state['ok'] = false;
+			$state['error'] = get_class($exc);
+			error_log('SS-HOOK-1005: recuploader dialplan hook failed: ' . get_class($exc));
 		}
 		$this->writeHookState($state);
 	}
@@ -1704,6 +1712,7 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 			'archive_password'          => '',
 			'verify_tls'                => '1',
 			'voice_bridge_enabled'      => '0',
+			'voice_presence_contexts'   => 'ext-local',
 			'timeout_seconds'           => '60',
 			'immediate_retries'         => '2',
 			'watch_dir'                 => '/var/spool/asterisk/monitor',
@@ -1831,6 +1840,13 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 		}
 		if (isset($request['archive_format']) && !preg_match('/^[a-z0-9]{2,8}$/', trim((string) $request['archive_format']))) {
 			return 'Field archive_format must be a short file extension such as gsm, wav or mp3.';
+		}
+		if (isset($request['voice_presence_contexts'])) {
+			try {
+				\Engine\AmiPresence::normalizeContexts(trim((string) $request['voice_presence_contexts']));
+			} catch (\RuntimeException $exc) {
+				return 'Field voice_presence_contexts must contain up to 8 unique dialplan context names separated by commas.';
+			}
 		}
 		foreach (array('filename_pattern', 'exclude_patterns') as $key) {
 			if (isset($request[$key])) {
@@ -2228,6 +2244,7 @@ class Recuploader extends \FreePBX_Helpers implements \BMO {
 			. "archive_password_b64 = " . $q($seal($s['archive_password'])) . "\n"
 			. "verify_tls = {$verifyTls}\n"
 			. "voice_bridge_enabled = " . (isset($s['voice_bridge_enabled']) && $s['voice_bridge_enabled'] === '1' ? 'true' : 'false') . "\n"
+			. "voice_presence_contexts = " . $q($s['voice_presence_contexts'] ?? 'ext-local') . "\n"
 			. "timeout_seconds = {$s['timeout_seconds']}\n"
 			. "immediate_retries = {$s['immediate_retries']}\n\n"
 			. "[upload]\n"

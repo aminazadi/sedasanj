@@ -1,9 +1,15 @@
 ## 2026-12-23 — AMINAZADI
 
+- Added the first Issabel live-call phase in module 1.7.0: a managed local AMI presence account (`sedasanj_presence`, 127.0.0.1 only), a `voice` control operation and a Persian «تماس زنده» tab; re-activation is required and live PBX verification is pending.
+- Added configurable AMI presence hint contexts, valid empty snapshots, and removal of deleted extensions in FreePBX module 1.5.22; numeric-only browser dialing and the expanded emergency denylist are enforced through the local agent as well.
 - The browser phone can now reach any number FreePBX allows: the SedaSanj trunk hands calls to FreePBX routing instead of rejecting non-extension numbers with `603`.
 - Released FreePBX module 1.5.20 with this routing change; live PBX verification pending.
 - Hardened FreePBX voice activation: the sudoers policy is validated for the exact panel commands, the signed runtime is staged with actionable `SS-VOICE-0007` failures, and provisioning now fails unless the uploader service is enabled and running.
 - Fixed the voice ring hook to append the browser leg to FreePBX 15-17 `Dial()` priorities without duplicating it, and kept the original dial options.
+
+- Completed the Issabel module 1.6.4 core path: the management AJAX now goes through `config.php?handler=file`, the MixMonitor mono mix and stereo legs share one absolute directory with the CDR context, a UUIDv4 host identity is sent as `X-CBI-PBX-Host` and in extension sync, and the Issabel ACL accepts the native session section or the administrator group.
+- Hardened Issabel settings, profile import/apply, health, queue, logs, signed update download and uninstall; the support report now shows the Issabel hook instead of FreePBX core-patch checks. Docker tests pass on PHP 5.6, 7.4 and 8.2; live PBX verification pending.
+- Pinned `MIXMON_DIR` from the Issabel hook so on-demand `*1` and conference recordings keep an absolute path; on-demand recordings are recovered as mono, not stereo.
 
 ## 2026-12-22 — AMINAZADI
 

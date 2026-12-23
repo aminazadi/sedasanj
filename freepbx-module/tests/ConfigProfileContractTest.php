@@ -22,6 +22,18 @@ foreach ([true, false, null, 'false', 1] as $value) {
         if (is_bool($value)) { throw $e; }
     }
 }
+$profile['settings']['general']['voice_bridge_enabled'] = true;
+$profile['settings']['general']['voice_presence_contexts'] = 'ext-local, custom-hints';
+$parsed = Engine\ConfigProfile::parse(json_encode($profile));
+if ($parsed['voice_presence_contexts'] !== 'ext-local,custom-hints') {
+    throw new RuntimeException('Presence contexts did not survive import.');
+}
+$profile['settings']['general']['voice_presence_contexts'] = 'ext-local,ext-local';
+try {
+    Engine\ConfigProfile::parse(json_encode($profile));
+    throw new RuntimeException('Duplicate presence contexts accepted.');
+} catch (Engine\ConfigProfileError $e) {
+}
 
 $legacy = json_decode($fixture, true);
 unset($legacy['settings']['missed_calls']);

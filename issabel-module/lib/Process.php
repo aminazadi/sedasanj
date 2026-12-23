@@ -2,7 +2,15 @@
 /* Fixed-command, bounded IPC for the legacy web PHP and PBX bridge. */
 class SedaSanjProcess
 {
-    public static function run($arguments, $input, $timeout) {
+    /**
+     * @param array $arguments command and arguments (never a shell string)
+     * @param string $input literal stdin
+     * @param float $timeout seconds
+     * @param int|null $exitCode by-ref: when the caller passes this argument a
+     *                            non-zero exit is returned instead of thrown
+     */
+    public static function run($arguments, $input, $timeout, &$exitCode = null) {
+        $captureExit = func_num_args() >= 4;
         $parts = array();
         foreach ($arguments as $argument) { $parts[] = escapeshellarg($argument); }
         $process = proc_open('exec ' . implode(' ', $parts), array(0 => array('pipe', 'r'), 1 => array('pipe', 'w'), 2 => array('file', '/dev/null', 'a')), $pipes);
@@ -29,7 +37,8 @@ class SedaSanjProcess
         $output .= stream_get_contents($pipes[1]); fclose($pipes[1]);
         if ($stdinOpen) { fclose($pipes[0]); }
         proc_close($process);
-        if ($exit !== 0) { throw new Exception('SS-SYS-1011'); }
+        $exitCode = $exit;
+        if ($exit !== 0 && !$captureExit) { throw new Exception('SS-SYS-1011'); }
         return $output;
     }
 }

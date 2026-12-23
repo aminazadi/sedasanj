@@ -35,6 +35,7 @@ class Settings(BaseSettings):
     provisioner_database_url: str | None = None
     tenant_database_master_key: str | None = None
     platform_secrets_key: str | None = None
+    voice_enabled: bool = False
     voice_turn_secret: SecretStr | None = None
     voice_gateway_secret: SecretStr | None = None
     voice_wg_public_key: str = ""

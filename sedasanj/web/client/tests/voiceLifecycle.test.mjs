@@ -61,6 +61,42 @@ function nodes(node) {
   return [node, ...nodes(node.props.children)];
 }
 
+test('only one tab owns registration and a waiting tab takes over on release', async t => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const queued = [];
+  let available = true;
+  const locks = {
+    request(name, options, callback) {
+      if (typeof options === 'function') { callback = options; options = {}; }
+      if (options?.ifAvailable) {
+        if (!available) return Promise.resolve(callback(null));
+        available = false;
+        return Promise.resolve(callback({ name }));
+      }
+      return new Promise(resolve => queued.push({ callback, resolve }));
+    },
+  };
+  Object.defineProperty(globalThis, 'navigator', { value: { locks }, configurable: true });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'navigator', previous);
+    else delete globalThis.navigator;
+  });
+  const { acquireManagerLock } = load('sessionManager.ts');
+  const events = [];
+  const stopOne = acquireManagerLock('tenant:user', () => events.push('one:leader'), () => events.push('one:waiting'));
+  await new Promise(setImmediate);
+  const stopTwo = acquireManagerLock('tenant:user', () => events.push('two:leader'), () => events.push('two:waiting'));
+  await new Promise(setImmediate);
+  assert.deepEqual(events, ['one:leader', 'two:waiting']);
+  stopOne();
+  const next = queued.shift();
+  assert.ok(next);
+  next.resolve(next.callback({ name: 'sedasanj-voice:tenant:user' }));
+  await new Promise(setImmediate);
+  assert.equal(events.at(-1), 'two:leader');
+  stopTwo();
+});
+
 test('pending ICE locks destination; cancelled INVITE cannot change or hang up next call', async t => {
   globalThis.AudioContext = class { state = 'running'; async resume() {} };
   globalThis.window = Object.assign(new EventTarget(), { setTimeout, clearTimeout });
@@ -80,7 +116,10 @@ test('pending ICE locks destination; cancelled INVITE cannot change or hang up n
   const render = renderComponent('Softphone.tsx', 'default', {
     '../ProcessingIndicator': { default: () => null },
     './phone': { ...load('phone.ts'), tone: () => null },
-    './sessionManager': { createManager(_, options) { delegate = options.delegate; return { phone }; } },
+    './sessionManager': {
+      acquireManagerLock(_, leader) { leader(); return () => {}; },
+      createManager(_, options) { delegate = options.delegate; return { phone }; },
+    },
     '../../api': { request: async path => path.endsWith('ice') ? new Promise(resolve => { resolveIce = resolve; }) :
       { username: 'test', domain: 'test.sedasanj.ir', password: 'dummy', emergency: [] } },
   });
@@ -126,6 +165,8 @@ test('operator status recovers, retains call on network error and closes on deni
   assert.match(message(), /ثبت ترانک/);
   await poll({ enabled: true, ready: false, reason: 'untrusted detail' });
   assert.doesNotMatch(message(), /untrusted detail/);
+  await poll({ enabled: true, ready: false, reason: 'disabled' });
+  assert.match(message(), /غیرفعال/);
   await poll(Error('offline'));
   assert.match(message(), /دوباره تلاش کنید/);
   await poll({ enabled: true, ready: true, extension: '100' });

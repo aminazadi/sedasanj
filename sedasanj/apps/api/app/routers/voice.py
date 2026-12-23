@@ -61,6 +61,10 @@ async def _module_credentials(
     response: Response,
     tunnel: TunnelRequest | None,
 ) -> dict[str, str]:
+    settings = get_settings()
+    unavailable = ApiError("SS-VOICE-0003", "اتصال زنده ماژول و درگاه تماس را بررسی کنید.")
+    if not settings.voice_enabled:
+        raise unavailable
     tenant = principal.tenant_id
     denied = ApiError("SS-VOICE-0002", "کلید ماژول و اتصال سانترال به سازمان را بررسی کنید.")
     if not tenant or principal.key_kind != "integration":
@@ -92,9 +96,7 @@ async def _module_credentials(
     ):
         raise denied
     trunk = voice_gateway.trunk_name(tenant, host, principal.id)
-    settings = get_settings()
     key = settings.voice_gateway_secret
-    unavailable = ApiError("SS-VOICE-0003", "اتصال زنده ماژول و درگاه تماس را بررسی کنید.")
     try:
         redis = ratelimit.redis_connection()
         if not redis or not key or key == settings.voice_turn_secret:
@@ -142,6 +144,9 @@ class VoiceStatus(BaseModel):
     extension: str | None = None
     ready: bool = False
     reason: str | None = None
+    bridge_online: bool = False
+    gateway_routes_ready: bool = False
+    trunk_registered: bool = False
     _account: tuple[str, SecretStr] | None = PrivateAttr(default=None)
 
 
@@ -157,7 +162,10 @@ class BridgeStatus(BaseModel):
 
 
 @router.get("/voice/bridge")
-async def bridge_status(principal: OrgAdminDep, session: TenantSession) -> BridgeStatus:
+async def bridge_status(
+    principal: OrgAdminDep, session: TenantSession, response: Response
+) -> BridgeStatus:
+    response.headers["Cache-Control"] = "no-store"
     assert principal.tenant_id is not None
     host = await session.scalar(
         select(Tenant.pbx_host_uuid).where(Tenant.id == principal.tenant_id)
@@ -175,8 +183,9 @@ async def bridge_status(principal: OrgAdminDep, session: TenantSession) -> Bridg
 
 @router.get("/voice/presence")
 async def voice_presence(
-    principal: OrgAdminDep, session: TenantSession
+    principal: OrgAdminDep, session: TenantSession, response: Response
 ) -> dict[str, dict[str, int]]:
+    response.headers["Cache-Control"] = "no-store"
     tenant = principal.tenant_id
     assert tenant is not None
     host = await session.scalar(select(Tenant.pbx_host_uuid).where(Tenant.id == tenant))
@@ -191,6 +200,8 @@ async def voice_presence(
         if not online or not raw:
             return {"states": {}}
         states = json.loads(raw)
+        if not isinstance(states, dict):
+            return {"states": {}}
     except Exception as exc:
         raise ApiError("SS-VOICE-0005", "وضعیت داخلی‌ها در دسترس نیست؛ دوباره تلاش کنید.") from exc
     extensions = await session.scalars(
@@ -206,11 +217,14 @@ async def voice_presence(
             User.role == "operator",
         )
     )
-    return {"states": {ext: states[ext] for ext in extensions if ext in states}}
+    return {"states": {ext: states[ext] for ext in extensions if type(states.get(ext)) is int}}
 
 
 @router.get("/voice/operators")
-async def voice_operators(principal: OrgAdminDep, session: TenantSession) -> list[UUID]:
+async def voice_operators(
+    principal: OrgAdminDep, session: TenantSession, response: Response
+) -> list[UUID]:
+    response.headers["Cache-Control"] = "no-store"
     return list(
         await session.scalars(
             select(User.id)
@@ -230,7 +244,10 @@ async def voice_operators(principal: OrgAdminDep, session: TenantSession) -> lis
 
 
 @router.get("/voice/status")
-async def voice_status(principal: UserDep, session: TenantSession) -> VoiceStatus:
+async def voice_status(
+    principal: UserDep, session: TenantSession, response: Response
+) -> VoiceStatus:
+    response.headers["Cache-Control"] = "no-store"
     if principal.role != "operator":
         return VoiceStatus()
     extension = await session.scalar(
@@ -247,15 +264,21 @@ async def voice_status(principal: UserDep, session: TenantSession) -> VoiceStatu
     if not extension:
         return VoiceStatus()
     result = VoiceStatus(enabled=True, extension=extension)
+    if not get_settings().voice_enabled:
+        result.reason = "disabled"
+        return result
     tenant = principal.tenant_id
     host = await session.scalar(
         select(Tenant.pbx_host_uuid).where(Tenant.id == tenant, Tenant.status == "active")
     )
     if tenant and isinstance(host, UUID):
-        result._account, result.reason = await voice_accounts.account_status(
-            tenant, host, principal.id, extension
-        )
-        result.ready = result._account is not None
+        state = await voice_accounts.account_status(tenant, host, principal.id, extension)
+        result._account = state.credentials
+        result.ready = state.ready
+        result.reason = state.reason
+        result.bridge_online = state.bridge_online
+        result.gateway_routes_ready = state.gateway_routes_ready
+        result.trunk_registered = state.trunk_registered
     return result
 
 
@@ -263,7 +286,7 @@ async def voice_status(principal: UserDep, session: TenantSession) -> VoiceStatu
 async def voice_credentials(
     principal: UserDep, session: TenantSession, response: Response
 ) -> dict[str, object]:
-    status = await voice_status(principal, session)
+    status = await voice_status(principal, session, response)
     if not status.enabled or not status.extension:
         raise ApiError("SS-VOICE-0002", "از مدیر سازمان بخواهید تماس را برای داخلی شما فعال کند.")
     account = status._account
@@ -283,7 +306,7 @@ async def voice_credentials(
 async def voice_ice(
     principal: UserDep, session: TenantSession, response: Response
 ) -> list[dict[str, str | list[str]]]:
-    status = await voice_status(principal, session)
+    status = await voice_status(principal, session, response)
     if not status.enabled or not principal.tenant_id:
         raise ApiError("SS-VOICE-0002", "از مدیر سازمان بخواهید تماس را برای داخلی شما فعال کند.")
     if not status.ready:

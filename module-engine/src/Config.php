@@ -59,6 +59,7 @@ class Config
             'archive_password_b64' => '',
             'verify_tls' => true,
             'voice_bridge_enabled' => false,
+            'voice_presence_contexts' => 'ext-local',
             'timeout_seconds' => 60,
             'immediate_retries' => 2,
         ],

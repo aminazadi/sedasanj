@@ -1,0 +1,30 @@
+[Unit]
+Description=SedaSanj optional loopback voice agent
+After=network-online.target asterisk.service asterisk-recording-uploader.service
+ConditionPathExists=|/etc/sedasanj-voice/agent.ini
+ConditionPathExists=|/etc/asterisk-recording-uploader/voice-agent.ini
+
+[Service]
+Type=simple
+User=asterisk
+Group=asterisk
+UMask=0077
+RuntimeDirectory=sedasanj-voice
+RuntimeDirectoryMode=0700
+WorkingDirectory=/run/sedasanj-voice
+Environment=ARU_CONFIG=/etc/asterisk-recording-uploader/config.ini
+ExecStart=/usr/bin/env php /usr/local/bin/asterisk-recording-uploader/bin/voice-agent.php
+Restart=on-failure
+RestartSec=15
+KillMode=control-group
+TimeoutStopSec=15
+NoNewPrivileges=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/run/sedasanj-voice
+InaccessiblePaths=-/etc/asterisk -/run/asterisk -/var/spool/asterisk
+PrivateTmp=true
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

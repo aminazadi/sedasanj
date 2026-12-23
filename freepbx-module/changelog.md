@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.22 — 2026-12-23
+
+- Add up to eight configurable AMI presence hint contexts, keep valid empty snapshots connected, and remove extensions when Asterisk reports status `-1` or `-2`.
+- Disable browser feature-code dialing until per-feature authorization is defined and enforce the expanded deployment emergency denylist through the local agent.
+- Show only the voice actions that fit the current state (enable, reconnect, disable or remove) instead of offering every button at once.
+- Make Disable calls stop an upgraded agent even when `/etc/sedasanj-voice/unit` is missing, and name the failing exception class when the control command is run manually.
+- Keep a failing voice or dialplan hook from aborting `fwconsole reload` with “Unknown Error”: the failure is logged as `SS-HOOK-1005` and recorded in the hook state instead.
+
 ## 1.5.21 — 2026-12-23
 
 - Harden voice activation: validate the sudoers policy for the exact panel commands, stage the signed runtime with actionable `SS-VOICE-0007` failures, and fail provisioning unless the uploader service is enabled and running.

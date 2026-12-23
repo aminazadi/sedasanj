@@ -14,14 +14,14 @@ if (file_exists($work)) { exit(1); }
 mkdir($work, 0700);
 $statusPath = '/var/lib/asterisk-recording-uploader/update-status.json';
 function sj_status(string $state, string $code = ''): void {
-    global $statusPath;
-    IssabelSettings::atomic($statusPath, json_encode(['state' => $state, 'code' => $code]), 0644);
+    global $statusPath, $job;
+    IssabelSettings::atomic($statusPath, json_encode(['state' => $state, 'code' => $code, 'job_id' => $job]), 0644);
 }
 function sj_update_report(string $state): void {
     global $host, $m, $offer;
     try {
-        $uuid = trim((string) file_get_contents('/var/lib/asterisk-recording-uploader/host_uuid'));
-        if (strlen($uuid) < 8 || !isset($m['version'], $host['version'])) { return; }
+        $uuid = IssabelSettings::hostUuid('/var/lib/asterisk-recording-uploader', false);
+        if ($uuid === '' || !isset($m['version'], $host['version'])) { return; }
         Engine\Uploader::postJson(Engine\Config::load(), 'module/update-report', [
             'product' => 'issabel-recuploader', 'host_uuid' => $uuid,
             'release_id' => $offer['id'] ?? null, 'from_version' => $host['version'],

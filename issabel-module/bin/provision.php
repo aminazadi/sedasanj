@@ -68,6 +68,19 @@ function sj_remove(string $path): void {
     }
     rmdir($path);
 }
+/** Remove the managed loopback agent before its module files disappear. */
+function sj_voice_cleanup(string $php): void {
+    $autoload = '/usr/local/lib/sedasanj-issabel/engine/autoload.php';
+    if (is_file($autoload)) {
+        $code = 'require ' . var_export($autoload, true) . '; try { Engine\\VoiceSetup::change("remove"); } catch (Throwable $e) {}';
+        exec(escapeshellarg($php) . ' -r ' . escapeshellarg($code) . ' >/dev/null 2>&1');
+    }
+    $python = trim((string) shell_exec('command -v python3 2>/dev/null'));
+    if ($python !== '' && is_file('/etc/sedasanj-voice/control')) {
+        exec(escapeshellarg($python) . ' -I ' . escapeshellarg('/etc/sedasanj-voice/control') . ' remove >/dev/null 2>&1');
+    }
+    @unlink('/etc/sedasanj-voice/control');
+}
 function sj_restore(string $dir): void {
     sj_verify_backup($dir);
     @shell_exec('systemctl stop asterisk-recording-uploader.service 2>/dev/null');
@@ -93,6 +106,7 @@ try {
         }
         sj_backup(array_keys($manifest));
         @shell_exec('systemctl stop asterisk-recording-uploader.service 2>/dev/null');
+        sj_voice_cleanup($php);
         sj_restore($restore);
         $restoredHost = json_decode((string) @file_get_contents('/etc/sedasanj-recuploader-update/host.json'), true);
         if (is_array($restoredHost)) {
@@ -107,6 +121,9 @@ try {
     if (PHP_VERSION_ID < 70400) { throw new RuntimeException('SS-SYS-1011: Install a separate PHP CLI 7.4+ and pass its path.'); }
     foreach (['curl', 'json', 'zlib', 'pdo_mysql', 'pdo_sqlite', 'simplexml', 'ctype'] as $extension) {
         if (!extension_loaded($extension)) { throw new RuntimeException('SS-DEP-1002: Install CLI extension ' . $extension . ' and run activation again.'); }
+    }
+    if (!extension_loaded('sodium')) {
+        fwrite(STDERR, "SS-UPD-1001: Install the sodium extension to enable signed module updates.\n");
     }
     $inventory = $uninstall ? json_decode((string) file_get_contents('/etc/sedasanj-recuploader-update/host.json'), true) : json_decode(stream_get_contents(STDIN, 1048576), true);
     if (!is_array($inventory) || !in_array($inventory['issabel_version'] ?? '', ['4', '5'], true)
@@ -143,10 +160,15 @@ try {
             sj_exec(['systemctl', 'stop', 'asterisk-recording-uploader.service']);
             sj_exec(['systemctl', 'disable', 'asterisk-recording-uploader.service']);
             @unlink($control . '/issabel-active');
+            $amiExit = 0;
+            exec(escapeshellarg($php) . ' ' . escapeshellarg($library . '/bin/ami-sync.php') . ' remove 2>/dev/null', $amiOutput, $amiExit);
+            if ($amiExit === 0) { @unlink('/var/lib/asterisk-recording-uploader/ami.sealed'); }
+            sj_voice_cleanup($php);
             sj_exec(['/usr/bin/php', $inventory['ampbin'] . '/module_admin', 'uninstall', 'recuploader']);
             sj_exec(['/usr/bin/php', $inventory['ampbin'] . '/module_admin', 'reload']);
             foreach (array_slice($paths, 5) as $path) { sj_remove($path); }
             sj_exec(['systemctl', 'daemon-reload']);
+            if ($amiExit !== 0) { echo "Local AMI account was not removed; review /etc/asterisk/manager.conf.\n"; }
             echo "Removed service and integration; configuration, queue and backups retained.\n"; exit;
         }
         if (disk_free_space('/var') < 1073741824) { throw new RuntimeException('SS-SYS-1005: Free at least 1 GiB before activation.'); }
@@ -180,10 +202,31 @@ try {
         $unit = "[Unit]\nDescription=Seda Sanj Issabel recording uploader\nAfter=network-online.target asterisk.service\nWants=network-online.target\n[Service]\nType=simple\nUser=asterisk\nGroup=asterisk\nUMask=0027\nEnvironment=ARU_CONFIG=$config/config.ini\nExecStart=$php $engine/bin/service.php\nRestart=on-failure\nRestartSec=5\nNoNewPrivileges=true\nProtectSystem=full\nProtectHome=true\n[Install]\nWantedBy=multi-user.target\n";
         IssabelSettings::atomic('/etc/systemd/system/asterisk-recording-uploader.service', $unit, 0644);
         IssabelSettings::atomic('/usr/local/sbin/sedasanj-recording-hook', "#!/bin/bash\nexec " . escapeshellarg($php) . ' ' . escapeshellarg($engine . '/bin/issabel-record.php') . ' "$@"' . "\n", 0755);
-        $helper = "#!/bin/bash\nset -euo pipefail\nexport PATH=/usr/sbin:/usr/bin:/sbin:/bin\ncase \"\${1:-}\" in\nrestart|start|stop) [ \"\$#\" -eq 1 ]; exec systemctl \"\$1\" asterisk-recording-uploader.service ;;\nupdate) [ \"\$#\" -eq 2 ]; [[ \"\$2\" =~ ^[a-f0-9]{32}\$ ]]; exec systemd-run --quiet --unit=sedasanj-issabel-update-\"\$2\" " . escapeshellarg($php) . " $library/bin/update.php \"\$2\" ;;\n*) exit 2 ;;\nesac\n";
+        // Optional loopback voice agent. Staging needs a signed runtime built for
+        // this OS and CPU; without it calls stay unavailable while recording works.
+        $voiceCommands = [];
+        $voiceControl = '/etc/sedasanj-voice/control';
+        if (!is_dir('/etc/sedasanj-voice')) { mkdir('/etc/sedasanj-voice', 0755, true); }
+        $python = trim((string) shell_exec('command -v python3 2>/dev/null'));
+        $stageExit = 127;
+        if ($python !== '' && is_file($module . '/bin/voice-control.py')) {
+            exec(escapeshellarg($python) . ' -I ' . escapeshellarg($module . '/bin/voice-control.py') . ' stage 2>/dev/null', $stageOutput, $stageExit);
+        }
+        if ($stageExit === 0 && is_executable($voiceControl) && !is_link($voiceControl)
+            && fileowner($voiceControl) === 0 && (fileperms($voiceControl) & 0022) === 0) {
+            foreach (['prepare', 'start', 'stop', 'remove'] as $voiceAction) { $voiceCommands[] = $voiceControl . ' ' . $voiceAction; }
+        } elseif (is_file('/etc/sedasanj-voice/agent.ini') || is_file($voiceControl)) {
+            throw new RuntimeException('SS-VOICE-0007: Existing voice agent state could not be staged; check Python 3, the signed runtime for this OS and systemd, then reactivate.');
+        } else {
+            fwrite(STDERR, "SS-VOICE-0007: Voice calls unavailable; install Python 3 and a signed voice runtime for this OS and CPU.\n");
+        }
+        $helper = "#!/bin/bash\nset -euo pipefail\nexport PATH=/usr/sbin:/usr/bin:/sbin:/bin\ncase \"\${1:-}\" in\nrestart|start|stop) [ \"\$#\" -eq 1 ]; exec systemctl \"\$1\" asterisk-recording-uploader.service ;;\ndeactivate) [ \"\$#\" -eq 1 ]; systemctl stop asterisk-recording-uploader.service || true; systemctl disable asterisk-recording-uploader.service || true; rm -f /etc/sedasanj-recuploader-update/issabel-active ;;\nupdate) [ \"\$#\" -eq 2 ]; [[ \"\$2\" =~ ^[a-f0-9]{32}\$ ]]; exec systemd-run --quiet --unit=sedasanj-issabel-update-\"\$2\" " . escapeshellarg($php) . " $library/bin/update.php \"\$2\" ;;\nami-sync|ami-remove|ami-status) [ \"\$#\" -eq 1 ]; exec " . escapeshellarg($php) . " $library/bin/ami-sync.php \"\${1#ami-}\" ;;\n*) exit 2 ;;\nesac\n";
         IssabelSettings::atomic('/usr/local/sbin/sedasanj-issabel-control', $helper, 0755);
-        IssabelSettings::atomic('/etc/sudoers.d/sedasanj-issabel', "Defaults:asterisk !requiretty\nasterisk ALL=(root) NOPASSWD: /usr/local/sbin/sedasanj-issabel-control\n", 0440);
+        $sudoers = "Defaults:asterisk !requiretty\nasterisk ALL=(root) NOPASSWD: /usr/local/sbin/sedasanj-issabel-control";
+        if ($voiceCommands) { $sudoers .= ', ' . implode(', ', $voiceCommands); }
+        IssabelSettings::atomic('/etc/sudoers.d/sedasanj-issabel', $sudoers . "\n", 0440);
         sj_exec(['visudo', '-cf', '/etc/sudoers.d/sedasanj-issabel']);
+        IssabelSettings::hostUuid('/var/lib/asterisk-recording-uploader');
         sj_exec(['chown', '-R', 'asterisk:asterisk', $module, $engine, '/var/lib/asterisk-recording-uploader', '/var/log/asterisk-recording-uploader', '/var/spool/asterisk-recording-uploader']);
         sj_exec(['chown', 'asterisk:asterisk', $config . '/config.ini']);
         sj_exec(['chown', 'root:asterisk', $config]); chmod($config, 0770);

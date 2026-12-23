@@ -157,13 +157,22 @@ def install():
 
 
 def control(action):
+    if action == 'stop':
+        # Stopping is reversible and must survive upgrades where BASE/unit is absent.
+        # Never touch a symlink or a unit that is not root-owned.
+        require(not UNIT.is_symlink())
+        require(not MANUAL.exists() and not MANUAL.is_symlink() and not INI.is_symlink())
+        if UNIT.exists():
+            require(UNIT.is_file() and UNIT.stat().st_uid == 0 and not UNIT.stat().st_mode & 0o022)
+            system('stop', UNIT.name)
+            system('disable', UNIT.name)
+        return
     unit = (BASE / 'unit').read_bytes()
     require(not UNIT.is_symlink() and (not UNIT.exists() or
             (UNIT.stat().st_uid == 0 and not UNIT.stat().st_mode & 0o022 and UNIT.read_bytes() == unit)))
     require(not MANUAL.exists() and not MANUAL.is_symlink() and not INI.is_symlink())
     # A damaged runtime must not prevent stopping our own verified unit. Never delete it blindly.
-    if action != 'stop':
-        require(managed())
+    require(managed())
     if action == 'prepare':
         driver, port = sys.stdin.readline(32).strip().split()
         require(driver in ('chan_sip', 'pjsip') and re.fullmatch('[1-9][0-9]{0,4}', port)
@@ -222,5 +231,7 @@ if __name__ == '__main__':
         sys.exit(21)
     except ValueError:
         sys.exit(22)
-    except Exception:
+    except Exception as exc:
+        # Production discards stderr; a manual run then still names the failing class.
+        sys.stderr.write('SS-VOICE-0007 ' + type(exc).__name__ + '\n')
         sys.exit(23)

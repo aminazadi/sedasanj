@@ -25,7 +25,10 @@ class SedaSanjIssabelAuth
             $acl = new paloACL($database);
             $allowed = empty($database->errMsg) && empty($acl->errMsg)
                 && $acl->authenticateUser($_SESSION['issabel_user'], $_SESSION['issabel_pass'])
-                && $acl->hasModulePrivilege($_SESSION['issabel_user'], 'pbxadmin', 'recuploader');
+                && ($acl->hasModulePrivilege($_SESSION['issabel_user'], 'pbxadmin', 'recuploader')
+                    // Right after install the recuploader privilege may not be in the cached
+                    // pbxadmin ACL yet; the native administrator group must still get in.
+                    || (method_exists($acl, 'isUserAdministratorGroup') && $acl->isUserAdministratorGroup($_SESSION['issabel_user'])));
             chdir($cwd); return $allowed;
         } catch (Exception $exception) { chdir($cwd); return false; }
     }

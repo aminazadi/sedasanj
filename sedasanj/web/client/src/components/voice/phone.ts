@@ -8,8 +8,9 @@ export const labels: Record<Phase, string> = {
   failed: 'تماس برقرار نشد؛ اتصال و مجوز میکروفون را بررسی کنید.', ended: 'تماس پایان یافت',
 };
 
-// Asterisk's built-in emergency numbers plus the ones the deployment lists.
-const EMERGENCY = ['110', '112', '115', '125', '911'];
+// Deployment denylist, not a claim to cover every emergency number worldwide.
+// The PBX must apply the same policy because the browser is not an emergency-calling device.
+const EMERGENCY = ['000', '110', '112', '115', '125', '911', '999'];
 
 function emergencyDigits(value: string): string {
   return value.replace(/[^0-9]/g, '').replace(/^0+/, '');
@@ -17,18 +18,15 @@ function emergencyDigits(value: string): string {
 
 /**
  * Normalize a typed destination or return '' when it is not safe to place in a SIP URI.
- * Accepted: 1-32 digits with an optional single leading '+', or a feature code made of
- * digits, '*' and '#' (at most 32 characters, at least one digit). Emergency numbers are
- * refused in every spelling because a browser cannot report its location.
+ * Accepted: 1-32 digits with an optional single leading '+'. Feature codes are
+ * deliberately disabled until each FreePBX feature has an explicit authorization policy.
+ * Deployment-listed emergency numbers are refused because a browser cannot report its location.
  */
 export function dialNumber(input: string): string {
   const normalized = input.replace(/[۰-۹٠-٩]/g, digit => String(digit.charCodeAt(0) & 15))
     .replace(/[\s()\-]/g, '');
-  const plain = /^\+?[0-9]{1,32}$/.test(normalized);
-  const feature = /^[0-9*#]{1,32}$/.test(normalized) && /[0-9]/.test(normalized) && /[*#]/.test(normalized);
-  if (!plain && !feature) return '';
-  const digits = emergencyDigits(normalized);
-  if ([...EMERGENCY].includes(digits)) return '';
+  if (!/^\+?[0-9]{1,32}$/.test(normalized)) return '';
+  if (blockedDestination(normalized, [])) return '';
   return normalized;
 }
 

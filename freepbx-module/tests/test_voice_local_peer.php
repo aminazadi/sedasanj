@@ -67,7 +67,7 @@ foreach (['chan_sip' => '/etc/asterisk/sip_custom.conf', 'pjsip' => VoiceTrunk::
     foreach (array_merge($required, ['[sedasanj-local]', 'permit=127.0.0.1/', 'context=sedasanj-agent-in']) as $term) {
         $check(strpos($peer, $term) !== false, 'Missing peer guard: ' . $term);
     }
-    foreach (['[sedasanj-agent-in]', '_[0-9+*#]!', '110|112|115|125|911', 'DB_EXISTS(AMPUSER/${CALLERID(num)}/device)',
+    foreach (['[sedasanj-agent-in]', '_[+0-9]!', '110|112|115|125|911|999', 'DB_EXISTS(AMPUSER/${CALLERID(num)}/device)',
         'Set(__SS_BROWSER_CALLER=${CALLERID(num)})',
         'Goto(from-internal,${EXTEN},1)', 'Hangup(21)'] as $term) {
         $check(strpos($plan, $term) !== false, 'Missing local dial guard: ' . $term);

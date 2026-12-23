@@ -12,7 +12,7 @@ import phoneOffIcon from '@iconify-icons/lucide/phone-off';
 import playIcon from '@iconify-icons/lucide/play';
 import { ApiError, fmt, request } from '../../api';
 import ProcessingIndicator from '../ProcessingIndicator';
-import { createManager } from './sessionManager';
+import { acquireManagerLock, createManager } from './sessionManager';
 import { blockedDestination, dialNumber, dialUri, formatDuration, labels, progress, rejection, tone, type Phase } from './phone';
 
 type Credentials = {
@@ -42,7 +42,7 @@ function failureMessage(step: Failure, code?: number): string {
     if (code === 503) return 'درگاه تماس آماده نیست. کمی بعد دوباره تلاش کنید یا با پشتیبانی تماس بگیرید.';
     return 'درخواست اتصال از پنل انجام نشد. اتصال اینترنت را بررسی و دوباره تلاش کنید.';
   }
-  if (step === 'register') return 'ثبت‌نام تلفن در مرکز تلفن انجام نشد. از مدیر سازمان بخواهید وضعیت ترانک و داخلی را بررسی کند.';
+  if (step === 'register') return 'ثبت‌نام تلفن انجام نشد. اگر تلفن در برگه یا دستگاه دیگری فعال است ابتدا آن را خاموش کنید؛ سپس وضعیت ترانک و داخلی را بررسی کنید.';
   return 'اتصال به سرور تلفن برقرار نشد. دسترسی شبکه، مجوز میکروفن و فعال بودن تماس مرورگری را بررسی کنید.';
 }
 
@@ -65,12 +65,14 @@ type SoftphoneProps = {
   close: () => void;
   collapsed?: boolean;
   onIncoming?: () => void;
+  lockKey?: string;
 };
 
-export default function Softphone({ target, close, collapsed = false, onIncoming }: SoftphoneProps) {
+export default function Softphone({ target, close, collapsed = false, onIncoming, lockKey = 'default' }: SoftphoneProps) {
   const [number, setNumber] = useState(target.number);
   const [phase, setPhase] = useState<Phase>('idle');
   const [connection, setConnection] = useState<Connection>('off');
+  const [waitingLock, setWaitingLock] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [extension, setExtension] = useState('');
   const [failure, setFailure] = useState<Failure>('server');
@@ -144,8 +146,12 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
     void manager.current?.disconnect().catch(() => undefined);
     void context.current?.close();
   }, []);
-  // Connect as soon as the phone opens; the retry loop takes over from there.
-  useEffect(() => { activate(); }, []);
+  // A single tab owns registration. Waiting tabs automatically take over when
+  // the owner closes, instead of replacing each other's sole PJSIP contact.
+  useEffect(() => acquireManagerLock(lockKey, () => {
+    setWaitingLock(false);
+    activate();
+  }, () => setWaitingLock(true)), [lockKey]);
   // Safety net: if the transport never recovers on its own, rebuild it.
   useEffect(() => {
     if (connection !== 'retry') return;
@@ -352,7 +358,9 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
     }
   }
 
-  const state = status[connection];
+  const state = waitingLock
+    ? { label: 'تلفن در برگهٔ دیگری فعال است', dot: 'bg-[var(--color-warning)]' }
+    : status[connection];
   // Stay mounted while collapsed so the SIP registration (and incoming calls) survive.
   const visible = !collapsed || active;
   return (
@@ -400,7 +408,10 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
           </div>
         )}
 
-        {!active && (connection === 'failed' || connection === 'retry') && (
+        {!active && waitingLock && (
+          <p role="status" className="text-xs leading-5">برای جلوگیری از قطع ثبت تلفن، فقط یک برگه در این مرورگر مالک تماس است. با بستن برگهٔ مالک، این برگه به‌طور خودکار وصل می‌شود.</p>
+        )}
+        {!active && !waitingLock && (connection === 'failed' || connection === 'retry') && (
           <p role="alert" className="text-xs leading-5">{failureMessage(failure, apiStatus)}</p>
         )}
         {!active && connection === 'retry' && (
@@ -438,8 +449,8 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
             <span aria-hidden className="h-10 w-10" />
             <button
               type="button"
-              aria-label={connection === 'ready' ? 'تماس' : 'تلاش دوباره برای اتصال'}
-              disabled={connection === 'ready' ? !number : connection === 'connecting'}
+              aria-label={waitingLock ? 'در انتظار آزاد شدن تلفن' : connection === 'ready' ? 'تماس' : 'تلاش دوباره برای اتصال'}
+              disabled={waitingLock || (connection === 'ready' ? !number : connection === 'connecting')}
               onClick={connection === 'ready' ? dial : activate}
               className={`grid h-14 w-14 justify-self-center place-items-center overflow-hidden rounded-full text-2xl text-white shadow-md transition hover:opacity-90 active:scale-95 focus-visible:outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-40 ${connection === 'ready' ? 'bg-[var(--color-success)] focus-visible:ring-[var(--color-success)]/40' : 'bg-[var(--color-primary)]/10 ring-1 ring-[var(--color-primary)]/20 focus-visible:ring-[var(--color-primary)]/40'}`}
             >

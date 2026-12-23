@@ -24,7 +24,7 @@ class VoiceRingHook
         $device = $driver === 'chan_sip' ? 'SIP/sedasanj-local' : 'PJSIP/sedasanj-local';
         $target = $driver === 'chan_sip' ? $device . '/' . $number : 'PJSIP/' . $number . '@sedasanj-local';
         return '${IF($[${REGEX("^[1-9][0-9]{1,7}$" ' . $ext . ')}'
-            . ' & !${REGEX("^(110|112|115|125|911)$" ' . $ext . ')}'
+            . ' & !${REGEX("^(000|110|112|115|125|911|999)$" ' . $ext . ')}'
             . ' & "' . $number . '" != "${SS_BROWSER_CALLER}"'
             . ' & ${DB_EXISTS(AMPUSER/' . $number . '/device)}'
             . ($group ? ' & "${HASH(dialparties,USE_CONFIRMATION)}" = "FALSE"' : '')

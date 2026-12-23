@@ -21,10 +21,18 @@ foreach (array('4', '5') as $version) {
         }
         sj_assert(strpos($command->postcommand, 'FILTER(') !== false, 'Caller input must be filtered');
         sj_assert(strpos($command->postcommand, 'sedasanj-recording-hook') !== false, 'Use the installed runtime launcher');
+        sj_assert(strpos($command->file, '/var/spool/asterisk/monitor/${YEAR}/${MONTH}/${DAY}/') === 0, 'Mono mix must land in the absolute monitor directory');
+        sj_assert(strpos($command->postcommand, '${CDR(dcontext)}') !== false, 'Context must be passed to the hook');
     }
     $applied = serialize($ext);
     sj_assert(SedaSanjDialplan::apply($ext, true, '/var/spool/asterisk/monitor'), 'A second apply must succeed');
     sj_assert(serialize($ext) === $applied, 'A second apply must leave existing legs alone');
+
+    // A stock MixMonitor file (relative because MIXMON_DIR is empty) is upgraded in place.
+    $ext = new TestExtensions(); require __DIR__ . '/fixtures/issabel' . $version . '-recording.php';
+    $ext->_exts['sub-record-check'][' s '][0]['cmd']->file = '${MIXMON_DIR}${YEAR}/${MONTH}/${DAY}/${CALLFILENAME}.${MIXMON_FORMAT}';
+    sj_assert(SedaSanjDialplan::apply($ext, true, '/var/spool/asterisk/monitor'), 'Legacy MixMonitor file must be upgraded');
+    sj_assert(strpos($ext->_exts['sub-record-check'][' s '][0]['cmd']->file, '/var/spool/asterisk/monitor/${YEAR}/${MONTH}/${DAY}/') === 0, 'Upgraded MixMonitor must use the absolute monitor path');
 
     $ext = new TestExtensions(); require __DIR__ . '/fixtures/issabel' . $version . '-recording.php';
     $ext->_exts['sub-record-check'][' recq '][0]['cmd']->postcommand = 'custom-hook';

@@ -2,6 +2,7 @@ import asyncio
 import logging
 import re
 import secrets
+from dataclasses import dataclass
 from uuid import UUID
 
 from pydantic import SecretStr
@@ -29,17 +30,30 @@ def account(
     return voice_gateway.browser_name(tenant, host, user, secret), secret
 
 
+@dataclass(frozen=True, slots=True)
+class AccountState:
+    credentials: tuple[str, SecretStr] | None = None
+    reason: str | None = None
+    bridge_online: bool = False
+    gateway_routes_ready: bool = False
+    trunk_registered: bool = False
+
+    @property
+    def ready(self) -> bool:
+        return self.credentials is not None
+
+
 async def active_account(
     tenant: UUID, host: UUID, user: UUID, extension: str
 ) -> tuple[str, SecretStr] | None:
-    credentials, _ = await account_status(tenant, host, user, extension)
-    return credentials
+    state = await account_status(tenant, host, user, extension)
+    return state.credentials
 
 
-async def account_status(
-    tenant: UUID, host: UUID, user: UUID, extension: str
-) -> tuple[tuple[str, SecretStr] | None, str | None]:
+async def account_status(tenant: UUID, host: UUID, user: UUID, extension: str) -> AccountState:
     settings = get_settings()
+    if not settings.voice_enabled:
+        return AccountState(reason="disabled")
     key, turn = settings.voice_gateway_secret, settings.voice_turn_secret
     if (
         not key
@@ -48,27 +62,36 @@ async def account_status(
         or not re.fullmatch(r"[0-9a-f]{64}", key.get_secret_value())
         or not re.fullmatch(r"[0-9a-f]{64}", turn.get_secret_value())
     ):
-        return None, "gateway_config"
+        return AccountState(reason="gateway_config")
     try:
         redis = ratelimit.redis_connection()
         if redis is None:
-            return None, "status_unavailable"
+            return AccountState(reason="status_unavailable")
         name = account_key(tenant, host, user)
         online, generation, ready = await redis.mget(
             pbx_bridge.presence_key(tenant, host), name, name + ":ready"
         )
         if not online:
-            return None, "bridge_offline"
+            return AccountState(reason="bridge_offline")
         if not generation or not ready:
-            return None, "sync_pending"
-        if ready in ("trunk_unregistered", "routes_pending"):
-            return None, ready
+            return AccountState(reason="sync_pending", bridge_online=True)
+        if ready == "routes_pending":
+            return AccountState(reason=ready, bridge_online=True)
+        if ready == "trunk_unregistered":
+            return AccountState(reason=ready, bridge_online=True, gateway_routes_ready=True)
         username, secret = account(key, tenant, host, user, generation)
         if ready == f"{extension}:{username}":
-            return (username, secret), None
-        return None, "sync_pending"
+            return AccountState(
+                credentials=(username, secret),
+                bridge_online=True,
+                gateway_routes_ready=True,
+                trunk_registered=True,
+            )
+        # A stale binding for another extension or generation proves nothing about
+        # the current routes or trunk, so keep both flags false.
+        return AccountState(reason="sync_pending", bridge_online=True)
     except Exception:
-        return None, "status_unavailable"
+        return AccountState(reason="status_unavailable")
 
 
 async def _installations() -> list[tuple[UUID, UUID, UUID]]:
@@ -146,6 +169,7 @@ async def inventory(
                 pipe.set(name, generation, ex=60)
                 username, secret = account(key, tenant, host, user, generation)
                 operators[extension] = (user, secret)
+                # Published only after voice-sync has verified the loaded routes and trunk.
                 bindings[name + ":ready"] = f"{extension}:{username}"
             await pipe.execute()
         fragment, dialplan = voice_gateway.render_gateway(

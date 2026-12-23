@@ -48,7 +48,7 @@ foreach (array(15, 16, 17) as $major) {
             $value = $ext->replaced[$key]->value;
             $filtered = '${FILTER(0-9,' . $number . ')}';
             $target = $driver === 'chan_sip' ? 'SIP/sedasanj-local/' . $filtered : 'PJSIP/' . $filtered . '@sedasanj-local';
-            foreach (array('?' . $target . '&:)}', '110|112|115|125|911', 'DEVICE_STATE(', 'DB_EXISTS(AMPUSER/',
+            foreach (array('?' . $target . '&:)}', '000|110|112|115|125|911|999', 'DEVICE_STATE(', 'DB_EXISTS(AMPUSER/',
                 '!= "${SS_BROWSER_CALLER}"', '^[1-9][0-9]{1,7}$') as $fragment) {
                 if (strpos($value, $fragment) === false) { throw new LogicException('Missing hook guard: ' . $fragment); }
             }

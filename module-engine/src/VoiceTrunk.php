@@ -21,12 +21,14 @@ final class VoiceTrunk
 
     /**
      * Inbound context of the trunk endpoint: a call from the browser enters the
-     * PBX as if the operator dialed it from their own extension. FreePBX owns
-     * the policy for every number, internal or external, so its outbound routes
-     * and permissions decide what this trunk may reach.
+     * PBX as if the operator dialed it from their own extension. FreePBX owns the
+     * policy for numeric destinations, while feature codes and the emergency
+     * denylist are rejected before routing.
      */
     const DIALPLAN = '[sedasanj-voice-in]' . "\n"
-        . 'exten => _X!,1,Goto(from-internal,${EXTEN},1)' . "\n";
+        . 'exten => _[+0-9]!,1,GotoIf(${REGEX("^[+]?(0+|0*(110|112|115|125|911|999))$" ${EXTEN})}?deny)' . "\n"
+        . 'same => n,Goto(from-internal,${EXTEN},1)' . "\n"
+        . 'same => n(deny),Hangup(21)' . "\n";
 
     public static function render(array $data): string
     {

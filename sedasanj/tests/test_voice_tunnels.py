@@ -106,7 +106,9 @@ async def test_atomic_tunnel_reservations(monkeypatch):
 async def test_sync_writes_private_snapshot_then_clears_it(monkeypatch, tmp_path):
     (tmp_path / "voice-sync.enabled").touch()
     snapshot = tmp_path / "voice-tunnels.json"
-    settings = SimpleNamespace(voice_gateway_secret=True, voice_wg_public_key="configured")
+    settings = SimpleNamespace(
+        voice_enabled=True, voice_gateway_secret=True, voice_wg_public_key="configured"
+    )
     monkeypatch.setattr(voice_sync, "ROOT", tmp_path)
     monkeypatch.setattr(voice_sync, "get_settings", lambda: settings)
     monkeypatch.setattr(voice_sync.ratelimit, "redis_connection", AsyncMock)
@@ -132,3 +134,33 @@ async def test_sync_writes_private_snapshot_then_clears_it(monkeypatch, tmp_path
     assert seen == [leases]
     assert snapshot.stat().st_mode & 0o777 == 0o600
     assert snapshot.read_text() == "[]"
+
+
+@pytest.mark.asyncio
+async def test_sync_disabled_clears_configuration_without_publishing(monkeypatch, tmp_path):
+    (tmp_path / "voice-sync.enabled").touch()
+    (tmp_path / "voice-peers.conf").write_text("stale peers")
+    (tmp_path / "voice-routes.conf").write_text("stale routes")
+    snapshot = tmp_path / "voice-tunnels.json"
+    snapshot.write_text("stale leases")
+    settings = SimpleNamespace(
+        voice_enabled=False, voice_gateway_secret=True, voice_wg_public_key="configured"
+    )
+    monkeypatch.setattr(voice_sync, "ROOT", tmp_path)
+    monkeypatch.setattr(voice_sync, "get_settings", lambda: settings)
+    redis_connection = AsyncMock()
+    inventory = AsyncMock()
+    monkeypatch.setattr(voice_sync.ratelimit, "redis_connection", redis_connection)
+    monkeypatch.setattr(voice_sync.voice_accounts, "inventory", inventory)
+    commands = []
+    monkeypatch.setattr(voice_sync, "cli", commands.append)
+
+    with pytest.raises(asyncio.TimeoutError):
+        await asyncio.wait_for(voice_sync.main(), timeout=0.01)
+
+    assert (tmp_path / "voice-peers.conf").read_text() == ""
+    assert (tmp_path / "voice-routes.conf").read_text() == ""
+    assert snapshot.read_text() == "[]"
+    assert commands == ["dialplan reload", "module reload res_pjsip.so"]
+    redis_connection.assert_not_called()
+    inventory.assert_not_awaited()

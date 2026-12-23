@@ -54,8 +54,10 @@ class SocketApp(socketio.ASGIApp):  # type: ignore[misc]
                 auth = request.headers.getlist("authorization")
                 keys = request.headers.getlist("x-api-key")
                 # Namespace is unknown until CONNECT. Leave assistant transports untouched.
-                if identity or keys or any(
-                    value[7:].strip().startswith(API_KEY_PREFIX) for value in auth
+                if (
+                    identity
+                    or keys
+                    or any(value[7:].strip().startswith(API_KEY_PREFIX) for value in auth)
                 ):
                     try:
                         if len(auth) + len(keys) != 1 or (
@@ -217,17 +219,18 @@ async def probe(sid: str, identity: Identity, host: UUID) -> None:
             await asyncio.wait_for(reply.wait(), INTERVAL)
             if not await authorized(identity, host):
                 break
-            if redis_connection() is not None:
-                key = presence_key(identity.tenant, host)
-                if not await _lease(
-                    _RENEW,
-                    key,
-                    sid,
-                    int(2000 * INTERVAL),
-                    "renew" if sid in _confirmed else "first",
-                ):
-                    break
-                _confirmed[sid] = key
+            if redis_connection() is None:
+                break
+            key = presence_key(identity.tenant, host)
+            if not await _lease(
+                _RENEW,
+                key,
+                sid,
+                int(2000 * INTERVAL),
+                "renew" if sid in _confirmed else "first",
+            ):
+                break
+            _confirmed[sid] = key
             await sio.emit("bridge:ok", payload, to=sid, namespace=NS, ignore_queue=True)
             await asyncio.sleep(INTERVAL)
     except Exception:

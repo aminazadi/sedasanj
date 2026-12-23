@@ -1,5 +1,9 @@
 ## 2026-12-23 — AMINAZADI
 
+- Added a fail-closed `VOICE_ENABLED=false` voice gate, separate bridge/routes/trunk readiness fields, and `Cache-Control: no-store` on live voice status endpoints; disabled sync clears Asterisk configuration without a restart loop.
+- Changed browser dialing to numeric destinations only, blocking feature codes until each has an explicit policy and enforcing the expanded deployment emergency denylist in the browser, gateway and agent.
+- Hardened live voice against false readiness: the PBX bridge no longer confirms without Redis, malformed presence snapshots return an empty state instead of failing, and relay media access follows the voice gate.
+- Fixed competing browser registrations: one tab owns the phone per browser and waiting tabs take over automatically, while up to five browser devices register on the shared extension AOR instead of replacing each other.
 - The voice gateway forwards every number an operator dials to the PBX, so FreePBX outbound routes and permissions decide which calls are allowed instead of the gateway dropping external numbers.
 - The browser phone now preloads when the voice account is ready and offers a retry when its code chunk fails to load, instead of an endless loading box after a deploy.
 - The browser phone now says which setup step failed (panel request, server connection or registration) instead of one generic error, keeps its panel inside the viewport with a valid `max-height` rule, and outlines the dialpad keys.

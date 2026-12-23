@@ -91,6 +91,15 @@ class ConfigProfile
             $voice['voice_bridge_enabled'] = $s['general']['voice_bridge_enabled'] ? '1' : '0';
             unset($s['general']['voice_bridge_enabled']);
         }
+        if (array_key_exists('voice_presence_contexts', $s['general'])) {
+            $contexts = self::text($s['general']['voice_presence_contexts'], 'voice_presence_contexts');
+            try {
+                $voice['voice_presence_contexts'] = AmiPresence::normalizeContexts($contexts);
+            } catch (\RuntimeException $exc) {
+                throw new ConfigProfileError('voice_presence_contexts is invalid');
+            }
+            unset($s['general']['voice_presence_contexts']);
+        }
         self::requireKeys($s['general'], ['endpoint', 'api_key', 'auth_header', 'auth_scheme', 'archive_password', 'verify_tls', 'timeout_seconds', 'immediate_retries'], 'settings.general');
         self::requireKeys($s['upload'], ['format'], 'settings.upload');
         self::requireKeys($s['post_upload'], ['on_success', 'move_dir'], 'settings.post_upload');

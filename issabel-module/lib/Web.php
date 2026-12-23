@@ -3,16 +3,18 @@ require_once __DIR__ . '/Process.php';
 require_once __DIR__ . '/IssabelAuth.php';
 class SedaSanjWeb
 {
-    public static function authorize() {
-        $root = dirname(dirname(dirname(dirname(__DIR__))));
-        if (SedaSanjIssabelAuth::integrated($root)) {
-            $allowed = defined('ISSABELPBX_IS_AUTH') && ISSABELPBX_IS_AUTH && SedaSanjIssabelAuth::allowed($root);
-        } else {
-            $allowed = defined('ISSABELPBX_IS_AUTH') && ISSABELPBX_IS_AUTH
-                && isset($_SESSION['AMP_user']) && is_object($_SESSION['AMP_user'])
-                && method_exists($_SESSION['AMP_user'], 'checkSection') && $_SESSION['AMP_user']->checkSection('recuploader');
+    public static function isAuthorized() {
+        if (!defined('ISSABELPBX_IS_AUTH') || !ISSABELPBX_IS_AUTH) { return false; }
+        // The native wrapper already granted sections from the pbxadmin ACL.
+        if (isset($_SESSION['AMP_user']) && is_object($_SESSION['AMP_user'])
+            && method_exists($_SESSION['AMP_user'], 'checkSection') && $_SESSION['AMP_user']->checkSection('recuploader')) {
+            return true;
         }
-        if (!$allowed) { header('HTTP/1.1 403 Forbidden'); exit; }
+        $root = dirname(dirname(dirname(dirname(__DIR__))));
+        return SedaSanjIssabelAuth::integrated($root) && SedaSanjIssabelAuth::allowed($root);
+    }
+    public static function authorize() {
+        if (!self::isAuthorized()) { header('HTTP/1.1 403 Forbidden'); exit; }
     }
     public static function token() {
         if (empty($_SESSION['sedasanj_csrf'])) {

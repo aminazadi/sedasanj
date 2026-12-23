@@ -40,6 +40,34 @@ async def test_presence_requires_confirmation_and_throttles(monkeypatch):
     redis.execute_command.assert_awaited_once()
 
 
+async def test_probe_never_confirms_without_redis(monkeypatch):
+    emitted, disconnected = [], AsyncMock()
+
+    async def emit(event, data=None, **kwargs):
+        emitted.append(event)
+        if event == "bridge:probe":
+            bridge._pending["sid"][1].set()
+
+    async def disconnect(sid, **kwargs):
+        await disconnected(sid, **kwargs)
+        bridge._pending.pop(sid, None)
+
+    fake_sio = type(
+        "Sio",
+        (),
+        {"emit": staticmethod(emit), "disconnect": staticmethod(disconnect)},
+    )
+    monkeypatch.setattr(bridge, "sio", fake_sio)
+    monkeypatch.setattr(bridge, "authorized", AsyncMock(return_value=True))
+    monkeypatch.setattr(bridge, "redis_connection", lambda: None)
+    monkeypatch.setattr(bridge, "INTERVAL", 0.05)
+    identity = bridge.Identity(uuid4(), uuid4(), "digest", None)
+    await asyncio.wait_for(bridge.probe("sid", identity, uuid4()), timeout=1)
+    assert emitted == ["bridge:probe"]
+    disconnected.assert_awaited_once_with("sid", namespace=bridge.NS, ignore_queue=True)
+    assert not bridge._pending and not bridge._confirmed
+
+
 @pytest.mark.parametrize("key_header", [False, True])
 async def test_polling_bridge(monkeypatch, key_header):
     sio = socketio.AsyncServer(async_mode="asgi", monitor_clients=False)

@@ -112,6 +112,14 @@ async def main() -> None:
     server = settings.voice_wg_public_key
     if server or (ROOT / "voice-tunnels.json").exists():
         replace("voice-tunnels.json", "[]")
+    if not settings.voice_enabled:
+        await asyncio.to_thread(apply, "", "")
+        # Stay healthy with an empty gateway: exiting would make restart=unless-stopped
+        # reload Asterisk forever, while a missing heartbeat would restart the gateway.
+        while True:
+            if os.environ.get("VOICE_SYNC_DIR"):
+                replace("heartbeat", str(time.monotonic()))
+            await asyncio.sleep(5)
     previous = None
     known: set[str] = set()
     redis = None

@@ -9,6 +9,7 @@ final class AmiPresence
     private $socket;
     private string $buffer = '';
     private array $states = [];
+    private array $contexts = [];
     private bool $ready = false;
     private bool $dirty = false;
     private float $next = 0;
@@ -16,9 +17,31 @@ final class AmiPresence
     private float $deadline = 0;
     private float $retry = 0;
 
-    public static function configured(): ?self
+    public function __construct(string $contexts = 'ext-local')
     {
-        return is_file(FreePbxAmi::FILE) || is_file(self::FILE) ? new self() : null;
+        $this->contexts = array_fill_keys(explode(',', self::normalizeContexts($contexts)), true);
+    }
+
+    public static function normalizeContexts(string $value): string
+    {
+        $items = explode(',', $value);
+        if (count($items) > 8) {
+            throw new \RuntimeException('SS-CFG-1003 Check voice_presence_contexts: use at most 8 contexts.');
+        }
+        $contexts = [];
+        foreach ($items as $item) {
+            $context = trim($item);
+            if (!preg_match('/^[A-Za-z0-9_-]{1,64}$/D', $context) || in_array($context, $contexts, true)) {
+                throw new \RuntimeException('SS-CFG-1003 Check voice_presence_contexts: use unique dialplan context names.');
+            }
+            $contexts[] = $context;
+        }
+        return implode(',', $contexts);
+    }
+
+    public static function configured(string $contexts = 'ext-local'): ?self
+    {
+        return is_file(FreePbxAmi::FILE) || is_file(self::FILE) ? new self($contexts) : null;
     }
 
     private function credentials(): array
@@ -84,19 +107,27 @@ final class AmiPresence
         } elseif ($action === 'ping' && ($fields['response'] ?? '') === 'Success') {
             $this->deadline = 0;
         } elseif ($action === 'hints' && ($fields['event'] ?? '') === 'ExtensionStateListComplete') {
-            if (!$this->states) {
-                throw new \RuntimeException();
-            }
+            // An empty list is a valid snapshot, not a transport failure. Keep the
+            // connection alive so a hint created later arrives as a normal event.
             $this->ready = $this->dirty = true;
             $this->deadline = 0;
-        } elseif (($fields['event'] ?? '') === 'ExtensionStatus' && ($fields['context'] ?? '') === 'ext-local') {
+        } elseif (($fields['event'] ?? '') === 'ExtensionStatus' && isset($this->contexts[$fields['context'] ?? ''])) {
             $ext = $fields['exten'] ?? '';
             $status = $fields['status'] ?? '';
             if (!preg_match('/^[0-9]{1,8}$/D', $ext) || !preg_match('/^(?:-[12]|[0-9]|[12][0-9]|3[01])$/D', $status)) {
                 return;
             }
-            if (($this->states[$ext]['status'] ?? null) !== (int) $status) {
-                $this->states[$ext] = ['extension' => $ext, 'status' => (int) $status];
+            $value = (int) $status;
+            if ($value < 0) {
+                // Asterisk uses -1/-2 when the hint/extension left the dialplan.
+                if (isset($this->states[$ext])) {
+                    unset($this->states[$ext]);
+                    $this->dirty = true;
+                }
+                return;
+            }
+            if (($this->states[$ext]['status'] ?? null) !== $value) {
+                $this->states[$ext] = ['extension' => $ext, 'status' => $value];
                 $this->dirty = true;
                 if (count($this->states) > 1000) {
                     throw new \RuntimeException();

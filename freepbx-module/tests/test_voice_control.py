@@ -87,3 +87,17 @@ with tempfile.TemporaryDirectory() as directory:
         else:
             raise AssertionError('modified runtime accepted')
         assert (control.PREFIX / 'customer').read_text() == 'keep'
+        # Disabling must still work after an upgrade when BASE/unit is missing.
+        calls.clear()
+        (control.BASE / 'unit').unlink()
+        control.control('stop')
+        assert calls == [('stop', 'unit.service'), ('disable', 'unit.service')]
+        (control.BASE / 'unit').write_text('managed')
+        control.UNIT.unlink()
+        control.UNIT.symlink_to(control.BASE / 'unit')
+        try:
+            control.control('stop')
+        except ValueError:
+            pass
+        else:
+            raise AssertionError('symlinked unit accepted')
