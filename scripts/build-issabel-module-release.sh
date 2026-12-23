@@ -12,8 +12,17 @@ WORK=$(mktemp -d "${TMPDIR:-/tmp}/sedasanj-build.XXXXXXXX")
 trap 'rm -rf "$WORK"' EXIT
 cp -RL "$ROOT/issabel-module" "$WORK/recuploader"
 rm -rf "$WORK/recuploader/tests"
+# Optional signed loopback-agent runtime per OS/arch; see docs/voice-runtime-build.md.
+if [ -n "${SEDA_SANJ_VOICE_RUNTIME_DIR:-}" ]; then
+  mkdir -p "$WORK/recuploader/assets/voice-runtime"
+  for archive in "$SEDA_SANJ_VOICE_RUNTIME_DIR"/*.tar.gz; do
+    [ -f "$archive" ] || continue
+    [ -f "$archive.sha256" ] || { echo "ERROR: missing $archive.sha256" >&2; exit 1; }
+    cp "$archive" "$archive.sha256" "$WORK/recuploader/assets/voice-runtime/"
+  done
+fi
 cp "$ROOT/freepbx-module/RIGHTS.md" "$WORK/recuploader/RIGHTS.md"
-chmod 755 "$WORK/recuploader/"*.sh "$WORK/recuploader/bin/"*.php
+chmod 755 "$WORK/recuploader/"*.sh "$WORK/recuploader/bin/"*.php "$WORK/recuploader/bin/voice-control.py"
 python3 - "$WORK" "$ROOT/deliverables/recuploader-$VERSION.tgz" <<'PY'
 import sys,tarfile
 from pathlib import Path

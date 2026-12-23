@@ -1,3 +1,12 @@
+## 1.8.0 — 2026-12-23 — AMINAZADI
+
+- Added browser-softphone calling to the Issabel module: the optional loopback Asterisk agent (`sedasanj-voice-agent.service`), the managed local SIP peer with the `sedasanj-agent-in` context, and the browser ring leg in `macro-dial-one`.
+- Added `bin/voice-control.py` and the agent systemd unit; root activation stages the signed runtime for this OS/CPU and grants only the fixed control commands (prepare/start/stop/remove) through sudoers.
+- Added voice actions to the live tab: enable or reconnect, disable and remove the agent, with agent status from the shared engine.
+- The ring hook reports drift as `SS-HOOK-1005` and never overwrites a non-empty or ambiguous dial string.
+- Without a signed runtime for the installed OS/CPU, calls stay unavailable while recording and upload keep working; activation prints `SS-VOICE-0007`.
+- Added `VoiceRingTest.php`; the Issabel suite passes on PHP 5.6, 7.4 and 8.2. Live PBX verification pending (⚠ needs lab confirmation).
+
 ## 1.7.0 — 2026-12-23 — AMINAZADI
 
 - Added the first live-call phase for Issabel: a `voice` control operation and a Persian «تماس زنده» tab showing the bridge setting, presence contexts, local AMI account, service state and host identity.

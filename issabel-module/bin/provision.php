@@ -70,15 +70,12 @@ function sj_remove(string $path): void {
 }
 /** Remove the managed loopback agent before its module files disappear. */
 function sj_voice_cleanup(string $php): void {
-    $autoload = '/usr/local/lib/sedasanj-issabel/engine/autoload.php';
-    if (is_file($autoload)) {
-        $code = 'require ' . var_export($autoload, true) . '; try { Engine\\VoiceSetup::change("remove"); } catch (Throwable $e) {}';
-        exec(escapeshellarg($php) . ' -r ' . escapeshellarg($code) . ' >/dev/null 2>&1');
+    $setup = '/usr/local/lib/sedasanj-issabel/bin/voice-setup.php';
+    if (is_file($setup)) {
+        exec(escapeshellarg($php) . ' ' . escapeshellarg($setup) . ' remove >/dev/null 2>&1');
     }
-    $python = trim((string) shell_exec('command -v python3 2>/dev/null'));
-    if ($python !== '' && is_file('/etc/sedasanj-voice/control')) {
-        exec(escapeshellarg($python) . ' -I ' . escapeshellarg('/etc/sedasanj-voice/control') . ' remove >/dev/null 2>&1');
-    }
+    @shell_exec('systemctl disable --now sedasanj-voice-agent.service 2>/dev/null');
+    @unlink('/etc/systemd/system/sedasanj-voice-agent.service');
     @unlink('/etc/sedasanj-voice/control');
 }
 function sj_restore(string $dir): void {
@@ -220,7 +217,7 @@ try {
         } else {
             fwrite(STDERR, "SS-VOICE-0007: Voice calls unavailable; install Python 3 and a signed voice runtime for this OS and CPU.\n");
         }
-        $helper = "#!/bin/bash\nset -euo pipefail\nexport PATH=/usr/sbin:/usr/bin:/sbin:/bin\ncase \"\${1:-}\" in\nrestart|start|stop) [ \"\$#\" -eq 1 ]; exec systemctl \"\$1\" asterisk-recording-uploader.service ;;\ndeactivate) [ \"\$#\" -eq 1 ]; systemctl stop asterisk-recording-uploader.service || true; systemctl disable asterisk-recording-uploader.service || true; rm -f /etc/sedasanj-recuploader-update/issabel-active ;;\nupdate) [ \"\$#\" -eq 2 ]; [[ \"\$2\" =~ ^[a-f0-9]{32}\$ ]]; exec systemd-run --quiet --unit=sedasanj-issabel-update-\"\$2\" " . escapeshellarg($php) . " $library/bin/update.php \"\$2\" ;;\nami-sync|ami-remove|ami-status) [ \"\$#\" -eq 1 ]; exec " . escapeshellarg($php) . " $library/bin/ami-sync.php \"\${1#ami-}\" ;;\n*) exit 2 ;;\nesac\n";
+        $helper = "#!/bin/bash\nset -euo pipefail\nexport PATH=/usr/sbin:/usr/bin:/sbin:/bin\ncase \"\${1:-}\" in\nrestart|start|stop) [ \"\$#\" -eq 1 ]; exec systemctl \"\$1\" asterisk-recording-uploader.service ;;\ndeactivate) [ \"\$#\" -eq 1 ]; systemctl stop asterisk-recording-uploader.service || true; systemctl disable asterisk-recording-uploader.service || true; rm -f /etc/sedasanj-recuploader-update/issabel-active ;;\nupdate) [ \"\$#\" -eq 2 ]; [[ \"\$2\" =~ ^[a-f0-9]{32}\$ ]]; exec systemd-run --quiet --unit=sedasanj-issabel-update-\"\$2\" " . escapeshellarg($php) . " $library/bin/update.php \"\$2\" ;;\nami-sync|ami-remove|ami-status) [ \"\$#\" -eq 1 ]; exec " . escapeshellarg($php) . " $library/bin/ami-sync.php \"\${1#ami-}\" ;;\nvoice-remove) [ \"\$#\" -eq 1 ]; exec " . escapeshellarg($php) . " $library/bin/voice-setup.php remove ;;\n*) exit 2 ;;\nesac\n";
         IssabelSettings::atomic('/usr/local/sbin/sedasanj-issabel-control', $helper, 0755);
         $sudoers = "Defaults:asterisk !requiretty\nasterisk ALL=(root) NOPASSWD: /usr/local/sbin/sedasanj-issabel-control";
         if ($voiceCommands) { $sudoers .= ', ' . implode(', ', $voiceCommands); }

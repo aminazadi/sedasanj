@@ -248,7 +248,13 @@ function sj_save_settings(array $cfg, bool $wasVoice): void
         }
         throw $exception;
     }
-    if (!$voice) { sj_ami_prepare(false); }
+    if (!$voice) {
+        if ($wasVoice && is_file(VoiceTrunk::AUTO_CONFIG)) {
+            try { VoiceSetup::change('disable'); }
+            catch (Throwable $exception) { error_log('SS-VOICE-0007: Live connection disabled but the voice agent could not be stopped.'); }
+        }
+        sj_ami_prepare(false);
+    }
 }
 
 function sj_require_cdr(): void

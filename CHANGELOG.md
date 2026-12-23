@@ -1,5 +1,6 @@
 ## 2026-12-23 — AMINAZADI
 
+- Added browser-softphone calling to Issabel module 1.8.0: the optional loopback voice agent, a managed local SIP peer and dialplan ring hook, root-staged runtime, and live-tab enable/disable/remove actions; live PBX verification is pending.
 - Added the first Issabel live-call phase in module 1.7.0: a managed local AMI presence account (`sedasanj_presence`, 127.0.0.1 only), a `voice` control operation and a Persian «تماس زنده» tab; re-activation is required and live PBX verification is pending.
 - Added configurable AMI presence hint contexts, valid empty snapshots, and removal of deleted extensions in FreePBX module 1.5.22; numeric-only browser dialing and the expanded emergency denylist are enforced through the local agent as well.
 - The browser phone can now reach any number FreePBX allows: the SedaSanj trunk hands calls to FreePBX routing instead of rejecting non-extension numbers with `603`.
