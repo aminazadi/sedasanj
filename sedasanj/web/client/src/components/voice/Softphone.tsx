@@ -13,7 +13,7 @@ import playIcon from '@iconify-icons/lucide/play';
 import { ApiError, fmt, request } from '../../api';
 import ProcessingIndicator from '../ProcessingIndicator';
 import { acquireManagerLock, createManager } from './sessionManager';
-import { blockedDestination, dialNumber, dialUri, formatDuration, labels, progress, rejection, tone, type Phase } from './phone';
+import { blockedDestination, callTone, dialNumber, dialPlan, dialUri, dtmf, formatDuration, labels, progress, rejection, tone, type Phase } from './phone';
 
 type Credentials = {
   domain: string; extension?: string; username: string; password: string; emergency: string[];
@@ -94,6 +94,67 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
   const retryTimer = useRef(0);
   const ice = useRef<RTCIceServer[]>([]);
   const mediaAttempt = useRef(0);
+  const phaseRef = useRef<Phase>(phase);
+  phaseRef.current = phase;
+  // Generation of the running local tone job: timers from an older job go quiet.
+  const tones = useRef(0);
+  const toneTimer = useRef(0);
+  const [dialTones, setDialTones] = useState(false);
+
+  // Key tones and ringback are synthesized locally, like a phone's own
+  // keypad, so they are audible even before the network answers.
+  function beep(device: AudioContext, frequencies: number[], seconds: number) {
+    if (!frequencies.length) return;
+    const start = device.currentTime;
+    const gain = device.createGain();
+    gain.gain.setValueAtTime(0, start);
+    gain.gain.linearRampToValueAtTime(0.06, start + 0.004);
+    gain.gain.setValueAtTime(0.06, start + Math.max(0.004, seconds - 0.01));
+    gain.gain.linearRampToValueAtTime(0, start + seconds);
+    gain.connect(device.destination);
+    for (const hz of frequencies) {
+      const oscillator = device.createOscillator();
+      oscillator.frequency.value = hz;
+      oscillator.connect(gain);
+      oscillator.start(start);
+      oscillator.stop(start + seconds);
+    }
+    window.setTimeout(() => gain.disconnect(), (seconds + 0.05) * 1000);
+  }
+  function stopTones() {
+    tones.current++;
+    window.clearTimeout(toneTimer.current);
+  }
+  function playKey(key: string) {
+    const device = context.current;
+    if (!device) return;
+    void device.resume().catch(() => undefined).then(() => {
+      if (device.state === 'running') beep(device, dtmf(key), 0.12);
+    });
+  }
+  // After the call press, replay every entered digit once, then ringback.
+  function playDialTones(digits: string) {
+    const device = context.current;
+    if (!device) return;
+    void device.resume().catch(() => undefined).then(() => {
+      // Redialing is allowed after a finished call; an active call is not.
+      if (device.state !== 'running' || ['incoming', 'answering', 'connected', 'held', 'ending', 'earlyMedia'].includes(phaseRef.current)) return;
+      stopTones();
+      const id = tones.current;
+      setDialTones(true);
+      const { steps, ringAt } = dialPlan(digits);
+      for (const step of steps) {
+        window.setTimeout(() => { if (id === tones.current) beep(device, step.hz, step.on); }, step.at * 1000);
+      }
+      const pattern = tone('ringing');
+      const ring = () => {
+        if (id !== tones.current || !pattern) return;
+        beep(device, [pattern.hz], pattern.on);
+        toneTimer.current = window.setTimeout(ring, (pattern.on + pattern.off) * 1000);
+      };
+      toneTimer.current = window.setTimeout(ring, ringAt * 1000);
+    });
+  }
 
   async function prepareMedia(attempt: number) {
     const servers = await request<RTCIceServer[]>('/v1/voice/ice', { method: 'POST' });
@@ -110,9 +171,11 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
   }
   useEffect(() => {
     if (audioReady) return;
+    // Keep listening until the context really runs: a gesture whose resume is
+    // refused must not consume the only chance to unlock ring tones.
     const unlock = () => unlockAudio();
-    window.addEventListener('pointerdown', unlock, { once: true, capture: true });
-    window.addEventListener('keydown', unlock, { once: true, capture: true });
+    window.addEventListener('pointerdown', unlock, true);
+    window.addEventListener('keydown', unlock, true);
     return () => {
       window.removeEventListener('pointerdown', unlock, true);
       window.removeEventListener('keydown', unlock, true);
@@ -142,6 +205,7 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
   useEffect(() => () => {
     generation.current++;
     mediaAttempt.current++;
+    stopTones();
     window.clearTimeout(retryTimer.current);
     void manager.current?.disconnect().catch(() => undefined);
     void context.current?.close();
@@ -163,8 +227,18 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
     }, 30000);
     return () => window.clearTimeout(timer);
   }, [connection]);
+  // The dial sequence owns the audio until the call leaves the waiting states.
   useEffect(() => {
-    const pattern = tone(phase);
+    if (!dialTones) return;
+    if (phase === 'dialing' || phase === 'ringing') return;
+    stopTones();
+    setDialTones(false);
+  }, [phase, dialTones]);
+  useEffect(() => {
+    if (dialTones) return;
+    // Early media can be silent or not connected yet (ICE), so the ringback
+    // continues until the call is answered instead of leaving dead air.
+    const pattern = callTone(phase);
     const device = context.current;
     if (!pattern || !device || !audioReady) return;
     const gain = device.createGain();
@@ -183,7 +257,7 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
     }
     pulse();
     return () => { clearTimeout(timer); gain.disconnect(); };
-  }, [phase, audioReady]);
+  }, [phase, audioReady, dialTones]);
 
   async function connect(id = ++generation.current) {
     if (id !== generation.current) return;
@@ -242,6 +316,10 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
               return;
             }
             mediaAttempt.current++;
+            // The ring must be audible: resume audio if the page already has
+            // activation, and vibrate where the device supports it.
+            unlockAudio();
+            navigator.vibrate?.([400, 200, 400]);
             setNumber(call.remoteIdentity.uri.user ?? 'ناشناس');
             setPhase('incoming');
             if (collapsedRef.current) incomingRef.current?.();
@@ -251,6 +329,11 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
           onCallHangup(call) {
             if (session.current !== call) return;
             session.current = undefined;
+            // A remote hangup before the answer carries no SIP code to show, so
+            // name the likely cause instead of silently dropping to idle.
+            if (['dialing', 'ringing', 'earlyMedia'].includes(phaseRef.current)) {
+              setError('تماس پیش از پاسخ از سمت سانترال قطع شد؛ وضعیت ترانک و مسیر داخلی را بررسی کنید.');
+            }
             setPhase(old => ['busy', 'failed', 'unavailable', 'rejected'].includes(old) ? old : 'ended');
           },
         },
@@ -306,6 +389,8 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
     const current = () => attempt === mediaAttempt.current && manager.current?.phone === phone;
     setError('');
     setPhase('dialing');
+    // Replay the entered digits, then the waiting ringback, like a phone.
+    playDialTones(destination);
     try {
       await prepareMedia(attempt);
       if (!current() || session.current) return;
@@ -400,7 +485,7 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
         {(!active || answered) && (
           <div dir="ltr" className="grid grid-cols-[repeat(3,3.5rem)] justify-center gap-x-3 gap-y-2.5">
             {keypad.map(({ key, letters }) => (
-              <button key={key} type="button" onPointerDown={event => event.preventDefault()} onClick={() => active ? action(key) : setNumber(number + key)} className="flex h-14 w-14 select-none flex-col items-center justify-center rounded-full bg-ink/[0.06] leading-none text-ink transition hover:bg-ink/10 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/40">
+              <button key={key} type="button" onPointerDown={event => event.preventDefault()} onClick={() => { playKey(key); if (active) void action(key); else setNumber(number + key); }} className="flex h-14 w-14 select-none flex-col items-center justify-center rounded-full bg-ink/[0.06] leading-none text-ink transition hover:bg-ink/10 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/40">
                 <span className="text-lg font-medium">{key}</span>
                 {letters && <span className="mt-0.5 text-[8px] font-semibold tracking-[0.1em] text-ink-soft">{letters}</span>}
               </button>

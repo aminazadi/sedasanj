@@ -5,7 +5,7 @@ import ts from 'typescript';
 
 const source = await readFile(new URL('../src/components/voice/phone.ts', import.meta.url), 'utf8');
 const js = ts.transpile(source, { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 });
-const { blockedDestination, dialNumber, dialUri, formatDuration, rejection, progress, tone } = await import(`data:text/javascript,${encodeURIComponent(js)}`);
+const { blockedDestination, callTone, dialNumber, dialPlan, dialUri, dtmf, formatDuration, rejection, progress, tone } = await import(`data:text/javascript,${encodeURIComponent(js)}`);
 
 const code = await readFile(new URL('../src/components/voice/bridge.ts', import.meta.url), 'utf8');
 const { watchBridge, hintLabel } = await import(`data:text/javascript,${encodeURIComponent(ts.transpile(code, { module: ts.ModuleKind.ESNext }))}`);
@@ -103,4 +103,22 @@ test('busy, congestion, cancellation and rejection produce distinct outcomes', (
   assert.equal(rejection(487), 'ended');
   assert.notDeepEqual(tone(rejection(486)), tone(rejection(503)));
   assert.equal(tone('connected'), null);
+  assert.deepEqual(callTone('earlyMedia'), tone('ringing'));
+  assert.equal(callTone('connected'), null);
+});
+
+test('every keypad key has its own DTMF pair and the dial plan replays them in order', () => {
+  const keys = '123456789*0#';
+  const pairs = keys.split('').map(dtmf);
+  assert.equal(pairs.filter(pair => pair.length === 2).length, keys.length);
+  assert.equal(new Set(pairs.map(pair => pair.join('/'))).size, keys.length);
+  assert.deepEqual(dtmf('1'), [697, 1209]);
+  assert.deepEqual(dtmf('0'), [941, 1336]);
+  assert.deepEqual(dtmf('+'), []);
+  const plan = dialPlan('10+2');
+  assert.deepEqual(plan.steps.map(step => step.at), [0, 0.18, 0.54]);
+  assert.deepEqual(plan.steps.map(step => step.hz), [dtmf('1'), dtmf('0'), dtmf('2')]);
+  assert.equal(plan.ringAt, 0.72);
+  assert.deepEqual(dialPlan('').steps, []);
+  assert.equal(dialPlan('').ringAt, 0);
 });

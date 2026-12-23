@@ -51,6 +51,37 @@ export function formatDuration(total: number): string {
   return `${hours ? hours + ':' : ''}${pad(minutes)}:${pad(rest)}`;
 }
 
+// DTMF pairs: the two frequencies a phone plays for each keypad key.
+const DTMF: Record<string, readonly [number, number]> = {
+  '1': [697, 1209], '2': [697, 1336], '3': [697, 1477],
+  '4': [770, 1209], '5': [770, 1336], '6': [770, 1477],
+  '7': [852, 1209], '8': [852, 1336], '9': [852, 1477],
+  '*': [941, 1209], '0': [941, 1336], '#': [941, 1477],
+};
+
+/** The two tones one keypad key sends, or [] for a key without a DTMF pair. */
+export function dtmf(key: string): number[] {
+  const pair = DTMF[key];
+  return pair ? [...pair] : [];
+}
+
+/**
+ * When each entered digit's tone plays after the call press, and when the
+ * ringback cadence takes over. Keys without a DTMF pair (such as '+') keep
+ * their slot so the rhythm still follows what was typed.
+ */
+export function dialPlan(digits: string): { steps: { at: number; hz: number[]; on: number }[]; ringAt: number } {
+  const step = 0.18;
+  const steps = [];
+  let index = 0;
+  for (const key of digits) {
+    const hz = dtmf(key);
+    if (hz.length) steps.push({ at: index * step, hz, on: 0.12 });
+    index++;
+  }
+  return { steps, ringAt: index * step };
+}
+
 export function rejection(code: number): Phase {
   if (code === 486 || code === 600) return 'busy';
   if (code === 603 || code === 403) return 'rejected';
@@ -75,4 +106,10 @@ export function tone(phase: Phase) {
     case 'ended': return { hz: 360, on: 0.12, off: 0, count: 1 };
     default: return null;
   }
+}
+
+// Keep the ringback through early media: a 183 may still be silent while ICE
+// connects, and dead air would look like a dropped call.
+export function callTone(phase: Phase) {
+  return tone(phase === 'earlyMedia' ? 'ringing' : phase);
 }

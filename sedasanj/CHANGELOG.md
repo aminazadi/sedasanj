@@ -1,3 +1,8 @@
+## 2026-12-24 — AMINAZADI
+
+- Added phone-like keypad audio to the browser phone: every key plays its own DTMF tone, the entered digits replay in order when the call starts, and the ringback follows until the call connects; an incoming call also tries to unlock audio and vibrates where supported.
+- The browser phone now explains a call that the PBX cut before the answer instead of silently returning to idle.
+
 ## 2026-12-23 — AMINAZADI
 
 - Added a fail-closed `VOICE_ENABLED=false` voice gate, separate bridge/routes/trunk readiness fields, and `Cache-Control: no-store` on live voice status endpoints; disabled sync clears Asterisk configuration without a restart loop.
