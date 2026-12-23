@@ -1,10 +1,11 @@
 # Changelog
 
-## Unreleased
+## 1.5.21 — 2026-12-23
 
 - Harden voice activation: validate the sudoers policy for the exact panel commands, stage the signed runtime with actionable `SS-VOICE-0007` failures, and fail provisioning unless the uploader service is enabled and running.
 - Keep the browser phone registered while minimized so incoming calls ring in the panel, with distinct tones per call state and support for feature codes and every number FreePBX allows.
 - Route browser calls through FreePBX policy and trust caller identity only from the loopback PBX peer.
+- Hand browser calls straight to `from-internal` instead of pre-checking the dialplan, so FreePBX feature codes such as `*43` no longer fail with 404.
 
 ## 1.5.20 — 2026-12-23 — AMINAZADI
 

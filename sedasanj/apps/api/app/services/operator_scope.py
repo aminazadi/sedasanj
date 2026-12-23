@@ -58,9 +58,17 @@ def number_matches(value: str | None, identities: Sequence[str]) -> bool:
 def call_visible_to_operator(
     call: Call, *, mobile_number: str | None, extension: str | None
 ) -> bool:
+    # The extension is a PBX identity, so any leg carrying it belongs to that operator.
+    # The mobile number is deliberately not matched here: it can appear as a customer's
+    # caller ID, and ownership of mobile-originated calls comes from the assignment table.
     del mobile_number
     operator_extension = digits_only(extension)
-    return bool(operator_extension and digits_only(call.agent_extension) == operator_extension)
+    if not operator_extension:
+        return False
+    return any(
+        digits_only(value) == operator_extension
+        for value in (call.caller_number, call.dialed_number, call.agent_extension)
+    )
 
 
 def is_operator(principal: Principal) -> bool:
@@ -98,10 +106,8 @@ def call_party_filter(identities: Sequence[str]) -> ColumnElement[bool]:
     )
 
 
-def apply_operator_scope(stmt: Select[Any], principal: Principal) -> Select[Any]:
-    if not is_operator(principal):
-        return stmt
-    assignment_exists = (
+def _assignment_exists(principal: Principal) -> ColumnElement[bool]:
+    return (
         select(CallOperatorAssignment.id)
         .where(
             CallOperatorAssignment.tenant_id == principal.tenant_id,
@@ -111,23 +117,35 @@ def apply_operator_scope(stmt: Select[Any], principal: Principal) -> Select[Any]
         )
         .exists()
     )
-    return stmt.where(assignment_exists)
+
+
+def extension_party_filter(extension: str | None) -> ColumnElement[bool]:
+    """Calls with this PBX extension on any leg, even when no assignment row exists yet."""
+    ident = digits_only(extension)
+    if not ident:
+        return false()
+    return or_(
+        *(
+            _digit_expr(column) == ident
+            for column in (Call.caller_number, Call.dialed_number, Call.agent_extension)
+        )
+    )
+
+
+def _operator_filter(principal: Principal) -> ColumnElement[bool]:
+    return or_(_assignment_exists(principal), extension_party_filter(principal.extension))
+
+
+def apply_operator_scope(stmt: Select[Any], principal: Principal) -> Select[Any]:
+    if not is_operator(principal):
+        return stmt
+    return stmt.where(_operator_filter(principal))
 
 
 def operator_window(principal: Principal, window: ColumnElement[bool]) -> ColumnElement[bool]:
     if not is_operator(principal):
         return window
-    assignment_exists = (
-        select(CallOperatorAssignment.id)
-        .where(
-            CallOperatorAssignment.tenant_id == principal.tenant_id,
-            CallOperatorAssignment.call_id == Call.id,
-            CallOperatorAssignment.operator_id == principal.id,
-            CallOperatorAssignment.superseded_at.is_(None),
-        )
-        .exists()
-    )
-    return and_(window, assignment_exists)
+    return and_(window, _operator_filter(principal))
 
 
 def assert_call_visible(call: Call, principal: Principal) -> None:
@@ -204,7 +222,9 @@ async def assert_call_visible_canonical(
             )
         )
     ).scalar_one_or_none()
-    if assignment is None:
+    if assignment is None and not call_visible_to_operator(
+        call, mobile_number=principal.mobile_number, extension=principal.extension
+    ):
         raise ApiError("not_found", "call not found")
 
 

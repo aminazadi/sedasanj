@@ -16,10 +16,10 @@ same => n,GotoIf(${DB_EXISTS(AMPUSER/${CALLERID(num)}/device)}?:deny)
 same => n,GotoIf(${REGEX("^([+]?[0-9]{1,32}|[*#][0-9*#]{1,31})$" ${EXTEN})}?:deny)
 same => n,GotoIf(${REGEX("[0-9]" ${EXTEN})}?:deny)
 same => n,GotoIf(${REGEX("^[+*#0]*(110|112|115|125|911)[*#]*$" ${EXTEN})}?deny)
-same => n,GotoIf(${DIALPLAN_EXISTS(from-internal,${EXTEN},1)}?:unknown)
 same => n,Set(__SS_BROWSER_CALLER=${CALLERID(num)})
+; FreePBX decides: feature codes, internal extensions and outbound routes all live
+; behind from-internal and its includes. A real 404 comes back when nothing matches.
 same => n,Goto(from-internal,${EXTEN},1)
-same => n(unknown),Hangup(1)
 same => n(deny),Hangup(21)
 CONF;
 

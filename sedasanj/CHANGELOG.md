@@ -5,6 +5,7 @@
 - The browser phone now says which setup step failed (panel request, server connection or registration) instead of one generic error, keeps its panel inside the viewport with a valid `max-height` rule, and outlines the dialpad keys.
 - The browser phone stays registered while minimized so incoming calls ring in the panel, unlocks audio on the first gesture, plays distinct tones per call state, and accepts feature codes and every destination FreePBX allows while still blocking emergency numbers.
 - The voice gateway dials the real trunk name instead of a literal `@trunk`, rejects unsafe destinations before building the PJSIP dialplan, and the gateway Asterisk module list now includes `func_strings.so` for `REGEX` and `FILTER`.
+- Operators see calls that carry their PBX extension on any leg even when no ownership row was recorded (for example after assigning the extension later), and opening such a call uses the same rule as the list.
 
 ## 2026-12-22 — AMINAZADI
 

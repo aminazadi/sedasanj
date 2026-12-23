@@ -4,6 +4,7 @@ from uuid import uuid4
 
 import pytest
 from pydantic import ValidationError
+from sqlalchemy import select
 
 from app.deps import Principal
 from app.errors import ApiError
@@ -47,6 +48,41 @@ def test_operator_does_not_gain_call_access_from_customer_mobile() -> None:
 def test_operator_sees_call_when_extension_is_a_party() -> None:
     call = Call(caller_number="09120000000", dialed_number="101", agent_extension="101")
     assert scope.call_visible_to_operator(call, mobile_number=None, extension="101")
+
+
+def test_operator_sees_call_when_extension_is_either_leg() -> None:
+    caller = Call(caller_number="101", dialed_number="02191000000", agent_extension=None)
+    dialed = Call(caller_number="09120000000", dialed_number="101", agent_extension=None)
+    for call in (caller, dialed):
+        assert scope.call_visible_to_operator(call, mobile_number=None, extension="101")
+
+
+def test_operator_scope_falls_back_to_the_extension_when_no_assignment_exists() -> None:
+    principal = Principal(
+        kind="user",
+        id=uuid4(),
+        tenant_id=uuid4(),
+        role="operator",
+        extension="101",
+    )
+    sql = str(scope.apply_operator_scope(select(Call), principal))
+    assert "call_operator_assignments" in sql
+    assert sql.count("regexp_replace(coalesce") == 3  # caller, dialed and agent legs
+    assert "101" not in sql  # the extension is a bind parameter, never inlined SQL
+
+
+def test_operator_without_an_extension_keeps_only_assignment_scope() -> None:
+    principal = Principal(
+        kind="user",
+        id=uuid4(),
+        tenant_id=uuid4(),
+        role="operator",
+        mobile_number="09121234567",
+    )
+    sql = str(scope.apply_operator_scope(select(Call), principal))
+    assert "call_operator_assignments" in sql
+    assert "regexp_replace(coalesce" not in sql  # a mobile number is not a call party
+
 
 
 def test_short_extension_does_not_match_a_mobile_suffix() -> None:
