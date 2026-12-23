@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.20 — 2026-12-23 — AMINAZADI
+
+- Let the browser phone reach any number FreePBX allows: the voice trunk hands calls to FreePBX routing instead of rejecting non-extension numbers with 603. Live PBX verification pending.
+
 ## 1.5.19 — 2026-12-22 — AMINAZADI
 
 - Fall back to an authenticated outbound WebSocket on TCP 443 when direct WireGuard is unavailable. Repair managed agent upgrades and local peer setup. Live PBX verification pending.

@@ -1,6 +1,7 @@
 ## 2026-12-23 — AMINAZADI
 
 - The browser phone can now reach any number FreePBX allows: the SedaSanj trunk hands calls to FreePBX routing instead of rejecting non-extension numbers with `603`.
+- Released FreePBX module 1.5.20 with this routing change; live PBX verification pending.
 
 ## 2026-12-22 — AMINAZADI
 
