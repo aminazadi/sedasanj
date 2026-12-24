@@ -246,23 +246,59 @@ function isDirectProvider(provider: string): boolean {
   return provider === "ninerouter_direct" || isBifrostProvider(provider) || provider === "openai_direct" || provider === "deepseek_direct";
 }
 
-function directValue(provider: string, bifrostValue: string, nineRouterValue: string, localValue: string): string {
-  if (isBifrostProvider(provider)) return bifrostValue;
-  return provider === "ninerouter_direct" ? nineRouterValue : localValue;
+function directValue(
+  provider: string,
+  bifrostValue: string,
+  nineRouterValue: string,
+  openaiValue: string,
+  deepseekValue: string,
+  localValue: string,
+): string {
+  if (provider === "bifrost_direct") return bifrostValue;
+  if (provider === "ninerouter_direct") return nineRouterValue;
+  if (provider === "openai_direct") return openaiValue;
+  if (provider === "deepseek_direct") return deepseekValue;
+  return localValue;
 }
 
-function directModels(provider: string, bifrostList: ProviderModel[], nineRouterList: ProviderModel[], localList: ProviderModel[]): ProviderModel[] {
-  if (isBifrostProvider(provider)) return bifrostList;
-  return provider === "ninerouter_direct" ? nineRouterList : localList;
+function directModels(
+  provider: string,
+  bifrostList: ProviderModel[],
+  nineRouterList: ProviderModel[],
+  openaiList: ProviderModel[],
+  deepseekList: ProviderModel[],
+  localList: ProviderModel[],
+): ProviderModel[] {
+  if (provider === "bifrost_direct") return bifrostList;
+  if (provider === "ninerouter_direct") return nineRouterList;
+  if (provider === "openai_direct") return openaiList;
+  if (provider === "deepseek_direct") return deepseekList;
+  return localList;
 }
 
 function directLabel(provider: string): string {
-  if (isBifrostProvider(provider)) return "Bifrost";
-  return provider === "ninerouter_direct" ? "9Router" : "AISERVICE";
+  if (provider === "bifrost_direct") return "Bifrost";
+  if (provider === "ninerouter_direct") return "9Router";
+  if (provider === "openai_direct") return "OpenAI";
+  if (provider === "deepseek_direct") return "DeepSeek";
+  return "AISERVICE";
 }
 
-function directPatch(provider: string, bifrostKey: string, nineRouterKey: string, localKey: string, value: string): Partial<PlatformSettings> {
-  const key = isBifrostProvider(provider) ? bifrostKey : provider === "ninerouter_direct" ? nineRouterKey : localKey;
+function directPatch(
+  provider: string,
+  bifrostKey: string,
+  nineRouterKey: string,
+  openaiKey: string,
+  deepseekKey: string,
+  localKey: string,
+  value: string,
+): Partial<PlatformSettings> {
+  const key =
+    provider === "bifrost_direct" ? bifrostKey
+    : provider === "ninerouter_direct" ? nineRouterKey
+    : provider === "openai_direct" ? openaiKey
+    : provider === "deepseek_direct" ? deepseekKey
+    : localKey;
   return { [key]: value } as Partial<PlatformSettings>;
 }
 
@@ -354,6 +390,16 @@ export default function Settings() {
   const [bifrostKeyDraft, setBifrostKeyDraft] = useState("");
   const [bifrostModels, setBifrostModels] = useState<ProviderModel[]>([]);
   const [testingBifrost, setTestingBifrost] = useState(false);
+  const [openaiKeyDraft, setOpenaiKeyDraft] = useState("");
+  const [openaiModels, setOpenaiModels] = useState<ProviderModel[]>([]);
+  const [testingOpenai, setTestingOpenai] = useState(false);
+  const [loadingOpenaiModels, setLoadingOpenaiModels] = useState(false);
+  const [openaiCatalogueError, setOpenaiCatalogueError] = useState<string | null>(null);
+  const [deepseekKeyDraft, setDeepseekKeyDraft] = useState("");
+  const [deepseekModels, setDeepseekModels] = useState<ProviderModel[]>([]);
+  const [testingDeepseek, setTestingDeepseek] = useState(false);
+  const [loadingDeepseekModels, setLoadingDeepseekModels] = useState(false);
+  const [deepseekCatalogueError, setDeepseekCatalogueError] = useState<string | null>(null);
   const [testingNineRouter, setTestingNineRouter] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loadingModels, setLoadingModels] = useState(false);
@@ -482,6 +528,88 @@ export default function Settings() {
     }
   }
 
+  function openaiDraft() {
+    return {
+      openai_base_url: settings?.openai_base_url,
+      openai_connect_timeout_seconds: settings?.openai_connect_timeout_seconds,
+      openai_read_timeout_seconds: settings?.openai_read_timeout_seconds,
+      ...(openaiKeyDraft.trim() ? { openai_api_key: normalizeApiKey(openaiKeyDraft) } : {}),
+    };
+  }
+
+  async function loadOpenaiModels(useDraft = true) {
+    setLoadingOpenaiModels(true);
+    setOpenaiCatalogueError(null);
+    try {
+      const kinds = ["chat", "stt", "embedding"];
+      const results = await Promise.allSettled(kinds.map((kind) =>
+        request<ProviderModel[]>(`/v1/admin/openai/models?kind=${kind}`, useDraft
+          ? { method: "POST", body: openaiDraft() } : undefined),
+      ));
+      const received = results.flatMap((result) => result.status === "fulfilled" ? result.value : []);
+      if (!useDraft) setOpenaiModels(received);
+      else notify(`${fmt.int(received.length)} مدل با تنظیمات فعلی فرم دریافت شد. انتخاب‌گرهای مدل از اتصال ذخیره‌شده استفاده می‌کنند.`);
+      const failures = results.flatMap((result, index) => result.status === "rejected"
+        ? [`openai ${kinds[index]}: ${(result.reason as Error).message}`] : []);
+      if (failures.length) setOpenaiCatalogueError(failures.join("؛ "));
+    } finally {
+      setLoadingOpenaiModels(false);
+    }
+  }
+
+  async function testOpenai() {
+    setTestingOpenai(true);
+    try {
+      await request("/v1/admin/openai/test", { method: "POST", body: openaiDraft() });
+      notify("اتصال OpenAI با موفقیت بررسی شد.");
+    } catch (err) {
+      notify((err as Error).message, "error");
+    } finally {
+      setTestingOpenai(false);
+    }
+  }
+
+  function deepseekDraft() {
+    return {
+      deepseek_base_url: settings?.deepseek_base_url,
+      deepseek_connect_timeout_seconds: settings?.deepseek_connect_timeout_seconds,
+      deepseek_read_timeout_seconds: settings?.deepseek_read_timeout_seconds,
+      ...(deepseekKeyDraft.trim() ? { deepseek_api_key: normalizeApiKey(deepseekKeyDraft) } : {}),
+    };
+  }
+
+  async function loadDeepseekModels(useDraft = true) {
+    setLoadingDeepseekModels(true);
+    setDeepseekCatalogueError(null);
+    try {
+      const kinds = ["chat", "stt", "embedding"];
+      const results = await Promise.allSettled(kinds.map((kind) =>
+        request<ProviderModel[]>(`/v1/admin/deepseek/models?kind=${kind}`, useDraft
+          ? { method: "POST", body: deepseekDraft() } : undefined),
+      ));
+      const received = results.flatMap((result) => result.status === "fulfilled" ? result.value : []);
+      if (!useDraft) setDeepseekModels(received);
+      else notify(`${fmt.int(received.length)} مدل با تنظیمات فعلی فرم دریافت شد. انتخاب‌گرهای مدل از اتصال ذخیره‌شده استفاده می‌کنند.`);
+      const failures = results.flatMap((result, index) => result.status === "rejected"
+        ? [`deepseek ${kinds[index]}: ${(result.reason as Error).message}`] : []);
+      if (failures.length) setDeepseekCatalogueError(failures.join("؛ "));
+    } finally {
+      setLoadingDeepseekModels(false);
+    }
+  }
+
+  async function testDeepseek() {
+    setTestingDeepseek(true);
+    try {
+      await request("/v1/admin/deepseek/test", { method: "POST", body: deepseekDraft() });
+      notify("اتصال DeepSeek با موفقیت بررسی شد.");
+    } catch (err) {
+      notify((err as Error).message, "error");
+    } finally {
+      setTestingDeepseek(false);
+    }
+  }
+
   useEffect(() => {
     request<PlatformSettings>("/v1/admin/settings")
       .then((data) => {
@@ -492,6 +620,8 @@ export default function Settings() {
         }
         if (data.ninerouter_api_key_configured) void loadNineRouterModels(false);
         if (data.bifrost_api_key_configured) void loadBifrostModels(false);
+        if (data.openai_api_key_configured) void loadOpenaiModels(false);
+        if (data.deepseek_api_key_configured) void loadDeepseekModels(false);
       })
       .catch((err) => setLoadError(err.message));
   }, []);
@@ -538,6 +668,12 @@ export default function Settings() {
   const bifrostEmbeddingModels = useMemo(() => bifrostModels.filter((model) => model.kind === "embedding"), [bifrostModels]);
   const nineRouterLlmModels = useMemo(() => nineRouterModels.filter((model) => LLM_KINDS.has(model.kind)), [nineRouterModels]);
   const bifrostLlmModels = useMemo(() => bifrostModels.filter((model) => LLM_KINDS.has(model.kind)), [bifrostModels]);
+  const openaiAsrModels = useMemo(() => openaiModels.filter((model) => model.kind === "asr"), [openaiModels]);
+  const openaiEmbeddingModels = useMemo(() => openaiModels.filter((model) => model.kind === "embedding"), [openaiModels]);
+  const openaiLlmModels = useMemo(() => openaiModels.filter((model) => LLM_KINDS.has(model.kind)), [openaiModels]);
+  const deepseekAsrModels = useMemo(() => deepseekModels.filter((model) => model.kind === "asr"), [deepseekModels]);
+  const deepseekEmbeddingModels = useMemo(() => deepseekModels.filter((model) => model.kind === "embedding"), [deepseekModels]);
+  const deepseekLlmModels = useMemo(() => deepseekModels.filter((model) => LLM_KINDS.has(model.kind)), [deepseekModels]);
   const nineRouterEmbeddingModels = useMemo(() => nineRouterModels.filter((model) => model.kind === "embedding"), [nineRouterModels]);
   const modelCounts = useMemo(
     () => models.reduce<Record<string, number>>((result, model) => {
@@ -566,6 +702,8 @@ export default function Settings() {
       if (activeTab === "connection" && apiKeyDraft.trim()) body.api_key = normalizeApiKey(apiKeyDraft);
       if (activeTab === "ninerouter" && nineRouterKeyDraft.trim()) body.ninerouter_api_key = normalizeApiKey(nineRouterKeyDraft);
       if (activeTab === "bifrost" && bifrostKeyDraft.trim()) body.bifrost_api_key = normalizeApiKey(bifrostKeyDraft);
+      if (activeTab === "openai" && openaiKeyDraft.trim()) body.openai_api_key = normalizeApiKey(openaiKeyDraft);
+      if (activeTab === "deepseek" && deepseekKeyDraft.trim()) body.deepseek_api_key = normalizeApiKey(deepseekKeyDraft);
       if (Object.hasOwn(body, "extract_prompt") && settings.prompt_version !== "extract-fa-v3") {
         notify("برای ذخیره پرامپت ویرایش‌شده، نسخه extract-fa-v3 را انتخاب کنید یا متن را به مقدار ذخیره‌شده برگردانید.", "error");
         return;
@@ -605,6 +743,12 @@ export default function Settings() {
       } else if (activeTab === "bifrost") {
         setBifrostKeyDraft((current) => current === bifrostKeyDraft ? "" : current);
         if (saved.bifrost_api_key_configured) void loadBifrostModels(false);
+      } else if (activeTab === "openai") {
+        setOpenaiKeyDraft((current) => current === openaiKeyDraft ? "" : current);
+        if (saved.openai_api_key_configured) void loadOpenaiModels(false);
+      } else if (activeTab === "deepseek") {
+        setDeepseekKeyDraft((current) => current === deepseekKeyDraft ? "" : current);
+        if (saved.deepseek_api_key_configured) void loadDeepseekModels(false);
       }
       setRouteCheck(null);
       notify("ذخیره شد.");
@@ -857,6 +1001,62 @@ export default function Settings() {
         <p className="field-hint">{fmt.int(bifrostModels.length)} مدل از اتصال ذخیره‌شده Bifrost دریافت شده است.</p>
       </section>
 
+      <section className={`${activeTab === "openai" ? "" : "hidden"} space-y-4 rounded-none border border-slate-200 bg-slate-50 p-4`}>
+        <div>
+          <h2 className="font-bold text-slate-900">اتصال مستقیم OpenAI</h2>
+          <ErrorBox message={settings.openai_configuration_error || null} />
+          <p className="mt-1 text-xs leading-6 text-slate-500">OpenAI یک گیت‌وی مستقیم است و کلید سرویس‌دهنده را خودش دارد.</p>
+        </div>
+        <div>
+          <label className="label" htmlFor="openai-base-url">آدرس پایه OpenAI</label>
+          <input id="openai-base-url" className="input" dir="ltr" type="url" value={settings.openai_base_url} onChange={(event) => setSettings({ ...settings, openai_base_url: event.target.value })} placeholder="https://api.openai.com" />
+        </div>
+        <div>
+          <label className="label" htmlFor="openai-api-key">کلید API OpenAI</label>
+          <PasswordInput id="openai-api-key" className="input" dir="ltr" autoComplete="off" value={openaiKeyDraft} onChange={(event) => setOpenaiKeyDraft(event.target.value)} placeholder={settings.openai_api_key_configured ? `کلید فعلی: ${settings.openai_api_key_hint || "••••"} (برای تغییر بنویسید)` : "sk-..."} />
+          <p className="mt-1 text-xs text-slate-500">کلید با PLATFORM_SECRETS_KEY رمزگذاری می‌شود و مقدار کامل آن هرگز به مرورگر بازگردانده نمی‌شود.</p>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div><label className="label" htmlFor="openai-connect-timeout-seconds">مهلت اتصال (ثانیه)</label><input id="openai-connect-timeout-seconds" className="input" type="number" min="1" max="60" value={settings.openai_connect_timeout_seconds} onChange={(event) => setSettings({ ...settings, openai_connect_timeout_seconds: Number(event.target.value) })} /></div>
+          <div><label className="label" htmlFor="openai-read-timeout-seconds">مهلت پاسخ (ثانیه)</label><input id="openai-read-timeout-seconds" className="input" type="number" min="10" max="3600" value={settings.openai_read_timeout_seconds} onChange={(event) => setSettings({ ...settings, openai_read_timeout_seconds: Number(event.target.value) })} /></div>
+        </div>
+        <p className="field-hint">آزمایش و بازیابی مدل با مقادیر فعلی همین فرم انجام می‌شوند.</p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="btn-ghost" disabled={(!settings.openai_api_key_configured && !openaiKeyDraft.trim()) || testingOpenai} onClick={() => void testOpenai()}>{testingOpenai ? "در حال آزمایش…" : "آزمایش اتصال OpenAI"}</button>
+          <button type="button" className="btn-ghost" disabled={(!settings.openai_api_key_configured && !openaiKeyDraft.trim()) || loadingOpenaiModels} onClick={() => void loadOpenaiModels()}>بازیابی مدل‌های OpenAI</button>
+        </div>
+        <ErrorToast message={openaiCatalogueError} />
+        <p className="field-hint">{fmt.int(openaiModels.length)} مدل از اتصال ذخیره‌شده OpenAI دریافت شده است.</p>
+      </section>
+
+      <section className={`${activeTab === "deepseek" ? "" : "hidden"} space-y-4 rounded-none border border-slate-200 bg-slate-50 p-4`}>
+        <div>
+          <h2 className="font-bold text-slate-900">اتصال مستقیم DeepSeek</h2>
+          <ErrorBox message={settings.deepseek_configuration_error || null} />
+          <p className="mt-1 text-xs leading-6 text-slate-500">DeepSeek یک گیت‌وی مستقیم است و کلید سرویس‌دهنده را خودش دارد.</p>
+        </div>
+        <div>
+          <label className="label" htmlFor="deepseek-base-url">آدرس پایه DeepSeek</label>
+          <input id="deepseek-base-url" className="input" dir="ltr" type="url" value={settings.deepseek_base_url} onChange={(event) => setSettings({ ...settings, deepseek_base_url: event.target.value })} placeholder="https://api.deepseek.com" />
+        </div>
+        <div>
+          <label className="label" htmlFor="deepseek-api-key">کلید API DeepSeek</label>
+          <PasswordInput id="deepseek-api-key" className="input" dir="ltr" autoComplete="off" value={deepseekKeyDraft} onChange={(event) => setDeepseekKeyDraft(event.target.value)} placeholder={settings.deepseek_api_key_configured ? `کلید فعلی: ${settings.deepseek_api_key_hint || "••••"} (برای تغییر بنویسید)` : "sk-..."} />
+          <p className="mt-1 text-xs text-slate-500">کلید با PLATFORM_SECRETS_KEY رمزگذاری می‌شود و مقدار کامل آن هرگز به مرورگر بازگردانده نمی‌شود.</p>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div><label className="label" htmlFor="deepseek-connect-timeout-seconds">مهلت اتصال (ثانیه)</label><input id="deepseek-connect-timeout-seconds" className="input" type="number" min="1" max="60" value={settings.deepseek_connect_timeout_seconds} onChange={(event) => setSettings({ ...settings, deepseek_connect_timeout_seconds: Number(event.target.value) })} /></div>
+          <div><label className="label" htmlFor="deepseek-read-timeout-seconds">مهلت پاسخ (ثانیه)</label><input id="deepseek-read-timeout-seconds" className="input" type="number" min="10" max="3600" value={settings.deepseek_read_timeout_seconds} onChange={(event) => setSettings({ ...settings, deepseek_read_timeout_seconds: Number(event.target.value) })} /></div>
+        </div>
+        <p className="field-hint">آزمایش و بازیابی مدل با مقادیر فعلی همین فرم انجام می‌شوند.</p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="btn-ghost" disabled={(!settings.deepseek_api_key_configured && !deepseekKeyDraft.trim()) || testingDeepseek} onClick={() => void testDeepseek()}>{testingDeepseek ? "در حال آزمایش…" : "آزمایش اتصال DeepSeek"}</button>
+          <button type="button" className="btn-ghost" disabled={(!settings.deepseek_api_key_configured && !deepseekKeyDraft.trim()) || loadingDeepseekModels} onClick={() => void loadDeepseekModels()}>بازیابی مدل‌های DeepSeek</button>
+        </div>
+        <ErrorToast message={deepseekCatalogueError} />
+        <p className="field-hint">{fmt.int(deepseekModels.length)} مدل از اتصال ذخیره‌شده DeepSeek دریافت شده است.</p>
+      </section>
+
       <section className={`${activeTab === "asr" ? "" : "hidden"} space-y-4 rounded-none border border-slate-200 bg-slate-50 p-4`}>
         <div>
           <h2 id="capability-asr" className="font-bold text-slate-900">سرویس پیاده‌سازی صوت</h2>
@@ -915,10 +1115,10 @@ export default function Settings() {
         <ModelSelect
           id="asr-model"
           label={isDirectProvider(settings.asr_ai_provider) ? "مدل تبدیل صوت روی این پروایدر" : "مدل پیاده‌سازی صوت (ASR)"}
-          value={directValue(settings.asr_ai_provider, settings.bifrost_asr_model, settings.ninerouter_asr_model, settings.asr_model)}
-          models={directModels(settings.asr_ai_provider, bifrostAsrModels, nineRouterAsrModels, asrModels)}
+          value={directValue(settings.asr_ai_provider, settings.bifrost_asr_model, settings.ninerouter_asr_model, settings.openai_asr_model, settings.deepseek_asr_model, settings.asr_model)}
+          models={directModels(settings.asr_ai_provider, bifrostAsrModels, nineRouterAsrModels, openaiAsrModels, deepseekAsrModels, asrModels)}
           sourceLabel={directLabel(settings.asr_ai_provider)}
-          onChange={(value) => setSettings({ ...settings, ...directPatch(settings.asr_ai_provider, "bifrost_asr_model", "ninerouter_asr_model", "asr_model", value) })}
+          onChange={(value) => setSettings({ ...settings, ...directPatch(settings.asr_ai_provider, "bifrost_asr_model", "ninerouter_asr_model", "openai_asr_model", "deepseek_asr_model", "asr_model", value) })}
         />
         {isDirectProvider(settings.asr_ai_provider) ? (
           <div><label className="label" htmlFor="ninerouter-direct-asr-prompt">پرامپت مستقیم ASR</label><textarea id="ninerouter-direct-asr-prompt" className="input min-h-32 resize-y" maxLength={20000} value={settings.ninerouter_direct_asr_prompt} onChange={(event) => setSettings({ ...settings, ninerouter_direct_asr_prompt: event.target.value })} /></div>
@@ -1079,10 +1279,10 @@ export default function Settings() {
         <ModelSelect
           id="diarization-model"
           label={isDirectProvider(settings.diarization_provider) ? "مدل تشخیص گوینده روی این پروایدر" : "مدل تشخیص گوینده"}
-          value={directValue(settings.diarization_provider, settings.bifrost_diarization_model, settings.ninerouter_diarization_model, settings.diarization_model)}
-          models={directModels(settings.diarization_provider, bifrostLlmModels, nineRouterLlmModels, diarizationModels)}
+          value={directValue(settings.diarization_provider, settings.bifrost_diarization_model, settings.ninerouter_diarization_model, settings.openai_diarization_model, settings.deepseek_diarization_model, settings.diarization_model)}
+          models={directModels(settings.diarization_provider, bifrostLlmModels, nineRouterLlmModels, openaiLlmModels, deepseekLlmModels, diarizationModels)}
           sourceLabel={directLabel(settings.diarization_provider)}
-          onChange={(value) => setSettings({ ...settings, ...directPatch(settings.diarization_provider, "bifrost_diarization_model", "ninerouter_diarization_model", "diarization_model", value) })}
+          onChange={(value) => setSettings({ ...settings, ...directPatch(settings.diarization_provider, "bifrost_diarization_model", "ninerouter_diarization_model", "openai_diarization_model", "deepseek_diarization_model", "diarization_model", value) })}
         />
         <div className="flex items-center justify-between gap-3">
           <span className="text-xs text-slate-500" dir="ltr">/v1/audio/diarize</span>
@@ -1092,7 +1292,7 @@ export default function Settings() {
               : "روی سرویس هوش مصنوعی (AISERVICE) اجرا می‌شود."}
           </span>
         </div>
-        {isDirectProvider(settings.diarization_provider) && !directValue(settings.diarization_provider, settings.bifrost_diarization_model, settings.ninerouter_diarization_model, settings.diarization_model).trim() ? (
+        {isDirectProvider(settings.diarization_provider) && !directValue(settings.diarization_provider, settings.bifrost_diarization_model, settings.ninerouter_diarization_model, settings.openai_diarization_model, settings.deepseek_diarization_model, settings.diarization_model).trim() ? (
           <p className="text-xs font-medium text-rose-700">
             تا زمانی که مدل این مسیر انتخاب نشود، درخواست تشخیص گوینده با خطا متوقف می‌شود.
           </p>
@@ -1109,10 +1309,10 @@ export default function Settings() {
         <ModelSelect
           id="analysis-model"
           label="مدل تحلیل مکالمات"
-          value={directValue(settings.analysis_provider, settings.bifrost_analysis_model, settings.ninerouter_analysis_model, settings.llm_model)}
-          models={directModels(settings.analysis_provider, bifrostLlmModels, nineRouterLlmModels, llmModels)}
+          value={directValue(settings.analysis_provider, settings.bifrost_analysis_model, settings.ninerouter_analysis_model, settings.openai_analysis_model, settings.deepseek_analysis_model, settings.llm_model)}
+          models={directModels(settings.analysis_provider, bifrostLlmModels, nineRouterLlmModels, openaiLlmModels, deepseekLlmModels, llmModels)}
           sourceLabel={directLabel(settings.analysis_provider)}
-          onChange={(value) => setSettings({ ...settings, ...directPatch(settings.analysis_provider, "bifrost_analysis_model", "ninerouter_analysis_model", "llm_model", value) })}
+          onChange={(value) => setSettings({ ...settings, ...directPatch(settings.analysis_provider, "bifrost_analysis_model", "ninerouter_analysis_model", "openai_analysis_model", "deepseek_analysis_model", "llm_model", value) })}
         />
         {settings.analysis_provider === "aiservice" ? (
           <p className="mt-2 text-xs text-slate-500">تحلیل روی AISERVICE در صف پایدار <span dir="ltr">/v1/chat/tasks</span> اجرا می‌شود؛ در اجرای مستقیم از 9Router، درخواست هم‌زمان به 9Router می‌رود.</p>
@@ -1168,8 +1368,8 @@ export default function Settings() {
           const defaultProvider = settings[providerKeyFor(capability)] as ChainStep["provider"];
           const configuredModel = (provider: ChainStep["provider"]) => provider === "aiservice" ? "" :
             capability === "asr"
-              ? directValue(provider, settings.bifrost_asr_model, settings.ninerouter_asr_model, "")
-              : directValue(provider, settings.bifrost_analysis_model, settings.ninerouter_analysis_model, "");
+              ? directValue(provider, settings.bifrost_asr_model, settings.ninerouter_asr_model, settings.openai_asr_model, settings.deepseek_asr_model, "")
+              : directValue(provider, settings.bifrost_analysis_model, settings.ninerouter_analysis_model, settings.openai_analysis_model, settings.deepseek_analysis_model, "");
           function moveStep(from: number, to: number) {
             const next = [...steps];
             [next[from], next[to]] = [next[to], next[from]];
@@ -1315,10 +1515,10 @@ export default function Settings() {
         <ModelSelect
           id="assistant-model"
           label="مدل دستیار سازمانی"
-          value={directValue(settings.assistant_provider, settings.bifrost_assistant_model, settings.ninerouter_assistant_model, settings.chat_model)}
-          models={directModels(settings.assistant_provider, bifrostLlmModels, nineRouterLlmModels, llmModels)}
+          value={directValue(settings.assistant_provider, settings.bifrost_assistant_model, settings.ninerouter_assistant_model, settings.openai_assistant_model, settings.deepseek_assistant_model, settings.chat_model)}
+          models={directModels(settings.assistant_provider, bifrostLlmModels, nineRouterLlmModels, openaiLlmModels, deepseekLlmModels, llmModels)}
           sourceLabel={directLabel(settings.assistant_provider)}
-          onChange={(value) => setSettings({ ...settings, ...directPatch(settings.assistant_provider, "bifrost_assistant_model", "ninerouter_assistant_model", "chat_model", value) })}
+          onChange={(value) => setSettings({ ...settings, ...directPatch(settings.assistant_provider, "bifrost_assistant_model", "ninerouter_assistant_model", "openai_assistant_model", "deepseek_assistant_model", "chat_model", value) })}
         />
         <label className="label mt-3" htmlFor="assistant-execution">نحوهٔ اجرا روی AISERVICE</label>
         <select id="assistant-execution" className="input" disabled={isDirectProvider(settings.assistant_provider)} value={settings.chat_route} onChange={(event) => setSettings({ ...settings, chat_route: event.target.value as PlatformSettings["chat_route"] })}>
@@ -1420,10 +1620,10 @@ export default function Settings() {
           <ModelSelect
             id="coach-model"
             label="مدل مربی"
-            value={directValue(settings.coach_provider, settings.bifrost_coach_model, settings.ninerouter_coach_model, settings.coach_model)}
-            models={directModels(settings.coach_provider, bifrostLlmModels, nineRouterLlmModels, llmModels)}
+            value={directValue(settings.coach_provider, settings.bifrost_coach_model, settings.ninerouter_coach_model, settings.openai_coach_model, settings.deepseek_coach_model, settings.coach_model)}
+            models={directModels(settings.coach_provider, bifrostLlmModels, nineRouterLlmModels, openaiLlmModels, deepseekLlmModels, llmModels)}
             sourceLabel={directLabel(settings.coach_provider)}
-            onChange={(value) => setSettings({ ...settings, ...directPatch(settings.coach_provider, "bifrost_coach_model", "ninerouter_coach_model", "coach_model", value) })}
+            onChange={(value) => setSettings({ ...settings, ...directPatch(settings.coach_provider, "bifrost_coach_model", "ninerouter_coach_model", "openai_coach_model", "deepseek_coach_model", "coach_model", value) })}
           />
           <label className="label mt-3" htmlFor="coach-execution">نحوهٔ اجرا روی AISERVICE</label>
           <select id="coach-execution" className="input" disabled={isDirectProvider(settings.coach_provider)} value={settings.coach_route} onChange={(event) => setSettings({ ...settings, coach_route: event.target.value as PlatformSettings["coach_route"] })}>
@@ -1476,10 +1676,10 @@ export default function Settings() {
           <ModelSelect
             id="meeting-model"
             label="مدل صورت‌جلسه"
-            value={directValue(settings.meeting_provider, settings.bifrost_meeting_model, settings.ninerouter_meeting_model, settings.meeting_model)}
-            models={directModels(settings.meeting_provider, bifrostLlmModels, nineRouterLlmModels, llmModels)}
+            value={directValue(settings.meeting_provider, settings.bifrost_meeting_model, settings.ninerouter_meeting_model, settings.openai_meeting_model, settings.deepseek_meeting_model, settings.meeting_model)}
+            models={directModels(settings.meeting_provider, bifrostLlmModels, nineRouterLlmModels, openaiLlmModels, deepseekLlmModels, llmModels)}
             sourceLabel={directLabel(settings.meeting_provider)}
-            onChange={(value) => setSettings({ ...settings, ...directPatch(settings.meeting_provider, "bifrost_meeting_model", "ninerouter_meeting_model", "meeting_model", value) })}
+            onChange={(value) => setSettings({ ...settings, ...directPatch(settings.meeting_provider, "bifrost_meeting_model", "ninerouter_meeting_model", "openai_meeting_model", "deepseek_meeting_model", "meeting_model", value) })}
           />
           <label className="label mt-3" htmlFor="meeting-execution">نحوهٔ اجرا روی AISERVICE</label>
           <select id="meeting-execution" className="input" disabled={isDirectProvider(settings.meeting_provider)} value={settings.meeting_route} onChange={(event) => setSettings({ ...settings, meeting_route: event.target.value as PlatformSettings["meeting_route"] })}>
@@ -1521,7 +1721,7 @@ export default function Settings() {
           <p className="mt-1 text-xs leading-6 text-slate-500">مدل اصلی و fallback را از مدل‌های واقعاً قابل دسترس AISERVICE انتخاب کنید.</p>
         </div>
         <div><label className="label" htmlFor="decision-provider">مسیر تصمیم‌گیری</label><select id="decision-provider" className="input" value={settings.decision_provider} onChange={(event) => setSettings({ ...settings, decision_provider: event.target.value as PlatformSettings["decision_provider"] })}><option value="aiservice">AISERVICE typed decision</option><option value="ninerouter_direct">9Router مستقیم با JSON adapter</option><option value="bifrost_direct">Bifrost مستقیم با JSON adapter</option><option value="openai_direct">OpenAI مستقیم با JSON adapter</option><option value="deepseek_direct">DeepSeek مستقیم با JSON adapter</option></select></div>
-        {isDirectProvider(settings.decision_provider) ? <ModelSelect id="direct-decision-model" label="مدل مستقیم تصمیم‌گیری" value={directValue(settings.decision_provider, settings.bifrost_decision_model, settings.ninerouter_decision_model, settings.decision_model)} models={directModels(settings.decision_provider, bifrostLlmModels, nineRouterLlmModels, llmModels)} sourceLabel={directLabel(settings.decision_provider)} onChange={(value) => setSettings({ ...settings, ...directPatch(settings.decision_provider, "bifrost_decision_model", "ninerouter_decision_model", "decision_model", value) })} /> : null}
+        {isDirectProvider(settings.decision_provider) ? <ModelSelect id="direct-decision-model" label="مدل مستقیم تصمیم‌گیری" value={directValue(settings.decision_provider, settings.bifrost_decision_model, settings.ninerouter_decision_model, settings.openai_decision_model, settings.deepseek_decision_model, settings.decision_model)} models={directModels(settings.decision_provider, bifrostLlmModels, nineRouterLlmModels, openaiLlmModels, deepseekLlmModels, llmModels)} sourceLabel={directLabel(settings.decision_provider)} onChange={(value) => setSettings({ ...settings, ...directPatch(settings.decision_provider, "bifrost_decision_model", "ninerouter_decision_model", "openai_decision_model", "deepseek_decision_model", "decision_model", value) })} /> : null}
         {!isDirectProvider(settings.decision_provider) && (
           <>
         <div className="grid gap-3 md:grid-cols-2">
@@ -1543,7 +1743,7 @@ export default function Settings() {
           <p className="mt-1 text-xs leading-6 text-slate-500">برای بازیابی برداری، مدل سازگار با مسیر انتخاب‌شده را از فهرست همان سرویس انتخاب کنید. تغییر مدل می‌تواند نتیجه بازیابی از ایندکس‌های موجود را تحت تأثیر قرار دهد.</p>
         </div>
         <div><label className="label" htmlFor="embedding-provider">مسیر Embedding</label><select id="embedding-provider" className="input" value={settings.embedding_provider} onChange={(event) => setSettings({ ...settings, embedding_provider: event.target.value as PlatformSettings["embedding_provider"] })}><option value="aiservice">AISERVICE</option><option value="ninerouter_direct">9Router مستقیم</option><option value="bifrost_direct">Bifrost مستقیم</option><option value="openai_direct">OpenAI مستقیم</option><option value="deepseek_direct">DeepSeek مستقیم</option></select></div>
-        <ModelSelect id="embedding-model" label="مدل Embedding" value={directValue(settings.embedding_provider, settings.bifrost_embedding_model, settings.ninerouter_embedding_model, settings.embedding_model)} models={directModels(settings.embedding_provider, bifrostEmbeddingModels, nineRouterEmbeddingModels, embeddingModels)} sourceLabel={directLabel(settings.embedding_provider)} onChange={(value) => setSettings({ ...settings, ...directPatch(settings.embedding_provider, "bifrost_embedding_model", "ninerouter_embedding_model", "embedding_model", value) })} />
+        <ModelSelect id="embedding-model" label="مدل Embedding" value={directValue(settings.embedding_provider, settings.bifrost_embedding_model, settings.ninerouter_embedding_model, settings.openai_embedding_model, settings.deepseek_embedding_model, settings.embedding_model)} models={directModels(settings.embedding_provider, bifrostEmbeddingModels, nineRouterEmbeddingModels, openaiEmbeddingModels, deepseekEmbeddingModels, embeddingModels)} sourceLabel={directLabel(settings.embedding_provider)} onChange={(value) => setSettings({ ...settings, ...directPatch(settings.embedding_provider, "bifrost_embedding_model", "ninerouter_embedding_model", "openai_embedding_model", "deepseek_embedding_model", "embedding_model", value) })} />
       </section>
 
       <section className={`${activeTab === "sentiment" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>

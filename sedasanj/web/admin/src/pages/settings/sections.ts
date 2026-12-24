@@ -15,6 +15,7 @@ export const SETTINGS_GROUPS = [
   ] },
   { label: "سرویس‌های هوش مصنوعی", sections: [
     ["connection", "AISERVICE"], ["ninerouter", "9Router"], ["bifrost", "Bifrost"],
+    ["openai", "OpenAI"], ["deepseek", "DeepSeek"],
     ["capacity", "ظرفیت پردازش"], ["routes", "بررسی مسیرها"],
   ] },
   { label: "سامانه و سایت", sections: [
@@ -31,8 +32,10 @@ const FIELDS: Partial<Record<SettingsSection, readonly (keyof PlatformSettings)[
   connection: ["voicesanj_base_url"],
   ninerouter: ["ninerouter_base_url", "ninerouter_connect_timeout_seconds", "ninerouter_read_timeout_seconds"],
   bifrost: ["bifrost_base_url", "bifrost_connect_timeout_seconds", "bifrost_read_timeout_seconds"],
+  openai: ["openai_base_url", "openai_connect_timeout_seconds", "openai_read_timeout_seconds"],
+  deepseek: ["deepseek_base_url", "deepseek_connect_timeout_seconds", "deepseek_read_timeout_seconds"],
   asr: [
-    "asr_ai_provider", "asr_model", "ninerouter_asr_model", "bifrost_asr_model", "ninerouter_direct_asr_prompt",
+    "asr_ai_provider", "asr_model", "ninerouter_asr_model", "bifrost_asr_model", "openai_asr_model", "deepseek_asr_model", "ninerouter_direct_asr_prompt",
     "call_asr_mode", "call_asr_profile", "call_asr_telephony_threshold", "call_asr_fallback_models",
     "call_asr_model", "asr_chain",
   ],
@@ -41,19 +44,21 @@ const FIELDS: Partial<Record<SettingsSection, readonly (keyof PlatformSettings)[
     "audio_target_loudness_lufs", "audio_max_gain_db", "mono_diarization_enabled",
     "turn_min_seconds", "turn_padding_seconds", "turn_merge_gap_ms",
   ],
-  diarization: ["diarization_provider", "diarization_model", "ninerouter_diarization_model", "bifrost_diarization_model"],
+  diarization: ["diarization_provider", "diarization_model", "ninerouter_diarization_model", "bifrost_diarization_model", "openai_diarization_model", "deepseek_diarization_model"],
   correction: [
     "correction_enabled", "correction_mode", "correction_audio_models", "correction_text_models",
     "correction_strictness", "correction_max_uncertain_ratio", "correction_timeout_seconds",
     "correction_max_retries", "correction_failure_policy", "correction_provider", "correction_prompt",
-    "ninerouter_correction_models", "bifrost_correction_models", "ninerouter_direct_correction_prompt",
+    "ninerouter_correction_models", "bifrost_correction_models", "openai_correction_models", "deepseek_correction_models", "ninerouter_direct_correction_prompt",
   ],
   analysis: [
     "analysis_provider", "llm_model", "ninerouter_analysis_model", "bifrost_analysis_model",
+    "openai_analysis_model", "deepseek_analysis_model",
     "ninerouter_direct_analysis_prompt", "analysis_chain", "prompt_version", "extract_prompt",
   ],
   assistant: [
     "assistant_provider", "chat_model", "ninerouter_assistant_model", "bifrost_assistant_model",
+    "openai_assistant_model", "deepseek_assistant_model",
     "ninerouter_direct_assistant_prompt", "chat_route", "assistant_instructions", "assistant_tool_mode",
     "assistant_max_tool_calls", "assistant_max_discovery_rounds", "assistant_export_ttl_minutes",
     "assistant_parallel_tools", "assistant_enabled_tools",
@@ -61,18 +66,20 @@ const FIELDS: Partial<Record<SettingsSection, readonly (keyof PlatformSettings)[
   public: ["public_assistant_instructions"],
   coach: [
     "coach_enabled", "coach_provider", "coach_model", "ninerouter_coach_model", "bifrost_coach_model",
+    "openai_coach_model", "deepseek_coach_model",
     "ninerouter_direct_coach_prompt", "coach_route", "coach_history_limit", "coach_min_duration_seconds", "coach_prompt",
   ],
   meeting: [
     "meeting_provider", "meeting_model", "ninerouter_meeting_model", "bifrost_meeting_model",
+    "openai_meeting_model", "deepseek_meeting_model",
     "ninerouter_direct_meeting_prompt", "meeting_route", "meeting_block_chars", "meeting_prompt",
   ],
   jalase: ["jalase_standalone_enabled", "jalase_tokens_per_hour", "jalase_reward_cap_percent", "jalase_invite_tokens"],
   decision: [
     "decision_provider", "decision_model", "decision_fallback_model", "decision_confidence_threshold",
-    "ninerouter_decision_model", "bifrost_decision_model", "ninerouter_direct_decision_prompt",
+    "ninerouter_decision_model", "bifrost_decision_model", "openai_decision_model", "deepseek_decision_model", "ninerouter_direct_decision_prompt",
   ],
-  embedding: ["embedding_provider", "embedding_model", "ninerouter_embedding_model", "bifrost_embedding_model"],
+  embedding: ["embedding_provider", "embedding_model", "ninerouter_embedding_model", "bifrost_embedding_model", "openai_embedding_model", "deepseek_embedding_model"],
   sentiment: [
     "voice_sentiment_enabled", "voice_sentiment_model", "voice_sentiment_timeout_seconds", "voice_sentiment_max_concurrent_jobs",
   ],
