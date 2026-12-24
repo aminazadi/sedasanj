@@ -53,12 +53,14 @@ from app.models import (
 from app.schemas import (
     AuditEventOut,
     BifrostConnectionInput,
+    DeepSeekConnectionInput,
     JobOut,
     JobsRequeueBulk,
     KnowledgeRetryRequest,
     LoginRequest,
     LoginStep,
     NineRouterConnectionInput,
+    OpenAIConnectionInput,
     PackageCreate,
     PackageOut,
     PackageUpdate,
@@ -114,10 +116,14 @@ from app.services.commerce_settings import get_commerce_settings
 from app.services.llm_chain import CHAIN_KEYS, ChainStep, capability_chain
 from app.services.ninerouter import (
     BIFROST,
+    DEEPSEEK,
     NINE_ROUTER,
+    OPENAI,
     BifrostClient,
+    DeepSeekClient,
     GatewayClient,
     NineRouterClient,
+    OpenAIClient,
     is_direct,
 )
 from app.services.platform import (
@@ -1666,7 +1672,14 @@ async def assistant_knowledge_status(staff: StaffDep, session: StaffSession) -> 
                 ).scalar_one_or_none()
     embedding_provider = settings["embedding_provider"]
     if is_direct(embedding_provider):
-        gateway_prefix = "bifrost" if embedding_provider == BIFROST.provider else "ninerouter"
+        if embedding_provider == BIFROST.provider:
+            gateway_prefix = "bifrost"
+        elif embedding_provider == OPENAI.provider:
+            gateway_prefix = "openai"
+        elif embedding_provider == DEEPSEEK.provider:
+            gateway_prefix = "deepseek"
+        else:
+            gateway_prefix = "ninerouter"
         embedding_model = settings[f"{gateway_prefix}_embedding_model"]
         embedding_configured = bool(embedding_model and settings[f"{gateway_prefix}_api_key"])
     else:
@@ -1784,6 +1797,8 @@ async def update_platform_settings(
     embedding_api_key = changes.pop("embedding_api_key", None)
     ninerouter_api_key = changes.pop("ninerouter_api_key", None)
     bifrost_api_key = changes.pop("bifrost_api_key", None)
+    openai_api_key = changes.pop("openai_api_key", None)
+    deepseek_api_key = changes.pop("deepseek_api_key", None)
     assistant_instructions = changes.pop("assistant_instructions", None)
     public_assistant_instructions = changes.pop("public_assistant_instructions", None)
     coach_prompt = changes.pop("coach_prompt", None)
@@ -1816,6 +1831,24 @@ async def update_platform_settings(
         "bifrost_decision_model",
         "bifrost_embedding_model",
         "bifrost_diarization_model",
+        "openai_asr_model",
+        "openai_analysis_model",
+        "openai_assistant_model",
+        "openai_coach_model",
+        "openai_meeting_model",
+        "openai_decision_model",
+        "openai_embedding_model",
+        "openai_diarization_model",
+        "openai_correction_models",
+        "deepseek_asr_model",
+        "deepseek_analysis_model",
+        "deepseek_assistant_model",
+        "deepseek_coach_model",
+        "deepseek_meeting_model",
+        "deepseek_decision_model",
+        "deepseek_embedding_model",
+        "deepseek_diarization_model",
+        "deepseek_correction_models",
         *CHAIN_KEYS,
     }
     for key, value in changes.items():
@@ -1859,6 +1892,8 @@ async def update_platform_settings(
     for secret_key, raw_secret in (
         ("ninerouter_api_key", ninerouter_api_key),
         ("bifrost_api_key", bifrost_api_key),
+        ("openai_api_key", openai_api_key),
+        ("deepseek_api_key", deepseek_api_key),
     ):
         if raw_secret is None:
             continue
@@ -1883,10 +1918,25 @@ async def update_platform_settings(
     gateway_credentials = {
         "ninerouter_direct": ("ninerouter", "9Router"),
         "bifrost_direct": ("bifrost", "Bifrost"),
+        "openai_direct": ("openai", "OpenAI"),
+        "deepseek_direct": ("deepseek", "DeepSeek"),
     }
     for provider_key, model_suffix in direct_provider_models.items():
-        touched = {provider_key, "ninerouter_api_key", "bifrost_api_key"}
-        touched.update({f"ninerouter_{model_suffix}", f"bifrost_{model_suffix}"})
+        touched = {
+            provider_key,
+            "ninerouter_api_key",
+            "bifrost_api_key",
+            "openai_api_key",
+            "deepseek_api_key",
+        }
+        touched.update(
+            {
+                f"ninerouter_{model_suffix}",
+                f"bifrost_{model_suffix}",
+                f"openai_{model_suffix}",
+                f"deepseek_{model_suffix}",
+            }
+        )
         if not touched.intersection(changes):
             continue
         saved_provider = await session.get(PlatformSetting, provider_key)
@@ -1951,6 +2001,8 @@ async def update_platform_settings(
         "embedding_base_url",
         "ninerouter_base_url",
         "bifrost_base_url",
+        "openai_base_url",
+        "deepseek_base_url",
     ):
         if url_key not in changes:
             continue
@@ -2204,6 +2256,8 @@ async def list_provider_models(staff: StaffDep, session: StaffSession) -> list[P
 _GATEWAY_DEFAULTS = {
     "ninerouter": "http://127.0.0.1:20128",
     "bifrost": "http://127.0.0.1:8080",
+    "openai": "https://api.openai.com",
+    "deepseek": "https://api.deepseek.com",
 }
 _GATEWAY_FIELDS = ("base_url", "api_key", "connect_timeout_seconds", "read_timeout_seconds")
 
@@ -2260,6 +2314,18 @@ async def _bifrost_runtime(
     return await _gateway_runtime(session, "bifrost", payload)
 
 
+async def _openai_runtime(
+    session: AsyncSession, payload: OpenAIConnectionInput | None = None
+) -> Settings:
+    return await _gateway_runtime(session, "openai", payload)
+
+
+async def _deepseek_runtime(
+    session: AsyncSession, payload: DeepSeekConnectionInput | None = None
+) -> Settings:
+    return await _gateway_runtime(session, "deepseek", payload)
+
+
 async def _gateway_client(
     session: AsyncSession, provider: str, payload: BaseModel | None = None
 ) -> GatewayClient:
@@ -2268,6 +2334,16 @@ async def _gateway_client(
             session, payload if isinstance(payload, BifrostConnectionInput) else None
         )
         return BifrostClient(runtime)
+    if provider == OPENAI.provider:
+        runtime = await _openai_runtime(
+            session, payload if isinstance(payload, OpenAIConnectionInput) else None
+        )
+        return OpenAIClient(runtime)
+    if provider == DEEPSEEK.provider:
+        runtime = await _deepseek_runtime(
+            session, payload if isinstance(payload, DeepSeekConnectionInput) else None
+        )
+        return DeepSeekClient(runtime)
     runtime = await _ninerouter_runtime(
         session, payload if isinstance(payload, NineRouterConnectionInput) else None
     )
@@ -2342,7 +2418,12 @@ async def preview_bifrost_models(
     return await _gateway_models(session, BIFROST.provider, kind, payload)
 
 
-_GATEWAY_AUDIT = {NINE_ROUTER.provider: "ninerouter", BIFROST.provider: "bifrost"}
+_GATEWAY_AUDIT = {
+    NINE_ROUTER.provider: "ninerouter",
+    BIFROST.provider: "bifrost",
+    OPENAI.provider: "openai",
+    DEEPSEEK.provider: "deepseek",
+}
 
 
 async def _test_gateway_connection(
@@ -2411,6 +2492,64 @@ async def test_bifrost_connection(
     return await _test_gateway_connection(request, staff, session, BIFROST.provider, payload)
 
 
+@router.get("/openai/models", response_model=list[ProviderModelOut])
+async def list_openai_models(
+    staff: StaffDep,
+    session: StaffSession,
+    kind: Annotated[str, Query(pattern="^(chat|stt|embedding)$")] = "chat",
+) -> list[ProviderModelOut]:
+    return await _gateway_models(session, OPENAI.provider, kind)
+
+
+@router.post("/openai/models", response_model=list[ProviderModelOut])
+async def preview_openai_models(
+    payload: OpenAIConnectionInput,
+    staff: SuperAdminDep,
+    session: StaffSession,
+    kind: Annotated[str, Query(pattern="^(chat|stt|embedding)$")] = "chat",
+) -> list[ProviderModelOut]:
+    return await _gateway_models(session, OPENAI.provider, kind, payload)
+
+
+@router.post("/openai/test")
+async def test_openai_connection(
+    request: Request,
+    staff: SuperAdminDep,
+    session: StaffSession,
+    payload: OpenAIConnectionInput | None = None,
+) -> dict[str, Any]:
+    return await _test_gateway_connection(request, staff, session, OPENAI.provider, payload)
+
+
+@router.get("/deepseek/models", response_model=list[ProviderModelOut])
+async def list_deepseek_models(
+    staff: StaffDep,
+    session: StaffSession,
+    kind: Annotated[str, Query(pattern="^(chat|stt|embedding)$")] = "chat",
+) -> list[ProviderModelOut]:
+    return await _gateway_models(session, DEEPSEEK.provider, kind)
+
+
+@router.post("/deepseek/models", response_model=list[ProviderModelOut])
+async def preview_deepseek_models(
+    payload: DeepSeekConnectionInput,
+    staff: SuperAdminDep,
+    session: StaffSession,
+    kind: Annotated[str, Query(pattern="^(chat|stt|embedding)$")] = "chat",
+) -> list[ProviderModelOut]:
+    return await _gateway_models(session, DEEPSEEK.provider, kind, payload)
+
+
+@router.post("/deepseek/test")
+async def test_deepseek_connection(
+    request: Request,
+    staff: SuperAdminDep,
+    session: StaffSession,
+    payload: DeepSeekConnectionInput | None = None,
+) -> dict[str, Any]:
+    return await _test_gateway_connection(request, staff, session, DEEPSEEK.provider, payload)
+
+
 _KIND_BY_CAPABILITY: dict[str, str] = {
     "asr": "stt",
     "analysis": "chat",
@@ -2445,7 +2584,14 @@ def _step_report(
     catalogs: dict[tuple[str, str], set[str] | None],
 ) -> dict[str, Any]:
     """Explain whether this single step would reach its model right now."""
-    flavor = BIFROST if step.provider == BIFROST.provider else NINE_ROUTER
+    if step.provider == BIFROST.provider:
+        flavor = BIFROST
+    elif step.provider == OPENAI.provider:
+        flavor = OPENAI
+    elif step.provider == DEEPSEEK.provider:
+        flavor = DEEPSEEK
+    else:
+        flavor = NINE_ROUTER
     item: dict[str, Any] = {
         "provider": step.provider,
         "label": step.label,
@@ -2524,8 +2670,18 @@ async def check_provider_routes(staff: StaffDep, session: StaffSession) -> dict[
     gateways: dict[str, dict[str, Any]] = {}
     catalogs: dict[tuple[str, str], set[str] | None] = {}
     for provider, kinds in needed.items():
-        flavor = BIFROST if provider == BIFROST.provider else NINE_ROUTER
-        prefix = "bifrost" if provider == BIFROST.provider else "ninerouter"
+        if provider == BIFROST.provider:
+            flavor = BIFROST
+            prefix = "bifrost"
+        elif provider == OPENAI.provider:
+            flavor = OPENAI
+            prefix = "openai"
+        elif provider == DEEPSEEK.provider:
+            flavor = DEEPSEEK
+            prefix = "deepseek"
+        else:
+            flavor = NINE_ROUTER
+            prefix = "ninerouter"
         info: dict[str, Any] = {
             "provider": provider,
             "label": flavor.label,

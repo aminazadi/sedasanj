@@ -1,7 +1,10 @@
 import { srcSetFor } from "../lib/imageSources";
 import type { ReactNode } from "react";
+import { useContext, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { useLocation } from "react-router-dom";
 import { artForPath } from "./pageArt";
+import { MobileHeaderActionsContext } from "./Layout";
 
 export function RefreshButton({ label, loading, disabled, onClick }: {
   label: string;
@@ -23,6 +26,23 @@ export function RefreshButton({ label, loading, disabled, onClick }: {
 
 export function PageHeader({ title, description, actions }: { title: ReactNode; description?: ReactNode; actions?: ReactNode }) {
   const art = artForPath(useLocation().pathname);
+  const container = useContext(MobileHeaderActionsContext);
+  const [isMobile, setIsMobile] = useState(() => typeof window !== "undefined" && window.matchMedia("(max-width: 1023px)").matches);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const media = window.matchMedia("(max-width: 1023px)");
+    const handler = (event: MediaQueryListEvent) => setIsMobile(event.matches);
+    media.addEventListener("change", handler);
+    return () => media.removeEventListener("change", handler);
+  }, []);
+
+  // On mobile the page title already lives in the sticky header, so the in-body hero is redundant;
+  // its actions are portalled into that header as icon buttons instead.
+  if (isMobile && container) {
+    if (!actions) return null;
+    return createPortal(actions, container);
+  }
+
   return (
     <header className="panel-hero">
       {art ? <img className={`panel-hero__art panel-hero__art--${art.fit}`} src={art.src} srcSet={srcSetFor(art.src)} sizes="(max-width: 767px) 100vw, 70vw" width={1200} height={720} alt="" aria-hidden="true" decoding="async" /> : null}

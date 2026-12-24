@@ -11,7 +11,9 @@ INSECURE_DEFAULTS = frozenset({"change-me-change-me-change-me-32"})
 # Every capability is executed either by the platform's own AISERVICE or by one of the
 # OpenAI-compatible gateways connected to it. The value names the execution path only; the
 # gateway connection and the model are chosen per capability.
-AI_PROVIDER = Literal["aiservice", "ninerouter_direct", "bifrost_direct"]
+AI_PROVIDER = Literal[
+    "aiservice", "ninerouter_direct", "bifrost_direct", "openai_direct", "deepseek_direct"
+]
 
 
 def normalize_api_key(value: str | None) -> str:
@@ -37,6 +39,8 @@ class Settings(BaseSettings):
     platform_secrets_key: str | None = None
     voice_enabled: bool = False
     voice_turn_secret: SecretStr | None = None
+    # Private/LAN TURN address advertised as a fallback for clients that can reach it.
+    voice_turn_internal_host: str = ""
     voice_gateway_secret: SecretStr | None = None
     voice_wg_public_key: str = ""
     # Base64 32-byte Ed25519 seed used to sign FreePBX module releases.
@@ -255,6 +259,14 @@ class Settings(BaseSettings):
     bifrost_api_key: str | None = None
     bifrost_connect_timeout_seconds: float = Field(default=15.0, ge=1.0, le=60.0)
     bifrost_read_timeout_seconds: float = Field(default=300.0, ge=10.0, le=3600.0)
+    openai_base_url: str = "https://api.openai.com"
+    openai_connect_timeout_seconds: float = Field(default=15.0, ge=1.0, le=60.0)
+    openai_read_timeout_seconds: float = Field(default=300.0, ge=10.0, le=3600.0)
+    deepseek_base_url: str = "https://api.deepseek.com"
+    deepseek_api_key: str | None = None
+    deepseek_connect_timeout_seconds: float = Field(default=15.0, ge=1.0, le=60.0)
+    deepseek_read_timeout_seconds: float = Field(default=300.0, ge=10.0, le=3600.0)
+    openai_direct_prompt: str = ""
 
     smtp_url: str | None = None
     notify_from_email: str = "noreply@example.com"

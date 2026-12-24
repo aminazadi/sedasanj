@@ -25,6 +25,8 @@ SECRET_OVERRIDE_KEYS = {
     "embedding_api_key",
     "ninerouter_api_key",
     "bifrost_api_key",
+    "openai_api_key",
+    "deepseek_api_key",
 }
 
 

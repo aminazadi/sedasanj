@@ -1,0 +1,320 @@
+/*
+ * Mobile layout shared by the client and admin panels.
+ *
+ * On phones every section keeps its content but drops the desktop spacing:
+ * data tables become labelled cards (one card per row, every column visible),
+ * page headers and filter rows get denser, and controls reach touch size.
+ * The `data-label` attributes the card layout prints are filled in by
+ * `@cbi/web-shared/lib/responsiveTables`.
+ */
+
+@media (max-width: 767px) {
+  /* ---- Data tables: one card per row, every cell labelled from its header ---- */
+  .panel-shell table.table-cards {
+    display: block;
+    width: 100%;
+    min-width: 0 !important;
+    max-width: none;
+    text-align: start;
+  }
+
+  .panel-shell table.table-cards thead {
+    display: none;
+  }
+
+  .panel-shell table.table-cards tbody {
+    display: grid;
+    gap: 0.5rem;
+  }
+
+  .panel-shell table.table-cards tbody tr {
+    display: block;
+    min-width: 0;
+    padding: 0.125rem 0.75rem;
+    border: 1px solid var(--line);
+    border-radius: 8px !important;
+    background: var(--color-canvas);
+    box-shadow: none;
+  }
+
+  .panel-shell table.table-cards tbody td {
+    position: static !important;
+    inset-inline-end: auto !important;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem;
+    width: auto;
+    min-width: 0;
+    max-width: none !important;
+    padding: 0.45rem 0 !important;
+    border-bottom: 1px solid var(--line) !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    white-space: normal !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+    overflow-wrap: anywhere;
+    text-align: end;
+    font-size: 0.78rem;
+    line-height: 1.8;
+  }
+
+  .panel-shell table.table-cards tbody td:last-child,
+  .panel-shell table.table-cards tbody tr > td:only-child {
+    border-bottom: 0 !important;
+  }
+
+  .panel-shell table.table-cards tbody td::before {
+    content: attr(data-label);
+    flex: 0 0 auto;
+    max-width: 42%;
+    color: var(--color-neutral);
+    font-size: 0.68rem;
+    font-weight: 400;
+    line-height: 2.1;
+    text-align: start;
+  }
+
+  .panel-shell table.table-cards tbody td[data-label=""]::before {
+    content: none;
+  }
+
+  .panel-shell table.table-cards tbody td[colspan] {
+    display: block;
+    text-align: center;
+  }
+
+  .panel-shell table.table-cards tbody td > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .panel-shell table.table-cards tbody td :is(.btn, .btn-ghost, .btn-danger) {
+    min-height: 2.25rem;
+  }
+
+  .panel-shell table.table-cards tbody td :is(input[type="checkbox"], input[type="radio"]) {
+    width: 1.05rem;
+    height: 1.05rem;
+  }
+
+  .panel-shell table.table-cards tbody td :is(input, select, textarea) {
+    min-height: 2.25rem;
+    font-size: 0.9rem;
+  }
+
+  /* The card already has padding: drop the desktop bleed margins again */
+  .panel-shell .card > table.table-cards,
+  .panel-shell .card > .overflow-x-auto:has(> table.table-cards) {
+    width: 100%;
+    margin-inline: 0;
+  }
+
+  .panel-shell .card > table.table-cards:first-child {
+    margin-top: 0;
+  }
+
+  .panel-shell .card > table.table-cards:last-child {
+    margin-bottom: 0;
+  }
+
+  /* ---- Table pager: touch-size controls ---- */
+  .panel-shell .table-pager {
+    gap: 0.5rem;
+  }
+
+  .panel-shell .table-pager button {
+    min-width: 2.25rem;
+    min-height: 2.25rem;
+    opacity: 1;
+  }
+
+  .panel-shell .table-pager button:disabled {
+    opacity: 0.35;
+  }
+
+  /* ---- Form controls: 16px text keeps iOS from zooming on focus ---- */
+  .panel-shell :is(.input, input.input, select.input, textarea.input) {
+    min-height: 2.5rem;
+    font-size: 1rem;
+  }
+
+  .panel-shell input[type="checkbox"],
+  .panel-shell input[type="radio"] {
+    min-width: 1rem;
+    min-height: 1rem;
+  }
+
+  .panel-shell :is(.btn, .btn-ghost, .btn-danger) {
+    min-height: 2.5rem;
+  }
+
+  /* ---- Client page hero ---- */
+  .panel-shell .panel-hero {
+    gap: 0.5rem;
+    padding: 0.625rem 0.75rem;
+  }
+
+  .panel-shell .panel-hero h1 {
+    font-size: 1.05rem;
+    line-height: 1.6;
+  }
+
+  .panel-shell .panel-hero p {
+    margin-top: 0.125rem;
+    font-size: 0.75rem;
+    line-height: 1.7;
+  }
+
+  .panel-shell .panel-hero__art--illustration {
+    opacity: 0.12;
+  }
+
+  .panel-shell .panel-hero__actions {
+    width: 100%;
+  }
+
+  .panel-shell .panel-hero :is(.btn, .btn-ghost, .btn-danger) {
+    min-height: 2.25rem;
+    padding: 0.35rem 0.75rem;
+    font-size: 0.78rem;
+  }
+
+  /* ---- Admin page header ---- */
+  .panel-shell .admin-main > * > :first-child:has(> h1, > div > h1) {
+    padding: 0.625rem 0.75rem;
+  }
+
+  .panel-shell .admin-main > * > :first-child h1 {
+    font-size: 1.05rem;
+    line-height: 1.6;
+  }
+
+  .panel-shell .admin-main > * > :first-child p {
+    margin-top: 0.125rem;
+    font-size: 0.75rem;
+    line-height: 1.7;
+  }
+
+  /* ---- Summary tiles: two per row on phones ---- */
+  .panel-shell .admin-main .grid:has(> .panel-stat-card) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+
+  .panel-shell .panel-stat-card {
+    padding: 0.6rem 0.7rem;
+  }
+
+  .panel-shell .panel-stat-card__head {
+    margin-bottom: 0.25rem;
+    gap: 0.375rem;
+  }
+
+  .panel-shell .panel-stat-card__title {
+    font-size: 0.72rem;
+    line-height: 1.6;
+  }
+
+  .panel-shell .panel-stat-card__icon {
+    width: 2rem;
+    height: 2rem;
+  }
+
+  .panel-shell .panel-stat-card__icon svg {
+    width: 1.1rem;
+    height: 1.1rem;
+  }
+
+  .panel-shell .panel-stat-card__value {
+    font-size: 1.05rem;
+  }
+
+  .panel-shell .exec-kpi {
+    gap: 0.2rem;
+    padding: 0.6rem 0.7rem;
+  }
+
+  .panel-shell .exec-kpi__value {
+    font-size: 1.15rem;
+  }
+
+  /* ---- Client tab strip (account settings, setup, meetings, tasks) ---- */
+  .panel-shell .panel-tabs {
+    gap: 0.375rem;
+    padding-bottom: 0.375rem;
+  }
+
+  .panel-shell .panel-tabs > .panel-tab {
+    flex: 0 0 auto;
+    max-width: none;
+    min-height: 2.5rem;
+    padding: 0.375rem 0.75rem;
+    gap: 0.125rem;
+    border-inline-start-width: 1px;
+  }
+
+  .panel-shell .panel-tab-label {
+    font-size: 0.78rem;
+    line-height: 1.5;
+  }
+
+  .panel-shell .panel-tab-desc {
+    font-size: 0.66rem;
+    line-height: 1.6;
+    -webkit-line-clamp: 1;
+  }
+
+  .panel-shell .panel-tab-count {
+    font-size: 0.85rem;
+    line-height: 1.3;
+  }
+
+  .panel-shell .tasks-page .panel-tab {
+    min-height: 2.5rem;
+    padding: 0.375rem 0.625rem;
+  }
+
+  /* ---- Filter bar: two fields per row, full-width controls ---- */
+  .panel-shell .filter-bar__fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: end;
+    gap: 0.5rem;
+  }
+
+  .panel-shell .filter-bar__fields > .filter-bar__field {
+    min-width: 0;
+    width: auto;
+    flex: none;
+  }
+
+  .panel-shell .filter-bar__fields > .filter-bar__field:nth-child(odd):last-of-type {
+    grid-column: 1 / -1;
+  }
+
+  .panel-shell .filter-bar__fields > .filter-bar__field > div:first-child {
+    margin-bottom: 0.125rem;
+  }
+
+  .panel-shell .filter-bar__fields .label {
+    font-size: 0.68rem;
+  }
+
+  .panel-shell .filter-bar__fields > .filter-bar__field button[aria-label^="حذف فیلتر"] {
+    width: 1.5rem;
+    height: 1.5rem;
+  }
+
+  /* ---- Dialog spacing on small screens ---- */
+  .panel-shell .demo-dialog {
+    padding: 28px 16px 16px;
+  }
+
+  .panel-shell .demo-dialog .demo-dialog-actions {
+    margin-inline: -16px;
+    padding: 12px 16px;
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+  }
+}

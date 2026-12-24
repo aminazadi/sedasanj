@@ -26,6 +26,7 @@
     "./styles/skeleton.css": "./styles/skeleton.css",
     "./theme": "./theme.js",
     "./lib/tablePagination": "./lib/tablePagination.mjs",
+    "./lib/responsiveTables": "./lib/responsiveTables.mjs",
     "./lib/useTablePreferences": "./lib/useTablePreferences.ts",
     "./components/SelectChevron": "./components/SelectChevron.tsx",
     "./components/PageSizeSelect": "./components/PageSizeSelect.tsx",
@@ -33,7 +34,8 @@
     "./styles/rich-content.css": "./styles/rich-content.css",
     "./styles/editor-chrome.css": "./styles/editor-chrome.css",
     "./styles/editor-content-reset.css": "./styles/editor-content-reset.css",
-    "./styles/theme-vars.css": "./styles/theme-vars.css"
+    "./styles/theme-vars.css": "./styles/theme-vars.css",
+    "./styles/mobile.css": "./styles/mobile.css"
   },
   "peerDependencies": {
     "react": "18.3.1",

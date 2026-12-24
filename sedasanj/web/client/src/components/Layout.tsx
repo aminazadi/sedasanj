@@ -1,7 +1,7 @@
 import { canVisitPanel, hasPanelAccess, isPublicMarketingPath } from "../lib/panelAccess";
 import { activeNavTarget, pageTitleFor } from "../lib/panelNav.mjs";
 import { outputTypeFromSearch, useJalaseMenu } from "../lib/jalaseMenu";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type PointerEvent, type ReactNode } from "react";
+import { createContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type PointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Icon, type IconifyIcon } from "@iconify/react";
 import bookOpenIcon from "@iconify-icons/lucide/book-open";
@@ -530,10 +530,13 @@ function Sidebar({ closeMenu, collapsed = false, onToggleCollapse, onReplayGuide
   );
 }
 
+export const MobileHeaderActionsContext = createContext<HTMLDivElement | null>(null);
+
 export default function Layout({ children }: { children: ReactNode }) {
   const location = useLocation();
   const panelRef = useRef<HTMLDivElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [mobileHeaderActionsEl, setMobileHeaderActionsEl] = useState<HTMLDivElement | null>(null);
   const isAssistantPage = location.pathname === "/assistant";
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed);
   // The assistant page opens minimal; expanding it there does not change the saved preference.
@@ -637,15 +640,16 @@ export default function Layout({ children }: { children: ReactNode }) {
       <GuideTour active={tourActive} role={tourRole ?? ""} onFinish={() => setTourActive(false)} />
 
       <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-canvas/90 backdrop-blur-xl lg:hidden">
-        <div className="flex h-16 items-center gap-3 px-4 sm:px-6">
+        <div className="flex h-14 items-center gap-3 px-3 sm:px-6">
           <button type="button" className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-canvas text-slate-700 shadow-sm transition hover:border-brand-200 hover:bg-brand-50 hover:text-brand-600" onClick={() => setMenuOpen(true)} aria-expanded={menuOpen} aria-controls="client-mobile-menu" aria-label="نمایش منو">
             <MenuIcon />
           </button>
-          <h1 className="truncate text-base font-bold text-slate-900">{pageTitle}</h1>
+          <h1 className="min-w-0 flex-1 truncate text-base font-bold text-slate-900">{pageTitle}</h1>
+          <div ref={setMobileHeaderActionsEl} className="flex shrink-0 items-center gap-2 overflow-x-auto" />
         </div>
       </header>
 
-        <main className={publicMarketingPage ? "w-full" : "mx-auto w-full max-w-[1600px] px-4 py-5 sm:px-6 sm:py-7 lg:px-8 lg:py-8"}>{publicMarketingPage ? null : <>{orgAdmin && !isAssistantPage && location.pathname !== "/account" ? <BillingBanner /> : null}{orgAdmin && hasPanelAccess(session, "pbx_servers") && !isAssistantPage ? <ModuleUpdateBanner /> : null}</>}{children}</main>
+        <main className={publicMarketingPage ? "w-full" : isAssistantPage ? "mx-auto w-full max-w-[1600px] px-0 pt-3 pb-0 sm:px-6 sm:py-7 lg:px-8 lg:py-8" : "mx-auto w-full max-w-[1600px] px-3 py-3 sm:px-6 sm:py-7 lg:px-8 lg:py-8"}>{publicMarketingPage ? null : <>{orgAdmin && !isAssistantPage && location.pathname !== "/account" ? <BillingBanner /> : null}{orgAdmin && hasPanelAccess(session, "pbx_servers") && !isAssistantPage ? <ModuleUpdateBanner /> : null}</>}<MobileHeaderActionsContext.Provider value={mobileHeaderActionsEl}>{children}</MobileHeaderActionsContext.Provider></main>
         {!isAssistantPage && hasPanelAccess(session, "assistant") ? <QuickAssistantWidget /> : null}
       </div>
     </>

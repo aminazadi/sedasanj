@@ -5,7 +5,7 @@ import ts from 'typescript';
 
 const source = await readFile(new URL('../src/components/voice/phone.ts', import.meta.url), 'utf8');
 const js = ts.transpile(source, { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 });
-const { blockedDestination, callTone, dialLead, dialNumber, dialPlan, dialUri, dtmf, formatDuration, rejection, progress, tone } = await import(`data:text/javascript,${encodeURIComponent(js)}`);
+const { blockedDestination, callTone, dialLead, dialNumber, dialPlan, dialUri, dtmf, formatDuration, probeIceServer, rejection, progress, selectIceServers, tone } = await import(`data:text/javascript,${encodeURIComponent(js)}`);
 
 const code = await readFile(new URL('../src/components/voice/bridge.ts', import.meta.url), 'utf8');
 const { watchBridge, hintLabel } = await import(`data:text/javascript,${encodeURIComponent(ts.transpile(code, { module: ts.ModuleKind.ESNext }))}`);
@@ -105,6 +105,47 @@ test('busy, congestion, cancellation and rejection produce distinct outcomes', (
   assert.equal(tone('connected'), null);
   assert.deepEqual(callTone('earlyMedia'), tone('ringing'));
   assert.equal(callTone('connected'), null);
+});
+
+test('ICE server selection skips unreachable TURN servers', async () => {
+  const servers = [
+    { urls: ['turn:turn.sedasanj.ir:3478?transport=udp'], username: 'u', credential: 'c' },
+    { urls: ['turn:172.29.47.88:3478?transport=udp'], username: 'u', credential: 'c' },
+  ];
+  const asked = [];
+  const internal = await selectIceServers(servers, async server => {
+    asked.push(server.urls[0]);
+    return server.urls[0].includes('172.29.47.88');
+  });
+  assert.deepEqual(asked, [servers[0].urls[0], servers[1].urls[0]]);
+  assert.deepEqual(internal, [servers[1]]);
+  assert.deepEqual(await selectIceServers(servers, async server => server === servers[0]), [servers[0]]);
+  assert.deepEqual(await selectIceServers(servers, async () => false), servers);
+  assert.deepEqual(await selectIceServers([servers[0]], async () => { throw Error('probe skipped'); }), [servers[0]]);
+});
+
+test('ICE probe resolves on the first relay candidate and closes the peer connection', async t => {
+  const connections = [];
+  class FakePeerConnection {
+    constructor(config) { this.config = config; this.closed = false; connections.push(this); }
+    createDataChannel() {}
+    async createOffer() { return { type: 'offer', sdp: 'v=0' }; }
+    async setLocalDescription() {}
+    close() { this.closed = true; }
+  }
+  globalThis.RTCPeerConnection = FakePeerConnection;
+  t.after(() => { delete globalThis.RTCPeerConnection; });
+  const pending = probeIceServer({ urls: ['turn:example.test:3478'] }, 50);
+  const pc = connections[0];
+  assert.equal(pc.config.iceTransportPolicy, 'relay');
+  assert.deepEqual(pc.config.iceServers, [{ urls: ['turn:example.test:3478'] }]);
+  pc.onicecandidate({ candidate: { type: 'host', candidate: 'candidate:1 1 udp 1 127.0.0.1 1 typ host' } });
+  pc.onicecandidate({ candidate: { type: 'relay', candidate: 'candidate:2 1 udp 1 1.2.3.4 5 typ relay raddr 0.0.0.0 rport 0' } });
+  assert.equal(await pending, true);
+  assert.equal(pc.closed, true);
+  const failed = probeIceServer({ urls: ['turn:unreachable.test:3478'] }, 20);
+  assert.equal(await failed, false);
+  assert.equal(connections[1].closed, true);
 });
 
 test('every keypad key has its own DTMF pair and the dial plan replays them in order', () => {

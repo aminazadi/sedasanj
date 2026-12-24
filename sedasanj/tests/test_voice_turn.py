@@ -5,12 +5,13 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
 from app.deps import Principal, current_user, tenant_session
-from app.errors import install_error_handlers
+from app.errors import ApiError, install_error_handlers
 from app.routers import voice
 from app.services import voice_turn
 
@@ -46,3 +47,31 @@ def test_ice_authorization_and_turn_rest(monkeypatch):
     assert username != voice_turn.ice_servers(uuid4(), operator)[0]["username"]
     expected = hmac.digest(key.encode(), username.encode(), "sha1")
     assert base64.b64decode(server["credential"]) == expected
+
+
+def test_internal_turn_server_is_added_when_configured(monkeypatch):
+    tenant, operator = uuid4(), uuid4()
+    settings = SimpleNamespace(
+        voice_turn_secret=SecretStr(secrets.token_hex(32)),
+        voice_turn_internal_host="172.29.47.88",
+    )
+    monkeypatch.setattr(voice_turn, "get_settings", lambda: settings)
+    servers = voice_turn.ice_servers(tenant, operator)
+    assert len(servers) == 2
+    assert servers[0]["urls"] == [
+        "turn:turn.sedasanj.ir:3478?transport=udp",
+        "turn:turn.sedasanj.ir:3478?transport=tcp",
+        "turns:turn.sedasanj.ir:5349?transport=tcp",
+    ]
+    assert servers[1]["urls"] == [
+        "turn:172.29.47.88:3478?transport=udp",
+        "turn:172.29.47.88:3478?transport=tcp",
+    ]
+    assert servers[1]["username"] == servers[0]["username"]
+    assert servers[1]["credential"] == servers[0]["credential"]
+    settings.voice_turn_internal_host = "turn.sedasanj.ir"
+    assert len(voice_turn.ice_servers(tenant, operator)) == 1
+    settings.voice_turn_internal_host = "not a host!"
+    with pytest.raises(ApiError) as error:
+        voice_turn.ice_servers(tenant, operator)
+    assert error.value.code == "SS-VOICE-0003"

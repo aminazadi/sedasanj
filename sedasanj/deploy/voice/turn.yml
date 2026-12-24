@@ -4,6 +4,7 @@ services:
       VOICE_ENABLED: ${VOICE_ENABLED:-false}
       VOICE_GATEWAY_SECRET: ${VOICE_GATEWAY_SECRET:?Set an independent gateway secret}
       VOICE_TURN_SECRET: ${VOICE_TURN_SECRET:?Set an independent TURN secret}
+      VOICE_TURN_INTERNAL_HOST: ${VOICE_TURN_INTERNAL_HOST:-${VOICE_PRIVATE_IP:-172.29.47.88}}
 
   voice-sync:
     environment:

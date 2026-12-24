@@ -182,7 +182,7 @@ export function useFilterBar({ fields, hasActive, onClear, onApply, actions }: F
             onClick={() => setMenuOpen((open) => !open)}
           >
             <FunnelPlusIcon />
-            <span>فیلترها</span>
+            <span className="hidden sm:inline">فیلترها</span>
             {selectedCount > 0 ? <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center !rounded-md bg-brand-500 px-1 text-xs text-canvas">{selectedCount.toLocaleString("fa-IR")}</span> : null}
             <ChevronIcon open={menuOpen} />
           </button>
@@ -224,9 +224,9 @@ export function useFilterBar({ fields, hasActive, onClear, onApply, actions }: F
 
   const fieldsRow =
     visible.length === 0 ? null : (
-      <Wrapper className="flex flex-wrap items-end gap-3" {...(onApply ? { onSubmit: submit } : {})}>
+      <Wrapper className="filter-bar__fields flex flex-wrap items-end gap-3" {...(onApply ? { onSubmit: submit } : {})}>
       {visible.map((field) => (
-        <div key={field.id} className={`min-w-[10rem] flex-1 sm:flex-none ${field.className ?? "sm:w-48"}`}>
+        <div key={field.id} className={`filter-bar__field min-w-[10rem] flex-1 sm:flex-none ${field.className ?? "sm:w-48"}`}>
           <div className="mb-1 flex items-center justify-between gap-2">
             <label className="label !mb-0 text-xs">{field.label}</label>
             {field.pinned ? null : (

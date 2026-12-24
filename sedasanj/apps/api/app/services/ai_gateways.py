@@ -86,8 +86,32 @@ BIFROST = GatewayFlavor(
     per_kind_catalog=False,
     requires_provider_prefix=True,
 )
-FLAVORS = {item.name: item for item in (NINE_ROUTER, BIFROST)}
-DIRECT_PROVIDERS = frozenset({NINE_ROUTER.provider, BIFROST.provider})
+OPENAI = GatewayFlavor(
+    name="openai",
+    label="OpenAI",
+    origin="openai",
+    provider="openai_direct",
+    health_path="/v1/models",
+    configuration_code="openai_configuration",
+    version_gate=False,
+    per_kind_catalog=False,
+    requires_provider_prefix=False,
+)
+DEEPSEEK = GatewayFlavor(
+    name="deepseek",
+    label="DeepSeek",
+    origin="deepseek",
+    provider="deepseek_direct",
+    health_path="/v1/models",
+    configuration_code="deepseek_configuration",
+    version_gate=False,
+    per_kind_catalog=False,
+    requires_provider_prefix=False,
+)
+FLAVORS = {item.name: item for item in (NINE_ROUTER, BIFROST, OPENAI, DEEPSEEK)}
+DIRECT_PROVIDERS = frozenset(
+    {NINE_ROUTER.provider, BIFROST.provider, OPENAI.provider, DEEPSEEK.provider}
+)
 
 
 def is_direct(provider: str | None) -> bool:
@@ -480,10 +504,40 @@ class BifrostClient(GatewayClient):
         )
 
 
+class OpenAIClient(GatewayClient):
+    """Direct connection to an OpenAI-compatible gateway configured in the Settings panel."""
+
+    def __init__(self, settings: Settings) -> None:
+        super().__init__(
+            gateway=OPENAI,
+            base_url=settings.openai_base_url,
+            api_key=settings.openai_api_key or "",
+            connect_timeout=settings.openai_connect_timeout_seconds,
+            read_timeout=settings.openai_read_timeout_seconds,
+        )
+
+
+class DeepSeekClient(GatewayClient):
+    """Direct connection to a DeepSeek gateway configured in the Settings panel."""
+
+    def __init__(self, settings: Settings) -> None:
+        super().__init__(
+            gateway=DEEPSEEK,
+            base_url=settings.deepseek_base_url,
+            api_key=settings.deepseek_api_key or "",
+            connect_timeout=settings.deepseek_connect_timeout_seconds,
+            read_timeout=settings.deepseek_read_timeout_seconds,
+        )
+
+
 def direct_client(settings: Settings) -> GatewayClient:
     """Build the client for whichever gateway the resolved capability selected."""
     if settings.active_ai_provider == BIFROST.provider:
         return BifrostClient(settings)
+    if settings.active_ai_provider == OPENAI.provider:
+        return OpenAIClient(settings)
+    if settings.active_ai_provider == DEEPSEEK.provider:
+        return DeepSeekClient(settings)
     return NineRouterClient(settings)
 
 

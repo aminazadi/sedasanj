@@ -13,7 +13,7 @@ import playIcon from '@iconify-icons/lucide/play';
 import { ApiError, fmt, request } from '../../api';
 import ProcessingIndicator from '../ProcessingIndicator';
 import { acquireManagerLock, createManager } from './sessionManager';
-import { blockedDestination, callTone, dialNumber, dialPlan, dialUri, dtmf, formatDuration, labels, progress, rejection, tone, type Phase } from './phone';
+import { blockedDestination, callTone, dialNumber, dialPlan, dialUri, dtmf, formatDuration, labels, progress, rejection, selectIceServers, tone, type Phase } from './phone';
 
 type Credentials = {
   domain: string; extension?: string; username: string; password: string; emergency: string[];
@@ -159,7 +159,8 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
   async function prepareMedia(attempt: number) {
     const servers = await request<RTCIceServer[]>('/v1/voice/ice', { method: 'POST' });
     if (!servers.length) throw new Error();
-    if (attempt === mediaAttempt.current) ice.current = servers;
+    const selected = await selectIceServers(servers);
+    if (attempt === mediaAttempt.current) ice.current = selected;
   }
   // Browsers start audio suspended until the user interacts with the page. The
   // first gesture resumes it so ring and call-progress tones are audible.

@@ -53,7 +53,7 @@ export default function AccountSettings() {
   }
 
   return <div className="space-y-4">
-    <PageHeader title="تنظیمات حساب" description={orgAdmin ? "مدیریت معیارهای ارزیابی، KPI و تنظیمات سازمان" : "مدیریت اتصال‌های حساب کاربری"} actions={orgAdmin && hasPanelAccess(session, "reports") ? <Link className="btn-ghost" to="/scheduled-reports?tab=settings">تنظیم گزارش‌های زمان‌بندی‌شده</Link> : undefined} />
+    <PageHeader title="تنظیمات حساب" description={orgAdmin ? "مدیریت معیارهای ارزیابی، KPI و تنظیمات سازمان" : "مدیریت اتصال‌های حساب کاربری"} actions={orgAdmin && hasPanelAccess(session, "reports") ? <Link className="btn-ghost" to="/scheduled-reports?tab=settings">تنظیم گزارش‌ها</Link> : undefined} />
     <nav ref={navRef} className="panel-tabs" aria-label="بخش‌های تنظیمات حساب">
       {tabs.map((item) => <button key={item.id} type="button" title={orgAdmin ? item.description : "اپ جلسه‌نگار و دستگاه‌ها"} aria-current={tab === item.id ? "page" : undefined} onClick={() => selectTab(item.id)} className="panel-tab">
         <span className="panel-tab-label">{item.label}</span>

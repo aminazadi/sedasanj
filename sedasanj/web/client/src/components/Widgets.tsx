@@ -60,13 +60,13 @@ export function Stat({ title, value, hint, tone }: { title: string; value: strin
                       : alarmClockIcon;
   return (
     <div className="panel-stat-card card py-3">
-      <div className="relative z-10 mb-1 flex items-start justify-between gap-3">
-        <div className="text-sm font-medium text-slate-600">{title}</div>
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center" aria-hidden="true">
+      <div className="panel-stat-card__head relative z-10 mb-1 flex items-start justify-between gap-3">
+        <div className="panel-stat-card__title text-sm font-medium text-slate-600">{title}</div>
+        <span className="panel-stat-card__icon flex h-10 w-10 shrink-0 items-center justify-center" aria-hidden="true">
           <Icon icon={icon} className="h-7 w-7 text-[var(--color-primary)]" />
         </span>
       </div>
-      <div className={`relative z-10 text-2xl font-extrabold tracking-tight ${tone ?? "text-slate-900"}`}>{value}</div>
+      <div className={`panel-stat-card__value relative z-10 text-2xl font-extrabold tracking-tight ${tone ?? "text-slate-900"}`}>{value}</div>
       {hint ? <div className="relative z-10 mt-1 text-xs leading-5 text-slate-500">{hint}</div> : null}
     </div>
   );

@@ -14,24 +14,46 @@ export function DateRangePicker({ range, from, to, onChange, compact = false }: 
   compact?: boolean;
 }) {
   const [draft, setDraft] = useState<Range | null>(null);
+  const [isMobile] = useState(() => typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches);
   const complete = draft?.from && draft.to && draft.from <= draft.to;
 
   function buttonClass(value: string) {
     return `rounded-lg border px-3 py-2 text-sm transition ${range === value ? "border-brand-200 bg-canvas font-bold text-brand-700" : "border-transparent text-slate-600 hover:border-slate-200 hover:bg-canvas"}`;
   }
 
+  function handleSelect(value: string) {
+    if (value === "custom") setDraft({ from, to });
+    else onChange({ range: value });
+  }
+
+  const containerClass = `flex flex-wrap items-center gap-2 ${compact ? "justify-end" : "p-5"}`;
+
   return (
-    <div className={`flex flex-wrap items-center gap-2 ${compact ? "justify-end" : "p-5"}`}>
-      <div className="flex rounded-xl border border-slate-200 bg-slate-50 p-1">
-        {PRESETS.map(({ value, label }) => (
-          <button key={value} type="button" className={buttonClass(value)} aria-pressed={range === value} onClick={() => onChange({ range: value })}>
-            {label}
+    <div className={containerClass}>
+      {isMobile ? (
+        <select
+          className="input !w-auto min-h-[42px] py-2 text-sm"
+          value={PRESETS.some((preset) => preset.value === range) ? range : "custom"}
+          aria-label="بازهٔ زمانی"
+          onChange={(event) => handleSelect(event.target.value)}
+        >
+          {PRESETS.map(({ value, label }) => (
+            <option key={value} value={value}>{label}</option>
+          ))}
+          <option value="custom">بازهٔ دلخواه</option>
+        </select>
+      ) : (
+        <div className="flex rounded-xl border border-slate-200 bg-slate-50 p-1">
+          {PRESETS.map(({ value, label }) => (
+            <button key={value} type="button" className={buttonClass(value)} aria-pressed={range === value} onClick={() => onChange({ range: value })}>
+              {label}
+            </button>
+          ))}
+          <button type="button" className={buttonClass("custom")} aria-haspopup="dialog" aria-pressed={range === "custom"} onClick={() => setDraft({ from, to })}>
+            بازه دلخواه
           </button>
-        ))}
-        <button type="button" className={buttonClass("custom")} aria-haspopup="dialog" aria-pressed={range === "custom"} onClick={() => setDraft({ from, to })}>
-          بازه دلخواه
-        </button>
-      </div>
+        </div>
+      )}
       {/* Keep the calendar form outside the export form and stop React submit bubbling. */}
       {createPortal(<div onSubmit={(event) => event.stopPropagation()}>
       <FormDialog

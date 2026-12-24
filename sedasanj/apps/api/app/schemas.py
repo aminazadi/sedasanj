@@ -1418,6 +1418,20 @@ class BifrostConnectionInput(BaseModel):
     bifrost_read_timeout_seconds: int | None = Field(default=None, ge=10, le=3600)
 
 
+class OpenAIConnectionInput(BaseModel):
+    openai_base_url: str | None = None
+    openai_api_key: str | None = Field(default=None, max_length=4096)
+    openai_connect_timeout_seconds: int | None = Field(default=None, ge=1, le=60)
+    openai_read_timeout_seconds: int | None = Field(default=None, ge=10, le=3600)
+
+
+class DeepSeekConnectionInput(BaseModel):
+    deepseek_base_url: str | None = None
+    deepseek_api_key: str | None = Field(default=None, max_length=4096)
+    deepseek_connect_timeout_seconds: int | None = Field(default=None, ge=1, le=60)
+    deepseek_read_timeout_seconds: int | None = Field(default=None, ge=10, le=3600)
+
+
 class ChainStepInput(BaseModel):
     """One executable step of a capability chain (primary first, fallbacks after)."""
 
@@ -1563,6 +1577,32 @@ class SettingsUpdate(BaseModel):
     bifrost_decision_model: str | None = Field(default=None, max_length=200)
     bifrost_embedding_model: str | None = Field(default=None, max_length=200)
     bifrost_diarization_model: str | None = Field(default=None, max_length=200)
+    openai_base_url: str | None = None
+    openai_api_key: str | None = Field(default=None, max_length=4096)
+    openai_connect_timeout_seconds: int | None = Field(default=None, ge=1, le=60)
+    openai_read_timeout_seconds: int | None = Field(default=None, ge=10, le=3600)
+    openai_asr_model: str | None = Field(default=None, max_length=200)
+    openai_analysis_model: str | None = Field(default=None, max_length=200)
+    openai_assistant_model: str | None = Field(default=None, max_length=200)
+    openai_correction_models: list[str] | None = Field(default=None, max_length=5)
+    openai_coach_model: str | None = Field(default=None, max_length=200)
+    openai_meeting_model: str | None = Field(default=None, max_length=200)
+    openai_decision_model: str | None = Field(default=None, max_length=200)
+    openai_embedding_model: str | None = Field(default=None, max_length=200)
+    openai_diarization_model: str | None = Field(default=None, max_length=200)
+    deepseek_base_url: str | None = None
+    deepseek_api_key: str | None = Field(default=None, max_length=4096)
+    deepseek_connect_timeout_seconds: int | None = Field(default=None, ge=1, le=60)
+    deepseek_read_timeout_seconds: int | None = Field(default=None, ge=10, le=3600)
+    deepseek_asr_model: str | None = Field(default=None, max_length=200)
+    deepseek_analysis_model: str | None = Field(default=None, max_length=200)
+    deepseek_assistant_model: str | None = Field(default=None, max_length=200)
+    deepseek_correction_models: list[str] | None = Field(default=None, max_length=5)
+    deepseek_coach_model: str | None = Field(default=None, max_length=200)
+    deepseek_meeting_model: str | None = Field(default=None, max_length=200)
+    deepseek_decision_model: str | None = Field(default=None, max_length=200)
+    deepseek_embedding_model: str | None = Field(default=None, max_length=200)
+    deepseek_diarization_model: str | None = Field(default=None, max_length=200)
 
 
 class KnowledgeRetryRequest(BaseModel):

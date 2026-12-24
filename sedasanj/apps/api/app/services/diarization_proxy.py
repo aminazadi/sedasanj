@@ -69,6 +69,10 @@ def _gateway_client(runtime: Settings) -> ai_gateways.GatewayClient:
 def _gateway_label(provider: str) -> str:
     if provider == ai_gateways.BIFROST.provider:
         return ai_gateways.BIFROST.label
+    if provider == ai_gateways.OPENAI.provider:
+        return ai_gateways.OPENAI.label
+    if provider == ai_gateways.DEEPSEEK.provider:
+        return ai_gateways.DEEPSEEK.label
     return ai_gateways.NINE_ROUTER.label
 
 
@@ -88,7 +92,14 @@ def _api_error(exc: ProviderError, provider: str) -> ApiError:
 
 def _gateway_model(runtime: Settings, provider: str) -> str:
     """The model chosen for this gateway, so the proxy never routes a gateway to a local id."""
-    prefix = "bifrost" if provider == ai_gateways.BIFROST.provider else "ninerouter"
+    if provider == ai_gateways.BIFROST.provider:
+        prefix = "bifrost"
+    elif provider == ai_gateways.OPENAI.provider:
+        prefix = "openai"
+    elif provider == ai_gateways.DEEPSEEK.provider:
+        prefix = "deepseek"
+    else:
+        prefix = "ninerouter"
     # Only the gateway's own field counts: falling back to the AISERVICE id would send a
     # local bundle name to a remote gateway, which fails with an opaque provider error.
     model = str(getattr(runtime, f"{prefix}_diarization_model", "") or "").strip()
@@ -104,12 +115,20 @@ def _gateway_model(runtime: Settings, provider: str) -> str:
 def _gateway_base(runtime: Settings, provider: str) -> str:
     if provider == ai_gateways.BIFROST.provider:
         return (runtime.bifrost_base_url or "").rstrip("/")
+    if provider == ai_gateways.OPENAI.provider:
+        return (runtime.openai_base_url or "").rstrip("/")
+    if provider == ai_gateways.DEEPSEEK.provider:
+        return (runtime.deepseek_base_url or "").rstrip("/")
     return (runtime.ninerouter_base_url or "").rstrip("/")
 
 
 def _gateway_key(runtime: Settings, provider: str) -> str:
     if provider == ai_gateways.BIFROST.provider:
         return normalize_api_key(runtime.bifrost_api_key or "")
+    if provider == ai_gateways.OPENAI.provider:
+        return normalize_api_key(runtime.openai_api_key or "")
+    if provider == ai_gateways.DEEPSEEK.provider:
+        return normalize_api_key(runtime.deepseek_api_key or "")
     return normalize_api_key(runtime.ninerouter_api_key or "")
 
 

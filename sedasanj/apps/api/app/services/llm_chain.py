@@ -17,7 +17,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from app.services.ai_gateways import BIFROST, NINE_ROUTER, is_direct
+from app.services.ai_gateways import BIFROST, DEEPSEEK, NINE_ROUTER, OPENAI, is_direct
 from app.services.provider_errors import ProviderError
 
 MAX_STEPS = 3
@@ -34,7 +34,13 @@ DIRECT_MODEL_KEYS = {
     "embedding": "embedding_model",
 }
 
-PROVIDERS = ("aiservice", NINE_ROUTER.provider, BIFROST.provider)
+PROVIDERS = (
+    "aiservice",
+    NINE_ROUTER.provider,
+    BIFROST.provider,
+    OPENAI.provider,
+    DEEPSEEK.provider,
+)
 
 # Capabilities whose chain the workers actually enforce. The streaming and single-shot
 # capabilities (assistant, coach, meeting, correction, decision) still run one provider, so a
@@ -73,6 +79,10 @@ class ChainStep:
     def label(self) -> str:
         if self.provider == BIFROST.provider:
             return BIFROST.label
+        if self.provider == OPENAI.provider:
+            return OPENAI.label
+        if self.provider == DEEPSEEK.provider:
+            return DEEPSEEK.label
         if self.provider == NINE_ROUTER.provider:
             return NINE_ROUTER.label
         return "AISERVICE"
@@ -153,7 +163,15 @@ def _first_model(value: Any) -> str:
 
 def _direct_model(values: Mapping[str, Any], provider: str, capability: str) -> str:
     suffix = DIRECT_MODEL_KEYS.get(capability, "model")
-    prefix = "bifrost" if provider == BIFROST.provider else "ninerouter"
+    prefix = (
+        "bifrost"
+        if provider == BIFROST.provider
+        else "openai"
+        if provider == OPENAI.provider
+        else "deepseek"
+        if provider == DEEPSEEK.provider
+        else "ninerouter"
+    )
     return _first_model(values.get(f"{prefix}_{suffix}"))
 
 

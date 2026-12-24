@@ -44,7 +44,15 @@ async def _embedding_requests() -> AsyncIterator[
             else None
         )
     if is_direct(provider):
-        prefix = "bifrost" if provider == BIFROST.provider else "ninerouter"
+        prefix = (
+            "bifrost"
+            if provider == BIFROST.provider
+            else "openai"
+            if provider == "openai_direct"
+            else "deepseek"
+            if provider == "deepseek_direct"
+            else "ninerouter"
+        )
         model = str(settings.get(f"{prefix}_embedding_model") or "").strip()
         assert runtime is not None
         client = direct_client(runtime)
@@ -655,7 +663,15 @@ def expected_embedding(models: dict[str, str]) -> tuple[str, str]:
     """The (model id, provider) pair that new vectors are written with right now."""
     provider = models["embedding_provider"]
     if is_direct(provider):
-        prefix = "bifrost" if provider == BIFROST.provider else "ninerouter"
+        prefix = (
+            "bifrost"
+            if provider == BIFROST.provider
+            else "openai"
+            if provider == "openai_direct"
+            else "deepseek"
+            if provider == "deepseek_direct"
+            else "ninerouter"
+        )
         model = f"{provider}:{models[f'{prefix}_embedding_model'].strip()}"
     else:
         model = models["embedding_model"].strip()

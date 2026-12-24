@@ -285,7 +285,7 @@ export default function CallsPlaylist({
   useLayoutEffect(() => {
     const frame = layout.current;
     const main = frame?.closest("main");
-    if (!desktop || !frame || !main) return;
+    if (!frame || !main) return;
     function measure() {
       if (!frame || !main || !frame.parentElement) return;
       const documentTop = frame.getBoundingClientRect().top + window.scrollY;
@@ -304,7 +304,7 @@ export default function CallsPlaylist({
       observer.disconnect();
       window.removeEventListener("resize", measure);
     };
-  }, [desktop]);
+  }, []);
 
   const detailId = desktop || showDialog ? call?.id : undefined;
   const detail = useResource<CallDetail | undefined>(
@@ -329,7 +329,7 @@ export default function CallsPlaylist({
   }
 
   return (
-    <div ref={layout} style={desktop ? { height } : undefined} className="relative grid min-w-0 xl:grid-cols-[clamp(19rem,25%,23rem)_minmax(0,1fr)] xl:grid-rows-[minmax(0,1fr)]" dir="rtl">
+    <div ref={layout} style={{ height }} className="relative grid min-w-0 xl:grid-cols-[clamp(19rem,25%,23rem)_minmax(0,1fr)] xl:grid-rows-[minmax(0,1fr)]" dir="rtl">
       <aside className="assistant-sidebar flex min-h-0 min-w-0 flex-col border-b border-[color:var(--line)] xl:border-b-0 xl:border-e" aria-label="فهرست پخش">
         <header className={playlistHeaderClass}>
           <h2 className="text-base font-medium text-ink">فهرست پخش</h2>
@@ -353,7 +353,7 @@ export default function CallsPlaylist({
           </span>}
         </header>
         {loading && <span className="sr-only" role="status">در حال دریافت فهرست پخش…</span>}
-        <ul ref={list} aria-busy={loading} className={`relative min-h-0 max-h-64 flex-1 divide-y divide-[color:var(--line)] overflow-y-auto overscroll-contain xl:max-h-none ${!items.length && !loading ? "flex flex-col" : ""}`}>
+        <ul ref={list} aria-busy={loading} className={`relative min-h-0 flex-1 divide-y divide-[color:var(--line)] overflow-y-auto overscroll-contain ${!items.length && !loading ? "flex flex-col" : ""}`}>
           {!items.length && (loading ? <PlaylistRowsSkeleton count={6} canHear={canHear} /> : (
             <li className="grid min-h-48 flex-1 place-content-center justify-items-center gap-3 p-6 text-center text-sm text-[var(--color-neutral)]">
               <CallStateArt section="playlist" compact />
@@ -435,7 +435,7 @@ export default function CallsPlaylist({
             </li>
           )}
         </ul>
-        {canHear && (call || loading) && <div className="shrink-0 border-t border-[color:var(--line)] p-3">
+        {canHear && (call || loading) && <div className="shrink-0 border-t border-[color:var(--line)] px-4 py-3">
           {loading && !call && <CompactAudioPlayerSkeleton />}
           {call && <div ref={listPlayer} />}
         </div>}
@@ -480,7 +480,7 @@ export default function CallsPlaylist({
             <div className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain">
               {details}
             </div>
-            {canHear && <div ref={dialogPlayer} className="shrink-0 p-3 pb-[env(safe-area-inset-bottom)]" />}
+            {canHear && <div ref={dialogPlayer} className="shrink-0 px-4 py-3 pb-[env(safe-area-inset-bottom)]" />}
           </div>
         </dialog>
       )}

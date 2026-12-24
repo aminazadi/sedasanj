@@ -307,18 +307,23 @@ export default function Contacts() {
 
   const actions = canEdit ? (
     <div className="flex flex-wrap items-end justify-end gap-2">
-      <button type="button" className="btn" onClick={() => openForm(null)}>
-        <Icon icon={plusIcon} className="h-4 w-4" aria-hidden="true" /> افزودن مخاطب
+      <button type="button" className="btn" aria-label="افزودن مخاطب" title="افزودن مخاطب" onClick={() => openForm(null)}>
+        <Icon icon={plusIcon} className="h-4 w-4" aria-hidden="true" />
+        <span className="hidden sm:inline">افزودن مخاطب</span>
       </button>
-      <button type="button" className="btn-ghost" onClick={() => setImportOpen(true)}>
-        <Icon icon={uploadIcon} className="h-4 w-4" aria-hidden="true" /> ایمپورت CSV
+      <button type="button" className="btn-ghost" aria-label="ایمپورت CSV" title="ایمپورت CSV" onClick={() => setImportOpen(true)}>
+        <Icon icon={uploadIcon} className="h-4 w-4" aria-hidden="true" />
+        <span className="hidden sm:inline">ایمپورت CSV</span>
       </button>
       <button
         type="button"
         className="btn-ghost"
+        aria-label="خروجی CSV"
+        title="خروجی CSV"
         onClick={() => void downloadFile("/v1/contacts/export", "contacts.csv").catch((err: Error) => setActionError(err.message))}
       >
-        <Icon icon={downloadIcon} className="h-4 w-4" aria-hidden="true" /> خروجی CSV
+        <Icon icon={downloadIcon} className="h-4 w-4" aria-hidden="true" />
+        <span className="hidden sm:inline">خروجی CSV</span>
       </button>
     </div>
   ) : undefined;

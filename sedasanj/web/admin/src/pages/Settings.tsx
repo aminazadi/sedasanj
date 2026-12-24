@@ -243,7 +243,7 @@ function isBifrostProvider(provider: string): boolean {
 }
 
 function isDirectProvider(provider: string): boolean {
-  return provider === "ninerouter_direct" || isBifrostProvider(provider);
+  return provider === "ninerouter_direct" || isBifrostProvider(provider) || provider === "openai_direct" || provider === "deepseek_direct";
 }
 
 function directValue(provider: string, bifrostValue: string, nineRouterValue: string, localValue: string): string {
@@ -1266,7 +1266,7 @@ export default function Settings() {
           <label className="label" htmlFor="correction-provider">مسیر تصحیح متن</label>
           <select id="correction-provider" className="input" value={settings.correction_provider} onChange={(event) => setSettings({ ...settings, correction_provider: event.target.value as PlatformSettings["correction_provider"] })}>
             <option value="aiservice">AISERVICE</option>
-            <option value="ninerouter_direct">9Router مستقیم</option><option value="bifrost_direct">Bifrost مستقیم</option>
+            <option value="ninerouter_direct">9Router مستقیم</option><option value="bifrost_direct">Bifrost مستقیم</option><option value="openai_direct">OpenAI مستقیم</option><option value="deepseek_direct">DeepSeek مستقیم</option>
           </select>
         </div>
         {isDirectProvider(settings.correction_provider) ? (
@@ -1311,7 +1311,7 @@ export default function Settings() {
 
       <div id="capability-assistant" className={activeTab === "assistant" ? "" : "hidden"}>
         <h2 className="mb-2 font-bold text-slate-900">دستیار سازمانی</h2>
-        <label className="label" htmlFor="assistant-provider">مسیر دستیار سازمانی</label><select id="assistant-provider" className="input mb-2" value={settings.assistant_provider} onChange={(event) => setSettings({ ...settings, assistant_provider: event.target.value as PlatformSettings["assistant_provider"] })}><option value="aiservice">AISERVICE</option><option value="ninerouter_direct">9Router مستقیم</option><option value="bifrost_direct">Bifrost مستقیم</option></select>
+        <label className="label" htmlFor="assistant-provider">مسیر دستیار سازمانی</label><select id="assistant-provider" className="input mb-2" value={settings.assistant_provider} onChange={(event) => setSettings({ ...settings, assistant_provider: event.target.value as PlatformSettings["assistant_provider"] })}><option value="aiservice">AISERVICE</option><option value="ninerouter_direct">9Router مستقیم</option><option value="bifrost_direct">Bifrost مستقیم</option><option value="openai_direct">OpenAI مستقیم</option><option value="deepseek_direct">DeepSeek مستقیم</option></select>
         <ModelSelect
           id="assistant-model"
           label="مدل دستیار سازمانی"
@@ -1416,7 +1416,7 @@ export default function Settings() {
         <ToggleSwitch checked={settings.coach_enabled} onChange={(coach_enabled) => setSettings({ ...settings, coach_enabled })} label="فعال بودن مربی" />
         <div>
           <label className="label" htmlFor="coach-provider">مسیر مربی</label>
-          <select id="coach-provider" className="input mb-2" value={settings.coach_provider} onChange={(event) => setSettings({ ...settings, coach_provider: event.target.value as PlatformSettings["coach_provider"] })}><option value="aiservice">AISERVICE</option><option value="ninerouter_direct">9Router مستقیم</option><option value="bifrost_direct">Bifrost مستقیم</option></select>
+          <select id="coach-provider" className="input mb-2" value={settings.coach_provider} onChange={(event) => setSettings({ ...settings, coach_provider: event.target.value as PlatformSettings["coach_provider"] })}><option value="aiservice">AISERVICE</option><option value="ninerouter_direct">9Router مستقیم</option><option value="bifrost_direct">Bifrost مستقیم</option><option value="openai_direct">OpenAI مستقیم</option><option value="deepseek_direct">DeepSeek مستقیم</option></select>
           <ModelSelect
             id="coach-model"
             label="مدل مربی"
@@ -1472,7 +1472,7 @@ export default function Settings() {
         </div>
         <div>
           <label className="label" htmlFor="meeting-provider">مسیر صورت‌جلسه</label>
-          <select id="meeting-provider" className="input mb-2" value={settings.meeting_provider} onChange={(event) => setSettings({ ...settings, meeting_provider: event.target.value as PlatformSettings["meeting_provider"] })}><option value="aiservice">AISERVICE</option><option value="ninerouter_direct">9Router مستقیم</option><option value="bifrost_direct">Bifrost مستقیم</option></select>
+          <select id="meeting-provider" className="input mb-2" value={settings.meeting_provider} onChange={(event) => setSettings({ ...settings, meeting_provider: event.target.value as PlatformSettings["meeting_provider"] })}><option value="aiservice">AISERVICE</option><option value="ninerouter_direct">9Router مستقیم</option><option value="bifrost_direct">Bifrost مستقیم</option><option value="openai_direct">OpenAI مستقیم</option><option value="deepseek_direct">DeepSeek مستقیم</option></select>
           <ModelSelect
             id="meeting-model"
             label="مدل صورت‌جلسه"
@@ -1520,7 +1520,7 @@ export default function Settings() {
           <h2 id="capability-decision" className="font-bold text-slate-900">تصمیم‌گیری برای ارزیابی عملکرد</h2>
           <p className="mt-1 text-xs leading-6 text-slate-500">مدل اصلی و fallback را از مدل‌های واقعاً قابل دسترس AISERVICE انتخاب کنید.</p>
         </div>
-        <div><label className="label" htmlFor="decision-provider">مسیر تصمیم‌گیری</label><select id="decision-provider" className="input" value={settings.decision_provider} onChange={(event) => setSettings({ ...settings, decision_provider: event.target.value as PlatformSettings["decision_provider"] })}><option value="aiservice">AISERVICE typed decision</option><option value="ninerouter_direct">9Router مستقیم با JSON adapter</option><option value="bifrost_direct">Bifrost مستقیم با JSON adapter</option></select></div>
+        <div><label className="label" htmlFor="decision-provider">مسیر تصمیم‌گیری</label><select id="decision-provider" className="input" value={settings.decision_provider} onChange={(event) => setSettings({ ...settings, decision_provider: event.target.value as PlatformSettings["decision_provider"] })}><option value="aiservice">AISERVICE typed decision</option><option value="ninerouter_direct">9Router مستقیم با JSON adapter</option><option value="bifrost_direct">Bifrost مستقیم با JSON adapter</option><option value="openai_direct">OpenAI مستقیم با JSON adapter</option><option value="deepseek_direct">DeepSeek مستقیم با JSON adapter</option></select></div>
         {isDirectProvider(settings.decision_provider) ? <ModelSelect id="direct-decision-model" label="مدل مستقیم تصمیم‌گیری" value={directValue(settings.decision_provider, settings.bifrost_decision_model, settings.ninerouter_decision_model, settings.decision_model)} models={directModels(settings.decision_provider, bifrostLlmModels, nineRouterLlmModels, llmModels)} sourceLabel={directLabel(settings.decision_provider)} onChange={(value) => setSettings({ ...settings, ...directPatch(settings.decision_provider, "bifrost_decision_model", "ninerouter_decision_model", "decision_model", value) })} /> : null}
         {!isDirectProvider(settings.decision_provider) && (
           <>
@@ -1542,7 +1542,7 @@ export default function Settings() {
           <h2 id="capability-embedding" className="font-bold text-slate-900">Embedding و بازیابی برداری</h2>
           <p className="mt-1 text-xs leading-6 text-slate-500">برای بازیابی برداری، مدل سازگار با مسیر انتخاب‌شده را از فهرست همان سرویس انتخاب کنید. تغییر مدل می‌تواند نتیجه بازیابی از ایندکس‌های موجود را تحت تأثیر قرار دهد.</p>
         </div>
-        <div><label className="label" htmlFor="embedding-provider">مسیر Embedding</label><select id="embedding-provider" className="input" value={settings.embedding_provider} onChange={(event) => setSettings({ ...settings, embedding_provider: event.target.value as PlatformSettings["embedding_provider"] })}><option value="aiservice">AISERVICE</option><option value="ninerouter_direct">9Router مستقیم</option><option value="bifrost_direct">Bifrost مستقیم</option></select></div>
+        <div><label className="label" htmlFor="embedding-provider">مسیر Embedding</label><select id="embedding-provider" className="input" value={settings.embedding_provider} onChange={(event) => setSettings({ ...settings, embedding_provider: event.target.value as PlatformSettings["embedding_provider"] })}><option value="aiservice">AISERVICE</option><option value="ninerouter_direct">9Router مستقیم</option><option value="bifrost_direct">Bifrost مستقیم</option><option value="openai_direct">OpenAI مستقیم</option><option value="deepseek_direct">DeepSeek مستقیم</option></select></div>
         <ModelSelect id="embedding-model" label="مدل Embedding" value={directValue(settings.embedding_provider, settings.bifrost_embedding_model, settings.ninerouter_embedding_model, settings.embedding_model)} models={directModels(settings.embedding_provider, bifrostEmbeddingModels, nineRouterEmbeddingModels, embeddingModels)} sourceLabel={directLabel(settings.embedding_provider)} onChange={(value) => setSettings({ ...settings, ...directPatch(settings.embedding_provider, "bifrost_embedding_model", "ninerouter_embedding_model", "embedding_model", value) })} />
       </section>
 

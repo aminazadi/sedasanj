@@ -106,7 +106,7 @@ export interface LedgerEntry {
 }
 
 export interface ChainStep {
-  provider: "aiservice" | "ninerouter_direct" | "bifrost_direct";
+  provider: "aiservice" | "ninerouter_direct" | "bifrost_direct" | "openai_direct" | "deepseek_direct";
   model: string;
 }
 
@@ -149,7 +149,7 @@ export interface PlatformSettings {
   audio_enhancement_models: AudioProcessingModel[];
   mono_diarization_enabled: boolean;
   diarization_model: string;
-  diarization_provider: "aiservice" | "ninerouter_direct" | "bifrost_direct";
+  diarization_provider: "aiservice" | "ninerouter_direct" | "bifrost_direct" | "openai_direct" | "deepseek_direct";
   ninerouter_diarization_model: string;
   bifrost_diarization_model: string;
   turn_min_seconds: number;
@@ -184,10 +184,10 @@ export interface PlatformSettings {
   voice_sentiment_model: string;
   voice_sentiment_timeout_seconds: number;
   voice_sentiment_max_concurrent_jobs: number;
-  asr_ai_provider: "aiservice" | "ninerouter_direct" | "bifrost_direct";
-  analysis_provider: "aiservice" | "ninerouter_direct" | "bifrost_direct";
-  assistant_provider: "aiservice" | "ninerouter_direct" | "bifrost_direct";
-  coach_provider: "aiservice" | "ninerouter_direct" | "bifrost_direct";
+  asr_ai_provider: "aiservice" | "ninerouter_direct" | "bifrost_direct" | "openai_direct" | "deepseek_direct";
+  analysis_provider: "aiservice" | "ninerouter_direct" | "bifrost_direct" | "openai_direct" | "deepseek_direct";
+  assistant_provider: "aiservice" | "ninerouter_direct" | "bifrost_direct" | "openai_direct" | "deepseek_direct";
+  coach_provider: "aiservice" | "ninerouter_direct" | "bifrost_direct" | "openai_direct" | "deepseek_direct";
   coach_enabled: boolean;
   coach_model: string;
   coach_history_limit: number;
@@ -198,7 +198,7 @@ export interface PlatformSettings {
   jalase_tokens_per_hour: number;
   jalase_reward_cap_percent: number;
   jalase_invite_tokens: number;
-  meeting_provider: "aiservice" | "ninerouter_direct" | "bifrost_direct";
+  meeting_provider: "aiservice" | "ninerouter_direct" | "bifrost_direct" | "openai_direct" | "deepseek_direct";
   meeting_model: string;
   meeting_block_chars: number;
   ninerouter_meeting_model: string;
@@ -210,9 +210,9 @@ export interface PlatformSettings {
   meeting_chain: string;
   correction_chain: string;
   decision_chain: string;
-  correction_provider: "aiservice" | "ninerouter_direct" | "bifrost_direct";
-  decision_provider: "aiservice" | "ninerouter_direct" | "bifrost_direct";
-  embedding_provider: "aiservice" | "ninerouter_direct" | "bifrost_direct";
+  correction_provider: "aiservice" | "ninerouter_direct" | "bifrost_direct" | "openai_direct" | "deepseek_direct";
+  decision_provider: "aiservice" | "ninerouter_direct" | "bifrost_direct" | "openai_direct" | "deepseek_direct";
+  embedding_provider: "aiservice" | "ninerouter_direct" | "bifrost_direct" | "openai_direct" | "deepseek_direct";
   ninerouter_base_url: string;
   ninerouter_configuration_error?: string;
   ninerouter_api_key_configured: boolean;
@@ -233,6 +233,36 @@ export interface PlatformSettings {
   bifrost_embedding_model: string;
   bifrost_coach_model: string;
   bifrost_meeting_model: string;
+  openai_base_url: string;
+  openai_configuration_error?: string;
+  openai_api_key_configured: boolean;
+  openai_api_key_hint: string;
+  openai_connect_timeout_seconds: number;
+  openai_read_timeout_seconds: number;
+  openai_asr_model: string;
+  openai_analysis_model: string;
+  openai_assistant_model: string;
+  openai_correction_models: string[];
+  openai_decision_model: string;
+  openai_embedding_model: string;
+  openai_coach_model: string;
+  openai_meeting_model: string;
+  openai_diarization_model: string;
+  deepseek_base_url: string;
+  deepseek_configuration_error?: string;
+  deepseek_api_key_configured: boolean;
+  deepseek_api_key_hint: string;
+  deepseek_connect_timeout_seconds: number;
+  deepseek_read_timeout_seconds: number;
+  deepseek_asr_model: string;
+  deepseek_analysis_model: string;
+  deepseek_assistant_model: string;
+  deepseek_correction_models: string[];
+  deepseek_decision_model: string;
+  deepseek_embedding_model: string;
+  deepseek_coach_model: string;
+  deepseek_meeting_model: string;
+  deepseek_diarization_model: string;
   ninerouter_asr_model: string;
   ninerouter_analysis_model: string;
   ninerouter_assistant_model: string;

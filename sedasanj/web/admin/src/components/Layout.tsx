@@ -195,9 +195,22 @@ function Sidebar({ closeMenu }: { closeMenu?: () => void }) {
   );
 }
 
+const ADMIN_PAGE_TITLES: Record<string, string> = Object.fromEntries(
+  NAVIGATION.flatMap((group) => group.items.map((item) => [item.to, item.label])),
+);
+
+function adminPageTitle(pathname: string) {
+  if (ADMIN_PAGE_TITLES[pathname]) return ADMIN_PAGE_TITLES[pathname];
+  // detail pages such as /tenants/123 belong to their list
+  const base = "/" + pathname.split("/").filter(Boolean)[0];
+  if (ADMIN_PAGE_TITLES[base]) return ADMIN_PAGE_TITLES[base];
+  return "پنل مدیریت";
+}
+
 export default function Layout({ children }: { children: ReactNode }) {
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
+  const pageTitle = adminPageTitle(location.pathname);
 
   useEffect(() => setMenuOpen(false), [location.pathname]);
 
@@ -227,19 +240,19 @@ export default function Layout({ children }: { children: ReactNode }) {
       </div>
 
       <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-canvas/90 backdrop-blur-xl lg:hidden">
-        <div className="flex h-16 items-center gap-3 px-4 sm:px-6">
+        <div className="flex h-14 items-center gap-3 px-3 sm:px-6">
           <button type="button" className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-canvas text-slate-700 shadow-sm transition hover:border-brand-200 hover:bg-brand-50 hover:text-brand-600" onClick={() => setMenuOpen(true)} aria-expanded={menuOpen} aria-controls="admin-mobile-menu" aria-label="نمایش منو">
             <MenuIcon />
           </button>
           <div className="h-9 w-9 rounded-xl border border-slate-100 bg-canvas p-1 shadow-sm"><img className="h-full w-full object-contain" src={logo} alt="" /></div>
           <div>
-            <p className="text-sm font-bold text-slate-900">پنل مدیریت</p>
+            <p className="text-sm font-bold text-slate-900">{pageTitle}</p>
             <p className="text-[11px] text-slate-500">صدا سنج</p>
           </div>
         </div>
       </header>
 
-      <main className="admin-main w-full min-w-0 px-4 py-5 sm:px-6 sm:py-7 lg:px-8 lg:py-8" style={{ "--page-art": cssImageSetFor(artForPath(location.pathname)) } as CSSProperties}>{children}</main>
+      <main className="admin-main w-full min-w-0 px-3 py-3 sm:px-6 sm:py-7 lg:px-8 lg:py-8" style={{ "--page-art": cssImageSetFor(artForPath(location.pathname)) } as CSSProperties}>{children}</main>
     </div>
   );
 }

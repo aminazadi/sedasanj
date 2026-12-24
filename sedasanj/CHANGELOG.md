@@ -1,5 +1,14 @@
 ## 2026-12-24 — AMINAZADI
 
+- Added a fourth direct OpenAI-compatible provider (`openai_direct`) alongside 9Router and Bifrost: configurable base URL (default `https://api.openai.com/v1`), API key, timeouts, model catalogue and per-capability model selection for ASR, analysis, assistant, correction, decision, embedding, coach, meeting and diarization; migration `0225_openai_direct_provider_checks` extends the provider CHECK constraints.
+- Added a fifth direct provider (`deepseek_direct`) for the DeepSeek API (base URL default `https://api.deepseek.com`) with the same per-capability model selection and connection settings; migration `0226_deepseek_direct_provider_checks` extends the provider CHECK constraints.
+- Contacts page action buttons (add/import/export) are now icon buttons with hidden labels on mobile and accessible labels/titles.
+- Calls playlist audio container padding increased to px-4 py-3 in desktop and mobile drawer.
+- Assistant page: conversations toggle (with text + new icon) moved to mobile header; memory toggle also moved to mobile header in training mode; overlay buttons hidden on mobile.
+- Assistant page: mobile chat is now full-bleed below the header (no border/padding, composer sticks to bottom); memory panel opens via the "مموری‌ها" button (header on mobile, overlay on desktop) and is closed by default instead of auto-opening on the training tab; skeleton mirrors the loaded layout including the removed in-body mobile header bar.\n- AccountSettings: shortened the \"تنظیم گزارش‌های زمان‌بندی‌شده\" action button label to \"تنظیم گزارش‌ها\".
+- DateRangePicker is now a compact select on mobile across all usages.
+- On mobile, the in-body page hero/title is no longer duplicated (the title already lives in the sticky header); page actions, filters and toolbars are portalled into that header as icon buttons. Filter-bar funnel button label is hidden on small screens so it reads as an icon button.
+- Added a private-network TURN fallback to browser ICE responses (`VOICE_TURN_INTERNAL_HOST`, defaulting to coturn's `VOICE_PRIVATE_IP` in `voice/turn.yml`) and a client-side TURN reachability probe, so calls from VPN/LAN clients exchange audio even when the public TURN ports are not forwarded; documented the required public NAT forwarding for external clients.
 - Added the shared bordered square action-button style to the call button in the call detail header.
 - Moved the floating call launcher from the center to the right edge of the workspace (after the desktop menu, with edge spacing on mobile) and turned it into a standard 48px icon-only button without the text label.
 - Added phone-like keypad audio to the browser phone: every key plays its own DTMF tone, the entered digits replay in order when the call starts after a short opening beep, and the ringback follows until the call connects; an incoming call also tries to unlock audio and vibrates where supported.

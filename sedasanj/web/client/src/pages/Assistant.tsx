@@ -6,11 +6,13 @@ import ProcessingIndicator from "../components/ProcessingIndicator";
 import { exportFiles } from "../components/assistantExportLinks.mjs";
 import { CallStateArt } from "../components/CallStateArt";
 import AssistantMark from "../components/AssistantMark";
-import { FormEvent, useEffect, useRef, useState, type ReactNode } from "react";
+import { FormEvent, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Link, useSearchParams } from "react-router-dom";
 import { io, type Socket } from "socket.io-client";
 import { fmt, INTENT_LABELS, refreshSession, request, tokens } from "../api";
 import { isOrgAdmin, useAuth } from "../auth";
+import { MobileHeaderActionsContext } from "../components/Layout";
 import ConversationBubble from "../components/ConversationBubble";
 import ConfirmDialog from "../components/ConfirmDialog";
 import { AssistantCharts } from "../components/AssistantCharts";
@@ -160,6 +162,15 @@ function MenuIcon({ close = false }: { close?: boolean }) {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true" className="h-5 w-5">
       {close ? <><path d="m18 6-12 12" /><path d="m6 6 12 12" /></> : <><path d="M4 6h16" /><path d="M4 12h16" /><path d="M4 18h16" /></>}
+    </svg>
+  );
+}
+
+function ConversationsIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="h-5 w-5">
+      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+      <path d="M8 10h8M8 13h5" />
     </svg>
   );
 }
@@ -369,12 +380,8 @@ function AssistantListSkeleton({ label = "گفتگوهای فعال" }: { label?
 /** Same shell as the loaded page (conversation sidebar, message area, composer) with placeholder content. */
 function AssistantSkeleton() {
   return (
-    <div className="assistant-surface grid min-h-[calc(100vh-10rem)] items-start lg:min-h-[calc(100vh-4rem)] lg:grid-cols-[18rem_minmax(0,1fr)] lg:border lg:border-[color:var(--line)]" dir="rtl">
+    <div className="assistant-surface grid min-h-[calc(100vh-4.25rem)] items-start lg:min-h-[calc(100vh-4rem)] lg:grid-cols-[18rem_minmax(0,1fr)] lg:border lg:border-[color:var(--line)]" dir="rtl">
       <span className="sr-only" role="status">در حال بارگذاری</span>
-      <div className="flex w-full items-center justify-between border border-[color:var(--line)] bg-[var(--color-canvas)] px-4 py-3 lg:hidden" aria-hidden="true">
-        <Skeleton className="skeleton--line" style={{ width: "8rem" }} />
-        <Skeleton className="skeleton--line" style={{ width: "4rem" }} />
-      </div>
       <aside className="assistant-sidebar relative hidden flex-col overflow-hidden lg:sticky lg:top-8 lg:flex lg:h-[calc(100vh-4rem)] lg:w-auto lg:border-l lg:border-[color:var(--line)] lg:shadow-none" aria-hidden="true">
         <nav className="flex-1 px-3 pb-24 pt-3">
           <div className="mb-5 flex items-center gap-2">
@@ -386,7 +393,7 @@ function AssistantSkeleton() {
         </nav>
         <Skeleton className="absolute bottom-5 left-5" style={{ width: "3.5rem", height: "3.5rem" }} />
       </aside>
-      <section className="relative flex h-[calc(100dvh-10rem)] min-h-[32rem] flex-col overflow-hidden border border-[color:var(--line)] bg-[var(--color-canvas)] lg:h-[calc(100dvh-4rem)] lg:border-0" aria-hidden="true">
+      <section className="relative flex h-[calc(100dvh-4.25rem)] min-h-[32rem] flex-col overflow-hidden bg-[var(--color-canvas)] md:border md:border-[color:var(--line)] lg:h-[calc(100dvh-4rem)] lg:border-0" aria-hidden="true">
         <div className="absolute left-3 top-3 flex items-center gap-2 md:left-4 md:top-4">
           <Skeleton style={{ width: "2.75rem", height: "2.75rem" }} />
           <Skeleton style={{ width: "2.75rem", height: "2.75rem" }} />
@@ -394,7 +401,7 @@ function AssistantSkeleton() {
         <div className="flex-1 space-y-5 overflow-hidden p-4 pt-20 md:p-7 md:pt-20">
           <AssistantMessagesSkeleton />
         </div>
-        <div className="assistant-composer relative shrink-0 border-t border-[color:var(--line)] bg-canvas p-3">
+        <div className="assistant-composer relative shrink-0 border-t border-[color:var(--line)] bg-canvas">
           <div className="flex items-start gap-2">
             <div className="relative min-w-0 flex-1 bg-[var(--color-canvas)]" style={{ height: "4.25rem" }}>
               <div className="absolute inset-x-3 bottom-1 flex items-center justify-between gap-3">
@@ -447,6 +454,15 @@ export default function Assistant() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [title, setTitle] = useState("");
   const [conversationsOpen, setConversationsOpen] = useState(false);
+  const mobileHeaderActionsEl = useContext(MobileHeaderActionsContext);
+  const [isMobileAssistant, setIsMobileAssistant] = useState(() => typeof window !== "undefined" && window.matchMedia("(max-width: 1023px)").matches);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const media = window.matchMedia("(max-width: 1023px)");
+    const handler = (event: MediaQueryListEvent) => setIsMobileAssistant(event.matches);
+    media.addEventListener("change", handler);
+    return () => media.removeEventListener("change", handler);
+  }, []);
   const conversationView = search.get("conversation_view") === "archived" ? "archived" : "active";
   const [memories, setMemories] = useState<OrganizationMemory[]>([]);
   const [memoryStatus, setMemoryStatus] = useState(() => search.get("memory_status") || "draft");
@@ -456,7 +472,7 @@ export default function Assistant() {
   const [editingMemory, setEditingMemory] = useState<OrganizationMemory | null>(null);
   const [memoryEditTitle, setMemoryEditTitle] = useState("");
   const [memoryEditContent, setMemoryEditContent] = useState("");
-  const memoryPanelOpen = training && search.get("memory_panel") !== "closed";
+  const memoryPanelOpen = training && search.get("memory_panel") === "open";
   const selectedMemoryId = search.get("memory");
   const [confirmation, setConfirmation] = useState<{ action: "archive" | "delete"; item: ChatConversation } | null>(null);
   const [messageEdit, setMessageEdit] = useState<{ message: ChatMessage; value: string } | null>(null);
@@ -1404,11 +1420,21 @@ export default function Assistant() {
     </div>;
   }
   if (loading) return <AssistantSkeleton />;
-  return <div className={`assistant-surface grid min-h-[calc(100vh-10rem)] items-start lg:min-h-[calc(100vh-4rem)] lg:border lg:border-[color:var(--line)] ${memoryPanelOpen ? "lg:grid-cols-[18rem_minmax(0,1fr)_22rem]" : "lg:grid-cols-[18rem_minmax(0,1fr)]"}`} dir="rtl">
-    <button type="button" className="flex w-full items-center justify-between border border-[color:var(--line)] bg-[var(--color-canvas)] px-4 py-3 text-[var(--color-primary)] lg:hidden" onClick={() => setConversationsOpen(true)} aria-expanded={conversationsOpen} aria-controls="assistant-conversations-menu">
-      <span className="min-w-0 truncate text-sm font-bold">{ephemeral ? "چت موقت" : conversation?.title || "گفتگوی جدید"}</span>
-      <span className="flex shrink-0 items-center gap-2 text-xs"><MenuIcon /> گفتگوها</span>
-    </button>
+  return <div className={`assistant-surface grid min-h-[calc(100vh-4.25rem)] items-start lg:min-h-[calc(100vh-4rem)] lg:border lg:border-[color:var(--line)] ${memoryPanelOpen ? "lg:grid-cols-[18rem_minmax(0,1fr)_22rem]" : "lg:grid-cols-[18rem_minmax(0,1fr)]"}`} dir="rtl">
+    {isMobileAssistant && mobileHeaderActionsEl ? createPortal(
+      <button type="button" className="inline-flex h-10 items-center gap-2 border border-[color:var(--line)] bg-canvas px-3 text-xs font-bold text-[var(--color-primary)] transition hover:bg-[var(--color-canvas)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]" onClick={() => setConversationsOpen(true)} aria-label="گفتگوها" title="گفتگوها">
+        <ConversationsIcon />
+        <span>گفتگوها</span>
+      </button>,
+      mobileHeaderActionsEl
+    ) : null}
+    {isMobileAssistant && training && mobileHeaderActionsEl ? createPortal(
+      <button type="button" className="inline-flex h-10 items-center gap-2 border border-[color:var(--line)] bg-canvas px-3 text-xs font-bold text-[var(--color-primary)] transition hover:bg-[var(--color-canvas)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]" onClick={() => setMemoryPanelOpen(!memoryPanelOpen)} aria-expanded={memoryPanelOpen} aria-controls="organization-memory-panel" title="مموری‌ها">
+        <span>مموری‌ها</span>
+        {memories.length ? <span className="inline-flex min-w-5 items-center justify-center bg-[var(--color-canvas)] px-1 text-[10px] text-[var(--color-primary)]">{fmt.int(memories.length)}</span> : null}
+      </button>,
+      mobileHeaderActionsEl
+    ) : null}
     <button type="button" className={`fixed inset-0 z-40 bg-slate-950/45 backdrop-blur-sm transition-opacity lg:hidden ${conversationsOpen ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0"}`} onClick={() => setConversationsOpen(false)} aria-label="بستن فهرست گفتگوها" tabIndex={conversationsOpen ? 0 : -1} />
     <aside id="assistant-conversations-menu" className={`assistant-sidebar fixed inset-y-0 right-0 z-50 flex w-[min(88vw,19rem)] flex-col overflow-hidden border-0 text-white shadow-2xl transition-transform duration-300 ease-out lg:sticky lg:top-8 lg:z-auto lg:h-[calc(100vh-4rem)] lg:w-auto lg:translate-x-0 lg:border-l lg:border-[color:var(--line)] lg:shadow-none ${conversationsOpen ? "translate-x-0" : "translate-x-full"}`} role="dialog" aria-modal={conversationsOpen ? "true" : undefined} aria-label="فهرست گفتگوها">
       <div className="flex h-16 shrink-0 items-center justify-between border-b border-[color:var(--line)] px-4 lg:hidden">
@@ -1432,12 +1458,12 @@ export default function Assistant() {
         <PlusIcon />
       </button>
     </aside>
-    <section className="relative flex h-[calc(100dvh-10rem)] min-h-[32rem] flex-col overflow-hidden border border-[color:var(--line)] bg-[var(--color-canvas)] lg:h-[calc(100dvh-4rem)] lg:border-0">
+    <section className="relative flex h-[calc(100dvh-4.25rem)] min-h-[32rem] flex-col overflow-hidden bg-[var(--color-canvas)] md:border md:border-[color:var(--line)] lg:h-[calc(100dvh-4rem)] lg:border-0">
       <div className="absolute inset-x-3 top-3 z-20 md:inset-x-4 md:top-4">
         <ErrorBox message={error} className="absolute right-0 top-0 mb-0 max-w-[calc(100%-6rem)] shadow-sm" />
-        <div className="absolute left-0 top-0 flex items-center gap-2">
+        <div className="absolute left-0 top-0 flex flex-wrap items-center gap-2">
           {!socketConnected ? <span className="inline-flex h-11 items-center gap-2 border border-[color:var(--line)] bg-canvas px-3 text-xs font-bold text-[var(--color-neutral)]" role="status"><ProcessingIndicator label="در حال اتصال" />در حال اتصال</span> : null}
-          {training ? <button type="button" className={`inline-flex h-11 items-center gap-2 border px-3 text-xs font-bold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)] ${memoryPanelOpen ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white" : "border-[color:var(--line)] bg-canvas text-[var(--color-primary)] hover:border-[var(--color-primary)] hover:bg-[var(--color-canvas)]"}`} onClick={() => setMemoryPanelOpen(!memoryPanelOpen)} aria-expanded={memoryPanelOpen} aria-controls="organization-memory-panel"><span>مموری‌ها</span>{memories.length ? <span className={`inline-flex min-w-5 items-center justify-center px-1 text-[10px] ${memoryPanelOpen ? "bg-canvas text-[var(--color-primary)]" : "bg-[var(--color-canvas)] text-[var(--color-primary)]"}`}>{fmt.int(memories.length)}</span> : null}</button> : null}
+          {training ? <button type="button" className={`hidden items-center gap-2 border px-3 text-xs font-bold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)] md:inline-flex md:h-11 ${memoryPanelOpen ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white" : "border-[color:var(--line)] bg-canvas text-[var(--color-primary)] hover:border-[var(--color-primary)] hover:bg-[var(--color-canvas)]"}`} onClick={() => setMemoryPanelOpen(!memoryPanelOpen)} aria-expanded={memoryPanelOpen} aria-controls="organization-memory-panel"><span>مموری‌ها</span>{memories.length ? <span className={`inline-flex min-w-5 items-center justify-center px-1 text-[10px] ${memoryPanelOpen ? "bg-canvas text-[var(--color-primary)]" : "bg-[var(--color-canvas)] text-[var(--color-primary)]"}`}>{fmt.int(memories.length)}</span> : null}</button> : null}
           {!training ? <IconTooltip label="چت موقت بدون ذخیره‌سازی">
             <button type="button" className={`inline-flex h-11 w-11 items-center justify-center border transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)] ${ephemeral ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white" : "border-[color:var(--line)] bg-canvas text-[var(--color-primary)] hover:border-[var(--color-primary)] hover:bg-[var(--color-canvas)]"}`} onClick={createEphemeral} aria-label="شروع چت موقت بدون ذخیره‌سازی" aria-pressed={ephemeral}><TemporaryChatIcon /></button>
           </IconTooltip> : null}

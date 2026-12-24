@@ -220,6 +220,12 @@ try {
   await cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await cdp("Page.navigate", { url: host + "/voicemails" });
   await until("document.querySelector('aside button[aria-haspopup=dialog]')");
+  const mobileLayout = await evaluate(`(() => {
+    const aside = document.querySelector("aside");
+    return { height: document.documentElement.scrollHeight, viewport: innerHeight, grid: aside.parentElement.style.height, list: aside.querySelector("ul").clientHeight };
+  })()`);
+  assert.equal(mobileLayout.height, mobileLayout.viewport, JSON.stringify(mobileLayout));
+  assert.ok(Number.parseInt(mobileLayout.grid, 10) > 0 && mobileLayout.list > 256, JSON.stringify(mobileLayout));
   await evaluate("document.querySelector('aside button[aria-haspopup=dialog]').click()");
   await until("document.querySelector('dialog[open] .call-metric-card .skeleton')");
   assert.equal(await evaluate("document.querySelectorAll('dialog[open] .call-metric-card:not(.call-identity-card)').length"), 2);

@@ -17,7 +17,7 @@ import httpx
 from app.config import Settings, normalize_api_key
 from app.metrics import llm_tokens_per_second, llm_truncated_total
 from app.services.ai_usage import record_usage
-from app.services.ninerouter import BIFROST, NINE_ROUTER, is_direct, response_json
+from app.services.ninerouter import BIFROST, DEEPSEEK, NINE_ROUTER, OPENAI, is_direct, response_json
 from app.services.provider_chat import ChatStream, chat_message, post_streamed_chat, stream_chat
 from app.services.provider_errors import ProviderError, classify_http, inspect_payload
 from app.services.voicesanj import VOICESANJ_USER_AGENT
@@ -235,11 +235,16 @@ class LlamaClient(LlmClient):
         self._model = settings.llm_model
         self._max_tokens = settings.llm_max_tokens
         self._direct = is_direct(settings.active_ai_provider)
-        self._gateway = (
-            (BIFROST if settings.active_ai_provider == BIFROST.provider else NINE_ROUTER)
-            if self._direct
-            else None
-        )
+        if settings.active_ai_provider == BIFROST.provider:
+            self._gateway: Any = BIFROST
+        elif settings.active_ai_provider == OPENAI.provider:
+            self._gateway = OPENAI
+        elif settings.active_ai_provider == DEEPSEEK.provider:
+            self._gateway = DEEPSEEK
+        elif self._direct:
+            self._gateway = NINE_ROUTER
+        else:
+            self._gateway = None
         self._extra_prompt = settings.ninerouter_direct_prompt.strip()
         headers: dict[str, str] = {}
         api_key = normalize_api_key(settings.openai_api_key)
@@ -256,9 +261,14 @@ class LlamaClient(LlmClient):
             headers["Authorization"] = f"Bearer {api_key}"
         timeout: float | httpx.Timeout = settings.llm_timeout_seconds
         if self._direct:
-            gateway_prefix = (
-                "bifrost" if settings.active_ai_provider == BIFROST.provider else "ninerouter"
-            )
+            if settings.active_ai_provider == BIFROST.provider:
+                gateway_prefix = "bifrost"
+            elif settings.active_ai_provider == OPENAI.provider:
+                gateway_prefix = "openai"
+            elif settings.active_ai_provider == DEEPSEEK.provider:
+                gateway_prefix = "deepseek"
+            else:
+                gateway_prefix = "ninerouter"
             connect = float(getattr(settings, f"{gateway_prefix}_connect_timeout_seconds"))
             read = float(getattr(settings, f"{gateway_prefix}_read_timeout_seconds"))
             timeout = httpx.Timeout(

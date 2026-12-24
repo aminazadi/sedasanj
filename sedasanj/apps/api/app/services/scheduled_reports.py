@@ -445,7 +445,15 @@ async def generate_scheduled_report(ctx: dict[str, Any], payload: dict[str, Any]
             ).scalar_one()
             embedding_provider = models.get("embedding_provider", "aiservice")
             if is_direct(embedding_provider):
-                prefix = "bifrost" if embedding_provider == BIFROST.provider else "ninerouter"
+                prefix = (
+                    "bifrost"
+                    if embedding_provider == BIFROST.provider
+                    else "openai"
+                    if embedding_provider == "openai_direct"
+                    else "deepseek"
+                    if embedding_provider == "deepseek_direct"
+                    else "ninerouter"
+                )
                 embedding_model = (
                     f"{embedding_provider}:{models.get(f'{prefix}_embedding_model', '').strip()}"
                 )

@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import Settings, get_settings, normalize_api_key
 from app.db import get_sessionmaker
 from app.models import KpiConfiguration, PlatformSetting, Tenant
-from app.services.ai_gateways import BIFROST, NINE_ROUTER, is_direct
+from app.services.ai_gateways import BIFROST, DEEPSEEK, NINE_ROUTER, OPENAI, is_direct
 from app.services.audio import DENOISER_MODELS, ENHANCEMENT_MODELS
 from app.services.platform_secrets import decrypt_secret, secret_storage_error
 from app.services.provider_errors import ProviderError
@@ -127,6 +127,32 @@ OVERRIDE_KEYS = (
     "bifrost_meeting_model",
     "bifrost_decision_model",
     "bifrost_embedding_model",
+    "openai_base_url",
+    "openai_api_key",
+    "openai_connect_timeout_seconds",
+    "openai_read_timeout_seconds",
+    "openai_asr_model",
+    "openai_analysis_model",
+    "openai_assistant_model",
+    "openai_correction_models",
+    "openai_coach_model",
+    "openai_meeting_model",
+    "openai_decision_model",
+    "openai_embedding_model",
+    "openai_diarization_model",
+    "deepseek_base_url",
+    "deepseek_api_key",
+    "deepseek_connect_timeout_seconds",
+    "deepseek_read_timeout_seconds",
+    "deepseek_asr_model",
+    "deepseek_analysis_model",
+    "deepseek_assistant_model",
+    "deepseek_correction_models",
+    "deepseek_coach_model",
+    "deepseek_meeting_model",
+    "deepseek_decision_model",
+    "deepseek_embedding_model",
+    "deepseek_diarization_model",
     "coach_enabled",
     "coach_provider",
     "coach_route",
@@ -193,7 +219,14 @@ def capability_model(values: dict[str, str], capability: str) -> str:
     provider_key = "asr_ai_provider" if capability == "asr" else f"{capability}_provider"
     provider = values.get(provider_key, "aiservice")
     if is_direct(provider):
-        prefix = "bifrost" if provider == BIFROST.provider else "ninerouter"
+        if provider == BIFROST.provider:
+            prefix = "bifrost"
+        elif provider == OPENAI.provider:
+            prefix = "openai"
+        elif provider == DEEPSEEK.provider:
+            prefix = "deepseek"
+        else:
+            prefix = "ninerouter"
         return values.get(f"{prefix}_{capability}_model", "")
     return values.get(
         {
@@ -584,6 +617,32 @@ async def effective_models(session: AsyncSession) -> dict[str, str]:
         "bifrost_meeting_model": "",
         "bifrost_decision_model": "",
         "bifrost_embedding_model": "",
+        "openai_base_url": "https://api.openai.com",
+        "openai_api_key": "",
+        "openai_connect_timeout_seconds": "15",
+        "openai_read_timeout_seconds": "300",
+        "openai_asr_model": "",
+        "openai_analysis_model": "",
+        "openai_assistant_model": "",
+        "openai_correction_models": "[]",
+        "openai_coach_model": "",
+        "openai_meeting_model": "",
+        "openai_decision_model": "",
+        "openai_embedding_model": "",
+        "openai_diarization_model": "",
+        "deepseek_base_url": "https://api.deepseek.com",
+        "deepseek_api_key": "",
+        "deepseek_connect_timeout_seconds": "15",
+        "deepseek_read_timeout_seconds": "300",
+        "deepseek_asr_model": "",
+        "deepseek_analysis_model": "",
+        "deepseek_assistant_model": "",
+        "deepseek_correction_models": "[]",
+        "deepseek_coach_model": "",
+        "deepseek_meeting_model": "",
+        "deepseek_decision_model": "",
+        "deepseek_embedding_model": "",
+        "deepseek_diarization_model": "",
     }
     settings_session = session
     if get_settings().tenant_databases_enabled:
@@ -601,13 +660,28 @@ async def effective_models(session: AsyncSession) -> dict[str, str]:
     row_keys = {row.key for row in rows}
     values["ninerouter_configuration_error"] = ""
     values["bifrost_configuration_error"] = ""
+    values["openai_configuration_error"] = ""
+    values["deepseek_configuration_error"] = ""
     for row in rows:
-        if row.key in {"ninerouter_api_key", "bifrost_api_key"}:
+        if row.key in {
+            "ninerouter_api_key",
+            "bifrost_api_key",
+            "openai_api_key",
+            "deepseek_api_key",
+        }:
             try:
                 values[row.key] = decrypt_secret(row.value)
             except RuntimeError:
                 values[row.key] = ""
-                label = "9Router" if row.key == "ninerouter_api_key" else "Bifrost"
+                label = (
+                    "9Router"
+                    if row.key == "ninerouter_api_key"
+                    else "Bifrost"
+                    if row.key == "bifrost_api_key"
+                    else "OpenAI"
+                    if row.key == "openai_api_key"
+                    else "DeepSeek"
+                )
                 values[row.key.removesuffix("_api_key") + "_configuration_error"] = (
                     f"کلید ذخیره‌شدهٔ {label} قابل خواندن نیست؛ "
                     "تنظیم کلید رمزنگاری سرور را بررسی کنید."
@@ -788,6 +862,38 @@ async def settings_public_view(session: AsyncSession) -> dict[str, object]:
         "bifrost_meeting_model": values["bifrost_meeting_model"],
         "bifrost_decision_model": values["bifrost_decision_model"],
         "bifrost_embedding_model": values["bifrost_embedding_model"],
+        "openai_base_url": values["openai_base_url"],
+        "openai_configuration_error": values["openai_configuration_error"]
+        or secret_storage_error(),
+        "openai_api_key_configured": bool(values["openai_api_key"].strip()),
+        "openai_api_key_hint": mask_api_key(values["openai_api_key"]),
+        "openai_connect_timeout_seconds": int(values["openai_connect_timeout_seconds"]),
+        "openai_read_timeout_seconds": int(values["openai_read_timeout_seconds"]),
+        "openai_asr_model": values["openai_asr_model"],
+        "openai_analysis_model": values["openai_analysis_model"],
+        "openai_assistant_model": values["openai_assistant_model"],
+        "openai_correction_models": _string_list(values["openai_correction_models"]),
+        "openai_coach_model": values["openai_coach_model"],
+        "openai_meeting_model": values["openai_meeting_model"],
+        "openai_decision_model": values["openai_decision_model"],
+        "openai_embedding_model": values["openai_embedding_model"],
+        "openai_diarization_model": values["openai_diarization_model"],
+        "deepseek_base_url": values["deepseek_base_url"],
+        "deepseek_configuration_error": values["deepseek_configuration_error"]
+        or secret_storage_error(),
+        "deepseek_api_key_configured": bool(values["deepseek_api_key"].strip()),
+        "deepseek_api_key_hint": mask_api_key(values["deepseek_api_key"]),
+        "deepseek_connect_timeout_seconds": int(values["deepseek_connect_timeout_seconds"]),
+        "deepseek_read_timeout_seconds": int(values["deepseek_read_timeout_seconds"]),
+        "deepseek_asr_model": values["deepseek_asr_model"],
+        "deepseek_analysis_model": values["deepseek_analysis_model"],
+        "deepseek_assistant_model": values["deepseek_assistant_model"],
+        "deepseek_correction_models": _string_list(values["deepseek_correction_models"]),
+        "deepseek_coach_model": values["deepseek_coach_model"],
+        "deepseek_meeting_model": values["deepseek_meeting_model"],
+        "deepseek_decision_model": values["deepseek_decision_model"],
+        "deepseek_embedding_model": values["deepseek_embedding_model"],
+        "deepseek_diarization_model": values["deepseek_diarization_model"],
         "prompt_versions": sorted(available_prompt_versions()),
     }
 
@@ -910,8 +1016,18 @@ async def resolve_provider_settings(
     provider = provider_override or overrides.get(provider_key, "aiservice")
     if not is_direct(provider):
         return runtime.model_copy(update={"active_ai_provider": "aiservice"})
-    gateway = BIFROST if provider == BIFROST.provider else NINE_ROUTER
-    prefix = "bifrost" if gateway is BIFROST else "ninerouter"
+    if provider == BIFROST.provider:
+        gateway = BIFROST
+        prefix = "bifrost"
+    elif provider == OPENAI.provider:
+        gateway = OPENAI
+        prefix = "openai"
+    elif provider == DEEPSEEK.provider:
+        gateway = DEEPSEEK
+        prefix = "deepseek"
+    else:
+        gateway = NINE_ROUTER
+        prefix = "ninerouter"
     if capability == "correction" and defer_correction_validation:
         # Snapshot the route alongside the completed transcript before the correction worker
         # validates credentials and models. A gateway error must not roll back earlier stages.
@@ -1004,6 +1120,12 @@ async def resolve_provider_settings(
                 ),
                 "bifrost_base_url": (
                     direct_base if gateway is BIFROST else runtime.bifrost_base_url
+                ),
+                "openai_base_url": (
+                    direct_base if gateway is OPENAI else runtime.openai_base_url
+                ),
+                "deepseek_base_url": (
+                    direct_base if gateway is DEEPSEEK else runtime.deepseek_base_url
                 ),
                 f"{prefix}_base_url": direct_base,
                 f"{prefix}_api_key": direct_key,
