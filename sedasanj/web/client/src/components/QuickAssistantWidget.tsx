@@ -200,22 +200,35 @@ export default function QuickAssistantWidget() {
     requestControllerRef.current = controller;
     const optimistic: ChatMessage = { id: `widget-user-${Date.now()}`, role: "user", content, status: "succeeded", model: null, sources: null, attachments: messageAttachments, tool_runs: [], created_at: new Date().toISOString() };
     const draft: ChatMessage = { id: `widget-assistant-${Date.now()}`, role: "assistant", content: "", status: "running", model: null, sources: null, tool_runs: [], created_at: new Date().toISOString() };
+    let activeId: string | null = conversation?.id ?? null;
     try {
       const active = conversation ?? await createConversation();
+      activeId = active.id;
       setMessages([...history, optimistic, draft]);
       await streamReply(active.id, content, draft.id, messageAttachments, controller.signal);
       setAttachments(emptyAttachments());
     } catch (err) {
       if ((err as Error).name === "AbortError") {
         setMessages((current) => current.map((item) => item.id === draft.id ? { ...item, content: "پاسخ متوقف شد.", status: "cancelled" } : item));
-        return;
+        // fall through to reconcile persisted ids below
+      } else {
+        const message = (err as Error).message || "پاسخ دستیار آماده نشد.";
+        setMessages((current) => current.map((item) => item.id === draft.id ? { ...item, content: message, status: "failed" } : item));
+        setError(message);
       }
-      const message = (err as Error).message || "پاسخ دستیار آماده نشد.";
-      setMessages((current) => current.map((item) => item.id === draft.id ? { ...item, content: message, status: "failed" } : item));
-      setError(message);
     } finally {
       if (requestControllerRef.current === controller) requestControllerRef.current = null;
       setSending(false);
+    }
+    // Reconcile client-side draft ids with the persisted server ids so that
+    // branch operations (retry/edit) can address the real rows afterwards.
+    if (activeId) {
+      try {
+        const rows = await request<ChatMessage[]>(`/v1/assistant/conversations/${activeId}/messages`);
+        if (rows?.length) setMessages(rows);
+      } catch {
+        // best effort: keep the optimistic state
+      }
     }
   }
 
@@ -244,7 +257,20 @@ export default function QuickAssistantWidget() {
     if (index < 0) return;
     try {
       setSending(true);
-      await request(`/v1/assistant/conversations/${conversation.id}/messages/${message.id}/tail`, { method: "DELETE" });
+      // Only persisted (server-side) messages can be addressed by the tail
+      // endpoint; client draft ids are not UUIDs and must be skipped.
+      const isPersisted = !/^(widget-|draft-)/.test(message.id);
+      if (isPersisted) {
+        try {
+          await request(`/v1/assistant/conversations/${conversation.id}/messages/${message.id}/tail`, { method: "DELETE" });
+        } catch (err) {
+          // If the tail delete fails for a persisted message, surface the error
+          // and stop; otherwise we risk duplicating history on the server.
+          setError((err as Error).message);
+          setSending(false);
+          return;
+        }
+      }
       setEditing(null);
       await send(content.trim(), messages.slice(0, index).filter((item) => item.status !== "running"), message.attachments || emptyAttachments());
     } catch (err) {

@@ -147,3 +147,49 @@ def test_auth_aside_call_to_action_pairing_and_links() -> None:
     ):
         with pytest.raises(ValidationError):
             sp.validate_content("auth_aside", dict(base, messages=[bad]))
+
+
+def test_landing_story_nested_questions_and_intro_steps() -> None:
+    content = sp.default_content("landing_video")
+    video = "3f2504e0-4f89-41d3-9a0c-0305e82c3301"
+    content["intro_steps"] = [
+        {"title": "مرحله ۱", "video_media_id": video},
+        {"title": "مرحله ۲", "video_media_id": video},
+    ]
+    content["questions"] = [
+        {
+            "question": "سؤال اصلی",
+            "video_media_id": video,
+            "children": [
+                {
+                    "question": "فرعی ۱",
+                    "video_media_id": video,
+                    "children": [
+                        {"question": "فرعی‌تر", "video_media_id": video, "children": []},
+                    ],
+                }
+            ],
+        }
+    ]
+    validated = sp.validate_content("landing_video", content)
+    assert validated["intro_steps"][0]["video_media_id"] == video
+    assert validated["video_media_id"] == video
+    assert validated["questions"][0]["children"][0]["children"][0]["question"] == "فرعی‌تر"
+
+    deep = sp.default_content("landing_video")
+    deep["questions"] = [
+        {"question": "a", "video_media_id": video, "children": [
+            {"question": "b", "video_media_id": video, "children": [
+                {"question": "c", "video_media_id": video, "children": [
+                    {"question": "d", "video_media_id": video, "children": []},
+                ]},
+            ]},
+        ]}
+    ]
+    with pytest.raises(ValidationError):
+        sp.validate_content("landing_video", deep)
+
+    bad = sp.default_content("landing_video")
+    bad["questions"] = [{"question": "q", "video_media_id": video, "children": [{"question": "x", "video_media_id": ""}]}]
+    with pytest.raises(ValidationError):
+        sp.validate_content("landing_video", bad)

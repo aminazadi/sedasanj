@@ -8,7 +8,7 @@ type Leaf = { key: string; label: string; hint?: string; kind: "text" | "area" |
 type Field =
   | Leaf
   | { key: string; label: string; hint?: string; kind: "list"; itemLabel: string; max: number; area?: boolean }
-  | { key: string; label: string; hint?: string; kind: "objects"; itemLabel: string; max: number; fields: Leaf[] };
+  | { key: string; label: string; hint?: string; kind: "objects"; itemLabel: string; max: number; fields: Field[] };
 
 interface PageView { slug: string; content: Content; is_default: boolean; updated_at: string | null }
 
@@ -74,13 +74,24 @@ const SCHEMAS: Record<string, { label: string; path: string; fields: Field[] }> 
   landing_video: { label: "ویدئوی صفحه اصلی", path: "/", fields: [
     { key: "title", label: "متن دکمه شناور", kind: "text", hint: "پیش‌فرض: «چرا صداسنج؟». خالی بگذارید تا همین متن نمایش داده شود." },
     { key: "avatar_media_id", label: "آواتار (GIF یا تصویر)", kind: "image", hint: "تصویر کنار متن دکمه شناور و پشت دکمه پخش در بالای صفحه. اگر خالی باشد بدون آواتار نمایش داده می‌شود." },
-    { key: "video_media_id", label: "ویدئوی اصلی", kind: "video", hint: "با کلیک روی دکمه، در پنل ویدئو پخش می‌شود. تا زمانی که بارگذاری نشود، دکمه و پنل نمایش داده نمی‌شوند. فرمت MP4 یا WebM، حداکثر ۱۲۰ مگابایت." },
+    { key: "intro_steps", label: "مراحل ویدئوی اصلی", kind: "objects", itemLabel: "مرحله", max: 8, hint: "هر مرحله یک ویدئو دارد. اگر یک مرحله باشد همان ویدئوی اصلی است؛ برای چندبخشی بودن، چند مرحله اضافه کنید. هر مرحله هم عنوان (اختیاری) و هم ویدئو لازم دارد.", fields: [
+      { key: "title", label: "عنوان مرحله", kind: "text", hint: "اختیاری؛ بالای پنل نمایش داده می‌شود." },
+      { key: "video_media_id", label: "ویدئوی مرحله", kind: "video", hint: "فرمت MP4 یا WebM." },
+    ] },
     { key: "play_caption", label: "متن زیر دکمه پخش صفحه اصلی", kind: "text", hint: "زیر آیکن پخش در بالای صفحه اصلی نمایش داده می‌شود. خالی یعنی متنی نمایش داده نشود." },
     { key: "autoplay", label: "پخش خودکار ویدئوی اصلی با باز شدن پنل", kind: "checkbox" },
     { key: "panel_position", label: "جای پنل روی صفحه", kind: "select", options: [["start", "گوشه پایین، سمت راست صفحه"], ["end", "گوشه پایین، سمت چپ صفحه"]] },
-    { key: "questions", label: "سؤال‌های روی ویدئو", kind: "objects", itemLabel: "سؤال", max: 8, hint: "هر سؤال با ویدئوی پاسخ خودش روی پنل نمایش داده می‌شود؛ پس از دیدن پاسخ، سؤال از فهرست کنار می‌رود. هر سؤال هم متن و هم ویدئو لازم دارد.", fields: [
+    { key: "questions", label: "سؤال‌های روی ویدئو", kind: "objects", itemLabel: "سؤال", max: 8, hint: "هر سؤال با ویدئوی پاسخ خودش روی پنل نمایش داده می‌شود؛ پس از دیدن پاسخ، سؤال از فهرست کنار می‌رود و سؤال‌های فرعی آن (در صورت تعریف) نمایش داده می‌شوند. هر سؤال هم متن و هم ویدئو لازم دارد. تو در تو تا سه سطح.", fields: [
       { key: "question", label: "متن سؤال", kind: "text" },
       { key: "video_media_id", label: "ویدئوی پاسخ", kind: "video", hint: "فرمت MP4 یا WebM." },
+      { key: "children", label: "سؤال‌های فرعی", kind: "objects", itemLabel: "سؤال فرعی", max: 8, hint: "پس از پخش پاسخ سؤال بالا، این سؤال‌ها نمایش داده می‌شوند.", fields: [
+        { key: "question", label: "متن سؤال", kind: "text" },
+        { key: "video_media_id", label: "ویدئوی پاسخ", kind: "video", hint: "فرمت MP4 یا WebM." },
+        { key: "children", label: "سؤال‌های فرعی", kind: "objects", itemLabel: "سؤال فرعی", max: 8, hint: "سطح سوم (آخر).", fields: [
+          { key: "question", label: "متن سؤال", kind: "text" },
+          { key: "video_media_id", label: "ویدئوی پاسخ", kind: "video", hint: "فرمت MP4 یا WebM." },
+        ] },
+      ] },
     ] },
     { key: "cta_button_text", label: "متن دکمه پایانی", kind: "text", hint: "بعد از پایان آخرین پاسخ نمایش داده می‌شود. خالی یعنی دکمه نمایش داده نشود." },
     { key: "cta_button_link", label: "پیوند دکمه پایانی", kind: "link", hint: LINK_HINT },
@@ -177,12 +188,11 @@ function FieldEditor({ field, value, onChange }: { field: Field; value: unknown;
       {items.map((item, index) => <div key={index} className="space-y-3 rounded-lg bg-slate-50 p-3">
         <div className="flex items-center justify-between"><strong className="text-sm">{field.itemLabel} {index + 1}</strong><RowTools index={index} count={items.length} onMove={(to) => onChange(move(items, index, to))} onRemove={() => onChange(items.filter((_, at) => at !== index))} /></div>
         {field.fields.map((sub) => {
-          const set = (next: string) => onChange(items.map((old, at) => at === index ? { ...old, [sub.key]: next } : old));
-          if (sub.kind === "image" || sub.kind === "video") return <MediaField key={sub.key} label={sub.label} hint={sub.hint} kind={sub.kind} value={item[sub.key] ?? ""} onChange={set} />;
-          return <Labeled key={sub.key} label={sub.label} hint={sub.hint}><LeafInput field={sub} value={item[sub.key] ?? ""} onChange={set} /></Labeled>;
+          const set = (next: unknown) => onChange(items.map((old, at) => at === index ? { ...old, [sub.key]: next } : old));
+          return <FieldEditor key={sub.key} field={sub} value={item[sub.key] ?? (sub.kind === "objects" ? [] : "")} onChange={set} />;
         })}
       </div>)}
-      <button type="button" className="btn-ghost" disabled={items.length >= field.max} onClick={() => onChange([...items, Object.fromEntries(field.fields.map((sub) => [sub.key, sub.options?.[0]?.[0] ?? ""]))])}>افزودن {field.itemLabel}</button>
+      <button type="button" className="btn-ghost" disabled={items.length >= field.max} onClick={() => onChange([...items, Object.fromEntries(field.fields.map((sub) => [sub.key, sub.kind === "objects" ? [] : (sub.kind === "select" ? sub.options?.[0]?.[0] ?? "" : (sub.kind === "checkbox" ? true : ""))]))])}>افزودن {field.itemLabel}</button>
     </fieldset>;
   }
   if (field.kind === "image" || field.kind === "video") {

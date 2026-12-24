@@ -149,10 +149,15 @@ def _check_media_id(value: str) -> str:
 
 
 class StoryQuestion(_Model):
-    """One clickable question of the landing story panel and the video that answers it."""
+    """One clickable question of the landing story panel and the video that answers it.
+
+    ``children`` lets a question carry follow-up questions (up to three levels deep
+    overall), so the story is not limited to a single flat list.
+    """
 
     question: str = _text(120)
     video_media_id: str = _text(36)
+    children: list[StoryQuestion] = Field(default_factory=list, max_length=8)
 
     @field_validator("video_media_id")
     @classmethod
@@ -166,15 +171,42 @@ class StoryQuestion(_Model):
         return self
 
 
+class IntroStep(_Model):
+    """One step (video) of the multi-step intro video of the landing story panel."""
+
+    title: str = _text(80)
+    video_media_id: str = _text(36)
+
+    @field_validator("video_media_id")
+    @classmethod
+    def _media_id(cls, value: str) -> str:
+        return _check_media_id(value)
+
+    @model_validator(mode="after")
+    def _complete(self) -> IntroStep:
+        if self.video_media_id and not self.title:
+            # title is optional; an empty title is fine
+            pass
+        if self.title and not self.video_media_id:
+            raise ValueError("an intro step needs its video")
+        return self
+
+
 _PHONE_RE = re.compile(r"^[+0-9\u06f0-\u06f9\s-]{0,24}$")
 
 
 class LandingVideoContent(_Model):
-    """The landing "why Sedasanj?" story: button, intro video, questions and closing action."""
+    """The landing "why Sedasanj?" story: button, intro video, questions and closing action.
+
+    ``intro_steps`` allows the intro video to be split into several steps; when it is
+    empty the legacy single ``video_media_id`` is used. ``StoryQuestion.children``
+    allows nested (up to three levels deep) follow-up questions.
+    """
 
     title: str = _text(60)
     avatar_media_id: str = _text(36)
     video_media_id: str = _text(36)
+    intro_steps: list[IntroStep] = Field(default_factory=list, max_length=8)
     play_caption: str = Field(default="نیاز به راهنمایی دارین؟", max_length=40)
     autoplay: bool = True
     panel_position: Literal["start", "end"] = "start"
@@ -200,6 +232,36 @@ class LandingVideoContent(_Model):
         if not _PHONE_RE.match(value):
             raise ValueError("phone may contain only digits, +, spaces and dashes")
         return value
+
+    @model_validator(mode="after")
+    def _normalize_and_validate(self) -> LandingVideoContent:
+        # Keep the legacy single-video field in sync with the new step list so old
+        # clients and stored documents keep working.
+        if not self.intro_steps and self.video_media_id:
+            self.intro_steps = [IntroStep(title="", video_media_id=self.video_media_id)]
+        if self.intro_steps and not self.video_media_id:
+            self.video_media_id = self.intro_steps[0].video_media_id
+
+        # Enforce a maximum nesting depth of three levels for the question tree.
+        def _depth(question: StoryQuestion, level: int) -> int:
+            if level > 3:
+                raise ValueError("questions may be nested at most three levels deep")
+            child_depth = 0
+            for child in question.children:
+                child_depth = max(child_depth, _depth(child, level + 1))
+            return max(level, child_depth)
+
+        for question in self.questions:
+            _depth(question, 1)
+
+        # Guard against an excessively large tree.
+        def _count(question: StoryQuestion) -> int:
+            return 1 + sum(_count(child) for child in question.children)
+
+        total = sum(_count(question) for question in self.questions)
+        if total > 64:
+            raise ValueError("too many questions in the story tree")
+        return self
 
 
 class AuthAsideMessage(_Model):
