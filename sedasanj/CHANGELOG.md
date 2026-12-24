@@ -1,3 +1,7 @@
+## 2026-12-25 — AMINAZADI
+
+- Fixed `GET /v1/assistant/memories` returning 500: `_tenant_id` in `organization_memories` router recursed into itself instead of reading `principal.tenant_id`.
+
 ## 2026-12-24 — AMINAZADI
 
 - Added a fourth direct OpenAI-compatible provider (`openai_direct`) alongside 9Router and Bifrost: configurable base URL (default `https://api.openai.com/v1`), API key, timeouts, model catalogue and per-capability model selection for ASR, analysis, assistant, correction, decision, embedding, coach, meeting and diarization; migration `0225_openai_direct_provider_checks` extends the provider CHECK constraints.

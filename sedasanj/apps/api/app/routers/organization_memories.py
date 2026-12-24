@@ -22,9 +22,9 @@ router = APIRouter(prefix="/v1/assistant/memories", tags=["organization memory"]
 
 
 def _tenant_id(principal: Principal) -> UUID:
-    if _tenant_id(principal) is None:
+    if principal.tenant_id is None:
         raise ApiError("forbidden", "این حساب به هیچ سازمانی متصل نیست.")
-    return _tenant_id(principal)
+    return principal.tenant_id
 
 
 async def _row(
