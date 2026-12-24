@@ -1,6 +1,7 @@
 ## 2026-12-24 — AMINAZADI
 
-- Added phone-like keypad audio to the browser phone: every key plays its own DTMF tone, the entered digits replay in order when the call starts, and the ringback follows until the call connects; an incoming call also tries to unlock audio and vibrates where supported.
+- Added phone-like keypad audio to the browser phone: every key plays its own DTMF tone, the entered digits replay in order when the call starts after a short opening beep, and the ringback follows until the call connects; an incoming call also tries to unlock audio and vibrates where supported.
+- Standardized the browser phone dialpad to fill the panel width with equal spacing and restored rounded button corners, because the global radius reset was squaring every control.
 - The browser phone now explains a call that the PBX cut before the answer instead of silently returning to idle.
 
 ## 2026-12-23 — AMINAZADI

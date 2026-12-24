@@ -66,20 +66,25 @@ export function dtmf(key: string): number[] {
 }
 
 /**
- * When each entered digit's tone plays after the call press, and when the
- * ringback cadence takes over. Keys without a DTMF pair (such as '+') keep
- * their slot so the rhythm still follows what was typed.
+ * A short opening beep plays at the call press, before the entered digits
+ * start replaying. Keys without a DTMF pair (such as '+') keep their slot so
+ * the rhythm still follows what was typed.
  */
+export const dialLead = [600];
+
+/** When the opening beep and each entered digit's tone play, and when ringback takes over. */
 export function dialPlan(digits: string): { steps: { at: number; hz: number[]; on: number }[]; ringAt: number } {
+  if (!digits) return { steps: [], ringAt: 0 };
   const step = 0.18;
-  const steps = [];
+  const lead = 0.24;
+  const steps: { at: number; hz: number[]; on: number }[] = [{ at: 0, hz: [...dialLead], on: 0.12 }];
   let index = 0;
   for (const key of digits) {
     const hz = dtmf(key);
-    if (hz.length) steps.push({ at: index * step, hz, on: 0.12 });
+    if (hz.length) steps.push({ at: lead + index * step, hz, on: 0.12 });
     index++;
   }
-  return { steps, ringAt: index * step };
+  return { steps, ringAt: lead + index * step };
 }
 
 export function rejection(code: number): Phase {

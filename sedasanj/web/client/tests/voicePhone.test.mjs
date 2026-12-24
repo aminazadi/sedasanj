@@ -5,7 +5,7 @@ import ts from 'typescript';
 
 const source = await readFile(new URL('../src/components/voice/phone.ts', import.meta.url), 'utf8');
 const js = ts.transpile(source, { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 });
-const { blockedDestination, callTone, dialNumber, dialPlan, dialUri, dtmf, formatDuration, rejection, progress, tone } = await import(`data:text/javascript,${encodeURIComponent(js)}`);
+const { blockedDestination, callTone, dialLead, dialNumber, dialPlan, dialUri, dtmf, formatDuration, rejection, progress, tone } = await import(`data:text/javascript,${encodeURIComponent(js)}`);
 
 const code = await readFile(new URL('../src/components/voice/bridge.ts', import.meta.url), 'utf8');
 const { watchBridge, hintLabel } = await import(`data:text/javascript,${encodeURIComponent(ts.transpile(code, { module: ts.ModuleKind.ESNext }))}`);
@@ -116,9 +116,9 @@ test('every keypad key has its own DTMF pair and the dial plan replays them in o
   assert.deepEqual(dtmf('0'), [941, 1336]);
   assert.deepEqual(dtmf('+'), []);
   const plan = dialPlan('10+2');
-  assert.deepEqual(plan.steps.map(step => step.at), [0, 0.18, 0.54]);
-  assert.deepEqual(plan.steps.map(step => step.hz), [dtmf('1'), dtmf('0'), dtmf('2')]);
-  assert.equal(plan.ringAt, 0.72);
+  assert.deepEqual(plan.steps.map(step => step.at), [0, 0.24, 0.42, 0.78]);
+  assert.deepEqual(plan.steps.map(step => step.hz), [dialLead, dtmf('1'), dtmf('0'), dtmf('2')]);
+  assert.equal(plan.ringAt, 0.96);
   assert.deepEqual(dialPlan('').steps, []);
   assert.equal(dialPlan('').ringAt, 0);
 });

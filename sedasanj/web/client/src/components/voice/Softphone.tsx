@@ -451,7 +451,7 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
   return (
     <>
       <audio ref={audio} autoPlay className="hidden" onPlaying={() => setPhase(old => progress(old, 183, true))} />
-      {visible && <section dir="rtl" aria-label="تلفن سازمان" className="max-h-[calc(100dvh_-_3rem_-_env(safe-area-inset-bottom))] w-full max-w-xs overflow-x-hidden overflow-y-auto overscroll-contain rounded-2xl border border-ink/10 bg-canvas text-ink shadow-2xl [scrollbar-width:thin]">
+      {visible && <section dir="rtl" aria-label="تلفن سازمان" className="voice-phone max-h-[calc(100dvh_-_3rem_-_env(safe-area-inset-bottom))] w-full max-w-xs overflow-x-hidden overflow-y-auto overscroll-contain rounded-2xl border border-ink/10 bg-canvas text-ink shadow-2xl [scrollbar-width:thin]">
       <header className="sticky top-0 z-10 flex items-center justify-between gap-3 bg-canvas/95 px-4 pb-1 pt-3 text-ink backdrop-blur">
         <div className="flex min-w-0 items-center gap-2">
           <p className="flex min-w-0 items-center gap-1.5 text-[11px] leading-4 text-ink-soft">
@@ -483,9 +483,9 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
         </p>
 
         {(!active || answered) && (
-          <div dir="ltr" className="grid grid-cols-[repeat(3,3.5rem)] justify-center gap-x-3 gap-y-2.5">
+          <div dir="ltr" className="grid w-full grid-cols-3 gap-2">
             {keypad.map(({ key, letters }) => (
-              <button key={key} type="button" onPointerDown={event => event.preventDefault()} onClick={() => { playKey(key); if (active) void action(key); else setNumber(number + key); }} className="flex h-14 w-14 select-none flex-col items-center justify-center rounded-full bg-ink/[0.06] leading-none text-ink transition hover:bg-ink/10 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/40">
+              <button key={key} type="button" onPointerDown={event => event.preventDefault()} onClick={() => { playKey(key); if (active) void action(key); else setNumber(number + key); }} className="voice-key flex h-14 w-full select-none flex-col items-center justify-center rounded-2xl bg-ink/[0.06] leading-none text-ink transition hover:bg-ink/10 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/40">
                 <span className="text-lg font-medium">{key}</span>
                 {letters && <span className="mt-0.5 text-[8px] font-semibold tracking-[0.1em] text-ink-soft">{letters}</span>}
               </button>
@@ -530,7 +530,7 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-[repeat(3,3.5rem)] items-center justify-center gap-x-3 py-1">
+          <div className="grid w-full grid-cols-3 items-center justify-items-center gap-2 py-1">
             <span aria-hidden className="h-10 w-10" />
             <button
               type="button"

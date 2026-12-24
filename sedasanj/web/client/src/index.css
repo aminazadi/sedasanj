@@ -483,6 +483,9 @@ select:not([multiple], [size]) {
 
 .voice-dock { bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px)); }
 .voice-launcher { border-radius: 9999px !important; background: #047857; color: #fff; }
+/* The global radius reset squares off controls; give the phone panel its own corner rhythm. */
+.voice-phone button { border-radius: 0.75rem !important; }
+.voice-phone .voice-key { border-radius: 1rem !important; }
 :root[data-theme="dark"] .voice-launcher { background: #6ee7b7; color: #022c22; }
 @media (min-width: 1024px) {
   .voice-dock { right: var(--voice-menu-width, 0px); }
