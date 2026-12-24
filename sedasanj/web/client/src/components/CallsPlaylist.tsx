@@ -480,7 +480,7 @@ export default function CallsPlaylist({
             <div className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain">
               {details}
             </div>
-            {canHear && <div ref={dialogPlayer} className="shrink-0 px-4 py-3 pb-[env(safe-area-inset-bottom)]" />}
+            {canHear && <div ref={dialogPlayer} className="shrink-0 border-t border-[color:var(--line)] px-4 py-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]" />}
           </div>
         </dialog>
       )}
