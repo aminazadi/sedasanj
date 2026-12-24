@@ -1,3 +1,7 @@
+## 2026-12-24 — AMINAZADI
+
+- Fixed browser softphone calls dropping as soon as they connected in FreePBX module 1.5.23: the private voice agent trunk advertises its loopback media address (`127.0.0.1`) again so `voice-tunnel` accepts the SDP and rewrites it to the tunnel address for the gateway.
+
 ## 2026-12-23 — AMINAZADI
 
 - Added browser-softphone calling to Issabel module 1.8.0: the optional loopback voice agent, a managed local SIP peer and dialplan ring hook, root-staged runtime, and live-tab enable/disable/remove actions; live PBX verification is pending.

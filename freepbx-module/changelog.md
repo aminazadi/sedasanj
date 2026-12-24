@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.23 — 2026-12-24
+
+- Fix browser calls dropping as soon as they connect by advertising the loopback media address (`127.0.0.1`) on the private agent trunk, so `voice-tunnel` accepts the SDP and rewrites it to the tunnel address for the gateway.
+
 ## 1.5.22 — 2026-12-23
 
 - Add up to eight configurable AMI presence hint contexts, keep valid empty snapshots connected, and remove extensions when Asterisk reports status `-1` or `-2`.

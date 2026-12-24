@@ -1,5 +1,7 @@
 ## 2026-12-24 — AMINAZADI
 
+- Added the shared bordered square action-button style to the call button in the call detail header.
+- Moved the floating call launcher from the center to the right edge of the workspace (after the desktop menu, with edge spacing on mobile) and turned it into a standard 48px icon-only button without the text label.
 - Added phone-like keypad audio to the browser phone: every key plays its own DTMF tone, the entered digits replay in order when the call starts after a short opening beep, and the ringback follows until the call connects; an incoming call also tries to unlock audio and vibrates where supported.
 - Standardized the browser phone dialpad to fill the panel width with equal spacing and restored rounded button corners, because the global radius reset was squaring every control.
 - The browser phone now explains a call that the PBX cut before the answer instead of silently returning to idle.

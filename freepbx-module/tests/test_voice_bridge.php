@@ -54,7 +54,7 @@ foreach (['address' => '10.203.0.1', 'gateway' => '127.0.0.1', 'endpoint' => 'ba
         if (strpos($e->getMessage(), 'SS-VOICE-0004') !== 0) { throw $e; }
     }
 }
-foreach (['domain' => 'invalid.example', 'username' => "bad\n", 'password' => [], 'address' => '127.0.0.1'] as $field => $bad) {
+foreach (['domain' => 'invalid.example', 'username' => "bad\n", 'password' => []] as $field => $bad) {
     try {
         Engine\VoiceTrunk::render([$field => $bad] + $data);
         throw new LogicException('Accepted invalid configuration');
@@ -76,7 +76,8 @@ $agent = Engine\VoiceTrunk::render($grant);
 $local = Engine\VoiceAgent::local(['local_secret' => str_repeat('a', 64), 'pbx_port' => '5160']);
 if (strpos($agent, 'bind=127.0.0.1:15062') === false || strpos($agent, 'protocol=tcp') === false
     || substr_count($agent, 'sip:127.0.0.1:15063\;transport=tcp') !== 3 || strpos($agent, ':5061') !== false
-    || strpos($agent, 'media_address=10.203.2.3') === false || strpos($agent, 'bind_rtp_to_media_address=no') === false
+    || strpos($agent, 'media_address=127.0.0.1') === false || strpos($agent, 'bind_rtp_to_media_address=yes') === false
+    || strpos($agent, '10.203.2.3') !== false
     || strpos($agent, 'media_encryption=sdes') === false || strpos($agent, 'media_encryption_optimistic=no') === false
     || strpos($local, 'bind=127.0.0.1:15060') === false || strpos($local, 'contact=sip:127.0.0.1:5160') === false
     || strpos($local, 'media_encryption=sdes') === false || strpos($local, 'outbound_auth=sedasanj-local-auth') === false
