@@ -97,7 +97,7 @@ export function MetricCard({
   );
 }
 
-const voicemailMetricsClass = "grid gap-3 sm:grid-cols-2";
+const voicemailMetricsClass = "grid gap-3 grid-cols-2";
 
 export function CallMetricsSkeleton({ voicemail, className }: { voicemail: boolean; className: string }) {
   return (
@@ -137,7 +137,7 @@ export function SectionTitle({
 
 export function CallMetrics({
   call, conversationTurns, callerDuration, agentDuration, operatorScore, operatorScoreLoading = false,
-  className = "grid gap-3 sm:grid-cols-2 xl:grid-cols-5", sentimentLabel = "امتیاز احساس", sentimentEmoji,
+  className = "grid gap-3 grid-cols-2 xl:grid-cols-5", sentimentLabel = "امتیاز احساس", sentimentEmoji,
 }: {
   call: CallDetail;
   conversationTurns: Utterance[];

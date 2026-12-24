@@ -538,6 +538,7 @@ export default function Layout({ children }: { children: ReactNode }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [mobileHeaderActionsEl, setMobileHeaderActionsEl] = useState<HTMLDivElement | null>(null);
   const isAssistantPage = location.pathname === "/assistant";
+  const isCallDetailPage = /^\/calls\/[^/]+$/.test(location.pathname);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed);
   // The assistant page opens minimal; expanding it there does not change the saved preference.
   const [assistantExpanded, setAssistantExpanded] = useState(false);
@@ -649,7 +650,7 @@ export default function Layout({ children }: { children: ReactNode }) {
         </div>
       </header>
 
-        <main className={publicMarketingPage ? "w-full" : isAssistantPage ? "mx-auto w-full max-w-[1600px] px-0 pt-3 pb-0 sm:px-6 sm:py-7 lg:px-8 lg:py-8" : "mx-auto w-full max-w-[1600px] px-3 py-3 sm:px-6 sm:py-7 lg:px-8 lg:py-8"}>{publicMarketingPage ? null : <>{orgAdmin && !isAssistantPage && location.pathname !== "/account" ? <BillingBanner /> : null}{orgAdmin && hasPanelAccess(session, "pbx_servers") && !isAssistantPage ? <ModuleUpdateBanner /> : null}</>}<MobileHeaderActionsContext.Provider value={mobileHeaderActionsEl}>{children}</MobileHeaderActionsContext.Provider></main>
+        <main className={publicMarketingPage ? "w-full" : isCallDetailPage ? "w-full px-3 py-3 sm:px-6 sm:py-7 lg:px-8 lg:py-8" : isAssistantPage ? "mx-auto w-full max-w-[1600px] px-0 pt-3 pb-0 sm:px-6 sm:py-7 lg:px-8 lg:py-8" : "mx-auto w-full max-w-[1600px] px-3 py-3 sm:px-6 sm:py-7 lg:px-8 lg:py-8"}>{publicMarketingPage ? null : <>{orgAdmin && !isAssistantPage && location.pathname !== "/account" ? <BillingBanner /> : null}{orgAdmin && hasPanelAccess(session, "pbx_servers") && !isAssistantPage ? <ModuleUpdateBanner /> : null}</>}<MobileHeaderActionsContext.Provider value={mobileHeaderActionsEl}>{children}</MobileHeaderActionsContext.Provider></main>
         {!isAssistantPage && hasPanelAccess(session, "assistant") ? <QuickAssistantWidget /> : null}
       </div>
     </>

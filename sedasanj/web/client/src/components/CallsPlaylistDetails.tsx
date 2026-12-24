@@ -16,7 +16,7 @@ import { SENTIMENT_EMOJI, SentimentBadge, StatusBadge, TrajectoryBadge } from ".
 
 export const playlistButtonClass = "inline-flex min-h-10 items-center justify-center gap-2 border border-[color:var(--line)] bg-canvas px-3 text-sm text-ink hover:bg-[var(--color-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-primary)] disabled:cursor-not-allowed disabled:opacity-40";
 export const playlistHeaderClass = "sticky top-0 z-10 flex h-16 shrink-0 items-center justify-between gap-2 border-b border-[color:var(--line)] bg-canvas px-4";
-const metricsClass = "grid gap-3 sm:grid-cols-2 2xl:grid-cols-5";
+const metricsClass = "grid gap-3 grid-cols-2 2xl:grid-cols-5";
 
 function PlaylistEmptyState({ section, message, processing = false }: { section: "summary" | "tasks"; message: string; processing?: boolean }) {
   return (
@@ -96,7 +96,7 @@ export default function CallsPlaylistDetails({
             <button type="button" className={playlistButtonClass} onClick={onRetry}>تلاش دوباره</button>
           </div>
         )}
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid gap-3 grid-cols-2 xl:grid-cols-4">
           <MetricCard
             interactive={false}
             className="call-identity-card"

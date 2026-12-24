@@ -1,8 +1,11 @@
 import { useToast } from "@cbi/web-shared/components/Toast";
 import { buildConversationTurns, CallMetrics, SectionTitle } from "../components/CallAnalysis";
 import TaskCreateDialog from "../components/TaskCreateDialog";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { MobileHeaderActionsContext } from "../components/Layout";
+import DocumentActionIcon from "../components/DocumentActionIcon";
 import { useChartColors } from "@cbi/web-shared/lib/theme";
 import { Icon } from "@iconify/react";
 import telephoneIcon from "@iconify-icons/lucide/phone";
@@ -114,7 +117,7 @@ function ActionTooltip({ label, children }: { label: string; children: ReactNode
   );
 }
 
-const CALL_ACTION_CLASS = "call-action flex h-10 w-10 items-center justify-center border border-[var(--color-neutral)] bg-canvas text-[color:var(--ink)] transition hover:bg-[var(--color-accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)] disabled:cursor-not-allowed disabled:opacity-40";
+const CALL_ACTION_CLASS = "call-action flex h-10 w-10 items-center justify-center border border-[color:var(--line)] bg-canvas text-[color:var(--ink)] transition hover:bg-[var(--color-accent)] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)] disabled:cursor-not-allowed disabled:opacity-40";
 
 function CircularAudioProgress({ progress }: { progress: number | null }) {
   const radius = 8;
@@ -204,7 +207,7 @@ function CallDetailSkeleton() {
         </div>
       </section>
 
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <section className="grid gap-3 grid-cols-2 xl:grid-cols-4">
         {[0, 1, 2, 3].map((item) => (
           <div key={item} className="rounded-xl border border-slate-200 bg-canvas p-4 shadow-sm">
             <div className="mb-3 flex items-start justify-between">
@@ -354,6 +357,15 @@ export default function CallDetailPage() {
   const transcriptView = searchParams.get("transcript") === "raw" ? "raw" : "final";
   const selectedTranscriptVersion = searchParams.get("transcriptVersion");
   const { session } = useAuth();
+  const mobileHeaderActionsEl = useContext(MobileHeaderActionsContext);
+  const [isMobile, setIsMobile] = useState(() => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(max-width: 1023px)").matches);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const media = window.matchMedia("(max-width: 1023px)");
+    const handler = (event: MediaQueryListEvent) => setIsMobile(event.matches);
+    media.addEventListener("change", handler);
+    return () => media.removeEventListener("change", handler);
+  }, []);
   const [call, setCall] = useState<CallDetail | null>(null);
   const [creatingTask, setCreatingTask] = useState(false);
   useEffect(() => setCreatingTask(false), [callId]);
@@ -644,6 +656,8 @@ export default function CallDetailPage() {
   const isQuickDemo = isVoicemail && call.voicemail_context === "quick_demo";
   const isMissedCall = ["missed", "no_answer", "busy", "congestion", "failed", "canceled"].includes(call.call_type);
 
+  const voiceCallButton = <VoiceCallButton className={CALL_ACTION_CLASS} number={call.direction === "outbound" ? call.dialed_number : call.caller_number} />;
+
   const exportTranscript = () => {
     if (!conversationTurns.length) return;
     const transcript = conversationTurns.map((turn) => {
@@ -663,6 +677,39 @@ export default function CallDetailPage() {
   return (
     <div className="space-y-5">
       <ErrorBox message={error} transient />
+      {isMobile && mobileHeaderActionsEl ? createPortal(
+        <>
+          {session && CAN_HEAR_AUDIO.includes(session.role) && call.audio_available ? (
+            <ActionTooltip label={audioLoading ? "در حال آماده‌سازی صوت…" : "پخش فایل صوتی"}>
+              <button type="button" className={CALL_ACTION_CLASS} onClick={() => void playAudio()} disabled={audioLoading} aria-busy={audioLoading} aria-label={audioLoading ? "در حال آماده‌سازی صوت" : "پخش فایل صوتی"}>
+                {audioLoading ? <CircularAudioProgress progress={null} /> : (
+                  <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="square" strokeLinejoin="miter" aria-hidden="true">
+                    <path d="M5 9v6h4l5 4V5L9 9H5Z" />
+                    <path d="M18 9a4 4 0 0 1 0 6M20.5 6.5a8 8 0 0 1 0 11" />
+                  </svg>
+                )}
+              </button>
+            </ActionTooltip>
+          ) : null}
+          {voiceCallButton}
+          {(call.call_type === "answered" && (session?.role === "org_admin" || session?.role === "operator") || call.call_type === "voicemail" && session?.role === "org_admin") ? (
+            <ActionTooltip label="پرسش درباره این تماس">
+              <Link className={CALL_ACTION_CLASS} to={`/assistant?call_id=${call.id}`} aria-label="پرسش درباره این تماس">
+                <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="square" strokeLinejoin="miter" aria-hidden="true">
+                  <path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4v8Z" />
+                  <path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 16h.01" />
+                </svg>
+              </Link>
+            </ActionTooltip>
+          ) : null}
+          <OverflowMenu label="بیشتر" actions={[
+            { label: "بازگشت به تماس‌ها", onClick: () => navigate("/calls"), icon: <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="square" strokeLinejoin="miter" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg> },
+            ...(session?.role === "org_admin" || session?.role === "operator" ? [{ label: call.transcript ? "تحلیل مجدد" : "پردازش مجدد صوت", onClick: () => void (call.transcript ? reanalyze() : retryTranscription()), disabled: processingActionLoading || (!call.transcript && !call.can_retry_transcription), icon: <DocumentActionIcon name="rerun" busy={processingActionLoading} /> }] : []),
+            ...(isOrgAdmin(session?.role) ? [{ label: "حذف تماس", onClick: () => setDeleteConfirmationOpen(true), disabled: deleting, icon: <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="square" strokeLinejoin="miter" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5" /></svg> }] : []),
+          ]} />
+        </>,
+        mobileHeaderActionsEl
+      ) : null}
 
       {call.recovery_pending ? (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800" role="status">
@@ -671,56 +718,48 @@ export default function CallDetailPage() {
       ) : null}
 
       <section className="call-detail-hero card relative overflow-visible !p-0">
-        <div className="call-detail-hero__accent absolute inset-x-0 top-0 h-1 bg-[var(--color-primary)]" />
-        <div className="relative p-4">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs text-ink">
-              <Link className="transition hover:text-ink" to="/calls">تماس‌ها</Link>
+        <div className="absolute inset-x-0 top-0 h-1 bg-[var(--color-primary)]" />
+        <div className="relative p-4 sm:p-6">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs text-[var(--color-neutral)]">
+              <Link className="transition hover:text-[var(--color-primary)]" to="/calls">تماس‌ها</Link>
               <span>/</span>
               <span className="font-medium text-ink">جزئیات و تحلیل تماس</span>
             </div>
-            <div className="call-header-status flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <StatusBadge status={hasAudioAnalysis ? call.status : call.call_type} />
-              <span className="bg-[var(--color-accent)] px-2.5 py-1 text-[11px] text-white">
-                شناسه {fmt.digits(call.id.slice(0, 8))}
-              </span>
+              <span className="text-[11px] text-[var(--color-neutral)]">شناسه {fmt.digits(call.id.slice(0, 8))}</span>
             </div>
           </div>
 
-          <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-end">
-            <div>
-              <div className="mb-2 flex items-center gap-3">
-                <span className="flex h-12 w-12 shrink-0 items-center justify-center bg-[var(--color-canvas)] text-ink" aria-hidden="true">
-                  <Icon icon={telephoneIcon} className="h-8 w-8" />
-                </span>
-                <div>
-                  <p className="text-xs text-ink">{isQuickDemo ? "تست سریع صداسنج" : isVoicemail ? "پیام‌گیر صوتی" : isMissedCall ? "تماس ناموفق" : "مکالمه تلفنی"}</p>
-                  <h1 className="mt-0.5 inline-flex items-center gap-1 text-xl font-extrabold text-ink sm:text-2xl" dir="rtl">
-                    <CallParty number={call.caller_number} name={call.caller_name} />
-                    <span className="px-1 text-[var(--color-accent)]">
-                      <span aria-hidden="true">←</span>
-                      <span className="sr-only">به</span>
-                    </span>
-                    <CallParty number={call.dialed_number} name={call.dialed_name} />
-                  </h1>
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+            <div className="flex min-w-0 flex-1 items-start gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[var(--color-canvas)] text-[var(--color-primary)]" aria-hidden="true">
+                <Icon icon={telephoneIcon} className="h-5 w-5" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs text-[var(--color-neutral)]">{isQuickDemo ? "تست سریع صداسنج" : isVoicemail ? "پیام‌گیر صوتی" : isMissedCall ? "تماس ناموفق" : "مکالمه تلفنی"}</p>
+                <h1 className="mt-0.5 flex flex-wrap items-center gap-2 text-lg font-semibold text-ink sm:text-xl" dir="rtl">
+                  <CallParty number={call.caller_number} name={call.caller_name} />
+                  <span className="text-[var(--color-accent)]" aria-hidden="true">←</span>
+                  <CallParty number={call.dialed_number} name={call.dialed_name} />
+                </h1>
+                <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--color-neutral)]">
+                  <span>{fmt.dateTime(call.started_at)}</span>
+                  <span>·</span>
+                  <span>{fmt.duration(call.duration_ms)}</span>
+                  {call.direction ? <><span>·</span><span>{DIRECTION_LABELS[call.direction] ?? call.direction}</span></> : null}
+                  {call.caller_extension ? <><span>·</span><span>داخلی مبدأ {fmt.digits(call.caller_extension)}</span></> : null}
+                  {call.dialed_extension ? <><span>·</span><span>داخلی مقصد {fmt.digits(call.dialed_extension)}</span></> : null}
+                  {call.agent_extension && call.direction === "inbound" && call.call_type === "answered" ? <><span>·</span><span>پاسخ‌دهنده {fmt.digits(call.agent_extension)}</span></> : null}
+                  {call.pbx_evidence === "ambiguous" ? <><span>·</span><span className="text-amber-700">انتساب نیازمند بررسی</span></> : null}
+                  {call.call_type === "voicemail" && call.voicemail_folder ? <><span>·</span><span>پوشهٔ صندوق {call.voicemail_folder}</span></> : null}
+                  {call.call_type === "voicemail" && call.voicemail_context ? <><span>·</span><span>بافت صندوق {call.voicemail_context}</span></> : null}
                 </div>
               </div>
-              <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-ink">
-                <span>تاریخ تماس: {fmt.dateTime(call.started_at)}</span>
-                <span>مدت: {fmt.duration(call.duration_ms)}</span>
-                {call.direction ? <span>جهت: {DIRECTION_LABELS[call.direction] ?? call.direction}</span> : null}
-                {call.caller_extension ? <span>داخلی مبدأ: {fmt.digits(call.caller_extension)}</span> : null}
-                {call.dialed_extension ? <span>داخلی مقصد: {fmt.digits(call.dialed_extension)}</span> : null}
-                {call.agent_extension && call.direction === "inbound" && call.call_type === "answered" ? (
-                  <span>داخلی پاسخ‌دهنده: {fmt.digits(call.agent_extension)}</span>
-                ) : null}
-                {call.pbx_evidence === "ambiguous" ? <span>انتساب نیازمند بررسی است</span> : null}
-                {call.call_type === "voicemail" && call.voicemail_folder ? <span>پوشهٔ صندوق: {call.voicemail_folder}</span> : null}
-                {call.call_type === "voicemail" && call.voicemail_context ? <span>بافت صندوق: {call.voicemail_context}</span> : null}
-              </div>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <VoiceCallButton className={CALL_ACTION_CLASS} number={call.direction === "outbound" ? call.dialed_number : call.caller_number} />
+            {!isMobile && <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+              {voiceCallButton}
               <ActionTooltip label="بازگشت به تماس‌ها">
                 <Link className={CALL_ACTION_CLASS} to="/calls" aria-label="بازگشت به تماس‌ها">
                   <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="square" strokeLinejoin="miter" aria-hidden="true">
@@ -776,10 +815,7 @@ export default function CallDetailPage() {
                     disabled={processingActionLoading || (!call.transcript && !call.can_retry_transcription)}
                     aria-label={call.transcript ? "تحلیل مجدد" : "پردازش مجدد صوت"}
                   >
-                    <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="square" strokeLinejoin="miter" aria-hidden="true">
-                      <path d="M20 7v5h-5M4 17v-5h5" />
-                      <path d="M6.1 9A7 7 0 0 1 18.7 6.7L20 12M4 12l1.3 5.3A7 7 0 0 0 17.9 15" />
-                    </svg>
+                    <DocumentActionIcon name="rerun" busy={processingActionLoading} />
                   </button>
                 </ActionTooltip>
               ) : null}
@@ -792,10 +828,10 @@ export default function CallDetailPage() {
                   </button>
                 </ActionTooltip>
               ) : null}
-            </div>
+            </div>}
           </div>
           {audioUrl ? (
-            <div className="mt-5 border-t border-[color:var(--line)] pt-4">
+            <div className="mt-4 border-t border-[color:var(--line)] pt-4">
               <AudioWaveformPlayer
                 audioRef={audioRef}
                 downloadName={`call-${call.id}-audio`}
@@ -868,11 +904,11 @@ export default function CallDetailPage() {
           title="کارهای قابل پیگیری"
           description="موارد عملیاتی استخراج‌شده از تماس؛ می‌توانید آن‌ها را ویرایش یا انجام‌شده کنید"
           action={
-            <div className="flex flex-wrap items-center gap-2">
-              <Link className="btn-ghost inline-flex h-9 items-center px-3 py-0 text-xs" to="/tasks">
+            <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+              <Link className="btn-ghost inline-flex min-h-10 w-full items-center justify-center px-3 py-0 text-xs sm:w-auto" to="/tasks">
                 همه کارها
               </Link>
-              {canEditTasks ? <button type="button" className="btn inline-flex h-9 items-center px-3 py-0 text-xs" onClick={() => setCreatingTask(true)}>ثبت کار جدید</button> : null}
+              {canEditTasks ? <button type="button" className="btn inline-flex min-h-10 w-full items-center justify-center gap-1.5 px-3 py-0 text-xs sm:w-auto" onClick={() => setCreatingTask(true)}><svg className="h-4 w-4" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" aria-hidden="true"><path d="M10 4v12M4 10h12" /></svg>ثبت کار جدید</button> : null}
             </div>
           }
         />

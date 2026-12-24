@@ -173,9 +173,9 @@ export default function FollowUpTaskCard({
               {overdue ? <span className="badge bg-rose-50 px-1.5 py-0.5 text-[10px] text-rose-700">عقب‌افتاده</span> : null}
             </div>
             <div className="flex shrink-0 flex-wrap items-center gap-2">
-              {canEdit ? <select className="input h-7 !w-auto min-w-0 py-0 text-xs" aria-label="وضعیت کار" value={task.status} disabled={saving} onChange={(event) => void patch({ status: event.target.value as TaskStatus }).catch(() => {})}>
-                <option value="open">باز</option><option value="in_progress">در حال انجام</option><option value="done">انجام‌شده</option>
-              </select> : null}
+              {canEdit ? <button type="button" className={`inline-flex h-7 shrink-0 items-center gap-1 border px-2 text-[10px] font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)] disabled:cursor-not-allowed disabled:opacity-50 ${task.status === "done" ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white" : task.status === "in_progress" ? "border-amber-300 bg-amber-50 text-amber-700" : "border-[color:var(--line)] bg-[var(--color-canvas)] text-slate-600"}`} disabled={saving} aria-label={`وضعیت کار: ${TASK_STATUS_LABELS[task.status]} — کلیک برای تغییر`} title="کلیک برای تغییر وضعیت" onClick={() => { const next = task.status === "open" ? "in_progress" : task.status === "in_progress" ? "done" : "open"; void patch({ status: next }).catch(() => {}); }}>
+                {TASK_STATUS_LABELS[task.status]}
+              </button> : null}
               {canEdit && !done ? (
                 <button
                   type="button"

@@ -1,11 +1,14 @@
 import { useToast } from "@cbi/web-shared/components/Toast";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useContext, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useResource } from "@cbi/web-shared/lib/useResource";
 import { fmt, request } from "../api";
 import ConfirmDialog from "../components/ConfirmDialog";
 import DocumentActionIcon, { DOCUMENT_ACTION_CLASS } from "../components/DocumentActionIcon";
 import DocumentEditor from "../components/DocumentEditor";
+import { MobileHeaderActionsContext } from "../components/Layout";
+import OverflowMenu from "../components/OverflowMenu";
 import { ReportDocumentActions, ReportHeader, ReportSections, RunStatusBadge, TriggerBadge, reportPeriod } from "../components/ScheduledReportDocument";
 import { ErrorBox, Loading } from "../components/Widgets";
 import { reportArchiveUrl, reportDetailUrl, reportTabFromSearch, type ReportTab } from "../lib/scheduledReportNavigation.mjs";
@@ -31,6 +34,15 @@ export default function ScheduledReportDetail() {
   const [retrying, setRetrying] = useState<string | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
   const notify = useToast();
+  const mobileHeaderActionsEl = useContext(MobileHeaderActionsContext);
+  const [isMobile, setIsMobile] = useState(() => (typeof window !== "undefined" && typeof window.matchMedia === "function" ? window.matchMedia("(max-width: 1023px)").matches : false));
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia("(max-width: 1023px)");
+    const handler = () => setIsMobile(mq.matches);
+    mq.addEventListener("change", handler);
+    return () => mq.removeEventListener("change", handler);
+  }, []);
   const [editorReady, setEditorReady] = useState(tab === "report");
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -96,9 +108,24 @@ export default function ScheduledReportDetail() {
     <button type="button" className={DOCUMENT_ACTION_CLASS} aria-label="تحلیل مجدد" title="تحلیل مجدد" disabled={busy} onClick={() => void reanalyze()}><DocumentActionIcon name="rerun" busy={busy} /></button>
     <button type="button" className={DOCUMENT_ACTION_CLASS} aria-label="حذف گزارش" title="حذف گزارش" disabled={busy} onClick={() => setConfirmDelete(true)}><DocumentActionIcon name="delete" /></button>
   </>;
+  const allActions = <>{back}{detail.status === "succeeded" && detail.content ? <ReportDocumentActions run={detail} content={draft ?? detail.content} period={period} /> : null}{runActions}</>;
+  const mobileActions = isMobile && mobileHeaderActionsEl ? createPortal(
+    <>
+      {detail.status === "succeeded" && detail.content ? <ReportDocumentActions run={detail} content={draft ?? detail.content} period={period} /> : null}
+      <OverflowMenu label="بیشتر" actions={[
+        { label: "بازگشت به گزارش‌ها", onClick: () => navigate(reportArchiveUrl(params)), icon: <DocumentActionIcon name="back" /> },
+        ...(active ? [] : [
+          { label: "تحلیل مجدد", onClick: () => void reanalyze(), disabled: busy, icon: <DocumentActionIcon name="rerun" busy={busy} /> },
+          { label: "حذف گزارش", onClick: () => setConfirmDelete(true), disabled: busy, icon: <DocumentActionIcon name="delete" /> },
+        ]),
+      ]} />
+    </>,
+    mobileHeaderActionsEl
+  ) : null;
   return <div className="space-y-4" dir="rtl">
+    {mobileActions}
     <ReportHeader report={detail} status={<RunStatusBadge run={detail} />} period={period}
-      actions={<>{back}{detail.status === "succeeded" && detail.content ? <ReportDocumentActions run={detail} content={draft ?? detail.content} period={period} /> : null}{runActions}</>}
+      actions={isMobile ? null : allActions}
     />
     <ErrorBox message={report.error} />
     {detail.status !== "succeeded" ? <section className="card space-y-3" aria-label="وضعیت ساخت گزارش">

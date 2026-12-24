@@ -165,7 +165,7 @@ function ScoreRing({ score }: { score: number | null }) {
   const circumference = 2 * Math.PI * radius;
   const color = score === null ? "var(--color-accent)" : score >= 75 ? "var(--color-primary)" : score >= 50 ? "#F59E0B" : "#E11D48";
   return (
-    <svg viewBox="0 0 128 128" className="h-32 w-32 shrink-0" role="img" aria-label={`امتیاز کلی ارتباط: ${score ?? "نامشخص"}`}>
+    <svg viewBox="0 0 128 128" className="mx-auto h-32 w-32 shrink-0" role="img" aria-label={`امتیاز کلی ارتباط: ${score ?? "نامشخص"}`}>
       <circle cx="64" cy="64" r={radius} fill="none" stroke="var(--color-canvas)" strokeWidth="12" />
       <circle cx="64" cy="64" r="40" fill="none" stroke="var(--color-accent)" strokeOpacity="0.5" strokeDasharray="2 5" />
       {score === null ? null : (
@@ -358,7 +358,7 @@ function CoachReportSkeleton() {
   return (
     <div className="space-y-4" aria-hidden="true">
       <div className="grid items-center gap-4 border border-[color:var(--line)] p-4 sm:p-5 md:grid-cols-[auto_1fr_minmax(15rem,22rem)]">
-        <Skeleton className="h-32 w-32" />
+        <Skeleton className="mx-auto h-32 w-32" />
         <div className="space-y-3">
           <Skeleton className="h-5 w-4/5" />
           <Skeleton className="h-4 w-2/3" />

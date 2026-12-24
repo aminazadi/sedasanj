@@ -5,7 +5,15 @@
 - Contacts page action buttons (add/import/export) are now icon buttons with hidden labels on mobile and accessible labels/titles.
 - Calls playlist audio container padding increased to px-4 py-3 in desktop and mobile drawer.
 - Assistant page: conversations toggle (with text + new icon) moved to mobile header; memory toggle also moved to mobile header in training mode; overlay buttons hidden on mobile.
-- Assistant page: mobile chat is now full-bleed below the header (no border/padding, composer sticks to bottom); memory panel opens via the "مموری‌ها" button (header on mobile, overlay on desktop) and is closed by default instead of auto-opening on the training tab; skeleton mirrors the loaded layout including the removed in-body mobile header bar.\n- AccountSettings: shortened the \"تنظیم گزارش‌های زمان‌بندی‌شده\" action button label to \"تنظیم گزارش‌ها\".\n- CallsPlaylist: mobile details dialog audio player now has a top border and bottom spacing (safe-area + 0.75rem) instead of sitting flush against the bottom edge.
+- Assistant page: mobile chat is now full-bleed below the header (no border/padding, composer sticks to bottom); memory panel opens via the "مموری‌ها" button (header on mobile, overlay on desktop) and is closed by default instead of auto-opening on the training tab; skeleton mirrors the loaded layout including the removed in-body mobile header bar.
+- AccountSettings: shortened the "تنظیم گزارش‌های زمان‌بندی‌شده" action button label to "تنظیم گزارش‌ها".
+- CallsPlaylist: mobile details dialog audio player now has a top border and bottom spacing (safe-area + 0.75rem) instead of sitting flush against the bottom edge.
+- CallDetail/CallsPlaylistDetails: small metric cards now render in two columns on mobile instead of full-width single column (metrics grids, identity cards).
+- CallDetail tasks section: action buttons («همه کارها», «ثبت کار جدید») are full-width on mobile and inline on desktop for consistent touch targets; «ثبت کار جدید» now has a + icon.
+- FollowUpTaskCard: replaced the wide status <select> with a compact cycle button (open → in progress → done) to save horizontal space.
+- OperatorCoachSection: overall score ring (and its skeleton) is centered on mobile.
+- CallDetail hero: moved the action button row above the title/meta block and refreshed spacing/accent for a cleaner header.
+- CallDetail: on mobile, action buttons are portalled to the sticky header — primary actions (play audio, voice call, ask assistant) stay accessible and the rest (back, reanalyze, delete) move into a «بیشتر» overflow menu.
 - DateRangePicker is now a compact select on mobile across all usages.
 - On mobile, the in-body page hero/title is no longer duplicated (the title already lives in the sticky header); page actions, filters and toolbars are portalled into that header as icon buttons. Filter-bar funnel button label is hidden on small screens so it reads as an icon button.
 - Added a private-network TURN fallback to browser ICE responses (`VOICE_TURN_INTERNAL_HOST`, defaulting to coturn's `VOICE_PRIVATE_IP` in `voice/turn.yml`) and a client-side TURN reachability probe, so calls from VPN/LAN clients exchange audio even when the public TURN ports are not forwarded; documented the required public NAT forwarding for external clients.
@@ -14,6 +22,10 @@
 - Added phone-like keypad audio to the browser phone: every key plays its own DTMF tone, the entered digits replay in order when the call starts after a short opening beep, and the ringback follows until the call connects; an incoming call also tries to unlock audio and vibrates where supported.
 - Standardized the browser phone dialpad to fill the panel width with equal spacing and restored rounded button corners, because the global radius reset was squaring every control.
 - The browser phone now explains a call that the PBX cut before the answer instead of silently returning to idle.
+- CallDetail mobile «بیشتر» overflow menu items now show icons; the reanalyze action uses the retry/rerun icon (with spinner while busy) on both desktop and mobile.
+- CallDetail and document headers no longer use black borders for action buttons on mobile; they use the light line border to match the overflow menu.
+- CallDetail header redesigned with a gradient accent bar, larger icon, party row with direction arrow, and metadata chips for a richer layout.
+- Report detail and meeting detail headers now portal their actions into the mobile sticky header, consistent with other pages.
 
 ## 2026-12-23 — AMINAZADI
 

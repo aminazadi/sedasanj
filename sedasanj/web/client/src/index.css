@@ -611,11 +611,15 @@ select:not([multiple], [size]) {
 }
 
 .assistant-sidebar-item button[class~="hover:bg-[var(--color-accent)]"]:hover svg { color: currentColor !important; }
-:root[data-theme="light"] button[class~="hover:bg-[var(--color-accent)]"]:hover {
+:root[data-theme="light"] button[class~="hover:bg-[var(--color-accent)]"]:hover,
+:root[data-theme="dark"] button[class~="hover:bg-[var(--color-accent)]"]:hover {
   color: white;
 }
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) button[class~="hover:bg-[var(--color-accent)]"]:hover { color: white; }
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) button[class~="hover:bg-[var(--color-accent)]"]:hover { color: white; }
 }
 
 .assistant-conversation-processing {

@@ -43,7 +43,7 @@ test("the call detail header call button uses the bordered action button", () =>
     ts.forEachChild(node, visit);
   })(detailFile);
   assert.ok(actionClass, "CallDetail no longer defines CALL_ACTION_CLASS");
-  for (const token of ["border", "border-[var(--color-neutral)]", "bg-canvas", "h-10", "w-10"]) {
+  for (const token of ["border", "border-[color:var(--line)]", "bg-canvas", "h-10", "w-10"]) {
     assert.ok(actionClass.split(/\s+/).includes(token), `CALL_ACTION_CLASS lacks ${token}`);
   }
   assert.equal(className, "CALL_ACTION_CLASS");
