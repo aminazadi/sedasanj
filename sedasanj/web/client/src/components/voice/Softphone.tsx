@@ -317,6 +317,16 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
       if (!/^[a-z0-9.-]+\.sedasanj\.ir$/i.test(config.domain) || !/^[\w-]+$/.test(config.username) || !config.password || !Array.isArray(config.emergency)) throw new Error();
       credentials.current = config;
       setExtension(config.extension || config.username);
+      // Preload ICE/TURN servers before any incoming call arrives: SIP.js creates
+      // the peer connection (and captures iceServers) when the INVITE is received,
+      // before prepareMedia() runs on answer, so incoming calls need them ready.
+      // This must not block registration, so fetch in the background.
+      void (async () => {
+        try {
+          const servers = await request<RTCIceServer[]>('/v1/voice/ice', { method: 'POST' });
+          if (servers.length) ice.current = await selectIceServers(servers);
+        } catch { /* keep any previously cached servers */ }
+      })();
       const createHandler = Web.defaultSessionDescriptionHandlerFactory();
       const client = createManager(`wss://${config.domain}`, {
         aor: `sip:${config.username}@${config.domain}`, maxSimultaneousSessions: 1,
@@ -359,7 +369,11 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
             // activation, and vibrate where the device supports it.
             unlockAudio();
             navigator.vibrate?.([400, 200, 400]);
-            setNumber(call.remoteIdentity.uri.user ?? 'ناشناس');
+            const rawNumber = call.remoteIdentity.uri.user ?? 'ناشناس';
+            // Iranian mobile numbers sometimes arrive from the trunk without the
+            // leading 0; restore it for display so the operator sees the full number.
+            const normalized = /^9\d{9}$/.test(rawNumber) ? `0${rawNumber}` : rawNumber;
+            setNumber(normalized);
             setPhase('incoming');
             if (collapsedRef.current) incomingRef.current?.();
           },

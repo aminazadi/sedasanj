@@ -1,5 +1,7 @@
 ## 2026-12-25 — AMINAZADI
 
+- Preloaded ICE/TURN servers before incoming calls so SIP.js has them when the INVITE arrives, and normalized Iranian mobile caller IDs missing a leading zero.
+
 - Disabled strict RTP source validation on the voice gateway (`strictrtp=no`) and made the gateway keep forwarding media so Asterisk handles RTP/RTCP and NAT traversal natively.
 
 - Added an AI incoming-call contact summary path: when a call is received, the softphone dialog requests `POST /v1/contacts/summary`, which assembles the caller's contact record and recent call history and generates a short Persian summary (recent conversation history, recommended handling approach, caller sensitivities) using the new `contact_summary` platform capability and the `contact_summary` tenant AI instruction scope. Admin panel gained a full settings section (provider/model/route/enabled/history limit/prompt) mirroring coach/meeting; org managers can edit the instruction via the AI instructions editor. Operator-level instructions (the operator's profile context) now take precedence over organization-level instructions.
