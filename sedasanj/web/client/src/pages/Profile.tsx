@@ -209,6 +209,7 @@ export default function Profile() {
               placeholder="درباره مسئولیت‌ها، حوزه کاری، علایق حرفه‌ای و لحنی که ترجیح می‌دهید دستیار با شما صحبت کند بنویسید."
             />
             <span className="field-hint block text-left">{fmt.int(form.profile_context.length)} / {fmt.int(2000)}</span>
+            <span className="field-hint block">در صورت پر بودن، این متن در خلاصهٔ مخاطب تماس ورودی بر دستور سازمان مقدم می‌شود.</span>
           </label>
           {account.user.role === "operator" ? <p className="field-hint">برای اپراتور ثبت حداقل یکی از شماره موبایل یا شماره داخلی الزامی است.</p> : null}
           <div className="form-actions">

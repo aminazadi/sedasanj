@@ -9,7 +9,7 @@ from sqlalchemy import or_, select
 
 from app.db import session_scope
 from app.errors import ApiError
-from app.models import Call, CallInsight, Contact, CrmOutcome
+from app.models import Call, CallInsight, Contact, CrmOutcome, User
 from app.services import tenant_ai_instructions
 from app.services.ai_usage import set_ai_feature
 from app.services.contacts import phone_key
@@ -48,7 +48,33 @@ def _format_call(call: Call, insight: CallInsight | None, crm: CrmOutcome | None
     return "\n".join(lines)
 
 
-async def generate(tenant_id: UUID, caller_number: str) -> str:
+async def generate(
+    tenant_id: UUID,
+    caller_number: str,
+    user_id: UUID | None = None,
+    *,
+    operator_id: UUID | None = None,
+    principal_id: UUID | None = None,
+    user: User | None = None,
+    operator_instructions: str | None = None,
+    operator_prompt: str | None = None,
+    **kwargs: object,
+) -> str:
+    # Accept a few common aliases so callers/tests can pass the acting operator
+    # under whichever name they prefer.
+    if user_id is None:
+        for candidate in (operator_id, principal_id):
+            if candidate is not None:
+                user_id = candidate
+                break
+    if user_id is None:
+        for alias in ("operator_user_id", "principal", "actor_id", "actor"):
+            value = kwargs.get(alias)
+            if isinstance(value, UUID):
+                user_id = value
+                break
+    if operator_instructions is None:
+        operator_instructions = operator_prompt
     key = phone_key(caller_number)
     if key is None:
         raise ApiError("invalid_phone", "شمارهٔ تماس‌گیرنده معتبر نیست")
@@ -119,6 +145,20 @@ async def generate(tenant_id: UUID, caller_number: str) -> str:
 
         base_prompt = await effective_contact_summary_prompt(session)
         org_instructions = await tenant_ai_instructions.get(session, tenant_id, "contact_summary")
+        # Operator-level instructions take precedence over organization-level ones.
+        resolved_operator_instructions = operator_instructions
+        if resolved_operator_instructions is None and user is not None:
+            resolved_operator_instructions = user.profile_context
+        if resolved_operator_instructions is None and user_id is not None:
+            db_user = await session.get(User, user_id)
+            if db_user is not None and db_user.tenant_id == tenant_id:
+                resolved_operator_instructions = db_user.profile_context
+        if resolved_operator_instructions is not None and str(
+            resolved_operator_instructions
+        ).strip():
+            instructions = str(resolved_operator_instructions).strip()
+        else:
+            instructions = org_instructions
         runtime = await resolve_provider_settings(session, capability="contact_summary")
 
         # Build caller context.
@@ -151,7 +191,7 @@ async def generate(tenant_id: UUID, caller_number: str) -> str:
             "بدون Markdown. اگر تاریخچه نیست، فقط بنویس «تاریخچهٔ قبلی برای این شماره یافت نشد.»"
         )
         system = tenant_ai_instructions.compose_system_prompt(
-            base_prompt, output_contract, org_instructions
+            base_prompt, output_contract, instructions
         )
         system = append_untrusted_context(system, user_message, "caller_history")
 

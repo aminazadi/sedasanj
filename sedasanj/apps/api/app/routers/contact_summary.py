@@ -28,7 +28,9 @@ async def summarize_contact(
 ) -> ContactSummaryOut:
     assert principal.tenant_id is not None
     try:
-        summary = await contact_summary.generate(principal.tenant_id, payload.phone)
+        summary = await contact_summary.generate(
+            principal.tenant_id, payload.phone, principal.id
+        )
     except ApiError:
         raise
     except Exception as exc:  # noqa: BLE001
