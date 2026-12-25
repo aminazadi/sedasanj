@@ -2,11 +2,10 @@ import 'model_spec.dart';
 
 /// Static catalog of supported models.
 ///
-/// ASR: the Shenava Koochik v1.5 RNNT (INT8) is the default; it is the one that
-/// the SedaSanj platform's aiservice runs on CPU, so a local transcript and a
-/// server transcript come from the same weights. TinyASR language packs (the
-/// engine Telegram uses) are listed separately in [tinyAsrModels] because they
-/// are only offered where the native engine is bundled.
+/// ASR: only the TinyASR language packs (the engine Telegram uses) are
+/// supported. The former Shenava (Sherpa-ONNX RNNT) model is retired. TinyASR
+/// packs are listed in [tinyAsrModels] because they are only offered where the
+/// native engine is bundled.
 /// VAD: Silero VAD used to segment long meeting audio before decoding.
 abstract final class ModelCatalog {
   static const String vadModelId = 'silero-vad';
@@ -419,13 +418,16 @@ abstract final class ModelCatalog {
     return null;
   }
 
-  static final List<ModelSpec> asrModels = [shenavaKoochikRnnt];
+  /// Shenava (Sherpa-ONNX RNNT) is retired: Jalase Negar now uses only the
+  /// Telegram TinyASR models for speech recognition.
+  static final List<ModelSpec> asrModels = [];
 
   /// Ids of retired ASR models. Their files are deleted from the phone.
   static const List<String> retiredIds = [
     'shenava-koochik',
     'shenava-rizeh',
     'shenava-rizeh-pizeh',
+    'shenava-koochik-v1-5-rnnt',
   ];
 
   static final List<ModelSpec> speakerModels = [

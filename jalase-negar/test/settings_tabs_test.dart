@@ -21,6 +21,14 @@ class _ReadyModels extends ModelsController {
     items: [
       for (final spec in ModelCatalog.all)
         ModelItemState(spec: spec, installed: true, selected: true),
+      // A ready state needs a selected ASR model; Shenava is retired, so a
+      // legacy (non-TinyASR) bundle stands in for the ready tab in tests that
+      // run without a bundled TinyASR library.
+      ModelItemState(
+        spec: ModelCatalog.shenavaKoochikRnnt,
+        installed: true,
+        selected: true,
+      ),
     ],
   );
 }

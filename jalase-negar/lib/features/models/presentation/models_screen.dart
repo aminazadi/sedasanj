@@ -140,11 +140,7 @@ class _InstallAllCard extends ConsumerWidget {
                       ),
                       onPressed: () => controller.installAll(useTinyAsr: true),
                     ),
-                  if (state.tinyAsrSelected || !state.ready)
-                    TextButton(
-                      onPressed: () => controller.installAll(useTinyAsr: false),
-                      child: const Text('نصب و فعال‌سازی شنوا'),
-                    ),
+
                 ],
                 if (!state.installingAll && asrItems.isNotEmpty) ...[
                   const SizedBox(height: 24),
@@ -224,9 +220,7 @@ const _languageNamesFa = {
 String _languageNameFa(String code) => _languageNamesFa[code] ?? code;
 
 String _asrTitle(ModelSpec spec) =>
-    spec.id == ModelCatalog.shenavaKoochikRnnt.id
-    ? 'شنوا'
-    : 'تاینی · ${spec.languages.map(_languageNameFa).join('، ')}';
+    'تاینی · ${spec.languages.map(_languageNameFa).join('، ')}';
 
 String _asrStatus(ModelItemState item, ModelsState state) {
   final download = item.download;

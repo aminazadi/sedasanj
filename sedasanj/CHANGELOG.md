@@ -1,3 +1,7 @@
+## 2026-12-26 — AMINAZADI
+
+- Enabled TinyASR provisioning by default in the jalase-negar-models-init service (JALASE_NEGAR_PROVISION_TINYASR defaults to 1), so all catalog language packs are downloaded and placed on the SedaSanj mirror like the retired Shenava model; downloads keep preferring sedasanj.ir.
+
 ## 2026-12-25 — AMINAZADI
 
 - Preloaded ICE/TURN servers before incoming calls so SIP.js has them when the INVITE arrives, and normalized Iranian mobile caller IDs missing a leading zero.

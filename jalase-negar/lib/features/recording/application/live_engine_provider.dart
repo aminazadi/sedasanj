@@ -103,56 +103,10 @@ final liveEngineBuilderProvider = Provider<LiveEngineBuilder>((ref) {
           ? const LiveEngineSetup.unavailable(tinyAsrLiveFailure)
           : LiveEngineSetup.ready(engine: engine, modelId: tinySpec.id);
     }
-    if (asrId != ModelCatalog.shenavaKoochikRnnt.id) {
-      return const LiveEngineSetup.unavailable(
-        'برای متن زنده، ابتدا از بخش «مدل‌ها» گزینهٔ دانلود، نصب و فعال‌سازی را بزنید.',
-      );
-    }
-    const asrSpec = ModelCatalog.shenavaKoochikRnnt;
-    final vadSpec = ModelCatalog.sileroVad;
-    if (!await store.isInstalled(asrSpec) ||
-        !await store.isInstalled(vadSpec)) {
-      return const LiveEngineSetup.unavailable(
-        'برای متن زنده، مدل شنوا و مدل تشخیص گفتار (VAD) باید کامل نصب باشند؛ به بخش «مدل‌ها» بروید.',
-      );
-    }
-    final transducer = asrSpec.asrArchitecture == AsrArchitecture.transducer;
-
-    final sounds = await _soundEventSetup(db, store);
-    final budget = await ref.read(cpuBudgetProvider.future);
-    final engine = VadSegmentEngine(
-      VadSegmentConfig(
-        numThreads: budget.recognitionThreads,
-        minSilenceSeconds: kLiveMinSilenceSeconds,
-        speakerThreads: budget.liveSpeakerThreads,
-        soundEventThreads: budget.soundEventThreads,
-        vadModelPath: store.filePath(vadSpec, vadSpec.files[0]),
-        tokensPath: store.filePath(asrSpec, asrSpec.files[transducer ? 3 : 1]),
-        architecture: asrSpec.asrArchitecture,
-        asrModelPath: transducer
-            ? ''
-            : store.filePath(asrSpec, asrSpec.files[0]),
-        encoderPath: transducer
-            ? store.filePath(asrSpec, asrSpec.files[0])
-            : null,
-        decoderPath: transducer
-            ? store.filePath(asrSpec, asrSpec.files[1])
-            : null,
-        joinerPath: transducer
-            ? store.filePath(asrSpec, asrSpec.files[2])
-            : null,
-        speakers: await _speakerSetup(
-          ref,
-          db,
-          store,
-          attendeeIds,
-          budget.liveSpeakerThreads,
-        ),
-        soundEventModelPath: sounds.modelPath,
-        soundEventLabelsPath: sounds.labelsPath,
-      ),
+    // Shenava is retired; only TinyASR models are supported now.
+    return const LiveEngineSetup.unavailable(
+      'برای متن زنده، ابتدا از بخش «مدل‌ها» یک مدل TinyASR را دانلود، نصب و فعال کنید.',
     );
-    return LiveEngineSetup.ready(engine: engine, modelId: asrSpec.id);
   };
 });
 

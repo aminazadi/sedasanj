@@ -27,7 +27,7 @@ download 'shenava-koochik-v1-5-rnnt' 'decoder.int8.onnx' 'https://huggingface.co
 download 'shenava-koochik-v1-5-rnnt' 'joiner.int8.onnx' 'https://huggingface.co/Reza2kn/Shenava-Koochik-v1.5-RNNT-sherpa-onnx/resolve/main/joiner.int8.onnx?download=true'
 download 'shenava-koochik-v1-5-rnnt' 'tokens.txt' 'https://huggingface.co/Reza2kn/Shenava-Koochik-v1.5-RNNT-sherpa-onnx/resolve/main/tokens.txt?download=true'
 
-if [ "${JALASE_NEGAR_PROVISION_TINYASR:-0}" = 1 ]; then
+if [ "${JALASE_NEGAR_PROVISION_TINYASR:-1}" = 1 ]; then
   tinyasr_source='https://raw.githubusercontent.com/dkaraush/tinyasr/5144cc9dc6251fc6f451d59f3431e1664ab07fc3/models'
   tinyasr_vad_sha='4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13'
   tinyasr_vad_size=1936861

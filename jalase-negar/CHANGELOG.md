@@ -1,3 +1,11 @@
+## 2026-12-26 — AMINAZADI
+
+- Removed the Shenava (Sherpa-ONNX RNNT) ASR path: Jalase Negar now uses only the Telegram TinyASR models for live transcription. The Shenava model is retired and its files are cleaned up on load.
+- Removed the "install Shenava" option from the models screen; TinyASR is the only ASR family offered.
+- Updated model catalog, live engine provider and tests accordingly.
+- Provisioning TinyASR language packs on the SedaSanj mirror is now on by default (JALASE_NEGAR_PROVISION_TINYASR defaults to 1), so downloads prefer sedasanj.ir and fall back to the pinned upstream only on a real 404.
+- Upgrading from a Shenava build clears the retired selection and removes its files; the models screen then offers TinyASR installation, with no crash on existing meetings or transcripts.
+
 ## 2026-12-21 — AMINAZADI
 
 - Fixed live speaker identification in Shenava and bundled TinyASR, including anonymous voices, analysis timing, CPU limits, and the last speaker indicator.

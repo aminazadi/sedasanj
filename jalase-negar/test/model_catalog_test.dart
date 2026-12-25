@@ -79,14 +79,8 @@ void main() {
       }
     });
 
-    test('the server default RNNT model is the only recommended ASR model', () {
-      final recommended = ModelCatalog.asrModels.where((m) => m.recommended);
-      expect(recommended.map((m) => m.id), ['shenava-koochik-v1-5-rnnt']);
-      expect(ModelCatalog.asrModels.first.id, 'shenava-koochik-v1-5-rnnt');
-      expect(
-        ModelCatalog.shenavaKoochikRnnt.asrArchitecture,
-        AsrArchitecture.transducer,
-      );
+    test('no Sherpa ASR model is shipped any more (only TinyASR)', () {
+      expect(ModelCatalog.asrModels, isEmpty);
     });
 
     test('TinyASR uses pinned gzip artifacts outside the Sherpa bundle', () {
@@ -159,20 +153,19 @@ void main() {
       expect(ModelCatalog.tinyAsrAr.defaultLanguage, 'ar');
     });
 
-    test('the Sherpa bundle offers only the recommended ASR model', () {
-      expect(ModelCatalog.asrModels.map((m) => m.id), [
-        'shenava-koochik-v1-5-rnnt',
-      ]);
+    test('the Sherpa bundle offers no ASR model (all retired)', () {
+      expect(ModelCatalog.asrModels, isEmpty);
       for (final id in ModelCatalog.retiredIds) {
         expect(() => ModelCatalog.byId(id), throwsStateError);
       }
     });
 
-    test('byId resolves and throws for unknown ids', () {
+    test('byId resolves TinyASR ids and throws for unknown or retired ids', () {
       expect(
-        ModelCatalog.byId('shenava-koochik-v1-5-rnnt').kind,
+        ModelCatalog.byId('tinyasr-en-fa-v1').kind,
         ModelKind.asr,
       );
+      expect(() => ModelCatalog.byId('shenava-koochik-v1-5-rnnt'), throwsStateError);
       expect(() => ModelCatalog.byId('nope'), throwsStateError);
     });
   });

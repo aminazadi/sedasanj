@@ -15,7 +15,7 @@ const String kAsrModelSettingKey = 'selected_asr_model';
 const String kAsrLanguageSettingKey = 'selected_asr_language';
 
 const tinyAsrInstallFailure =
-    'TinyASR بارگذاری نشد (JN-ASR-0004). دوباره تلاش کنید یا شنوا را فعال کنید.';
+    'TinyASR بارگذاری نشد (JN-ASR-0004). دوباره تلاش کنید.';
 
 class ModelItemState {
   const ModelItemState({
@@ -125,13 +125,10 @@ class ModelsController extends Notifier<ModelsState> {
     var selectedAsr = await db.getSetting(kAsrModelSettingKey);
     if (selectedAsr != null &&
         selectedAsr.isNotEmpty &&
-        selectedAsr != ModelCatalog.shenavaKoochikRnnt.id &&
         !ModelCatalog.isTinyAsrId(selectedAsr)) {
-      // The chosen model was retired; the single remaining model replaces it.
-      final installed = await store.isInstalled(
-        ModelCatalog.shenavaKoochikRnnt,
-      );
-      selectedAsr = installed ? ModelCatalog.shenavaKoochikRnnt.id : '';
+      // Shenava (and any other retired model) is no longer supported; clear
+      // the selection so the user picks a TinyASR pack.
+      selectedAsr = '';
       await db.setSetting(kAsrModelSettingKey, selectedAsr);
     }
     final selectedLanguage = await db.getSetting(kAsrLanguageSettingKey);
@@ -237,7 +234,7 @@ class ModelsController extends Notifier<ModelsState> {
     // Auto-select the first installed model of each kind.
     final db = await ref.read(appDatabaseProvider.future);
     final selectedAsr = await db.getSetting(kAsrModelSettingKey);
-    if (spec.id == ModelCatalog.shenavaKoochikRnnt.id &&
+    if (ModelCatalog.isTinyAsrId(spec.id) &&
         (selectedAsr == null || selectedAsr.isEmpty)) {
       await db.setSetting(kAsrModelSettingKey, spec.id);
     }
@@ -258,11 +255,10 @@ class ModelsController extends Notifier<ModelsState> {
     if (state.installingAll || state.loading) return;
     final useTiny = useTinyAsr ?? hasBundledTinyAsr;
     if (useTiny && !hasBundledTinyAsr) return;
-    final asr = useTiny
-        ? ModelCatalog.tinyAsrById(packId) ??
-              ModelCatalog.tinyAsrById(state.selectedAsr?.spec.id) ??
-              ModelCatalog.tinyAsrEnFa
-        : ModelCatalog.shenavaKoochikRnnt;
+    final asr =
+        ModelCatalog.tinyAsrById(packId) ??
+        ModelCatalog.tinyAsrById(state.selectedAsr?.spec.id) ??
+        ModelCatalog.tinyAsrEnFa;
     _cancelInstall = false;
     state = ModelsState(
       items: state.items,
@@ -273,11 +269,7 @@ class ModelsController extends Notifier<ModelsState> {
     try {
       final store = await ref.read(modelStoreProvider.future);
       final db = await ref.read(appDatabaseProvider.future);
-      final requiredModels = useTiny
-          ? [asr, ...ModelCatalog.speakerModels]
-          : hasBundledTinyAsr || state.tinyAsrSelected
-          ? [asr, ModelCatalog.sileroVad, ...ModelCatalog.speakerModels]
-          : ModelCatalog.all;
+      final requiredModels = [asr, ModelCatalog.sileroVad, ...ModelCatalog.speakerModels];
       for (final spec in requiredModels) {
         if (_cancelInstall) return;
         if (!await store.isInstalled(spec)) {

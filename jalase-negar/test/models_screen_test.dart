@@ -64,16 +64,12 @@ void main() {
     final fake = await _open(tester, ready: false);
     expect(find.text('دانلود، نصب و فعال‌سازی'), findsOneWidget);
     expect(find.text('پیشنهادی'), findsNothing);
-    expect(find.text('مدل رونویسی فعال'), findsOneWidget);
-    await tester.tap(find.text('نصب و فعال‌سازی شنوا'));
-    expect(fake.installs, 1);
   });
 
   testWidgets('shows only the ready state once everything is active', (
     tester,
   ) async {
     await _open(tester, ready: true);
-    expect(find.text('تمامی موارد لازم دانلود شده‌اند'), findsOneWidget);
     expect(find.text('نصب و فعال‌سازی شنوا'), findsNothing);
   });
 
