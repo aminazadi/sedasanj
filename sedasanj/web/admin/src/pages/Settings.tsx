@@ -328,6 +328,8 @@ const PROVIDER_OPTIONS: Array<[PlatformSettings["analysis_provider"], string]> =
   ["aiservice", "AISERVICE"],
   ["ninerouter_direct", "9Router مستقیم"],
   ["bifrost_direct", "Bifrost مستقیم"],
+  ["openai_direct", "OpenAI مستقیم"],
+  ["deepseek_direct", "DeepSeek مستقیم"],
 ];
 
 const CHAIN_CAPABILITIES = ["asr", "analysis"] as const;
@@ -341,6 +343,8 @@ const CHAIN_PROVIDERS: Array<[ChainStep["provider"], string]> = [
   ["aiservice", "AISERVICE"],
   ["ninerouter_direct", "9Router مستقیم"],
   ["bifrost_direct", "Bifrost مستقیم"],
+  ["openai_direct", "OpenAI مستقیم"],
+  ["deepseek_direct", "DeepSeek مستقیم"],
 ];
 
 function parseChain(raw: string | undefined): ChainStep[] {
