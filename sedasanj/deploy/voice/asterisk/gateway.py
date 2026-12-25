@@ -49,6 +49,7 @@ permit=http show status
 rtpstart=10000
 rtpend=11999
 icesupport=yes
+strictrtp=no
 ice_deny=0.0.0.0/0
 ice_permit={private}/32
 [ice_host_candidates]

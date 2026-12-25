@@ -52,7 +52,7 @@ try {
     }
     VoiceAgent::publish('asterisk.conf', $paths . "[options]\nverbose=0\n");
     VoiceAgent::publish('pjsip.conf', $config);
-    VoiceAgent::publish('rtp.conf', "[general]\nrtpstart=32000\nrtpend=32199\nstrictrtp=yes\n");
+    VoiceAgent::publish('rtp.conf', "[general]\nrtpstart=32000\nrtpend=32199\nstrictrtp=no\n");
     VoiceAgent::publish('logger.conf', "[logfiles]\nconsole => error\n");
     foreach (['modules', 'extensions'] as $file) {
         $source = file_get_contents(__DIR__ . '/../voice-agent/' . $file . '.conf');

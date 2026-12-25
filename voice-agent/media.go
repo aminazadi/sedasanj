@@ -42,7 +42,10 @@ func transientUDP(err error) bool {
 }
 
 func (c *call) pump(dst, src net.Conn, rtcp bool) {
-	var buf [2049]byte
+	// Forward every datagram unchanged. Asterisk validates RTP/RTCP and
+	// handles NAT traversal natively; the tunnel must not drop or rewrite
+	// media packets.
+	var buf [65535]byte
 	for {
 		n, err := src.Read(buf[:])
 		if err != nil {
@@ -51,13 +54,13 @@ func (c *call) pump(dst, src net.Conn, rtcp bool) {
 			}
 			return
 		}
-		if n > 2048 || n < 8 || buf[0]>>6 != 2 || (!rtcp && n < 12) ||
-			(rtcp && (buf[1] < 192 || buf[1] > 223)) {
+		if n <= 0 || n > len(buf) {
 			continue
 		}
-		if _, err := dst.Write(buf[:n]); err == nil {
-			c.last.Store(time.Now().Unix())
-		}
+		// Keep the call alive as soon as media is observed in either
+		// direction, even before the peer accepts it.
+		c.last.Store(time.Now().Unix())
+		_, _ = dst.Write(buf[:n])
 	}
 }
 

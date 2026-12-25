@@ -1,3 +1,7 @@
+## 2026-12-25 — AMINAZADI
+
+- Stopped Asterisk from dropping tunnelled voice RTP by disabling strict RTP source validation (`strictrtp=no`) on both the local voice agent and the voice gateway, and made the private voice agent forward every media datagram unchanged so Asterisk validates RTP/RTCP and handles NAT traversal natively.
+
 ## 2026-12-24 — AMINAZADI
 
 - Fixed browser softphone calls dropping as soon as they connected in FreePBX module 1.5.23: the private voice agent trunk advertises its loopback media address (`127.0.0.1`) again so `voice-tunnel` accepts the SDP and rewrites it to the tunnel address for the gateway.
