@@ -1969,7 +1969,10 @@ class TenantAiInstruction(Base):
     updated_at: Mapped[datetime] = mapped_column(TSTZ, server_default=func.now())
 
     __table_args__ = (
-        CheckConstraint("scope IN ('coach','meeting')", name="tenant_ai_instructions_scope_check"),
+        CheckConstraint(
+            "scope IN ('coach','meeting','contact_summary')",
+            name="tenant_ai_instructions_scope_check",
+        ),
         CheckConstraint(
             "updated_by_type IN ('user','staff')", name="tenant_ai_instructions_actor_check"
         ),
@@ -4292,18 +4295,14 @@ class ExportJob(Base):
         PgUUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
     kind: Mapped[str] = mapped_column(String(16), nullable=False)
-    format: Mapped[str] = mapped_column(
-        String(16), nullable=False, server_default=text("'zip'")
-    )
+    format: Mapped[str] = mapped_column(String(16), nullable=False, server_default=text("'zip'"))
     filters: Mapped[dict[str, Any]] = mapped_column(
         JSONB, nullable=False, server_default=text("'{}'::jsonb")
     )
     options: Mapped[dict[str, Any]] = mapped_column(
         JSONB, nullable=False, server_default=text("'{}'::jsonb")
     )
-    status: Mapped[str] = mapped_column(
-        String(16), nullable=False, server_default=text("'queued'")
-    )
+    status: Mapped[str] = mapped_column(String(16), nullable=False, server_default=text("'queued'"))
     progress_done: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
     progress_total: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
     item_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))

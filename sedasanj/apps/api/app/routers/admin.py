@@ -128,6 +128,7 @@ from app.services.ninerouter import (
 )
 from app.services.platform import (
     COACH_PROMPT_KEY,
+    CONTACT_SUMMARY_PROMPT_KEY,
     EXTRACT_PROMPT_KEY,
     MEETING_PROMPT_KEY,
     PUBLIC_ASSISTANT_INSTRUCTIONS_KEY,
@@ -1803,6 +1804,7 @@ async def update_platform_settings(
     public_assistant_instructions = changes.pop("public_assistant_instructions", None)
     coach_prompt = changes.pop("coach_prompt", None)
     meeting_prompt = changes.pop("meeting_prompt", None)
+    contact_summary_prompt = changes.pop("contact_summary_prompt", None)
     optional_blank_keys = {
         "call_asr_telephony_threshold",
         "call_asr_model",
@@ -1812,6 +1814,12 @@ async def update_platform_settings(
         "meeting_model",
         "ninerouter_meeting_model",
         "ninerouter_direct_meeting_prompt",
+        "contact_summary_model",
+        "ninerouter_contact_summary_model",
+        "ninerouter_direct_contact_summary_prompt",
+        "bifrost_contact_summary_model",
+        "openai_contact_summary_model",
+        "deepseek_contact_summary_model",
         "ninerouter_asr_model",
         "ninerouter_analysis_model",
         "ninerouter_assistant_model",
@@ -1913,6 +1921,7 @@ async def update_platform_settings(
         "embedding_provider": "embedding_model",
         "coach_provider": "coach_model",
         "meeting_provider": "meeting_model",
+        "contact_summary_provider": "contact_summary_model",
         "diarization_provider": "diarization_model",
     }
     gateway_credentials = {
@@ -2132,11 +2141,25 @@ async def update_platform_settings(
         else:
             row.value = meeting_prompt.strip()
             row.updated_at = datetime.now(UTC)
+    if contact_summary_prompt is not None:
+        # A blank value reverts to the packaged default prompt.
+        row = await session.get(PlatformSetting, CONTACT_SUMMARY_PROMPT_KEY)
+        if row is None:
+            session.add(
+                PlatformSetting(
+                    key=CONTACT_SUMMARY_PROMPT_KEY, value=contact_summary_prompt.strip()
+                )
+            )
+        else:
+            row.value = contact_summary_prompt.strip()
+            row.updated_at = datetime.now(UTC)
     changed_settings = set(changes)
     if meeting_prompt is not None:
         changed_settings.add("meeting_prompt")
     if coach_prompt is not None:
         changed_settings.add("coach_prompt")
+    if contact_summary_prompt is not None:
+        changed_settings.add("contact_summary_prompt")
     if extract_prompt is not None:
         changed_settings.add("extract_prompt")
     if assistant_instructions is not None:

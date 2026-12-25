@@ -1450,6 +1450,7 @@ class SettingsUpdate(BaseModel):
     public_assistant_instructions: str | None = Field(default=None, max_length=100_000)
     coach_prompt: str | None = Field(default=None, max_length=100_000)
     meeting_prompt: str | None = Field(default=None, max_length=100_000)
+    contact_summary_prompt: str | None = Field(default=None, max_length=100_000)
     api_key: str | None = None
     voicesanj_base_url: str | None = None
     asr_provider: Literal["local", "voicesanj", "openai_compatible"] | None = None
@@ -1482,11 +1483,13 @@ class SettingsUpdate(BaseModel):
     chat_route: Literal["durable", "synchronous"] | None = None
     coach_route: Literal["durable", "synchronous"] | None = None
     meeting_route: Literal["durable", "synchronous"] | None = None
+    contact_summary_route: Literal["durable", "synchronous"] | None = None
     asr_chain: list[ChainStepInput] | None = Field(default=None, max_length=3)
     analysis_chain: list[ChainStepInput] | None = Field(default=None, max_length=3)
     assistant_chain: list[ChainStepInput] | None = Field(default=None, max_length=3)
     coach_chain: list[ChainStepInput] | None = Field(default=None, max_length=3)
     meeting_chain: list[ChainStepInput] | None = Field(default=None, max_length=3)
+    contact_summary_chain: list[ChainStepInput] | None = Field(default=None, max_length=3)
     correction_chain: list[ChainStepInput] | None = Field(default=None, max_length=3)
     decision_chain: list[ChainStepInput] | None = Field(default=None, max_length=3)
     assistant_tool_mode: Literal["auto", "native", "structured"] | None = None
@@ -1532,6 +1535,7 @@ class SettingsUpdate(BaseModel):
     correction_provider: AI_PROVIDER | None = None
     coach_provider: AI_PROVIDER | None = None
     meeting_provider: AI_PROVIDER | None = None
+    contact_summary_provider: AI_PROVIDER | None = None
     decision_provider: AI_PROVIDER | None = None
     embedding_provider: AI_PROVIDER | None = None
     ninerouter_base_url: str | None = None
@@ -1554,14 +1558,20 @@ class SettingsUpdate(BaseModel):
     coach_model: str | None = Field(default=None, max_length=200)
     coach_history_limit: int | None = Field(default=None, ge=0, le=30)
     coach_min_duration_seconds: int | None = Field(default=None, ge=0, le=3600)
+    contact_summary_enabled: bool | None = None
+    contact_summary_model: str | None = Field(default=None, max_length=200)
+    contact_summary_history_limit: int | None = Field(default=None, ge=0, le=100)
     ninerouter_coach_model: str | None = Field(default=None, max_length=200)
     ninerouter_direct_coach_prompt: str | None = Field(default=None, max_length=20_000)
+    ninerouter_contact_summary_model: str | None = Field(default=None, max_length=200)
+    ninerouter_direct_contact_summary_prompt: str | None = Field(default=None, max_length=20_000)
     jalase_standalone_enabled: bool | None = None
     jalase_tokens_per_hour: int | None = Field(default=None, ge=1_000, le=1_000_000)
     jalase_reward_cap_percent: int | None = Field(default=None, ge=0, le=100)
     jalase_invite_tokens: int | None = Field(default=None, ge=0, le=1_000_000)
     meeting_model: str | None = Field(default=None, max_length=200)
     meeting_block_chars: int | None = Field(default=None, ge=2000, le=60_000)
+    # contact_summary has no block_chars; history_limit covers volume.
     ninerouter_meeting_model: str | None = Field(default=None, max_length=200)
     ninerouter_direct_meeting_prompt: str | None = Field(default=None, max_length=20_000)
     bifrost_base_url: str | None = None
@@ -1574,6 +1584,7 @@ class SettingsUpdate(BaseModel):
     bifrost_correction_models: list[str] | None = Field(default=None, max_length=5)
     bifrost_coach_model: str | None = Field(default=None, max_length=200)
     bifrost_meeting_model: str | None = Field(default=None, max_length=200)
+    bifrost_contact_summary_model: str | None = Field(default=None, max_length=200)
     bifrost_decision_model: str | None = Field(default=None, max_length=200)
     bifrost_embedding_model: str | None = Field(default=None, max_length=200)
     bifrost_diarization_model: str | None = Field(default=None, max_length=200)
@@ -1587,6 +1598,7 @@ class SettingsUpdate(BaseModel):
     openai_correction_models: list[str] | None = Field(default=None, max_length=5)
     openai_coach_model: str | None = Field(default=None, max_length=200)
     openai_meeting_model: str | None = Field(default=None, max_length=200)
+    openai_contact_summary_model: str | None = Field(default=None, max_length=200)
     openai_decision_model: str | None = Field(default=None, max_length=200)
     openai_embedding_model: str | None = Field(default=None, max_length=200)
     openai_diarization_model: str | None = Field(default=None, max_length=200)
@@ -1600,6 +1612,7 @@ class SettingsUpdate(BaseModel):
     deepseek_correction_models: list[str] | None = Field(default=None, max_length=5)
     deepseek_coach_model: str | None = Field(default=None, max_length=200)
     deepseek_meeting_model: str | None = Field(default=None, max_length=200)
+    deepseek_contact_summary_model: str | None = Field(default=None, max_length=200)
     deepseek_decision_model: str | None = Field(default=None, max_length=200)
     deepseek_embedding_model: str | None = Field(default=None, max_length=200)
     deepseek_diarization_model: str | None = Field(default=None, max_length=200)

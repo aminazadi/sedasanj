@@ -15,7 +15,7 @@ function TenantAiInstructions({ tenantId }: { tenantId: string }) {
   const path = `/v1/admin/tenants/${tenantId}/ai-instructions`;
   const load = useCallback(() => request<AiInstructions>(path), [path]);
   const save = useCallback(
-    (changes: Partial<Pick<AiInstructions, "coach" | "meeting">>) =>
+    (changes: Partial<Pick<AiInstructions, "coach" | "meeting" | "contact_summary">>) =>
       request<AiInstructions>(path, { method: "PUT", body: changes }),
     [path],
   );

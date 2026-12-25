@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 export interface AiInstructions {
   coach: string;
   meeting: string;
+  contact_summary: string;
   max_chars: number;
 }
 
@@ -25,13 +26,18 @@ const FIELDS = [
     title: "مربی ارتباط با مشتری (همهٔ تماس‌ها)",
     hint: "نکته‌هایی که مربی هنگام بررسی تماس‌های این سازمان باید رعایت یا تأکید کند. برای همهٔ تماس‌ها اعمال می‌شود، صرف‌نظر از دستهٔ تماس. از تماس بعدی اعمال می‌شود.",
   },
+  {
+    key: "contact_summary",
+    title: "خلاصهٔ مخاطب تماس ورودی",
+    hint: "نکته‌هایی که هنگام تولید خلاصهٔ تماس‌گیرندهٔ ورودی باید رعایت یا تأکید شود (تاریخچه، رویکرد برخورد، حساسیت‌ها). از تماس بعدی اعمال می‌شود.",
+  },
 ] as const;
 
 type Field = (typeof FIELDS)[number]["key"];
 
 export default function AiInstructionsEditor({ load, save, audience, onFeedback }: AiInstructionsEditorProps) {
   const [saved, setSaved] = useState<AiInstructions | null>(null);
-  const [draft, setDraft] = useState<Record<Field, string>>({ meeting: "", coach: "" });
+  const [draft, setDraft] = useState<Record<Field, string>>({ meeting: "", coach: "", contact_summary: "" });
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -42,7 +48,7 @@ export default function AiInstructionsEditor({ load, save, audience, onFeedback 
       .then((value) => {
         if (!active) return;
         setSaved(value);
-        setDraft({ meeting: value.meeting, coach: value.coach });
+        setDraft({ meeting: value.meeting, coach: value.coach, contact_summary: value.contact_summary });
       })
       .catch((err: Error) => {
         if (!active) return;
@@ -68,7 +74,7 @@ export default function AiInstructionsEditor({ load, save, audience, onFeedback 
       for (const { key } of changed) changes[key] = draft[key].trim();
       const next = await save(changes);
       setSaved(next);
-      setDraft({ meeting: next.meeting, coach: next.coach });
+      setDraft({ meeting: next.meeting, coach: next.coach, contact_summary: next.contact_summary });
       if (onFeedback) onFeedback("ذخیره شد.", "success");
       else setNotice("ذخیره شد.");
     } catch (err) {

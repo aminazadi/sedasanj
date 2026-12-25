@@ -13,8 +13,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.errors import ApiError
 from app.models import TenantAiInstruction
 
-Scope = Literal["coach", "meeting"]
-SCOPES: tuple[Scope, ...] = ("coach", "meeting")
+Scope = Literal["coach", "meeting", "contact_summary"]
+SCOPES: tuple[Scope, ...] = ("coach", "meeting", "contact_summary")
 MAX_INSTRUCTION_CHARS = 8000
 
 _BOUNDARY = (

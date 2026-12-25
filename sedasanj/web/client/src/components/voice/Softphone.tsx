@@ -80,6 +80,9 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
   const [muted, setMuted] = useState(false);
   const [error, setError] = useState('');
   const [audioReady, setAudioReady] = useState(false);
+  const [contactSummary, setContactSummary] = useState('');
+  const [contactSummaryLoading, setContactSummaryLoading] = useState(false);
+  const [contactSummaryError, setContactSummaryError] = useState('');
   const audio = useRef<HTMLAudioElement>(null);
   const context = useRef<AudioContext>();
   const collapsedRef = useRef(collapsed);
@@ -182,6 +185,37 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
       window.removeEventListener('keydown', unlock, true);
     };
   }, [audioReady]);
+  useEffect(() => {
+    if (phase !== 'incoming' || !number) {
+      setContactSummary('');
+      setContactSummaryError('');
+      setContactSummaryLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setContactSummary('');
+    setContactSummaryError('');
+    setContactSummaryLoading(true);
+    void request<{ summary: string }>('/v1/contacts/summary', {
+      method: 'POST',
+      body: { phone: number },
+    })
+      .then((res) => {
+        if (cancelled) return;
+        setContactSummary(res.summary);
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setContactSummaryError(err instanceof Error ? err.message : 'خطا در تولید خلاصه');
+      })
+      .finally(() => {
+        if (!cancelled) setContactSummaryLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [phase, number]);
+
   const active = ['incoming', 'answering', 'dialing', 'ringing', 'earlyMedia', 'connected', 'held', 'ending'].includes(phase);
   const answered = phase === 'connected' || phase === 'held';
   const [elapsed, setElapsed] = useState(0);
@@ -504,7 +538,15 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
           <p className="text-center text-[11px] leading-4 text-ink-soft">تلاش خودکار {attempt} در جریان است؛ اتصال را دوباره برقرار می‌کنم.</p>
         )}
         {phase === 'incoming' ? (
-          <div className="flex items-center justify-center gap-4 py-1">
+          <div className="space-y-2 py-1">
+            {(contactSummaryLoading || contactSummary || contactSummaryError) && (
+              <div className="max-h-40 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs leading-6 text-slate-700">
+                {contactSummaryLoading && <p className="text-slate-500">در حال تولید خلاصهٔ مخاطب…</p>}
+                {contactSummaryError && <p className="text-red-600">{contactSummaryError}</p>}
+                {contactSummary && <p className="whitespace-pre-wrap">{contactSummary}</p>}
+              </div>
+            )}
+            <div className="flex items-center justify-center gap-4">
             <button type="button" onClick={() => action('answer')} aria-label="پاسخ" className="grid h-14 w-14 place-items-center rounded-full bg-[var(--color-success)] text-xl text-white shadow-md transition hover:opacity-90 active:scale-95">
               <Icon icon={phoneIncomingIcon} />
             </button>
@@ -512,6 +554,7 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
               <Icon icon={phoneOffIcon} />
             </button>
           </div>
+        </div>
         ) : active ? (
           <div className="flex items-center justify-center gap-3 py-1">
             {answered && (

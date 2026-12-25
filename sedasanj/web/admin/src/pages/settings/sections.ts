@@ -11,7 +11,7 @@ export const SETTINGS_GROUPS = [
     ["embedding", "بازیابی برداری"],
   ] },
   { label: "جلسه‌نگار", sections: [
-    ["meeting", "صورت‌جلسه"], ["jalase", "ثبت‌نام و اعتبار"],
+    ["meeting", "صورت‌جلسه"], ["contact_summary", "خلاصهٔ مخاطب تماس"], ["jalase", "ثبت‌نام و اعتبار"],
   ] },
   { label: "سرویس‌های هوش مصنوعی", sections: [
     ["connection", "AISERVICE"], ["ninerouter", "9Router"], ["bifrost", "Bifrost"],
@@ -73,6 +73,13 @@ const FIELDS: Partial<Record<SettingsSection, readonly (keyof PlatformSettings)[
     "meeting_provider", "meeting_model", "ninerouter_meeting_model", "bifrost_meeting_model",
     "openai_meeting_model", "deepseek_meeting_model",
     "ninerouter_direct_meeting_prompt", "meeting_route", "meeting_block_chars", "meeting_prompt",
+  ],
+  contact_summary: [
+    "contact_summary_enabled", "contact_summary_provider", "contact_summary_model",
+    "ninerouter_contact_summary_model", "bifrost_contact_summary_model",
+    "openai_contact_summary_model", "deepseek_contact_summary_model",
+    "ninerouter_direct_contact_summary_prompt", "contact_summary_route",
+    "contact_summary_history_limit", "contact_summary_chain", "contact_summary_prompt",
   ],
   jalase: ["jalase_standalone_enabled", "jalase_tokens_per_hour", "jalase_reward_cap_percent", "jalase_invite_tokens"],
   decision: [

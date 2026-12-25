@@ -194,6 +194,12 @@ export interface PlatformSettings {
   coach_min_duration_seconds: number;
   ninerouter_coach_model: string;
   ninerouter_direct_coach_prompt: string;
+  contact_summary_provider: "aiservice" | "ninerouter_direct" | "bifrost_direct" | "openai_direct" | "deepseek_direct";
+  contact_summary_enabled: boolean;
+  contact_summary_model: string;
+  contact_summary_history_limit: number;
+  ninerouter_contact_summary_model: string;
+  ninerouter_direct_contact_summary_prompt: string;
   jalase_standalone_enabled: boolean;
   jalase_tokens_per_hour: number;
   jalase_reward_cap_percent: number;
@@ -203,11 +209,14 @@ export interface PlatformSettings {
   meeting_block_chars: number;
   ninerouter_meeting_model: string;
   ninerouter_direct_meeting_prompt: string;
+  contact_summary_route: "durable" | "synchronous";
+  contact_summary_prompt: string;
   asr_chain: string;
   analysis_chain: string;
   assistant_chain: string;
   coach_chain: string;
   meeting_chain: string;
+  contact_summary_chain: string;
   correction_chain: string;
   decision_chain: string;
   correction_provider: "aiservice" | "ninerouter_direct" | "bifrost_direct" | "openai_direct" | "deepseek_direct";
@@ -233,6 +242,7 @@ export interface PlatformSettings {
   bifrost_embedding_model: string;
   bifrost_coach_model: string;
   bifrost_meeting_model: string;
+  bifrost_contact_summary_model: string;
   openai_base_url: string;
   openai_configuration_error?: string;
   openai_api_key_configured: boolean;
@@ -247,6 +257,7 @@ export interface PlatformSettings {
   openai_embedding_model: string;
   openai_coach_model: string;
   openai_meeting_model: string;
+  openai_contact_summary_model: string;
   openai_diarization_model: string;
   deepseek_base_url: string;
   deepseek_configuration_error?: string;
@@ -262,6 +273,7 @@ export interface PlatformSettings {
   deepseek_embedding_model: string;
   deepseek_coach_model: string;
   deepseek_meeting_model: string;
+  deepseek_contact_summary_model: string;
   deepseek_diarization_model: string;
   ninerouter_asr_model: string;
   ninerouter_analysis_model: string;

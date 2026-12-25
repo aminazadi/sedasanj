@@ -1719,6 +1719,56 @@ export default function Settings() {
         />
       </section>
 
+      <section className={`${activeTab === "contact_summary" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>
+        <div>
+          <h2 id="capability-contact-summary" className="font-bold text-slate-900">خلاصهٔ مخاطب تماس ورودی</h2>
+          <p className="mt-1 text-xs leading-6 text-slate-500">هنگام دریافت تماس ورودی، AI بر اساس تاریخچهٔ تماس‌های قبلی آن شماره، خلاصه‌ای کوتاه (تاریخچه، رویکرد برخورد، حساسیت‌ها) تولید می‌کند.</p>
+        </div>
+        <ToggleSwitch checked={settings.contact_summary_enabled} onChange={(contact_summary_enabled) => setSettings({ ...settings, contact_summary_enabled })} label="فعال بودن خلاصهٔ مخاطب" />
+        <div>
+          <label className="label" htmlFor="contact-summary-provider">مسیر خلاصهٔ مخاطب</label>
+          <select id="contact-summary-provider" className="input mb-2" value={settings.contact_summary_provider} onChange={(event) => setSettings({ ...settings, contact_summary_provider: event.target.value as PlatformSettings["contact_summary_provider"] })}><option value="aiservice">AISERVICE</option><option value="ninerouter_direct">9Router مستقیم</option><option value="bifrost_direct">Bifrost مستقیم</option><option value="openai_direct">OpenAI مستقیم</option><option value="deepseek_direct">DeepSeek مستقیم</option></select>
+          <ModelSelect
+            id="contact-summary-model"
+            label="مدل خلاصهٔ مخاطب"
+            value={directValue(settings.contact_summary_provider, settings.bifrost_contact_summary_model, settings.ninerouter_contact_summary_model, settings.openai_contact_summary_model, settings.deepseek_contact_summary_model, settings.contact_summary_model)}
+            models={directModels(settings.contact_summary_provider, bifrostLlmModels, nineRouterLlmModels, openaiLlmModels, deepseekLlmModels, llmModels)}
+            sourceLabel={directLabel(settings.contact_summary_provider)}
+            onChange={(value) => setSettings({ ...settings, ...directPatch(settings.contact_summary_provider, "bifrost_contact_summary_model", "ninerouter_contact_summary_model", "openai_contact_summary_model", "deepseek_contact_summary_model", "contact_summary_model", value) })}
+          />
+          <label className="label mt-3" htmlFor="contact-summary-execution">نحوهٔ اجرا روی AISERVICE</label>
+          <select id="contact-summary-execution" className="input" disabled={isDirectProvider(settings.contact_summary_provider)} value={settings.contact_summary_route} onChange={(event) => setSettings({ ...settings, contact_summary_route: event.target.value as PlatformSettings["contact_summary_route"] })}>
+            <option value="durable">صف پایدار — /v1/chat/tasks</option>
+            <option value="synchronous">پاسخ هم‌زمان — /v1/chat/completions</option>
+          </select>
+        </div>
+        {isDirectProvider(settings.contact_summary_provider) ? <div><label className="label" htmlFor="ninerouter-direct-contact-summary-prompt">پرامپت مستقیم خلاصهٔ مخاطب</label><textarea id="ninerouter-direct-contact-summary-prompt" className="input min-h-40 resize-y" maxLength={20000} value={settings.ninerouter_direct_contact_summary_prompt} onChange={(event) => setSettings({ ...settings, ninerouter_direct_contact_summary_prompt: event.target.value })} /></div> : null}
+        <div>
+          <label className="label" htmlFor="contact-summary-history-limit">تعداد تماس‌های اخیر برای خلاصه</label>
+          <input id="contact-summary-history-limit" className="input" type="number" min="0" max="100" value={settings.contact_summary_history_limit} onChange={(event) => setSettings({ ...settings, contact_summary_history_limit: Number(event.target.value) })} />
+        </div>
+      </section>
+
+      <section className={`${activeTab === "contact_summary" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 id="contact-summary-prompt-heading" className="font-bold text-slate-900">پرامپت خلاصهٔ مخاطب تماس ورودی</h2>
+            <p className="mt-1 text-xs leading-6 text-slate-500">
+              نقش، قواعد و نکاتی که AI هنگام تولید خلاصه باید رعایت کند. خالی‌کردن متن و ذخیره، پرامپت پیش‌فرض را برمی‌گرداند.
+            </p>
+          </div>
+          <button type="button" className="btn-ghost shrink-0 text-xs" onClick={() => setSettings({ ...settings, contact_summary_prompt: "" })}>بازگردانی پیش‌فرض</button>
+        </div>
+        <textarea aria-labelledby="contact-summary-prompt-heading"
+          className="input min-h-96 resize-y font-mono text-sm leading-6"
+          dir="rtl"
+          spellCheck={false}
+          maxLength={100000}
+          value={settings.contact_summary_prompt}
+          onChange={(event) => setSettings({ ...settings, contact_summary_prompt: event.target.value })}
+        />
+      </section>
+
       <section className={`${activeTab === "decision" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>
         <div>
           <h2 id="capability-decision" className="font-bold text-slate-900">تصمیم‌گیری برای ارزیابی عملکرد</h2>

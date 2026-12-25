@@ -7,7 +7,7 @@ export default function AiInstructionsPanel() {
   const notify = useToast();
   const load = useCallback(() => request<AiInstructions>("/v1/org/ai-instructions"), []);
   const save = useCallback(
-    (changes: Partial<Pick<AiInstructions, "coach" | "meeting">>) =>
+    (changes: Partial<Pick<AiInstructions, "coach" | "meeting" | "contact_summary">>) =>
       request<AiInstructions>("/v1/org/ai-instructions", { method: "PUT", body: changes }),
     [],
   );

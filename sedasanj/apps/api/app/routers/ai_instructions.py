@@ -21,6 +21,7 @@ router = APIRouter(tags=["ai instructions"])
 class AiInstructionsOut(BaseModel):
     coach: str
     meeting: str
+    contact_summary: str
     max_chars: int = tenant_ai_instructions.MAX_INSTRUCTION_CHARS
 
 
@@ -28,11 +29,14 @@ class AiInstructionsIn(BaseModel):
     # Omitted scopes are left unchanged; an empty string removes that scope's instructions.
     coach: str | None = Field(default=None, max_length=100_000)
     meeting: str | None = Field(default=None, max_length=100_000)
+    contact_summary: str | None = Field(default=None, max_length=100_000)
 
 
 async def _out(session: AsyncSession, tenant_id: UUID) -> AiInstructionsOut:
     values = await tenant_ai_instructions.get_all(session, tenant_id)
-    return AiInstructionsOut(coach=values["coach"], meeting=values["meeting"])
+    return AiInstructionsOut(
+        coach=values["coach"], meeting=values["meeting"], contact_summary=values["contact_summary"]
+    )
 
 
 async def _apply(
@@ -115,4 +119,6 @@ async def put_tenant_instructions(
         payload={"scopes": changed},
         ip=client_ip(request),
     )
-    return AiInstructionsOut(coach=values["coach"], meeting=values["meeting"])
+    return AiInstructionsOut(
+        coach=values["coach"], meeting=values["meeting"], contact_summary=values["contact_summary"]
+    )
