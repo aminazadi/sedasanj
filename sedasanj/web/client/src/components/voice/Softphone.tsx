@@ -8,6 +8,7 @@ import micOffIcon from '@iconify-icons/lucide/mic-off';
 import pauseIcon from '@iconify-icons/lucide/pause';
 import phoneIcon from '@iconify-icons/lucide/phone';
 import phoneIncomingIcon from '@iconify-icons/lucide/phone-incoming';
+import sparklesIcon from '@iconify-icons/lucide/sparkles';
 import phoneOffIcon from '@iconify-icons/lucide/phone-off';
 import playIcon from '@iconify-icons/lucide/play';
 import { ApiError, fmt, request } from '../../api';
@@ -186,10 +187,13 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
     };
   }, [audioReady]);
   useEffect(() => {
-    if (phase !== 'incoming' || !number) {
+    if (phase === 'idle' || phase === 'ended' || phase === 'failed' || phase === 'rejected' || phase === 'busy' || phase === 'unavailable') {
       setContactSummary('');
       setContactSummaryError('');
       setContactSummaryLoading(false);
+      return;
+    }
+    if (phase !== 'incoming' || !number) {
       return;
     }
     let cancelled = false;
@@ -538,12 +542,29 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
           <p className="text-center text-[11px] leading-4 text-ink-soft">تلاش خودکار {attempt} در جریان است؛ اتصال را دوباره برقرار می‌کنم.</p>
         )}
         {phase === 'incoming' ? (
-          <div className="space-y-2 py-1">
+          <div className="space-y-3 py-1">
             {(contactSummaryLoading || contactSummary || contactSummaryError) && (
-              <div className="max-h-40 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs leading-6 text-slate-700">
-                {contactSummaryLoading && <p className="text-slate-500">در حال تولید خلاصهٔ مخاطب…</p>}
-                {contactSummaryError && <p className="text-red-600">{contactSummaryError}</p>}
-                {contactSummary && <p className="whitespace-pre-wrap">{contactSummary}</p>}
+              <div className="overflow-hidden rounded-2xl border border-[var(--color-primary)]/15 bg-gradient-to-br from-white to-[var(--color-primary)]/5 shadow-sm">
+                <div className="flex items-center gap-2 border-b border-[var(--color-primary)]/10 px-3 py-2">
+                  <span className="grid h-7 w-7 place-items-center rounded-full bg-[var(--color-primary)]/10 text-[var(--color-primary)]">
+                    <Icon icon={sparklesIcon} className="text-sm" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-ink">خلاصهٔ هوشمند مخاطب</p>
+                    <p className="text-[10px] leading-4 text-ink-soft">بر پایهٔ تاریخچهٔ تماس‌ها</p>
+                  </div>
+                </div>
+                <div className="max-h-44 overflow-y-auto px-3 py-2 text-xs leading-6 text-slate-700">
+                  {contactSummaryLoading && (
+                    <div className="space-y-2" aria-live="polite">
+                      <div className="h-3 w-5/6 animate-pulse rounded bg-slate-200" />
+                      <div className="h-3 w-4/6 animate-pulse rounded bg-slate-200" />
+                      <div className="h-3 w-3/6 animate-pulse rounded bg-slate-200" />
+                    </div>
+                  )}
+                  {contactSummaryError && <p className="text-red-600">{contactSummaryError}</p>}
+                  {contactSummary && <p className="whitespace-pre-wrap">{contactSummary}</p>}
+                </div>
               </div>
             )}
             <div className="flex items-center justify-center gap-4">
@@ -556,7 +577,31 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
           </div>
         </div>
         ) : active ? (
-          <div className="flex items-center justify-center gap-3 py-1">
+          <div className="space-y-3 py-1">
+            {(contactSummary || contactSummaryLoading || contactSummaryError) && (
+              <div className="overflow-hidden rounded-2xl border border-[var(--color-primary)]/15 bg-gradient-to-br from-white to-[var(--color-primary)]/5 shadow-sm">
+                <div className="flex items-center gap-2 border-b border-[var(--color-primary)]/10 px-3 py-2">
+                  <span className="grid h-7 w-7 place-items-center rounded-full bg-[var(--color-primary)]/10 text-[var(--color-primary)]">
+                    <Icon icon={sparklesIcon} className="text-sm" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-ink">خلاصهٔ هوشمند مخاطب</p>
+                    <p className="text-[10px] leading-4 text-ink-soft">در طول مکالمه در دسترس است</p>
+                  </div>
+                </div>
+                <div className="max-h-36 overflow-y-auto px-3 py-2 text-xs leading-6 text-slate-700">
+                  {contactSummaryLoading && (
+                    <div className="space-y-2" aria-live="polite">
+                      <div className="h-3 w-5/6 animate-pulse rounded bg-slate-200" />
+                      <div className="h-3 w-4/6 animate-pulse rounded bg-slate-200" />
+                    </div>
+                  )}
+                  {contactSummaryError && <p className="text-red-600">{contactSummaryError}</p>}
+                  {contactSummary && <p className="whitespace-pre-wrap">{contactSummary}</p>}
+                </div>
+              </div>
+            )}
+            <div className="flex items-center justify-center gap-3 py-1">
             {answered && (
               <button type="button" aria-pressed={muted} onClick={() => action('mute')} className="flex h-12 w-12 flex-col items-center justify-center gap-0.5 rounded-full bg-ink/[0.06] text-ink transition hover:bg-ink/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/40">
                 <Icon icon={muted ? micOffIcon : micIcon} className="text-lg" />
@@ -572,6 +617,7 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
             <button type="button" disabled={phase === 'ending'} onClick={() => action('end')} aria-label="قطع تماس" className="grid h-14 w-14 place-items-center rounded-full bg-[var(--color-danger)] text-xl text-white shadow-md transition hover:opacity-90 active:scale-95 disabled:opacity-50">
               <Icon icon={phoneOffIcon} />
             </button>
+          </div>
           </div>
         ) : (
           <div className="grid w-full grid-cols-3 items-center justify-items-center gap-2 py-1">
