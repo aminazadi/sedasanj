@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import JalaliDatePicker from "@cbi/web-shared/components/JalaliDatePicker";
 import { fmt } from "../api";
@@ -14,7 +14,14 @@ export function DateRangePicker({ range, from, to, onChange, compact = false }: 
   compact?: boolean;
 }) {
   const [draft, setDraft] = useState<Range | null>(null);
-  const [isMobile] = useState(() => typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches);
+  const [isMobile, setIsMobile] = useState(() => typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const media = window.matchMedia("(max-width: 767px)");
+    const handler = (event: MediaQueryListEvent) => setIsMobile(event.matches);
+    media.addEventListener("change", handler);
+    return () => media.removeEventListener("change", handler);
+  }, []);
   const complete = draft?.from && draft.to && draft.from <= draft.to;
 
   function buttonClass(value: string) {
