@@ -33,7 +33,13 @@ def _peer(name: str, kind: str, password: SecretStr) -> str:
         raise ValueError("Invalid gateway password format")
     # Each tab/device registers its own contact; every device rings and the
     # first answer wins. The trunk keeps the template's single-contact replace.
-    contacts = "max_contacts=5\nremove_existing=no\n" if kind == "browser" else ""
+    # Qualify WebSocket contacts so the inherited remove_unavailable=yes can
+    # reclaim stale slots without displacing another live browser.
+    contacts = (
+        "max_contacts=5\nremove_existing=no\nqualify_frequency=20\nqualify_timeout=3.0\n"
+        if kind == "browser"
+        else ""
+    )
     return f"""[{name}](voice-aor)
 {contacts}[{name}-auth]
 type=auth
@@ -72,10 +78,23 @@ def render_gateway(
             raise ValueError("Duplicate operator")
         seen.add(user)
         browser = browser_name(tenant, host, user, secret)
-        peers.append(_peer(browser, "browser", secret) + f"callerid=<{extension}>\n")
+        # SIP.js drops OPTIONS and INVITE when the From host is a Docker ID
+        # beginning with a digit. Publish the domain together with qualification.
+        peers.append(
+            _peer(browser, "browser", secret)
+            + f"from_domain=voice.sedasanj.ir\ncallerid=<{extension}>\n"
+        )
         if tunnel_address is not None:
             peers[-1] += "deny=10.203.0.0/16\n"
-        routes.extend([f"exten => {extension},1,Dial(PJSIP/{browser},45,i)", "same => n,Hangup()"])
+        routes.extend(
+            [
+                f"exten => {extension},1,Set(VOICE_CONTACTS=${{PJSIP_DIAL_CONTACTS({browser})}})",
+                "same => n,GotoIf($[${LEN(${VOICE_CONTACTS})} = 0]?offline)",
+                "same => n,Dial(${VOICE_CONTACTS},45,i)",
+                "same => n,Hangup()",
+                "same => n(offline),Hangup(20)",
+            ]
+        )
         outgoing.extend(
             [
                 f"[from-{browser}]",

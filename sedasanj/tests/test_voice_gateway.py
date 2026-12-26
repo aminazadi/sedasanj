@@ -10,6 +10,7 @@ from uuid import uuid4
 import pytest
 from pydantic import SecretStr
 
+from app import voice_sync
 from app.services.voice_gateway import render_gateway
 
 
@@ -32,6 +33,15 @@ def test_gateway_isolation():
         block = peers.split(f"[{name}](voice-aor)", 1)[1].split("\n[", 1)[0]
         assert ("max_contacts=5" in block) == name.startswith("b")
         assert ("remove_existing=no" in block) == name.startswith("b")
+        assert ("qualify_frequency=20" in block) == name.startswith("b")
+        if name.startswith("b"):
+            assert f"exten => 101,1,Set(VOICE_CONTACTS=${{PJSIP_DIAL_CONTACTS({name})}})" in routes
+            assert "same => n,GotoIf($[${LEN(${VOICE_CONTACTS})} = 0]?offline)" in routes
+            assert "same => n(offline),Hangup(20)" in routes
+            assert "same => n,Dial(${VOICE_CONTACTS},45,i)" in routes
+            assert f"Dial(PJSIP/{name}," not in routes
+    assert peers.count("from_domain=voice.sedasanj.ir") == 1
+    assert "from_domain=voice.sedasanj.ir\ncallerid=<101>" in peers
     for other in [(uuid4(), host), (tenant, uuid4())]:
         _, other_routes = render_gateway(*other, secret(), operators, module_key=module_key)
         contexts = {line for line in routes.splitlines() if line.startswith("[")}
@@ -128,7 +138,7 @@ def test_gateway_asterisk():
         for path in (Path(__file__).parents[1] / "deploy/voice/asterisk").glob("*.conf"):
             archive.add(path, arcname=path.name)
         for name, text in [
-            ("voice-peers.conf", peers + "\n" + client),
+            ("voice-peers.conf", peers + "\n" + client.replace("voice.sedasanj.ir", "127.0.0.1")),
             ("voice-routes.conf", routes),
         ]:
             info = tarfile.TarInfo(name)
@@ -141,7 +151,6 @@ def test_gateway_asterisk():
     openssl req -x509 -nodes -newkey rsa:2048 -subj /CN=127.0.0.1 \
       -addext subjectAltName=IP:127.0.0.1 \
       -keyout keys/voice-key.pem -out keys/voice-fullchain.pem 2>/dev/null
-    sed -i 's/voice\\.sedasanj\\.ir/127.0.0.1/g' voice-peers.conf
     sed -i 's/expiration=180/expiration=180\\nmax_random_initial_delay=1/' voice-peers.conf
     asterisk -f >/tmp/boot 2>&1 &
     sleep 2
@@ -150,8 +159,9 @@ def test_gateway_asterisk():
     asterisk -rx 'pjsip show transports'
     for id in $(sed -n 's/^aors=//p' voice-peers.conf); do
       asterisk -rx "pjsip show endpoint $id" |
-        grep -E 'media_encryption |allow_transfer |direct_media '
+        grep -E 'media_encryption |allow_transfer |direct_media |from_domain '
     done
+    asterisk -rx 'core show function PJSIP_DIAL_CONTACTS' | grep -q 'PJSIP_DIAL_CONTACTS'
     asterisk -rx 'dialplan show'
     asterisk -rx 'http show status'
     sleep 2
@@ -201,4 +211,9 @@ def test_gateway_asterisk():
     for line in peers.splitlines():
         if line.startswith("aors="):
             assert line[5:] in output.split("Objects found:")[0]
-    assert f"Dial(PJSIP/${{EXTEN}}@{trunk}" in output and "Dial(PJSIP/b" in output
+    assert f"Dial(PJSIP/${{EXTEN}}@{trunk}" in output and "Dial(${VOICE_CONTACTS},45,i)" in output
+    assert re.search(r"from_domain\s+: voice\.sedasanj\.ir", output)
+    browser = next(line[5:] for line in peers.splitlines() if line.startswith("aors=b"))
+    binding = f"101:{browser}"
+    state = voice_sync.gateway_state({trunk: {"account:ready": binding}}, output, output, output)
+    assert state["account:ready"] == binding

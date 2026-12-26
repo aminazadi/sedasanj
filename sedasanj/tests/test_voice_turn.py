@@ -118,12 +118,13 @@ def test_turn_advertises_relay_reachable_by_gateway(tmp_path, target):
         assert "external-ip=198.51.100.1/192.0.2.1" in lines
 
 
-def test_browser_media_error_has_reversible_help(monkeypatch):
+@pytest.mark.parametrize("filename", ["0232_voice_media_help.py", "0234_voice_relay_help.py"])
+def test_browser_media_error_has_reversible_help(monkeypatch, filename):
     import runpy
     from pathlib import Path
 
     root = Path(__file__).parents[1]
-    migration = runpy.run_path(str(root / "apps/api/alembic/versions/0232_voice_media_help.py"))
+    migration = runpy.run_path(str(root / "apps/api/alembic/versions" / filename))
     values = migration["_VALUES"]
     assert values["code"] in (root / "web/client/src/components/voice/media.ts").read_text()
     assert "TURN" in values["body"]

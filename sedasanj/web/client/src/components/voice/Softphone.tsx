@@ -36,6 +36,7 @@ const status: Record<Connection, { label: string; dot: string }> = {
   failed: { label: 'اتصال ناموفق', dot: 'bg-[var(--color-danger)]' },
 };
 
+const registrationExpires = 120;
 const livePhases: Phase[] = ['incoming', 'dialing', 'ringing', 'earlyMedia', 'answering'];
 const badPhases: Phase[] = ['ended', 'busy', 'failed', 'unavailable', 'rejected'];
 const keyLetters: Record<string, string> = { '2': 'ABC', '3': 'DEF', '4': 'GHI', '5': 'JKL', '6': 'MNO', '7': 'PQRS', '8': 'TUV', '9': 'WXYZ', '0': '+' };
@@ -47,16 +48,16 @@ function failureMessage(step: Failure, code?: number): string {
     if (code === 503) return 'درگاه تماس آماده نیست. کمی بعد دوباره تلاش کنید یا با پشتیبانی تماس بگیرید.';
     return 'درخواست اتصال از پنل انجام نشد. اتصال اینترنت را بررسی و دوباره تلاش کنید.';
   }
-  if (step === 'register') return 'ثبت‌نام تلفن انجام نشد. اگر تلفن در برگه یا دستگاه دیگری فعال است ابتدا آن را خاموش کنید؛ سپس وضعیت ترانک و داخلی را بررسی کنید.';
-  return 'اتصال به سرور تلفن برقرار نشد. دسترسی شبکه، مجوز میکروفن و فعال بودن تماس مرورگری را بررسی کنید.';
+  if (step === 'register') return 'ثبت داخلی انجام نشد. وضعیت ترانک و تعداد دستگاه‌های ثبت‌شده را بررسی کنید.';
+  return 'اتصال به سرور تلفن برقرار نشد. دسترسی شبکه و فعال بودن تماس مرورگری را بررسی کنید.';
 }
 
 function rejectionHint(code: number): string {
   if (code === 401 || code === 403) return 'سانترال اجازه این تماس را نداد؛ مجوز داخلی یا مسیر خروجی را بررسی کنید.';
-  if (code === 404) return 'شماره مقصد در سانترال پیدا نشد.';
+  if (code === 404) return 'شماره مقصد در سانترال پیدا نشد. شماره را بررسی کنید.';
   if (code === 480 || code === 486) return 'مقصد در دسترس نیست؛ کمی بعد دوباره تلاش کنید.';
   if (code === 500 || code === 503) return 'مسیر تماس آماده نیست؛ وضعیت ترانک و ثبت آن را بررسی کنید.';
-  return `تماس رد شد (کد ${code}).`;
+  return `تماس برقرار نشد (کد ${code}). دوباره تلاش کنید و در صورت تکرار، کد را به پشتیبانی بدهید.`;
 }
 
 function phaseTone(value: Phase): string {
@@ -72,9 +73,10 @@ type SoftphoneProps = {
   onIncoming?: () => void;
   onActive?: (active: boolean) => void;
   lockKey?: string;
+  registrationRevision?: string | null;
 };
 
-export default function Softphone({ target, close, collapsed = false, onIncoming, onActive, lockKey = 'default' }: SoftphoneProps) {
+export default function Softphone({ target, close, collapsed = false, onIncoming, onActive, registrationRevision, lockKey = 'default' }: SoftphoneProps) {
   const [number, setNumber] = useState(target.number);
   const [searchParams, setSearchParams] = useSearchParams();
   const contactsTab = searchParams.get('voice_tab') === 'contacts';
@@ -122,6 +124,9 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
   const session = useRef<Session>();
   const credentials = useRef<Credentials>();
   const generation = useRef(0);
+  const latestRevision = useRef(registrationRevision);
+  const connectingRevision = useRef(registrationRevision);
+  latestRevision.current = registrationRevision;
   const retryAttempt = useRef(0);
   const retryTimer = useRef(0);
   const lease = useRef<ReturnType<typeof iceLease>>();
@@ -218,14 +223,14 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
     setPacketWarning('');
   }
 
-  function endCall(failed = false) {
+  function endCall(failed = false, hint = mediaHint) {
     if (ending.current) return;
     const call = session.current;
     const client = manager.current;
     mediaAttempt.current++;
     if (failed) {
       lease.current!.reset();
-      setError(mediaHint);
+      setError(hint);
     }
     if (!call || !client) {
       releaseCall();
@@ -240,7 +245,7 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
       releaseCall();
       setPhase('failed');
       void connect(++generation.current);
-      setError(mediaHint);
+      setError(hint);
     };
     endTimer.current = window.setTimeout(recover, 3000);
     const stop = phaseRef.current === 'incoming' ? client.phone.decline(call) : client.phone.hangup(call);
@@ -299,18 +304,42 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
     const timer = window.setInterval(() => setElapsed(value => value + 1), 1000);
     return () => window.clearInterval(timer);
   }, [answered]);
+  // The account can rotate between two successful readiness polls without the
+  // extension changing. Keep the tab lock and wait for any active call to end.
+  useEffect(() => {
+    if (!registrationRevision || registrationRevision === connectingRevision.current ||
+        active || session.current || waitingLock || connection === 'off') return;
+    activate();
+  }, [registrationRevision, active, waitingLock, connection]);
+
   useEffect(() => {
     if (connection !== 'ready') return;
-    const warm = lease.current!.warm;
-    const timer = window.setInterval(warm, 60000);
-    window.addEventListener('online', warm);
-    window.addEventListener('pageshow', warm);
-    document.addEventListener('visibilitychange', warm);
+    let lastTick = Date.now();
+    function check(event?: Event) {
+      const client = manager.current;
+      if (!client) return;
+      const now = Date.now();
+      const suspended = now - lastTick >= registrationExpires * 1000;
+      lastTick = now;
+      // An open WebSocket can outlive its NAT binding or a suspended tab's
+      // registration. Never restart signaling in the middle of a call.
+      const resumed = event?.type === 'pageshow' && (event as PageTransitionEvent).persisted;
+      if ((suspended || resumed || event?.type === 'online' || !client.phone.isConnected()) &&
+          !session.current && !livePhases.includes(phaseRef.current)) {
+        activate();
+        return;
+      }
+      lease.current!.warm();
+    }
+    const timer = window.setInterval(check, 60000);
+    window.addEventListener('online', check);
+    window.addEventListener('pageshow', check);
+    document.addEventListener('visibilitychange', check);
     return () => {
       window.clearInterval(timer);
-      window.removeEventListener('online', warm);
-      window.removeEventListener('pageshow', warm);
-      document.removeEventListener('visibilitychange', warm);
+      window.removeEventListener('online', check);
+      window.removeEventListener('pageshow', check);
+      document.removeEventListener('visibilitychange', check);
     };
   }, [connection]);
 
@@ -412,6 +441,7 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
   async function connect(id = ++generation.current) {
     if (id !== generation.current) return;
     window.clearTimeout(retryTimer.current);
+    connectingRevision.current = latestRevision.current;
     setConnection('connecting');
     setError('');
     setApiStatus(undefined);
@@ -449,6 +479,7 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
 
       const client = createManager(`wss://${config.domain}`, {
         aor: `sip:${config.username}@${config.domain}`, maxSimultaneousSessions: 1,
+        registererOptions: { expires: registrationExpires, refreshFrequency: 50, logConfiguration: false },
         reconnectionAttempts: 10, reconnectionDelay: 2, registrationRetry: true,
         sendDTMFUsingSessionDescriptionHandler: true,
         media: { constraints: { audio: true, video: false }, remote: call => session.current === call && id === generation.current ? { audio: audio.current! } : {} },
@@ -458,8 +489,8 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
           sessionDescriptionHandlerFactory: call => {
             const current = () => id === generation.current && session.current === call && !ending.current;
             if (!current() || !ice.current.length) throw new Error(mediaHint);
-            return handler.current = createMedia(call, ice.current, !!config.relay_only, current, () => {
-              if (current()) endCall(true);
+            return handler.current = createMedia(call, ice.current, !!config.relay_only, current, hint => {
+              if (current()) endCall(true, hint);
             });
           },
         },
@@ -526,9 +557,9 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
             if (session.current !== call || id !== generation.current) return;
             const local = ending.current;
             releaseCall();
-            // No SIP rejection code may be available for a remote hangup.
+            // Keep a specific SIP rejection if it arrived before the terminal state.
             if (!local && ['dialing', 'ringing', 'earlyMedia'].includes(phaseRef.current)) {
-              setError('تماس پیش از پاسخ از سمت سانترال قطع شد؛ وضعیت ترانک و مسیر داخلی را بررسی کنید.');
+              setError(reason => reason || 'تماس پیش از پاسخ قطع شد. وضعیت ترانک و مسیر داخلی را بررسی کنید.');
             }
             if (failedMedia.current) return setPhase('failed');
             setPhase(old => ['busy', 'failed', 'unavailable', 'rejected'].includes(old) ? old : 'ended');
@@ -593,6 +624,12 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
     try {
       const servers = await lease.current!.get();
       if (!current() || session.current) return;
+      if (!phone.isConnected()) {
+        endCall();
+        activate();
+        setError('ارتباط تلفن قطع شده بود. پس از اتصال دوباره شماره‌گیری کنید.');
+        return;
+      }
       ice.current = servers;
       setupTimer.current = window.setTimeout(() => {
         if (current() && session.current) endCall(true);
@@ -682,7 +719,7 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
 
         <p aria-live="polite" className={`flex min-h-5 items-center justify-center gap-2 text-xs font-medium ${phaseTone(phase)}`}>
           {livePhases.includes(phase) && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current" />}
-          {labels[phase]}
+          {phase === 'failed' && error ? 'تماس برقرار نشد' : labels[phase]}
           {answered && <span dir="ltr" aria-label="مدت مکالمه" className="tabular-nums">{formatDuration(elapsed)}</span>}
         </p>
 

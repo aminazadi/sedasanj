@@ -39,6 +39,7 @@ def test_voice_access(monkeypatch):
         "bridge_online": False,
         "gateway_routes_ready": False,
         "trunk_registered": False,
+        "registration_revision": None,
     }
     enabled = {
         "enabled": True,
@@ -48,6 +49,7 @@ def test_voice_access(monkeypatch):
         "bridge_online": False,
         "gateway_routes_ready": False,
         "trunk_registered": False,
+        "registration_revision": None,
     }
     session.scalar.return_value = None
     response = client.get(status)
@@ -155,6 +157,7 @@ def test_voice_disabled_keeps_grant_but_fails_closed(monkeypatch):
         "bridge_online": False,
         "gateway_routes_ready": False,
         "trunk_registered": False,
+        "registration_revision": None,
     }
     for path in ("/v1/voice/credentials", "/v1/voice/ice"):
         response = client.post(path)

@@ -64,12 +64,15 @@ async def test_gateway_inventory_and_access(monkeypatch, tmp_path):
         kind="user", id=user, tenant_id=tenant, role="operator"
     )
     api_session = AsyncMock()
-    api_session.scalar.side_effect = ["101", host] * 5
+    api_session.scalar.side_effect = ["101", host] * 7
     app.dependency_overrides[tenant_session] = lambda: api_session
     client = TestClient(app)
     status = client.get("/v1/voice/status")
     assert status.headers["cache-control"] == "no-store"
+    revision = status.json()["registration_revision"]
+    assert revision and client.get("/v1/voice/status").json()["registration_revision"] == revision
     assert status.json() == {
+        "registration_revision": revision,
         "enabled": True,
         "extension": "101",
         "ready": True,
@@ -86,6 +89,11 @@ async def test_gateway_inventory_and_access(monkeypatch, tmp_path):
     assert result.json()["relay_only"] is False
     settings.voice_wg_public_key = "configured"
     assert client.post("/v1/voice/credentials").json()["relay_only"] is True
+    rotated, _ = accounts.account(settings.voice_gateway_secret, tenant, host, user, "rotated")
+    redis.mget.return_value = ["online", "rotated", f"101:{rotated}"]
+    updated = client.get("/v1/voice/status")
+    assert updated.json()["ready"] and updated.json()["registration_revision"] != revision
+    assert rotated not in updated.text
     for values in [[None, generation, binding], ["online", "rotated", binding]]:
         redis.mget.return_value = values
         assert client.post("/v1/voice/credentials").status_code == 503

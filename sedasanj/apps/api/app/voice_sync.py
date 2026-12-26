@@ -89,10 +89,18 @@ def gateway_state(
         for name, binding in accounts.items():
             extension, username = binding.split(":")
             browser = contexts.get(f"from-{username}", "")
+            contacts_for_user = re.escape(
+                f"Set(VOICE_CONTACTS=${{PJSIP_DIAL_CONTACTS({username})}})"
+            )
+            ring = re.escape("Dial(${VOICE_CONTACTS},45,i)")
+            route = (
+                rf"'{extension}'\s+=>\s+1\. {contacts_for_user}[^\n]*\n"
+                rf"\s+2\. GotoIf\([^\n]*\n\s+3\. {ring}"
+            )
             if (
                 not provisioned
                 or username not in loaded
-                or not re.search(rf"'{extension}' =>\s+1\. Dial\(PJSIP/{username},", incoming)
+                or not re.search(route, incoming)
                 or f"Set(CALLERID(num)={extension})" not in browser
                 or f"Goto(out-{trunk},${{EXTEN}},1)" not in browser
                 or f"Dial(PJSIP/${{EXTEN}}@{trunk}," not in outgoing

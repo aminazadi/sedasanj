@@ -8,6 +8,7 @@ import { dialNumber } from './phone';
 
 type VoiceStatus = {
   enabled: boolean; ready: boolean; extension?: string | null; reason?: string | null;
+  registration_revision?: string | null;
   bridge_online?: boolean; gateway_routes_ready?: boolean; trunk_registered?: boolean;
 };
 
@@ -24,7 +25,7 @@ function readinessMessage(reason?: string | null) {
   }
 }
 
-type PhoneProps = { target: { number: string }; close: () => void; collapsed?: boolean; onIncoming?: () => void; lockKey: string; onActive: (active: boolean) => void };
+type PhoneProps = { target: { number: string }; close: () => void; collapsed?: boolean; onIncoming?: () => void; lockKey: string; registrationRevision?: string | null; onActive: (active: boolean) => void };
 // A failed chunk import must stay recoverable: Retry re-fetches instead of
 // leaving an endless loading box (a fresh deploy can invalidate old chunks).
 const loadPhone = () => import('./Softphone');
@@ -98,6 +99,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         </button>
       )}
       {keepPhone && <VoicePhone key={phoneKey} onActive={active => setActivePhone(active ? phoneKey : undefined)} target={target ?? { number: '' }} lockKey={owner}
+        registrationRevision={access.registration_revision}
         collapsed={target?.owner !== owner} onIncoming={() => setTarget({ owner, number: '' })}
         close={() => setTarget(undefined)} />}
       {target?.owner === owner && !keepPhone && <div className="flex max-w-sm items-center gap-3 rounded-2xl border border-accent/30 bg-canvas p-4 text-sm leading-6 text-ink shadow-xl">

@@ -115,7 +115,7 @@ test('pending ICE locks destination; cancelled INVITE cannot change or hang up n
   let delegate, resolveIce;
   const calls = [], hungUp = [];
   const phone = {
-    async connect() {}, async register() { delegate.onRegistered(); },
+    async connect() {}, isConnected: () => true, async register() { delegate.onRegistered(); },
     call(uri, _, { requestDelegate }) {
       const call = { uri, requestDelegate };
       calls.push(call);
@@ -220,12 +220,14 @@ test('operator status recovers, retains call on network error and closes on deni
   assert.match(message(), /غیرفعال/);
   await poll(Error('offline'));
   assert.match(message(), /دوباره تلاش کنید/);
-  await poll({ enabled: true, ready: true, extension: '100' });
-  assert.ok(nodes(ui().children[1]).some(n => n.key === 't:u:100'));
+  await poll({ enabled: true, ready: true, extension: '100', registration_revision: 'first' });
+  assert.equal(nodes(ui().children[1]).find(n => n.key === 't:u:100').props.registrationRevision, 'first');
   await poll(Error('offline'));
   assert.ok(nodes(ui().children[1]).some(n => n.key === 't:u:100'));
   const phone = nodes(ui().children[1]).find(n => n.key === 't:u:100');
   phone.props.onActive(true);
+  await poll({ enabled: true, ready: true, extension: '100', registration_revision: 'second' });
+  assert.equal(nodes(ui().children[1]).find(n => n.key === 't:u:100').props.registrationRevision, 'second');
   await poll({ enabled: true, ready: false, extension: '100', reason: 'sync_pending' });
   assert.ok(nodes(ui().children[1]).some(n => n.key === 't:u:100'));
   phone.props.onActive(false);
@@ -266,6 +268,33 @@ test('one ICE lease per owner, soft refresh, hard expiry, cancellation and retry
   assert.equal(await retry, servers);
 });
 
+test('a suspended ICE preload cannot block redial or overwrite a fresh grant after wake', async t => {
+  const { iceLease } = load('media.ts');
+  let now = 100000;
+  t.mock.method(Date, 'now', () => now);
+  const jobs = [];
+  const lease = iceLease(signal => new Promise(resolve => jobs.push({ signal, resolve })));
+  lease.warm();
+  now += 605000;
+  const next = lease.get();
+  assert.equal(jobs.length, 2);
+  assert.ok(jobs[0].signal.aborted);
+  const fresh = [{ urls: 'turn:fresh.test' }];
+  jobs[1].resolve(fresh);
+  assert.equal(await next, fresh);
+  jobs[0].resolve([{ urls: 'turn:expired.test' }]);
+  await new Promise(setImmediate);
+  assert.equal(await lease.get(), fresh);
+  lease.reset();
+  const delayed = lease.get();
+  now += 605000;
+  jobs[2].resolve([{ urls: 'turn:expired.test' }]);
+  await assert.rejects(delayed, /SS-VOICE-0008/);
+  const retry = lease.get();
+  jobs[3].resolve(fresh);
+  assert.equal(await retry, fresh);
+});
+
 test('relay SDP, stale microphone permissions and audio-only RTP counters', async t => {
   const pc = Object.assign(new EventTarget(), {
     async getStats() { return [
@@ -274,7 +303,8 @@ test('relay SDP, stale microphone permissions and audio-only RTP counters', asyn
       { type: 'outbound-rtp', mediaType: 'audio', packetsSent: 7 },
     ]; },
   });
-  let capture, config, body = '', failures = 0, current = true, stopped = false;
+  let capture, config, body = '', current = true, stopped = false;
+  const failures = [];
   const { createMedia, audioPackets } = load('media.ts', { 'sip.js': { Web: {
     defaultSessionDescriptionHandlerFactory(factory) {
       capture = factory;
@@ -285,15 +315,17 @@ test('relay SDP, stale microphone permissions and audio-only RTP counters', asyn
     },
   } } });
   const servers = [{ urls: 'turn:public.test' }, { urls: 'turn:internal.test' }];
-  const handler = createMedia({}, servers, true, () => current, () => failures++);
+  const handler = createMedia({}, servers, true, () => current, hint => failures.push(hint));
   assert.deepEqual(config, { iceServers: servers, iceTransportPolicy: 'relay' });
-  await assert.rejects(handler.getDescription(), /SS-VOICE-0008/);
+  await assert.rejects(handler.getDescription(), /SS-VOICE-0009/);
+  assert.match(failures[0], /TURN.*SS-VOICE-0009/);
   body = 'a=candidate:1 1 UDP 1 192.0.2.1 49160 typ relay\r\n';
   assert.equal((await handler.getDescription()).body, body);
   assert.deepEqual(await audioPackets(pc), { sent: 7, received: 9 });
   pc.connectionState = 'failed';
   pc.dispatchEvent(new Event('connectionstatechange'));
-  assert.equal(failures, 2);
+  assert.equal(failures.length, 2);
+  assert.match(failures[1], /SS-VOICE-0008/);
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { mediaDevices: {
     async getUserMedia() { return { getTracks: () => [{ stop() { stopped = true; } }] }; },
@@ -326,4 +358,91 @@ test('hung ICE fetch times out and a denied renewal invalidates the cached grant
   await new Promise(setImmediate);
   await assert.rejects(lease.get(), /denied/);
   assert.equal(requests, 4);
+});
+
+test('only the owner refreshes a rotated SIP account, deferring reconnect until the call ends', async t => {
+  globalThis.document = new EventTarget();
+  globalThis.window = Object.assign(new EventTarget(), {
+    setTimeout: (fn, ms) => setTimeout(fn, ms).unref(), clearTimeout,
+    setInterval: (fn, ms) => setInterval(fn, ms).unref(), clearInterval,
+  });
+  t.after(() => { delete globalThis.document; delete globalThis.window; });
+  let now = 0;
+  t.mock.method(Date, 'now', () => now);
+  const clients = [];
+  let becomeOwner, disconnects = 0, calls = 0;
+  const render = renderComponent('Softphone.tsx', 'default', {
+    './media': load('media.ts'),
+    './incomingNotification': load('incomingNotification.ts'),
+    './ContactSummary': { ContactSummary: () => null },
+    './VoiceContacts': { default: () => null },
+    'react-router-dom': { useSearchParams: () => [new URLSearchParams(), () => {}] },
+    '../ProcessingIndicator': { default: () => null },
+    './sessionManager': {
+      acquireManagerLock(_, leader, waiting) { waiting(); becomeOwner = leader; return () => {}; },
+      createManager(_, options) {
+        const client = {
+          ...options, connected: true,
+          phone: {
+            isConnected: () => client.connected,
+            async connect() {},
+            async register() { options.delegate.onRegistered(); },
+            async call() { calls++; },
+          },
+          async disconnect() { disconnects++; },
+        };
+        clients.push(client);
+        return client;
+      },
+    },
+    '../../api': { request: async path => path.endsWith('ice') ? [{}] :
+      { username: 'test', domain: 'test.sedasanj.ir', password: 'dummy', emergency: [] } },
+  });
+  const flush = () => new Promise(setImmediate);
+  const target = { number: '101' };
+  const ui = registrationRevision => nodes(render({ target, registrationRevision }));
+  ui('a');
+  ui('b');
+  await flush();
+  assert.equal(clients.length, 0);
+  becomeOwner();
+  await flush();
+  ui('b');
+  assert.equal(clients.length, 1);
+  assert.equal(clients[0].registererOptions.expires, 120);
+  assert.equal(clients[0].registererOptions.refreshFrequency, 50);
+  ui('c');
+  await flush();
+  ui('c');
+  assert.equal(clients.length, 2);
+  const incoming = { remoteIdentity: { uri: { user: '202' } } };
+  const { delegate } = clients[1];
+  delegate.onCallCreated(incoming);
+  delegate.onCallReceived(incoming);
+  ui('d');
+  delegate.onCallAnswered(incoming);
+  ui('e');
+  window.dispatchEvent(new Event('online'));
+  await flush();
+  assert.equal(disconnects, 1);
+  assert.equal(clients.length, 2);
+  delegate.onCallHangup(incoming);
+  ui('e');
+  await flush();
+  ui('e');
+  assert.equal(clients.length, 3);
+  assert.equal(disconnects, 2);
+  document.dispatchEvent(new Event('visibilitychange'));
+  await flush();
+  assert.equal(clients.length, 3);
+  now += 121000;
+  document.dispatchEvent(new Event('visibilitychange'));
+  await flush();
+  assert.equal(clients.length, 4);
+  clients[3].connected = false;
+  await ui('e').find(n => n.props['aria-label'] === 'تماس').props.onClick();
+  await flush();
+  assert.equal(calls, 0);
+  assert.equal(clients.length, 5);
+  assert.equal(disconnects, 4);
 });

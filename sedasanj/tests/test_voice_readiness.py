@@ -20,7 +20,9 @@ def test_gateway_requires_registered_trunk_and_matching_routes():
     endpoints = f" Endpoint:  {trunk}  Not in use\n Endpoint:  {browser}/101  Unavailable"
     contact = f"  Contact:  {trunk}/sip:{trunk[:8]} 40dcab1b33 "
     routes = f"""[ Context 'from-{trunk}' created by 'pbx_config' ]
-  '101' =>          1. Dial(PJSIP/{browser},45,i)
+  '101' =>          1. Set(VOICE_CONTACTS=${{PJSIP_DIAL_CONTACTS({browser})}})
+                    2. GotoIf($[${{LEN(${{VOICE_CONTACTS}})}} = 0]?offline)
+                    3. Dial(${{VOICE_CONTACTS}},45,i)
 [ Context 'from-{browser}' created by 'pbx_config' ]
   '_[0-9+*#]!' =>   1. Set(CALLERID(num)=101)
                     2. Goto(out-{trunk},${{EXTEN}},1)
@@ -37,6 +39,9 @@ def test_gateway_requires_registered_trunk_and_matching_routes():
         assert state["account:ready"] == binding
     for broken in (
         routes.replace("'101'", "'102'"),
+        routes.replace(f"${{PJSIP_DIAL_CONTACTS({browser})}}", f"PJSIP/{browser}"),
+        routes.replace("PJSIP_DIAL_CONTACTS(", "PJSIP_DIAL_CONTACTS(wrong"),
+        routes.replace("Dial(${VOICE_CONTACTS}", "Dial(${WRONG_CONTACTS}"),
         routes.replace("CALLERID(num)=101", "CALLERID(num)=102"),
         routes.replace("Goto", "Hangup"),
         routes.replace(f"@{trunk}", "@trunk"),
@@ -80,7 +85,13 @@ async def test_voice_status_exposes_central_readiness(monkeypatch, state, ready)
     status = await voice.voice_status(principal, session, response)
 
     assert response.headers["cache-control"] == "no-store"
+    if ready:
+        assert status.registration_revision and len(status.registration_revision) == 24
+        assert "browser" not in status.model_dump_json()
+    else:
+        assert status.registration_revision is None
     assert status.model_dump() == {
+        "registration_revision": status.registration_revision,
         "enabled": True,
         "extension": "101",
         "ready": ready,

@@ -1,3 +1,4 @@
+import hashlib
 import json
 from uuid import UUID
 
@@ -147,6 +148,7 @@ class VoiceStatus(BaseModel):
     bridge_online: bool = False
     gateway_routes_ready: bool = False
     trunk_registered: bool = False
+    registration_revision: str | None = None
     _account: tuple[str, SecretStr] | None = PrivateAttr(default=None)
 
 
@@ -274,6 +276,10 @@ async def voice_status(
     if tenant and isinstance(host, UUID):
         state = await voice_accounts.account_status(tenant, host, principal.id, extension)
         result._account = state.credentials
+        if state.credentials:
+            # Browser identity rotates with its grant. Never expose the SIP login in status.
+            login = state.credentials[0]
+            result.registration_revision = hashlib.sha256(login.encode()).hexdigest()[:24]
         result.ready = state.ready
         result.reason = state.reason
         result.bridge_online = state.bridge_online

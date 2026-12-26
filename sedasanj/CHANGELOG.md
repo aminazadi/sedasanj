@@ -1,5 +1,9 @@
 ## 2026-12-26 — AMINAZADI
 
+- Fixed incoming calls across registered devices, used a stable SIP domain for browser requests and returned an unavailable response when all devices are offline.
+- Refreshed stale SIP registration after account rotation or a suspended tab without interrupting an active call. Discarded overdue ICE preloads on wake so redial can fetch fresh credentials immediately.
+- Added a distinct SS-VOICE-0009 message and help article when a tunneled browser call cannot obtain a TURN relay candidate.
+
 - Added standalone client panel installation with a user-triggered prompt, device-specific guidance and installation recovery help.
 
 - Fixed browser phone setup delays by refreshing temporary ICE credentials in the owning tab and gathering TURN candidates only for the actual call.
