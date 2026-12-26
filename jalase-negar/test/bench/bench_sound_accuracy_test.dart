@@ -475,8 +475,9 @@ class _Bench {
       _report(entry.key, streams, scores, entry.value.kinds, entry.value.topK);
     }
     if (Platform.environment['BENCH_SWEEP'] == '1') _sweep(streams, scores);
-    if (Platform.environment['BENCH_NEGSWEEP'] == '1')
+    if (Platform.environment['BENCH_NEGSWEEP'] == '1') {
       _negativeSweep(streams, scores);
+    }
   }
 
   /// For kinds with no labelled clips: the number of events each threshold

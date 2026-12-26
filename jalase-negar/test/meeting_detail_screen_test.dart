@@ -468,6 +468,11 @@ class _SettingsDatabase implements AppDatabase {
   }
 
   @override
+  Future<void> setSettings(Map<String, String> values) async {
+    settings.addAll(values);
+  }
+
+  @override
   Future<void> deleteSetting(String key) async {
     settings.remove(key);
   }

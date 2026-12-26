@@ -119,6 +119,9 @@ class _SeenDatabase implements AppDatabase {
   Future<void> setSetting(String key, String value) async {}
 
   @override
+  Future<void> setSettings(Map<String, String> values) async {}
+
+  @override
   Future<void> deleteSetting(String key) async {}
 
   @override
