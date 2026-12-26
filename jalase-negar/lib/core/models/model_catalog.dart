@@ -230,7 +230,7 @@ abstract final class ModelCatalog {
       kind: ModelKind.asr,
       nameFa: nameFa,
       descriptionFa:
-          'رونویسی آفلاین با موتور TinyASR، همان موتوری که تلگرام برای تبدیل گفتار به متن استفاده می‌کند',
+          'تبدیل صوت به متن به‌صورت آفلاین',
       repoUrl: 'https://github.com/dkaraush/tinyasr',
       license: 'GPL-3.0-or-later',
       verifyDownload: true,
@@ -264,7 +264,7 @@ abstract final class ModelCatalog {
   static final ModelSpec tinyAsrEnFa = _tinyAsr(
     id: 'tinyasr-en-fa-v1',
     pack: 'en-fa',
-    nameFa: 'رونویسی فارسی و انگلیسی (TinyASR)',
+    nameFa: 'رونویسی فارسی و انگلیسی',
     languages: ['fa', 'en'],
     sizeBytes: 30111631,
     sha256: '026ec5da9f9eede7619f2c18e1fe2766a389dd6368f998572d2edc7cb9e36411',
@@ -276,7 +276,7 @@ abstract final class ModelCatalog {
   static final ModelSpec tinyAsrAr = _tinyAsr(
     id: 'tinyasr-ar-v1',
     pack: 'ar',
-    nameFa: 'رونویسی عربی (TinyASR)',
+    nameFa: 'رونویسی عربی',
     languages: ['ar'],
     sizeBytes: 31288207,
     sha256: '5fe1ead077de58c3ad899b9ca8f25bf64797872ca8f8a380d41a8ed927e8cbb4',
@@ -288,7 +288,7 @@ abstract final class ModelCatalog {
   static final ModelSpec tinyAsrTrAz = _tinyAsr(
     id: 'tinyasr-tr-az-v1',
     pack: 'tr-az',
-    nameFa: 'رونویسی ترکی و آذری (TinyASR)',
+    nameFa: 'رونویسی ترکی و آذری',
     languages: ['tr', 'az'],
     sizeBytes: 31313514,
     sha256: '84120b4649fa4d0d44888ef149d03cac9e4cdfd895d3dd17739f07cc63c85f67',
@@ -300,7 +300,7 @@ abstract final class ModelCatalog {
   static final ModelSpec tinyAsrEnRuUk = _tinyAsr(
     id: 'tinyasr-en-ru-uk-v1',
     pack: 'en-ru-uk',
-    nameFa: 'رونویسی انگلیسی، روسی و اوکراینی (TinyASR)',
+    nameFa: 'رونویسی انگلیسی، روسی و اوکراینی',
     languages: ['en', 'ru', 'uk'],
     sizeBytes: 33400935,
     sha256: '5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53',
@@ -312,7 +312,7 @@ abstract final class ModelCatalog {
   static final ModelSpec tinyAsrUz = _tinyAsr(
     id: 'tinyasr-uz-v1',
     pack: 'uz',
-    nameFa: 'رونویسی ازبکی (TinyASR)',
+    nameFa: 'رونویسی ازبکی',
     languages: ['uz'],
     sizeBytes: 34192850,
     sha256: '525696fb30a35ca5adb5615faec55553f451b9c2aa5401b33fa15bec2ae833b6',
@@ -324,7 +324,7 @@ abstract final class ModelCatalog {
   static final ModelSpec tinyAsrFrDe = _tinyAsr(
     id: 'tinyasr-fr-de-v1',
     pack: 'fr-de',
-    nameFa: 'رونویسی فرانسوی و آلمانی (TinyASR)',
+    nameFa: 'رونویسی فرانسوی و آلمانی',
     languages: ['fr', 'de'],
     sizeBytes: 32274593,
     sha256: 'bad824503ae2250abab9004e36e863746e540209e01200a2294314e185a6b226',
@@ -336,7 +336,7 @@ abstract final class ModelCatalog {
   static final ModelSpec tinyAsrEnEsItPt = _tinyAsr(
     id: 'tinyasr-en-es-it-pt-v1',
     pack: 'en-es-it-pt',
-    nameFa: 'رونویسی انگلیسی، اسپانیایی، ایتالیایی و پرتغالی (TinyASR)',
+    nameFa: 'رونویسی انگلیسی، اسپانیایی، ایتالیایی و پرتغالی',
     languages: ['en', 'es', 'it', 'pt'],
     sizeBytes: 32201841,
     sha256: '7f2dcfcf16abd076769291aff538afa48ae08697c1ec69b90c7b9896f28b2e20',
@@ -348,7 +348,7 @@ abstract final class ModelCatalog {
   static final ModelSpec tinyAsrHiMrUr = _tinyAsr(
     id: 'tinyasr-hi-mr-ur-v1',
     pack: 'hi-mr-ur',
-    nameFa: 'رونویسی هندی، مراتی و اردو (TinyASR)',
+    nameFa: 'رونویسی هندی، مراتی و اردو',
     languages: ['hi', 'mr', 'ur'],
     sizeBytes: 31845599,
     sha256: '5f537351717b1770462a9d5b5c073e02a8f861b7610afcf517f7b7127cff3840',
@@ -360,7 +360,7 @@ abstract final class ModelCatalog {
   static final ModelSpec tinyAsrIdMs = _tinyAsr(
     id: 'tinyasr-id-ms-v1',
     pack: 'id-ms',
-    nameFa: 'رونویسی اندونزیایی و مالایی (TinyASR)',
+    nameFa: 'رونویسی اندونزیایی و مالایی',
     languages: ['id', 'ms'],
     sizeBytes: 31307751,
     sha256: '6182c427226c7ac59e92690fb86cde8414eba8ecb41af1d048bfb19d0e552756',
@@ -372,7 +372,7 @@ abstract final class ModelCatalog {
   static final ModelSpec tinyAsrZh = _tinyAsr(
     id: 'tinyasr-zh-v1',
     pack: 'zh',
-    nameFa: 'رونویسی چینی (TinyASR)',
+    nameFa: 'رونویسی چینی',
     languages: ['zh'],
     sizeBytes: 37248441,
     sha256: '5c381dab6ed388ac485c957835e3fe0d67edaebf00c98163b0666dabab478eea',
@@ -384,7 +384,7 @@ abstract final class ModelCatalog {
   static final ModelSpec tinyAsrEnKm = _tinyAsr(
     id: 'tinyasr-en-km-v1',
     pack: 'en-km',
-    nameFa: 'رونویسی انگلیسی و خمری (TinyASR)',
+    nameFa: 'رونویسی انگلیسی و خمری',
     languages: ['en', 'km'],
     sizeBytes: 30127841,
     sha256: '3c967ecf85208ef859f8610084df306b844f01a82f072aeda1413f960774d590',
@@ -434,6 +434,9 @@ abstract final class ModelCatalog {
     speakerEmbedding,
     speakerSegmentation,
   ];
+
+  static List<ModelSpec> requiredFor(ModelSpec pack) =>
+      [pack, sileroVad, ...speakerModels];
 
   static final List<ModelSpec> all = [
     sileroVad,

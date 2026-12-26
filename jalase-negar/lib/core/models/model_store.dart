@@ -26,11 +26,16 @@ class ModelStore {
   File markerFile(ModelSpec spec) => File('${dirFor(spec).path}/.complete');
 
   Future<bool> isInstalled(ModelSpec spec) async {
-    if (!await markerFile(spec).exists()) return false;
-    for (final file in spec.files) {
-      if (!await hasInstalledFile(spec, file)) return false;
+    try {
+      if (!await markerFile(spec).exists()) return false;
+      for (final file in spec.files) {
+        if (!await hasInstalledFile(spec, file)) return false;
+      }
+      return true;
+    } on FileSystemException {
+      // Treat files removed or made unreadable during verification as incomplete.
+      return false;
     }
-    return true;
   }
 
   Future<bool> hasInstalledFile(ModelSpec spec, ModelFileSpec file) async {

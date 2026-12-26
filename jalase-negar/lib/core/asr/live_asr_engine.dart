@@ -20,7 +20,7 @@ class LiveReady extends LiveEvent {
 }
 
 const tinyAsrLiveFailure =
-    'رونویسی TinyASR در دسترس نیست (JN-ASR-0003). در بخش «مدل‌ها» TinyASR را دانلود، نصب و فعال کنید.';
+    'رونویسی آفلاین در دسترس نیست (JN-ASR-0003). در بخش «مدل‌ها» دانلود و فعال‌سازی را کامل کنید.';
 
 /// A replaceable caption; never persisted.
 class LivePreview extends LiveEvent {

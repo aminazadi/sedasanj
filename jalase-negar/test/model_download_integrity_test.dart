@@ -25,6 +25,44 @@ class _Adapter implements HttpClientAdapter {
 
 void main() {
   const bytes = [1, 2, 3];
+  test('repairs one missing file without fetching its valid sibling', () async {
+    final root = await Directory.systemTemp.createTemp();
+    addTearDown(() => root.delete(recursive: true));
+    final store = ModelStore(AppPaths.at(root));
+    final spec = ModelSpec(
+      id: 'lab-v1',
+      kind: ModelKind.asr,
+      nameFa: '',
+      descriptionFa: '',
+      repoUrl: '',
+      verifyDownload: true,
+      files: [
+        for (final name in ['a', 'b'])
+          ModelFileSpec(
+            filename: name,
+            sizeBytes: bytes.length,
+            sha256: sha256.convert(bytes).toString(),
+            url: 'https://sedasanj.ir/jalase-negar-models/v1/lab-v1/$name',
+          ),
+      ],
+    );
+    await store.dirFor(spec).create(recursive: true);
+    await File(store.filePath(spec, spec.files.first)).writeAsBytes(bytes);
+    await store.markInstalled(spec);
+    expect(await store.isInstalled(spec), isFalse);
+    final requests = <String>[];
+    final downloader = ModelDownloader(
+      store,
+      adapter: _Adapter((options) {
+        requests.add(options.uri.pathSegments.last);
+        return ResponseBody.fromBytes(bytes, 200);
+      }),
+    );
+    await downloader.download(spec, onState: (_) {});
+    expect(requests, ['b']);
+    expect(await store.isInstalled(spec), isTrue);
+  });
+
   for (final status in [404, 500]) {
     for (final badHash in status == 404 ? [false, true] : [false]) {
       test('upstream fallback: mirror $status, bad hash $badHash', () async {

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/asr/tinyasr_live_engine_stub.dart'
@@ -15,7 +17,7 @@ const String kAsrModelSettingKey = 'selected_asr_model';
 const String kAsrLanguageSettingKey = 'selected_asr_language';
 
 const tinyAsrInstallFailure =
-    'TinyASR بارگذاری نشد (JN-ASR-0004). دوباره تلاش کنید.';
+    'مدل رونویسی بارگذاری نشد (JN-ASR-0004). دوباره تلاش کنید.';
 
 class ModelItemState {
   const ModelItemState({
@@ -43,11 +45,13 @@ class ModelsState {
     this.loading = true,
     this.installingAll = false,
     this.installTarget,
+    this.engineAvailable = true,
   });
 
   final List<ModelItemState> items;
   final bool loading;
   final String? installTarget;
+  final bool engineAvailable;
 
   /// True while the one-tap "download, install and activate" run is going.
   final bool installingAll;
@@ -60,25 +64,23 @@ class ModelsState {
     return null;
   }
 
-  /// Every non-TinyASR model is installed; TinyASR packs are optional until
-  /// one of them is selected.
-  bool get allInstalled =>
-      items.isNotEmpty && items.every((i) => i.isTinyAsr || i.installed);
+  ModelSpec get target =>
+      ModelCatalog.tinyAsrById(installTarget) ??
+      selectedAsr?.spec ??
+      ModelCatalog.tinyAsrEnFa;
 
-  bool get tinyAsrSelected => selectedAsr?.isTinyAsr ?? false;
+  bool complete(ModelSpec pack) => ModelCatalog.requiredFor(pack).every(
+    (spec) => items.any((item) => item.spec.id == spec.id && item.installed),
+  );
 
-  bool get offersTinyAsr => hasBundledTinyAsr && items.any((i) => i.isTinyAsr);
+  bool get allInstalled => complete(target);
 
   bool get ready {
-    final asr = selectedAsr;
-    if (asr == null) return false;
-    if (asr.isTinyAsr) {
-      return hasBundledTinyAsr &&
-          asr.installed &&
-          asr.download?.status != DownloadStatus.failed;
-    }
-    return asr.installed &&
-        items.any((i) => i.spec.id == ModelCatalog.sileroVad.id && i.installed);
+    final active = selectedAsr;
+    return engineAvailable &&
+        active != null &&
+        complete(active.spec) &&
+        active.download?.status != DownloadStatus.failed;
   }
 
   bool get hasFailure => items.any(
@@ -89,11 +91,11 @@ class ModelsState {
 
   /// Share of the whole bundle already on the phone, from 0 to 1.
   double get progress {
-    final tinyTarget = ModelCatalog.isTinyAsrId(installTarget);
+    final required = ModelCatalog.requiredFor(target);
     var total = 0;
     var done = 0;
     for (final i in items) {
-      if (tinyTarget ? i.spec.id != installTarget : i.isTinyAsr) continue;
+      if (!required.contains(i.spec)) continue;
       total += i.spec.totalSizeBytes;
       done += i.installed
           ? i.spec.totalSizeBytes
@@ -109,6 +111,7 @@ class ModelsState {
 class ModelsController extends Notifier<ModelsState> {
   final Map<String, DownloadState> _downloads = {};
   bool _cancelInstall = false;
+  int _revision = 0;
 
   @override
   ModelsState build() {
@@ -117,10 +120,15 @@ class ModelsController extends Notifier<ModelsState> {
   }
 
   Future<void> _load() async {
+    final revision = ++_revision;
     final store = await ref.read(modelStoreProvider.future);
     final db = await ref.read(appDatabaseProvider.future);
     for (final id in ModelCatalog.retiredIds) {
-      await store.deleteById(id);
+      try {
+        await store.deleteById(id);
+      } on FileSystemException {
+        // A locked retired file must not block model repair.
+      }
     }
     var selectedAsr = await db.getSetting(kAsrModelSettingKey);
     if (selectedAsr != null &&
@@ -132,16 +140,8 @@ class ModelsController extends Notifier<ModelsState> {
       await db.setSetting(kAsrModelSettingKey, selectedAsr);
     }
     final selectedLanguage = await db.getSetting(kAsrLanguageSettingKey);
-    final selectedTiny = ModelCatalog.tinyAsrById(selectedAsr);
     final items = <ModelItemState>[];
-    final offersTiny = hasBundledTinyAsr;
-    for (final spec in [
-      ...ModelCatalog.all,
-      if (offersTiny)
-        ...ModelCatalog.tinyAsrModels
-      else if (selectedTiny != null)
-        selectedTiny,
-    ]) {
+    for (final spec in [...ModelCatalog.all, ...ModelCatalog.tinyAsrModels]) {
       final installed = await store.isInstalled(spec);
       final selected = switch (spec.kind) {
         ModelKind.asr => spec.id == selectedAsr,
@@ -165,7 +165,9 @@ class ModelsController extends Notifier<ModelsState> {
         ),
       );
     }
+    if (revision != _revision || !ref.mounted) return;
     state = ModelsState(
+      engineAvailable: hasBundledTinyAsr,
       items: items,
       loading: false,
       installingAll: state.installingAll,
@@ -212,6 +214,7 @@ class ModelsController extends Notifier<ModelsState> {
 
   void _patchDownload(String modelId, DownloadState download) {
     state = ModelsState(
+      engineAvailable: state.engineAvailable,
       loading: state.loading,
       installingAll: state.installingAll,
       installTarget: state.installTarget,
@@ -251,36 +254,43 @@ class ModelsController extends Notifier<ModelsState> {
   }
 
   /// Install the selected pipeline without touching the previous model files.
-  Future<void> installAll({bool? useTinyAsr, String? packId}) async {
+  Future<void> installAll({String? packId}) async {
     if (state.installingAll || state.loading) return;
-    final useTiny = useTinyAsr ?? hasBundledTinyAsr;
-    if (useTiny && !hasBundledTinyAsr) return;
-    final asr =
-        ModelCatalog.tinyAsrById(packId) ??
-        ModelCatalog.tinyAsrById(state.selectedAsr?.spec.id) ??
-        ModelCatalog.tinyAsrEnFa;
+    final asr = ModelCatalog.tinyAsrById(packId) ?? state.target;
+    ++_revision;
+    _downloads.clear();
     _cancelInstall = false;
     state = ModelsState(
       items: state.items,
       loading: false,
+      engineAvailable: state.engineAvailable,
       installingAll: true,
       installTarget: asr.id,
     );
     try {
       final store = await ref.read(modelStoreProvider.future);
       final db = await ref.read(appDatabaseProvider.future);
-      final requiredModels = [asr, ModelCatalog.sileroVad, ...ModelCatalog.speakerModels];
+      final requiredModels = ModelCatalog.requiredFor(asr);
       for (final spec in requiredModels) {
         if (_cancelInstall) return;
         if (!await store.isInstalled(spec)) {
           if (_cancelInstall) return;
           await download(spec.id);
           if (_downloads.containsKey(spec.id)) return;
+          _patchDownload(
+            spec.id,
+            DownloadState(
+              status: DownloadStatus.completed,
+              receivedBytes: spec.totalSizeBytes,
+              totalBytes: spec.totalSizeBytes,
+            ),
+          );
         }
+        _downloads.remove(spec.id);
       }
       if (_cancelInstall) return;
       final language = await _packLanguage(db, asr);
-      if (useTiny &&
+      if (!hasBundledTinyAsr ||
           !await canLoadInstalledTinyAsr(
             store,
             pack: asr,
@@ -307,6 +317,8 @@ class ModelsController extends Notifier<ModelsState> {
       state = ModelsState(
         items: state.items,
         loading: false,
+        engineAvailable: state.engineAvailable,
+        installTarget: _downloads.isNotEmpty || _cancelInstall ? asr.id : null,
         installingAll: false,
       );
       await _load();
@@ -350,7 +362,7 @@ class ModelsController extends Notifier<ModelsState> {
     };
     if (key != null) {
       if (ModelCatalog.isTinyAsrId(spec.id)) {
-        await installAll(useTinyAsr: true, packId: spec.id);
+        await installAll(packId: spec.id);
         return;
       }
       await db.setSetting(key, modelId);
@@ -367,7 +379,9 @@ class ModelsController extends Notifier<ModelsState> {
     await _load();
   }
 
-  Future<void> refresh() => _load();
+  Future<void> refresh() async {
+    if (!state.loading && !state.installingAll) await _load();
+  }
 }
 
 final modelsControllerProvider =

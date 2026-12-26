@@ -12,7 +12,7 @@ import '../data/meeting.dart';
 import 'meeting_providers.dart';
 
 const recoveryFailure =
-    'رونویسی فایل انجام نشد (JN-ASR-0005). TinyASR را فعال کنید و برای WAV تک‌کاناله دوباره تلاش کنید.';
+    'رونویسی فایل انجام نشد (JN-ASR-0005). مدل‌های رونویسی را فعال کنید و برای WAV تک‌کاناله دوباره تلاش کنید.';
 
 bool get canRecoverTranscript => hasBundledTinyAsr;
 

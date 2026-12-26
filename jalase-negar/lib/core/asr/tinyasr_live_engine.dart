@@ -53,7 +53,6 @@ String? _findBundledLibrary() {
   } else if (Platform.isWindows) {
     candidate = executable.parent.uri.resolve('tinyasr.dll').toFilePath();
   } else if (Platform.isAndroid) {
-    if (!const bool.fromEnvironment('TINYASR_ANDROID_BUNDLED')) return null;
     candidate = 'libtinyasr.so';
   } else {
     return null;
@@ -143,7 +142,7 @@ Future<List<LiveUtterance>> recoverTinyAsrWav(
     pack: pack,
     language: language,
   );
-  if (engine == null) throw StateError('TinyASR is unavailable');
+  if (engine == null) throw StateError('Offline transcription is unavailable');
   final utterances = <LiveUtterance>[];
   var completed = false;
   var failed = false;
@@ -172,7 +171,7 @@ Future<List<LiveUtterance>> recoverTinyAsrWav(
       await engine.feedFileChunk(pcm.buffer.asUint8List());
     }
     await engine.stop();
-    if (!completed || failed) throw StateError('TinyASR recovery failed');
+    if (!completed || failed) throw StateError('Offline transcription recovery failed');
     return utterances;
   } finally {
     await engine.dispose();
@@ -300,13 +299,13 @@ class TinyAsrLiveEngine implements LiveAsrEngine, SpeakerReconcilingEngine {
 
   Future<void> feedFileChunk(Uint8List pcm16) async {
     if (!_started || _stopping || _closing != null || _fileChunk != null) {
-      throw StateError('TinyASR file session is unavailable');
+      throw StateError('Offline transcription file session is unavailable');
     }
     if (pcm16.isEmpty) return;
     final ack = _fileChunk = Completer<void>();
     feed(pcm16);
     await ack.future.timeout(const Duration(seconds: 45));
-    if (_closing != null) throw StateError('TinyASR file session closed');
+    if (_closing != null) throw StateError('Offline transcription file session closed');
   }
 
   @override
@@ -394,7 +393,7 @@ Future<void> _run(
         'tinyasr_version',
       )() !=
       7) {
-    throw const FormatException('TinyASR ABI');
+    throw const FormatException('Offline transcription ABI');
   }
   final load = lib
       .lookupFunction<
@@ -464,7 +463,7 @@ Future<void> _run(
     final v = arena<Uint8>(vad.length)..asTypedList(vad.length).setAll(0, vad);
     return load(a, asr.length, v, vad.length, nullptr, 0);
   });
-  if (model == nullptr) throw const FormatException('TinyASR load');
+  if (model == nullptr) throw const FormatException('Offline transcription load');
   final commands = ReceivePort();
   Pointer<Void> session = nullptr;
   var samples = 0;
@@ -495,7 +494,7 @@ Future<void> _run(
             ),
           );
           if (session == nullptr) {
-            throw const FormatException('TinyASR session');
+            throw const FormatException('Offline transcription session');
           }
         }
         final count = data.lengthInBytes ~/ 2;
@@ -540,7 +539,7 @@ void _publish(
   int samples,
   TimedSpeakerWindow? window,
 ) {
-  if (json == nullptr) throw const FormatException('TinyASR output');
+  if (json == nullptr) throw const FormatException('Offline transcription output');
   // The next native call invalidates this string.
   final events = (jsonDecode(json.toDartString()) as List)
       .cast<Map<String, dynamic>>();
@@ -567,7 +566,7 @@ void _publish(
           a < 0 ||
           b < a ||
           b > (samples - base) / 16000 + 0.005) {
-        throw const FormatException('TinyASR word time');
+        throw const FormatException('Offline transcription word time');
       }
       final start = (base / 16 + a * 1000).round().clamp(0, samples ~/ 16);
       end = (base / 16 + b * 1000).round().clamp(start, samples ~/ 16);

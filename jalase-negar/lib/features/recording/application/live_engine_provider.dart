@@ -78,7 +78,7 @@ final liveEngineBuilderProvider = Provider<LiveEngineBuilder>((ref) {
     final asrId = await db.getSetting(kAsrModelSettingKey);
     final tinySpec = ModelCatalog.tinyAsrById(asrId);
     if (tinySpec != null) {
-      if (!hasBundledTinyAsr || !await store.markerFile(tinySpec).exists()) {
+      if (!hasBundledTinyAsr || !await store.isInstalled(tinySpec)) {
         return const LiveEngineSetup.unavailable(tinyAsrLiveFailure);
       }
       final storedLanguage = await db.getSetting(kAsrLanguageSettingKey);
@@ -105,7 +105,7 @@ final liveEngineBuilderProvider = Provider<LiveEngineBuilder>((ref) {
     }
     // Shenava is retired; only TinyASR models are supported now.
     return const LiveEngineSetup.unavailable(
-      'برای متن زنده، ابتدا از بخش «مدل‌ها» یک مدل TinyASR را دانلود، نصب و فعال کنید.',
+      'برای متن زنده، ابتدا از بخش «مدل‌ها» مدل‌ها را دانلود و فعال کنید.',
     );
   };
 });

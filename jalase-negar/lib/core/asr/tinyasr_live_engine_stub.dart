@@ -22,7 +22,7 @@ Future<List<LiveUtterance>> recoverTinyAsrWav(
   int threads, {
   ModelSpec? pack,
   String? language,
-}) async => throw UnsupportedError('TinyASR is unavailable');
+}) async => throw UnsupportedError('Offline transcription is unavailable');
 
 const tinyAsrLiveLab = false;
 const tinyAsrLiveModelId = 'tinyasr-en-fa-lab-v1';

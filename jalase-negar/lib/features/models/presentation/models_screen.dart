@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/widgets/brand_illustration.dart';
 import '../../../core/models/download_manager.dart';
-import '../../../core/models/model_catalog.dart';
 import '../../../core/models/model_spec.dart';
 import '../../../core/utils/format.dart';
 import '../../onboarding/tour_overlay.dart';
@@ -32,11 +31,33 @@ class ModelsScreen extends StatelessWidget {
 
 /// The models screen's content on its own, without a Scaffold/AppBar, so it
 /// can also be embedded as a settings tab.
-class ModelsBody extends ConsumerWidget {
+class ModelsBody extends ConsumerStatefulWidget {
   const ModelsBody({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ModelsBody> createState() => _ModelsBodyState();
+}
+
+class _ModelsBodyState extends ConsumerState<ModelsBody> {
+  late final AppLifecycleListener listener;
+
+  @override
+  void initState() {
+    super.initState();
+    listener = AppLifecycleListener(onResume: _refresh);
+    _refresh();
+  }
+
+  void _refresh() => ref.read(modelsControllerProvider.notifier).refresh();
+
+  @override
+  void dispose() {
+    listener.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final state = ref.watch(modelsControllerProvider);
     return state.loading
         ? const Center(child: SsProcessingMark(size: 30))
@@ -56,10 +77,12 @@ class _InstallAllCard extends ConsumerWidget {
     final theme = Theme.of(context);
     final percent = toPersianDigits('${(state.progress * 100).floor()}');
     final failed = state.hasFailure && !state.installingAll;
-    final canInstallTiny = state.offersTinyAsr;
+    final ready = state.ready && state.installTarget == null;
     final failure =
         state.items.any((item) => item.download?.error == tinyAsrInstallFailure)
-        ? tinyAsrInstallFailure
+        ? !state.engineAvailable
+              ? 'رونویسی آفلاین در این نسخه در دسترس نیست (JN-ASR-0003). برنامه را به‌روزرسانی کنید.'
+              : tinyAsrInstallFailure
         : 'دانلود کامل نشد. اینترنت را بررسی و دوباره بزنید.';
     final asrItems = [
       for (final item in state.items)
@@ -87,7 +110,7 @@ class _InstallAllCard extends ConsumerWidget {
                         child: AspectRatio(
                           aspectRatio: 480 / 230,
                           child: BrandIllustration(
-                            state.ready
+                            ready
                                 ? 'assets/images/brand/model-ready.svg'
                                 : state.installingAll
                                 ? 'assets/images/brand/model-progress.svg'
@@ -98,9 +121,11 @@ class _InstallAllCard extends ConsumerWidget {
                       ),
                       const SizedBox(height: 12),
                       Text(
-                        state.ready
+                        ready
                             ? 'تمامی موارد لازم دانلود شده‌اند'
-                            : 'دانلود، نصب و فعال‌سازی',
+                            : state.allInstalled
+                            ? 'مدل‌ها دانلود شده‌اند'
+                            : 'برای تبدیل صوت به متن به‌صورت آفلاین، مدل‌ها را دانلود کنید.',
                         textAlign: TextAlign.center,
                         style: theme.textTheme.titleLarge,
                       ),
@@ -130,17 +155,18 @@ class _InstallAllCard extends ConsumerWidget {
                     ),
                     const SizedBox(height: 12),
                   ],
-                  if (canInstallTiny)
+                  if (!ready)
                     FilledButton.icon(
-                      icon: const Icon(Icons.download),
-                      label: Text(
-                        state.tinyAsrSelected && state.ready
-                            ? 'بررسی و فعال‌سازی دوبارهٔ TinyASR'
-                            : 'نصب و فعال‌سازی TinyASR',
+                      icon: Icon(
+                        state.allInstalled ? Icons.refresh : Icons.download,
                       ),
-                      onPressed: () => controller.installAll(useTinyAsr: true),
+                      label: Text(
+                        state.allInstalled
+                            ? 'فعال‌سازی مدل‌ها'
+                            : 'دانلود مدل‌ها',
+                      ),
+                      onPressed: () => controller.installAll(),
                     ),
-
                 ],
                 if (!state.installingAll && asrItems.isNotEmpty) ...[
                   const SizedBox(height: 24),
@@ -157,10 +183,7 @@ class _InstallAllCard extends ConsumerWidget {
                   ),
                   for (final item in asrItems)
                     ListTile(
-                      enabled:
-                          !item.selected &&
-                          (item.installed ||
-                              (item.isTinyAsr && state.offersTinyAsr)),
+                      enabled: !item.selected || !item.installed,
                       contentPadding: EdgeInsets.zero,
                       leading: Icon(
                         item.selected
@@ -173,16 +196,11 @@ class _InstallAllCard extends ConsumerWidget {
                       title: Text(_asrTitle(item.spec)),
                       subtitle: Text(_asrStatus(item, state)),
                       trailing: _asrAction(controller, item, state),
-                      onTap: item.selected
+                      onTap: item.selected && item.installed
                           ? null
                           : item.installed
                           ? () => controller.select(item.spec.id)
-                          : item.isTinyAsr && state.offersTinyAsr
-                          ? () => controller.installAll(
-                              useTinyAsr: true,
-                              packId: item.spec.id,
-                            )
-                          : null,
+                          : () => controller.installAll(packId: item.spec.id),
                     ),
                 ],
               ],
@@ -220,7 +238,7 @@ const _languageNamesFa = {
 String _languageNameFa(String code) => _languageNamesFa[code] ?? code;
 
 String _asrTitle(ModelSpec spec) =>
-    'تاینی · ${spec.languages.map(_languageNameFa).join('، ')}';
+    spec.languages.map(_languageNameFa).join('، ');
 
 String _asrStatus(ModelItemState item, ModelsState state) {
   final download = item.download;
@@ -231,17 +249,12 @@ String _asrStatus(ModelItemState item, ModelsState state) {
     return 'در حال دانلود $percent٪';
   }
   if (item.installed) {
-    if (!item.selected) return 'نصب شده';
+    if (!item.selected || !state.ready) return 'نصب شده';
     return item.spec.languages.length > 1
         ? 'فعال؛ زبان را از کنار انتخاب کنید'
         : 'فعال';
   }
-  if (item.isTinyAsr) {
-    return state.offersTinyAsr
-        ? 'نصب نشده - برای دانلود و نصب ضربه بزنید'
-        : 'نصب نشده';
-  }
-  return 'نصب نشده - ابتدا از دکمهٔ بالا نصب کنید';
+  return 'برای دانلود و نصب ضربه بزنید';
 }
 
 Widget? _asrAction(
@@ -250,15 +263,12 @@ Widget? _asrAction(
   ModelsState state,
 ) {
   if (!item.installed) {
-    if (item.isTinyAsr && !state.offersTinyAsr) return null;
     return IconButton(
       tooltip: 'دانلود و نصب',
       icon: const Icon(Icons.download),
       onPressed: state.installingAll
           ? null
-          : () => item.isTinyAsr
-                ? controller.installAll(useTinyAsr: true, packId: item.spec.id)
-                : controller.installAll(useTinyAsr: false),
+          : () => controller.installAll(packId: item.spec.id),
     );
   }
   if (item.selected && item.spec.languages.length > 1) {

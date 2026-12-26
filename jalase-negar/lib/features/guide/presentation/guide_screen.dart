@@ -46,7 +46,7 @@ class GuideScreen extends StatelessWidget {
         _GuideTile(
           icon: Icons.download_outlined,
           title: 'دانلود مدل‌ها',
-          subtitle: 'برای رونویسی فارسی و تشخیص گوینده روی گوشی',
+          subtitle: 'اگر دانلود ناقص ماند، دوباره «دانلود مدل‌ها» را بزنید. فایل‌های سالم دوباره دانلود نمی‌شوند.',
           onTap: () => context.push('/models'),
         ),
         const SizedBox(height: 8),

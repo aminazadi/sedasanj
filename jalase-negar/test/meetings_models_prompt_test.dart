@@ -31,7 +31,7 @@ class _ReadyModels extends ModelsController {
   ModelsState build() => ModelsState(
     loading: false,
     items: [
-      for (final spec in ModelCatalog.all)
+      for (final spec in ModelCatalog.requiredFor(ModelCatalog.tinyAsrEnFa))
         ModelItemState(spec: spec, installed: true, selected: true),
     ],
   );
