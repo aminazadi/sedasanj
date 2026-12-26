@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, File, Form, Query, Request, Response, UploadFile, status
+from fastapi import APIRouter, Body, File, Form, Query, Request, Response, UploadFile, status
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -80,6 +80,24 @@ async def list_contacts(
         page_size=limit,
         pages=max(1, (total + limit - 1) // limit),
     )
+
+
+@router.post("/caller-name")
+async def caller_name(
+    phone: Annotated[str, Body(embed=True, min_length=3, max_length=40)],
+    principal: UserDep,
+    session: TenantSession,
+) -> dict[str, str | None]:
+    assert principal.tenant_id is not None
+    key = contacts.phone_key(phone)
+    if not key:
+        return {"name": None}
+    name = await session.scalar(
+        select(Contact.name).where(
+            Contact.tenant_id == principal.tenant_id, Contact.phone_number == key
+        )
+    )
+    return {"name": name}
 
 
 @router.get("/geo")

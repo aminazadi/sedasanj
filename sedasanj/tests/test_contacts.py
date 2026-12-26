@@ -376,3 +376,21 @@ async def test_contact_import_rejects_an_oversized_csv_instead_of_buffering_it()
     assert (
         await _read_limited(UploadFile(filename="t.csv", file=BytesIO(b"a,b\n")), 1024) == b"a,b\n"
     )
+
+
+@pytest.mark.asyncio
+async def test_caller_name_matches_only_normalized_tenant_number() -> None:
+    from unittest.mock import AsyncMock, Mock
+
+    from app.routers.contacts import caller_name
+
+    principal = Mock(tenant_id=uuid4())
+    session = AsyncMock()
+    session.scalar.return_value = "علی رضایی"
+    assert await caller_name("+989121234567", principal, session) == {"name": "علی رضایی"}
+    params = session.scalar.call_args.args[0].compile().params
+    assert set(params.values()) == {principal.tenant_id, "09121234567"}
+    session.scalar.return_value = None
+    assert await caller_name("1001", principal, session) == {"name": None}
+    assert await caller_name("anonymous", principal, session) == {"name": None}
+    assert session.scalar.await_count == 2

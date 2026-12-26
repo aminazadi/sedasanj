@@ -105,7 +105,7 @@ test('pending ICE locks destination; cancelled INVITE cannot change or hang up n
   window.isSecureContext = true;
   window.Notification = class {
     static permission = 'granted';
-    constructor() { alerts.push(this); }
+    constructor(_, options) { this.body = options.body; alerts.push(this); }
     close() { this.closed = true; }
   };
   let delegate, resolveIce;
@@ -129,7 +129,7 @@ test('pending ICE locks destination; cancelled INVITE cannot change or hang up n
       acquireManagerLock(_, leader) { leader(); return () => {}; },
       createManager(_, options) { delegate = options.delegate; return { phone }; },
     },
-    '../../api': { request: async path => path.endsWith('ice') ? new Promise(resolve => { resolveIce = resolve; }) :
+    '../../api': { request: async path => path.endsWith('caller-name') ? { name: 'مریم' } : path.endsWith('ice') ? new Promise(resolve => { resolveIce = resolve; }) :
       { username: 'test', domain: 'test.sedasanj.ir', password: 'dummy', emergency: [] } },
   });
   let target = { number: '101' };
@@ -156,6 +156,7 @@ test('pending ICE locks destination; cancelled INVITE cannot change or hang up n
   assert.deepEqual(hungUp, [calls[0]]);
   assert.ok(ui().find(n => n.type === 'button' && n.props['aria-label'] === 'پاسخ'));
   assert.equal(alerts.length, 1);
+  assert.match(alerts[0].body, /مریم.*303/);
   delegate.onCallHangup(next);
   ui();
   assert.equal(alerts[0].closed, true);

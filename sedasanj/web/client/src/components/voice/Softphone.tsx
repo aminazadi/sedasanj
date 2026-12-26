@@ -8,7 +8,7 @@ import micOffIcon from '@iconify-icons/lucide/mic-off';
 import pauseIcon from '@iconify-icons/lucide/pause';
 import phoneIcon from '@iconify-icons/lucide/phone';
 import phoneIncomingIcon from '@iconify-icons/lucide/phone-incoming';
-import { enableNotifications, notificationPermission, notifyIncoming } from './incomingNotification';
+import { enableNotifications, notificationPermission, notifyCaller, requestOnPanelLoad } from './incomingNotification';
 import { ContactSummary } from './ContactSummary';
 import phoneOffIcon from '@iconify-icons/lucide/phone-off';
 import playIcon from '@iconify-icons/lucide/play';
@@ -86,13 +86,17 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
   const [permission, setPermission] = useState(notificationPermission);
   const answerButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
+    let mounted = true;
     const refresh = () => setPermission(notificationPermission());
+    void requestOnPanelLoad().then(() => { if (mounted) refresh(); });
     window.addEventListener('focus', refresh);
-    return () => window.removeEventListener('focus', refresh);
+    return () => { mounted = false; window.removeEventListener('focus', refresh); };
   }, []);
   useEffect(() => {
     if (phase !== 'incoming' || !caller || permission !== 'granted') return;
-    return notifyIncoming(() => {
+    return notifyCaller(caller.phone, signal => request<{ name: string | null }>('/v1/contacts/caller-name', {
+      method: 'POST', body: { phone: caller.phone }, signal,
+    }), () => {
       if (collapsedRef.current) incomingRef.current?.();
       answerButton.current?.focus();
     }, () => setPermission('unsupported'));

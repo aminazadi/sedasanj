@@ -1,5 +1,7 @@
 ## 2026-12-26 — AMINAZADI
 
+- Requested notification permission when the operator phone loads and added the incoming number and matching organization phonebook name to desktop alerts.
+
 - Made Jalase-Negar's live transcript panel stop flickering on in-place corrections: `LiveTranscriptState` is now value-equal, preview revisions no longer re-type the whole line (only the changed tail morphs with a spring/fade), and delayed sound marks morph in place instead of re-rendering the whole line.
 
 - Added opt-in system notifications for incoming browser calls that focus the original ringing tab and dismiss when ringing stops.
