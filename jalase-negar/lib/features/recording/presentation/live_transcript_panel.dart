@@ -89,19 +89,13 @@ class _LiveTranscriptPanelState extends State<LiveTranscriptPanel> {
       // there, so only the changed tail is re-typed and highlighted instead of
       // the whole line flickering.
       if (old.isNotEmpty && lines.isNotEmpty && !identical(old.last, lines.last)) {
-        final oldText = old.last;
         final newText = lines.last;
-        var common = 0;
-        final maxCommon = math.min(oldText.length, newText.length);
-        while (common < maxCommon &&
-            oldText.codeUnitAt(common) == newText.codeUnitAt(common)) {
-          common++;
-        }
-        if (_typedChars > common) _typedChars = common;
-        if (_typedChars < newText.length) {
-          _pending = math.max(_pending, 1);
-          _startTyping();
-        }
+        // Never re-type an in-place revision: keep the whole (updated) text
+        // visible and let the morph (spring/fade on the changed tail) convey
+        // the change. Re-typing the line made the app look like it was
+        // stuttering.
+        _typedChars = newText.length;
+        _pending = math.min(_pending, lines.length);
       }
     }
   }
