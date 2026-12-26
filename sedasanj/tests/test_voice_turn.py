@@ -75,3 +75,63 @@ def test_internal_turn_server_is_added_when_configured(monkeypatch):
     with pytest.raises(ApiError) as error:
         voice_turn.ice_servers(tenant, operator)
     assert error.value.code == "SS-VOICE-0003"
+
+
+@pytest.mark.parametrize("target", ["", "172.31.203.2"])
+def test_turn_advertises_relay_reachable_by_gateway(tmp_path, target):
+    import subprocess
+    from pathlib import Path
+
+    root = Path(__file__).parents[1] / "deploy/voice"
+    script = (root / "turn.sh").read_text().split("unset VOICE_TURN_SECRET")[0]
+    script = (
+        script.replace("/tmp/turnserver.conf", "./output.conf")
+        .replace("/tmp/turnserver.new", "./output.new")
+        .replace("tls=/tls", "tls=.")
+        .replace("/turnserver.conf", "turnserver.conf")
+    )
+    for name in ("fullchain.pem", "key.pem"):
+        (tmp_path / name).write_text("fixture")
+    (tmp_path / "turnserver.conf").write_text((root / "turnserver.conf").read_text())
+    subprocess.run(
+        ["sh", "-eu"],
+        input=script,
+        text=True,
+        cwd=tmp_path,
+        check=True,
+        env={
+            "VOICE_PRIVATE_IP": "192.0.2.1",
+            "VOICE_PUBLIC_IP": "198.51.100.1",
+            "VOICE_RELAY_TARGET": target,
+            "VOICE_TURN_SECRET": secrets.token_hex(32),
+        },
+    )
+    lines = (tmp_path / "output.conf").read_text().splitlines()
+    assert "relay-ip=192.0.2.1" in lines
+    assert "denied-peer-ip=0.0.0.0-255.255.255.255" in lines
+    if target:
+        assert not any(line.startswith("external-ip=") for line in lines)
+        assert [line for line in lines if line.startswith("allowed-peer-ip=")] == [
+            "allowed-peer-ip=172.31.203.2"
+        ]
+    else:
+        assert "external-ip=198.51.100.1/192.0.2.1" in lines
+
+
+def test_browser_media_error_has_reversible_help(monkeypatch):
+    import runpy
+    from pathlib import Path
+
+    root = Path(__file__).parents[1]
+    migration = runpy.run_path(str(root / "apps/api/alembic/versions/0232_voice_media_help.py"))
+    values = migration["_VALUES"]
+    assert values["code"] in (root / "web/client/src/components/voice/media.ts").read_text()
+    assert "TURN" in values["body"]
+    statements = []
+    bind = SimpleNamespace(execute=lambda sql, params: statements.append((str(sql), params)))
+    monkeypatch.setattr(migration["context"], "get_x_argument", lambda **kwargs: {})
+    monkeypatch.setattr(migration["op"], "get_bind", lambda: bind)
+    migration["upgrade"]()
+    migration["downgrade"]()
+    assert [sql.split()[0] for sql, _ in statements] == ["INSERT", "INSERT", "DELETE", "DELETE"]
+    assert all(params == values for _, params in statements)

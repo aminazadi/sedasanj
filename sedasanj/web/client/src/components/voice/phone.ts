@@ -87,62 +87,6 @@ export function dialPlan(digits: string): { steps: { at: number; hz: number[]; o
   return { steps, ringAt: lead + index * step };
 }
 
-export const iceProbeTimeout = 1500;
-
-function relayCandidate(candidate: RTCIceCandidate | null): boolean {
-  if (!candidate) return false;
-  return candidate.type === 'relay' || (candidate.candidate ?? '').includes(' typ relay');
-}
-
-/**
- * Allocate a relay candidate on one TURN server and resolve true when it works.
- * Used to skip an unreachable TURN server (for example a private address that
- * only VPN or LAN clients can reach) instead of delaying every call.
- */
-export function probeIceServer(server: RTCIceServer, timeout = iceProbeTimeout): Promise<boolean> {
-  if (typeof RTCPeerConnection === 'undefined') return Promise.resolve(false);
-  return new Promise(resolve => {
-    let pc: RTCPeerConnection;
-    try {
-      pc = new RTCPeerConnection({ iceServers: [server], iceTransportPolicy: 'relay' });
-    } catch {
-      resolve(false);
-      return;
-    }
-    let settled = false;
-    let timer: ReturnType<typeof setTimeout>;
-    const finish = (reachable: boolean) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      pc.onicecandidate = null;
-      pc.close();
-      resolve(reachable);
-    };
-    timer = setTimeout(() => finish(false), timeout);
-    pc.onicecandidate = event => {
-      if (relayCandidate(event.candidate)) finish(true);
-    };
-    try {
-      pc.createDataChannel('ice-probe');
-      void pc.createOffer().then(offer => pc.setLocalDescription(offer)).catch(() => finish(false));
-    } catch {
-      finish(false);
-    }
-  });
-}
-
-export async function selectIceServers(
-  servers: RTCIceServer[],
-  probe: (server: RTCIceServer) => Promise<boolean> = probeIceServer,
-): Promise<RTCIceServer[]> {
-  if (servers.length <= 1) return servers;
-  for (const server of servers) {
-    if (await probe(server)) return [server];
-  }
-  return servers;
-}
-
 export function rejection(code: number): Phase {
   if (code === 486 || code === 600) return 'busy';
   if (code === 603 || code === 403) return 'rejected';

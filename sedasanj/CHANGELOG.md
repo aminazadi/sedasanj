@@ -1,5 +1,9 @@
 ## 2026-12-26 — AMINAZADI
 
+- Fixed browser phone setup delays by refreshing temporary ICE credentials in the owning tab and gathering TURN candidates only for the actual call.
+- Fixed tunneled voice routing by advertising the private relay address to the gateway and requiring relay candidates for tunnel calls.
+- Added bounded call cleanup, audio playback recovery and two-way RTP diagnostics with SS-VOICE-0008 help for incoming and outgoing browser calls.
+
 - Fixed scoring for answered calls with a known extension but no assigned operator, kept extension-only scores out of personal rankings, and added a tenant-scoped recovery tool.
 - Retried unresolved criteria once and refreshed pending scores in call details and the playlist.
 

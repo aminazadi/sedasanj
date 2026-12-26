@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import VoiceContacts from './VoiceContacts';
-import { Invitation, Web, type Session } from 'sip.js';
+import { Invitation, type Web, type Session } from 'sip.js';
 import { Icon } from '@iconify/react';
 import closeIcon from '@iconify-icons/lucide/x';
 import deleteIcon from '@iconify-icons/lucide/delete';
@@ -17,10 +17,11 @@ import playIcon from '@iconify-icons/lucide/play';
 import { ApiError, fmt, request } from '../../api';
 import ProcessingIndicator from '../ProcessingIndicator';
 import { acquireManagerLock, createManager } from './sessionManager';
-import { blockedDestination, callTone, dialNumber, dialPlan, dialUri, dtmf, formatDuration, labels, progress, rejection, selectIceServers, tone, type Phase } from './phone';
+import { audioPackets, createMedia, iceLease, mediaHint } from './media';
+import { blockedDestination, callTone, dialNumber, dialPlan, dialUri, dtmf, formatDuration, labels, progress, rejection, tone, type Phase } from './phone';
 
 type Credentials = {
-  domain: string; extension?: string; username: string; password: string; emergency: string[];
+  domain: string; relay_only?: boolean; extension?: string; username: string; password: string; emergency: string[];
 };
 
 type Connection = 'off' | 'connecting' | 'ready' | 'retry' | 'failed';
@@ -69,10 +70,11 @@ type SoftphoneProps = {
   close: () => void;
   collapsed?: boolean;
   onIncoming?: () => void;
+  onActive?: (active: boolean) => void;
   lockKey?: string;
 };
 
-export default function Softphone({ target, close, collapsed = false, onIncoming, lockKey = 'default' }: SoftphoneProps) {
+export default function Softphone({ target, close, collapsed = false, onIncoming, onActive, lockKey = 'default' }: SoftphoneProps) {
   const [number, setNumber] = useState(target.number);
   const [searchParams, setSearchParams] = useSearchParams();
   const contactsTab = searchParams.get('voice_tab') === 'contacts';
@@ -122,7 +124,17 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
   const generation = useRef(0);
   const retryAttempt = useRef(0);
   const retryTimer = useRef(0);
+  const lease = useRef<ReturnType<typeof iceLease>>();
+  lease.current ??= iceLease(signal => request<RTCIceServer[]>('/v1/voice/ice', { method: 'POST', signal }));
   const ice = useRef<RTCIceServer[]>([]);
+  const handler = useRef<Web.SessionDescriptionHandler>();
+  const ending = useRef(false);
+  const setupTimer = useRef(0);
+  const failedMedia = useRef(false);
+  const endTimer = useRef(0);
+  const registrationTimer = useRef(0);
+  const [blockedAudio, setBlockedAudio] = useState(false);
+  const [packetWarning, setPacketWarning] = useState('');
   const mediaAttempt = useRef(0);
   const phaseRef = useRef<Phase>(phase);
   phaseRef.current = phase;
@@ -166,7 +178,9 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
   function playDialTones(digits: string) {
     const device = context.current;
     if (!device) return;
+    const attempt = mediaAttempt.current;
     void device.resume().catch(() => undefined).then(() => {
+      if (attempt !== mediaAttempt.current) return;
       // Redialing is allowed after a finished call; an active call is not.
       if (device.state !== 'running' || ['incoming', 'answering', 'connected', 'held', 'ending', 'earlyMedia'].includes(phaseRef.current)) return;
       stopTones();
@@ -186,16 +200,75 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
     });
   }
 
-  async function prepareMedia(attempt: number) {
-    const servers = await request<RTCIceServer[]>('/v1/voice/ice', { method: 'POST' });
-    if (!servers.length) throw new Error();
-    const selected = await selectIceServers(servers);
-    if (attempt === mediaAttempt.current) ice.current = selected;
+  function releaseCall() {
+    window.clearTimeout(setupTimer.current);
+    window.clearTimeout(endTimer.current);
+    session.current = undefined;
+    ending.current = false;
+    ice.current = [];
+    handler.current?.close();
+    handler.current = undefined;
+    if (audio.current) {
+      audio.current.pause();
+      audio.current.srcObject = null;
+    }
+    stopTones();
+    setDialTones(false);
+    setBlockedAudio(false);
+    setPacketWarning('');
   }
+
+  function endCall(failed = false) {
+    if (ending.current) return;
+    const call = session.current;
+    const client = manager.current;
+    mediaAttempt.current++;
+    if (failed) {
+      lease.current!.reset();
+      setError(mediaHint);
+    }
+    if (!call || !client) {
+      releaseCall();
+      setPhase(failed ? 'failed' : 'ended');
+      return;
+    }
+    ending.current = true;
+    failedMedia.current = failed;
+    setPhase('ending');
+    const recover = () => {
+      if (session.current !== call || manager.current !== client) return;
+      releaseCall();
+      setPhase('failed');
+      void connect(++generation.current);
+      setError(mediaHint);
+    };
+    endTimer.current = window.setTimeout(recover, 3000);
+    const stop = phaseRef.current === 'incoming' ? client.phone.decline(call) : client.phone.hangup(call);
+    void stop.catch(recover);
+  }
+
+  async function playRemote() {
+    const element = audio.current;
+    const call = session.current;
+    if (!call || !element?.srcObject) return;
+    try {
+      await element.play();
+      if (session.current === call) setBlockedAudio(false);
+    } catch {
+      if (session.current === call && element.paused) setBlockedAudio(true);
+    }
+  }
+
   // Browsers start audio suspended until the user interacts with the page. The
   // first gesture resumes it so ring and call-progress tones are audible.
   function unlockAudio() {
-    context.current ??= new AudioContext();
+    if (typeof AudioContext === 'undefined') return;
+    try {
+      if (!context.current || context.current.state === 'closed') context.current = new AudioContext();
+    } catch {
+      // Local tones are optional. A device limit must not interrupt signaling.
+      return;
+    }
     const device = context.current;
     if (device.state !== 'suspended') { setAudioReady(true); return; }
     void device.resume().then(() => setAudioReady(device.state === 'running')).catch(() => undefined);
@@ -213,6 +286,7 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
     };
   }, [audioReady]);
   const active = ['incoming', 'answering', 'dialing', 'ringing', 'earlyMedia', 'connected', 'held', 'ending'].includes(phase);
+  useEffect(() => { onActive?.(active); }, [active]);
   const answered = phase === 'connected' || phase === 'held';
   const [elapsed, setElapsed] = useState(0);
 
@@ -225,10 +299,52 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
     const timer = window.setInterval(() => setElapsed(value => value + 1), 1000);
     return () => window.clearInterval(timer);
   }, [answered]);
-  // Browsers may hold remote audio until the answer gesture; ask again once answered.
   useEffect(() => {
-    if (answered) void audio.current?.play().catch(() => undefined);
-  }, [answered]);
+    if (connection !== 'ready') return;
+    const warm = lease.current!.warm;
+    const timer = window.setInterval(warm, 60000);
+    window.addEventListener('online', warm);
+    window.addEventListener('pageshow', warm);
+    document.addEventListener('visibilitychange', warm);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('online', warm);
+      window.removeEventListener('pageshow', warm);
+      document.removeEventListener('visibilitychange', warm);
+    };
+  }, [connection]);
+
+  useEffect(() => {
+    if (!livePhases.includes(phase)) return;
+    const call = session.current;
+    const attempt = mediaAttempt.current;
+    const timeout = phase === 'answering' ? 25000 : phase === 'incoming' ? 50000 : 80000;
+    const timer = window.setTimeout(() => {
+      if (attempt === mediaAttempt.current && (!call || call === session.current) && phaseRef.current === phase) endCall(true);
+    }, timeout);
+    return () => window.clearTimeout(timer);
+  }, [phase]);
+
+  useEffect(() => {
+    if (phase !== 'connected') return;
+    void playRemote();
+    const pc = handler.current?.peerConnection;
+    if (!pc) return;
+    let live = true;
+    let previous = { sent: 0, received: 0 };
+    let missed = 0;
+    const timer = window.setInterval(async () => {
+      const now = await audioPackets(pc).catch(() => undefined);
+      if (!live || !now || pc !== handler.current?.peerConnection) return;
+      const incoming = now.received > previous.received;
+      const outgoing = muted || now.sent > previous.sent;
+      previous = now;
+      missed = incoming && outgoing ? 0 : missed + 1;
+      setPacketWarning(missed < 2 ? '' : (incoming ? 'ارسال صدا متوقف است. ' : 'بستهٔ صوتی دریافت نمی‌شود. ') + mediaHint);
+      if (missed >= 3 && !now.received && !now.sent && !muted && pc.connectionState !== 'connected') endCall(true);
+    }, 5000);
+    return () => { live = false; window.clearInterval(timer); setPacketWarning(''); };
+  }, [phase, muted]);
 
   useEffect(() => {
     if (!active && !session.current) setNumber(target.number);
@@ -236,10 +352,13 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
   useEffect(() => () => {
     generation.current++;
     mediaAttempt.current++;
-    stopTones();
+    lease.current?.reset();
+    window.clearTimeout(registrationTimer.current);
+    releaseCall();
     window.clearTimeout(retryTimer.current);
     void manager.current?.disconnect().catch(() => undefined);
     void context.current?.close();
+    context.current = undefined;
   }, []);
   // A single tab owns registration. Waiting tabs automatically take over when
   // the owner closes, instead of replacing each other's sole PJSIP contact.
@@ -249,15 +368,15 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
   }, () => setWaitingLock(true)), [lockKey]);
   // Safety net: if the transport never recovers on its own, rebuild it.
   useEffect(() => {
-    if (connection !== 'retry') return;
+    if (connection !== 'retry' || active) return;
     const timer = window.setTimeout(() => {
       if (!manager.current) return;
       retryAttempt.current = 0;
       setAttempt(0);
       void connect(++generation.current);
-    }, 30000);
+    }, 10000);
     return () => window.clearTimeout(timer);
-  }, [connection]);
+  }, [connection, active]);
   // The dial sequence owns the audio until the call leaves the waiting states.
   useEffect(() => {
     if (!dialTones) return;
@@ -300,40 +419,75 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
     try {
       // Audio needs a user gesture; connecting must not wait for it.
       unlockAudio();
-      await manager.current?.disconnect();
-      if (id !== generation.current) return;
+      const old = manager.current;
       manager.current = undefined;
       credentials.current = undefined;
+      lease.current!.reset();
+      window.clearTimeout(registrationTimer.current);
+      registrationTimer.current = window.setTimeout(() => {
+        if (generation.current === id) {
+          setFailure(step);
+          scheduleRetry(++generation.current);
+        }
+      }, 15000);
+      if (old) {
+        const force = window.setTimeout(() => {
+          void old.phone.userAgent.transport.disconnect().catch(() => undefined);
+        }, 1200);
+        await Promise.race([
+          old.disconnect().catch(() => undefined),
+          new Promise(resolve => window.setTimeout(resolve, 1500)),
+        ]);
+        window.clearTimeout(force);
+      }
+      if (id !== generation.current) return;
       const config = await request<Credentials>('/v1/voice/credentials', { method: 'POST' });
       if (id !== generation.current) return;
       if (!/^[a-z0-9.-]+\.sedasanj\.ir$/i.test(config.domain) || !/^[\w-]+$/.test(config.username) || !config.password || !Array.isArray(config.emergency)) throw new Error();
       credentials.current = config;
       setExtension(config.extension || config.username);
-      const createHandler = Web.defaultSessionDescriptionHandlerFactory();
+
       const client = createManager(`wss://${config.domain}`, {
         aor: `sip:${config.username}@${config.domain}`, maxSimultaneousSessions: 1,
         reconnectionAttempts: 10, reconnectionDelay: 2, registrationRetry: true,
         sendDTMFUsingSessionDescriptionHandler: true,
-        media: { constraints: { audio: true, video: false }, remote: { audio: audio.current! } },
+        media: { constraints: { audio: true, video: false }, remote: call => session.current === call && id === generation.current ? { audio: audio.current! } : {} },
         userAgentOptions: {
           authorizationUsername: config.username, authorizationPassword: config.password,
           logBuiltinEnabled: false, logConfiguration: false,
-          sessionDescriptionHandlerFactory: call => createHandler(call, {
-            peerConnectionConfiguration: { iceServers: ice.current },
-          }),
+          sessionDescriptionHandlerFactory: call => {
+            const current = () => id === generation.current && session.current === call && !ending.current;
+            if (!current() || !ice.current.length) throw new Error(mediaHint);
+            return handler.current = createMedia(call, ice.current, !!config.relay_only, current, () => {
+              if (current()) endCall(true);
+            });
+          },
         },
         delegate: {
           onRegistered() {
             if (id !== generation.current) return;
+            window.clearTimeout(registrationTimer.current);
+            lease.current!.warm();
             retryAttempt.current = 0;
             setAttempt(0);
             setConnection('ready');
           },
           onUnregistered() { if (id === generation.current) setConnection('retry'); },
-          onServerDisconnect() { if (id === generation.current) setConnection('retry'); },
+          onServerDisconnect() {
+            if (id !== generation.current) return;
+            if (session.current || livePhases.includes(phaseRef.current)) {
+              mediaAttempt.current++;
+              releaseCall();
+              setPhase('failed');
+              setError(mediaHint);
+            }
+            lease.current!.reset();
+            setConnection('retry');
+          },
           onCallCreated(call) {
             if (session.current || id !== generation.current) return;
             session.current = call;
+            failedMedia.current = false;
             // SessionManager installs automatic REFER handling after onCallCreated.
             queueMicrotask(() => {
               if (call.delegate) call.delegate.onRefer = referral => { void referral.reject().catch(() => undefined); };
@@ -348,6 +502,7 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
               return;
             }
             mediaAttempt.current++;
+            lease.current!.warm();
             // The ring must be audible: resume audio if the page already has
             // activation, and vibrate where the device supports it.
             unlockAudio();
@@ -361,16 +516,21 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
             setPhase('incoming');
             if (collapsedRef.current) incomingRef.current?.();
           },
-          onCallAnswered(call) { if (session.current === call) setPhase('connected'); },
-          onCallHold(call, held) { if (session.current === call) setPhase(held ? 'held' : 'connected'); },
+          onCallAnswered(call) {
+            if (session.current !== call || ending.current) return;
+            window.clearTimeout(setupTimer.current);
+            setPhase('connected');
+          },
+          onCallHold(call, held) { if (session.current === call && !ending.current) setPhase(held ? 'held' : 'connected'); },
           onCallHangup(call) {
-            if (session.current !== call) return;
-            session.current = undefined;
-            // A remote hangup before the answer carries no SIP code to show, so
-            // name the likely cause instead of silently dropping to idle.
-            if (['dialing', 'ringing', 'earlyMedia'].includes(phaseRef.current)) {
+            if (session.current !== call || id !== generation.current) return;
+            const local = ending.current;
+            releaseCall();
+            // No SIP rejection code may be available for a remote hangup.
+            if (!local && ['dialing', 'ringing', 'earlyMedia'].includes(phaseRef.current)) {
               setError('تماس پیش از پاسخ از سمت سانترال قطع شد؛ وضعیت ترانک و مسیر داخلی را بررسی کنید.');
             }
+            if (failedMedia.current) return setPhase('failed');
             setPhase(old => ['busy', 'failed', 'unavailable', 'rejected'].includes(old) ? old : 'ended');
           },
         },
@@ -383,6 +543,8 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
       await client.phone.register();
     } catch (error) {
       if (id !== generation.current) return;
+      generation.current++;
+      window.clearTimeout(registrationTimer.current);
       void manager.current?.disconnect().catch(() => undefined);
       manager.current = undefined;
       credentials.current = undefined;
@@ -393,7 +555,7 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
         setConnection('failed');
         return;
       }
-      scheduleRetry(id);
+      scheduleRetry(generation.current);
     }
   }
 
@@ -429,8 +591,12 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
     // Replay the entered digits, then the waiting ringback, like a phone.
     playDialTones(destination);
     try {
-      await prepareMedia(attempt);
+      const servers = await lease.current!.get();
       if (!current() || session.current) return;
+      ice.current = servers;
+      setupTimer.current = window.setTimeout(() => {
+        if (current() && session.current) endCall(true);
+      }, 25000);
       await phone.call(dialUri(destination, config.domain), { earlyMedia: true }, { requestDelegate: {
         onProgress: response => {
           if (current()) setPhase(old => progress(old, response.message.statusCode ?? 0, audio.current?.paused === false));
@@ -442,40 +608,36 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
           setError(rejectionHint(code));
         },
       } });
+      if (current()) window.clearTimeout(setupTimer.current);
     } catch {
       if (!current()) return;
-      // SIP.js terminates the failed Inviter before rejecting call().
-      setPhase('failed');
+      endCall(true);
     }
   }
 
   async function action(kind: string) {
     const phone = manager.current?.phone;
     const call = session.current;
-    if (kind === 'end') {
-      mediaAttempt.current++;
-      if (!call) setPhase('ended');
-    }
-    if (!phone || !call) return;
+    if (kind === 'end') { setError(''); return endCall(); }
+    if (!phone || !call || ending.current) return;
     const attempt = kind === 'answer' ? ++mediaAttempt.current : mediaAttempt.current;
     setError('');
     try {
       if (kind === 'answer') {
         setPhase('answering');
-        await prepareMedia(attempt);
-        if (attempt === mediaAttempt.current && session.current === call) await phone.answer(call);
-      } else if (kind === 'end') {
-        setPhase('ending');
-        if (phase === 'incoming') await phone.decline(call);
-        else await phone.hangup(call);
+        const servers = await lease.current!.get();
+        if (attempt !== mediaAttempt.current || session.current !== call) return;
+        ice.current = servers;
+        await phone.answer(call);
       } else if (kind === 'hold') await (phase === 'held' ? phone.unhold(call) : phone.hold(call));
       else if (kind === 'mute') {
         if (muted) phone.unmute(call); else phone.mute(call);
         setMuted(phone.isMuted(call));
       } else if (/^[0-9*#]$/.test(kind)) await phone.sendDTMF(call, kind);
     } catch {
-      if (attempt !== mediaAttempt.current || session.current !== call) return;
-      if (kind === 'answer' || kind === 'end') setPhase(phase);
+      if (attempt !== mediaAttempt.current) return;
+      if (kind === 'answer' && (!session.current || session.current === call)) return endCall(true);
+      if (session.current !== call) return;
       setError('عملیات انجام نشد؛ اتصال و مجوز میکروفون را بررسی و دوباره تلاش کنید.');
     }
   }
@@ -611,6 +773,8 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
         )}
 
         </div>}
+        {answered && blockedAudio && <button type="button" className="p-2 text-sm underline" onClick={playRemote}>برای پخش صدای تماس کلیک کنید</button>}
+        {answered && packetWarning && <p role="alert" className="text-xs leading-5">{packetWarning}</p>}
         {error && <p role="alert" className="rounded-lg border border-[var(--color-danger)] px-3 py-2 text-xs leading-5 text-[var(--color-danger)]">{error}</p>}
       </div>
       </section>}

@@ -21,6 +21,7 @@ async def test_gateway_inventory_and_access(monkeypatch, tmp_path):
     tenant, host, user = uuid4(), uuid4(), uuid4()
     settings = SimpleNamespace(
         voice_enabled=True,
+        voice_wg_public_key="",
         voice_gateway_secret=SecretStr(secrets.token_hex(32)),
         voice_turn_secret=SecretStr(secrets.token_hex(32)),
     )
@@ -63,7 +64,7 @@ async def test_gateway_inventory_and_access(monkeypatch, tmp_path):
         kind="user", id=user, tenant_id=tenant, role="operator"
     )
     api_session = AsyncMock()
-    api_session.scalar.side_effect = ["101", host] * 4
+    api_session.scalar.side_effect = ["101", host] * 5
     app.dependency_overrides[tenant_session] = lambda: api_session
     client = TestClient(app)
     status = client.get("/v1/voice/status")
@@ -82,6 +83,9 @@ async def test_gateway_inventory_and_access(monkeypatch, tmp_path):
     assert result.json()["extension"] == "101"
     assert result.json()["username"] in routes
     assert result.json()["password"] in peers
+    assert result.json()["relay_only"] is False
+    settings.voice_wg_public_key = "configured"
+    assert client.post("/v1/voice/credentials").json()["relay_only"] is True
     for values in [[None, generation, binding], ["online", "rotated", binding]]:
         redis.mget.return_value = values
         assert client.post("/v1/voice/credentials").status_code == 503

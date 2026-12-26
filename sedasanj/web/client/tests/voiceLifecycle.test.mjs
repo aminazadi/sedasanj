@@ -98,9 +98,13 @@ test('only one tab owns registration and a waiting tab takes over on release', a
 });
 
 test('pending ICE locks destination; cancelled INVITE cannot change or hang up next call', async t => {
-  globalThis.AudioContext = class { state = 'running'; async resume() {} };
-  globalThis.window = Object.assign(new EventTarget(), { setTimeout, clearTimeout });
-  t.after(() => { delete globalThis.AudioContext; delete globalThis.window; });
+  globalThis.document = new EventTarget();
+  globalThis.AudioContext = class { state = 'suspended'; async resume() {} };
+  globalThis.window = Object.assign(new EventTarget(), {
+    setTimeout: (fn, ms) => setTimeout(fn, ms).unref(), clearTimeout,
+    setInterval: (fn, ms) => setInterval(fn, ms).unref(), clearInterval,
+  });
+  t.after(() => { delete globalThis.document; delete globalThis.AudioContext; delete globalThis.window; });
   const alerts = [];
   window.isSecureContext = true;
   window.Notification = class {
@@ -121,6 +125,7 @@ test('pending ICE locks destination; cancelled INVITE cannot change or hang up n
     async hangup(call) { hungUp.push(call); delegate.onCallHangup(call); },
   };
   const render = renderComponent('Softphone.tsx', 'default', {
+    './media': load('media.ts'),
     './incomingNotification': load('incomingNotification.ts'),
     './ContactSummary': { ContactSummary: () => null },
     './VoiceContacts': { default: () => null },
@@ -129,7 +134,7 @@ test('pending ICE locks destination; cancelled INVITE cannot change or hang up n
     './phone': { ...load('phone.ts'), callTone: () => null },
     './sessionManager': {
       acquireManagerLock(_, leader) { leader(); return () => {}; },
-      createManager(_, options) { delegate = options.delegate; return { phone }; },
+      createManager(_, options) { delegate = options.delegate; return { phone, async disconnect() {} }; },
     },
     '../../api': { request: async path => path.endsWith('caller-name') ? { name: 'مریم' } : path.endsWith('ice') ? new Promise(resolve => { resolveIce = resolve; }) :
       { username: 'test', domain: 'test.sedasanj.ir', password: 'dummy', emergency: [] } },
@@ -139,6 +144,7 @@ test('pending ICE locks destination; cancelled INVITE cannot change or hang up n
   const press = label => ui().find(n => n.type === 'button' && n.props['aria-label'] === label).props.onClick();
   ui();
   await new Promise(setImmediate);
+  assert.equal(typeof resolveIce, 'function');
   const pending = press('تماس');
   target = { number: '202' };
   ui();
@@ -162,6 +168,33 @@ test('pending ICE locks destination; cancelled INVITE cannot change or hang up n
   delegate.onCallHangup(next);
   ui();
   assert.equal(alerts[0].closed, true);
+  let answered;
+  phone.answer = async call => { answered = call; delegate.onCallAnswered(call); };
+  const incoming = { remoteIdentity: { uri: { user: '404' } } };
+  delegate.onCallCreated(incoming);
+  delegate.onCallReceived(incoming);
+  await press('پاسخ');
+  assert.equal(answered, incoming);
+  let expire;
+  const original = window.setTimeout;
+  window.setTimeout = (fn, ms) => ms === 3000 ? (expire = fn, 0) : original(fn, ms);
+  phone.hangup = () => new Promise(() => {});
+  const stale = delegate;
+  await press('قطع تماس');
+  assert.equal(typeof expire, 'function');
+  expire();
+  await new Promise(setImmediate);
+  assert.notEqual(delegate, stale);
+  stale.onCallHangup(incoming);
+  assert.ok(ui().some(n => n.props['aria-label'] === 'تماس'));
+  void press('تماس');
+  resolveIce([{}]);
+  await new Promise(setImmediate);
+  assert.equal(calls.length, 2);
+  delegate.onServerDisconnect();
+  delegate.onRegistered();
+  resolveIce([{}]);
+  assert.ok(ui().some(n => n.props['aria-label'] === 'تماس'));
 });
 
 test('operator status recovers, retains call on network error and closes on denied permission', async () => {
@@ -191,8 +224,106 @@ test('operator status recovers, retains call on network error and closes on deni
   assert.ok(nodes(ui().children[1]).some(n => n.key === 't:u:100'));
   await poll(Error('offline'));
   assert.ok(nodes(ui().children[1]).some(n => n.key === 't:u:100'));
+  const phone = nodes(ui().children[1]).find(n => n.key === 't:u:100');
+  phone.props.onActive(true);
+  await poll({ enabled: true, ready: false, extension: '100', reason: 'sync_pending' });
+  assert.ok(nodes(ui().children[1]).some(n => n.key === 't:u:100'));
+  phone.props.onActive(false);
+  assert.ok(!nodes(ui().children[1]).some(n => n.key === 't:u:100'));
   await poll(new ApiError());
   assert.equal(ui().value, null);
   await poll({ enabled: true, ready: true });
   assert.ok(nodes(ui().children[1]).some(n => n.type === 'button' && n.props.title === 'تماس با تلفن سازمان'));
+});
+
+test('one ICE lease per owner, soft refresh, hard expiry, cancellation and retry', async t => {
+  const { iceLease } = load('media.ts');
+  let now = 1000000;
+  t.mock.method(Date, 'now', () => now);
+  const jobs = [];
+  const lease = iceLease(signal => new Promise((resolve, reject) => jobs.push({ signal, resolve, reject })));
+  lease.warm();
+  const first = lease.get();
+  assert.equal(jobs.length, 1);
+  const servers = [{ urls: 'turn:public.test' }, { urls: 'turn:internal.test' }];
+  jobs[0].resolve(servers);
+  assert.equal(await first, servers);
+  now += 305000;
+  assert.equal(await lease.get(), servers);
+  jobs[1].reject({ status: 503 });
+  await new Promise(setImmediate);
+  now += 180000;
+  const expired = lease.get();
+  lease.reset();
+  assert.equal(jobs[2].signal.aborted, true);
+  await assert.rejects(expired, /SS-VOICE-0008/);
+  jobs[2].resolve(servers);
+  const next = lease.get();
+  jobs[3].resolve([]);
+  await assert.rejects(next, /SS-VOICE-0008/);
+  const retry = lease.get();
+  jobs[4].resolve(servers);
+  assert.equal(await retry, servers);
+});
+
+test('relay SDP, stale microphone permissions and audio-only RTP counters', async t => {
+  const pc = Object.assign(new EventTarget(), {
+    async getStats() { return [
+      { type: 'inbound-rtp', kind: 'video', packetsReceived: 4 },
+      { type: 'inbound-rtp', kind: 'audio', packetsReceived: 9 },
+      { type: 'outbound-rtp', mediaType: 'audio', packetsSent: 7 },
+    ]; },
+  });
+  let capture, config, body = '', failures = 0, current = true, stopped = false;
+  const { createMedia, audioPackets } = load('media.ts', { 'sip.js': { Web: {
+    defaultSessionDescriptionHandlerFactory(factory) {
+      capture = factory;
+      return (_, options) => {
+        config = options.peerConnectionConfiguration;
+        return { peerConnection: pc, async getDescription() { return { body }; }, close() {} };
+      };
+    },
+  } } });
+  const servers = [{ urls: 'turn:public.test' }, { urls: 'turn:internal.test' }];
+  const handler = createMedia({}, servers, true, () => current, () => failures++);
+  assert.deepEqual(config, { iceServers: servers, iceTransportPolicy: 'relay' });
+  await assert.rejects(handler.getDescription(), /SS-VOICE-0008/);
+  body = 'a=candidate:1 1 UDP 1 192.0.2.1 49160 typ relay\r\n';
+  assert.equal((await handler.getDescription()).body, body);
+  assert.deepEqual(await audioPackets(pc), { sent: 7, received: 9 });
+  pc.connectionState = 'failed';
+  pc.dispatchEvent(new Event('connectionstatechange'));
+  assert.equal(failures, 2);
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { mediaDevices: {
+    async getUserMedia() { return { getTracks: () => [{ stop() { stopped = true; } }] }; },
+  } } });
+  t.after(() => previous ? Object.defineProperty(globalThis, 'navigator', previous) : delete globalThis.navigator);
+  const late = capture({ audio: true });
+  current = false;
+  await assert.rejects(late);
+  assert.ok(stopped);
+  handler.close();
+});
+
+test('hung ICE fetch times out and a denied renewal invalidates the cached grant', async t => {
+  const { iceLease } = load('media.ts');
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const servers = [{ urls: 'turn:example.test' }];
+  let requests = 0;
+  const lease = iceLease(async () => {
+    requests++;
+    if (requests === 1) return new Promise(() => {});
+    if (requests === 2) return servers;
+    throw Object.assign(new Error('denied'), { status: 403 });
+  });
+  const pending = assert.rejects(lease.get(), /SS-VOICE-0008/);
+  t.mock.timers.tick(5000);
+  await pending;
+  assert.equal(await lease.get(), servers);
+  t.mock.timers.tick(300000);
+  lease.warm();
+  await new Promise(setImmediate);
+  await assert.rejects(lease.get(), /denied/);
+  assert.equal(requests, 4);
 });

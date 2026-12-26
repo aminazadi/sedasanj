@@ -299,6 +299,7 @@ async def voice_credentials(
         "username": account[0],
         "password": account[1].get_secret_value(),
         "emergency": sorted(voice_gateway.EMERGENCY),
+        "relay_only": bool(get_settings().voice_wg_public_key),
     }
 
 

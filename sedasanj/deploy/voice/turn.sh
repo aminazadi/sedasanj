@@ -22,11 +22,12 @@ done
 {
   sed "s|=/tls/|=$tls/|" /turnserver.conf
   printf '\nlistening-ip=%s\nrelay-ip=%s\n' "$VOICE_PRIVATE_IP" "$VOICE_PRIVATE_IP"
-  printf 'external-ip=%s/%s\n' "$VOICE_PUBLIC_IP" "$VOICE_PRIVATE_IP"
   if [ -n "${VOICE_RELAY_TARGET:-}" ]; then
     [ "$VOICE_RELAY_TARGET" = 172.31.203.2 ] || fail
     printf 'allowed-peer-ip=%s\n' "$VOICE_RELAY_TARGET"
   else
+    # Only public gateway peers need a NAT-mapped relay address.
+    printf 'external-ip=%s/%s\n' "$VOICE_PUBLIC_IP" "$VOICE_PRIVATE_IP"
     printf 'allowed-peer-ip=%s\n' "$VOICE_PRIVATE_IP" "$VOICE_PUBLIC_IP"
   fi
   printf 'static-auth-secret=%s\n' "$VOICE_TURN_SECRET"

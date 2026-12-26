@@ -24,7 +24,7 @@ function readinessMessage(reason?: string | null) {
   }
 }
 
-type PhoneProps = { target: { number: string }; close: () => void; collapsed?: boolean; onIncoming?: () => void; lockKey: string };
+type PhoneProps = { target: { number: string }; close: () => void; collapsed?: boolean; onIncoming?: () => void; lockKey: string; onActive: (active: boolean) => void };
 // A failed chunk import must stay recoverable: Retry re-fetches instead of
 // leaving an endless loading box (a fresh deploy can invalidate old chunks).
 const loadPhone = () => import('./Softphone');
@@ -57,9 +57,11 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const { session } = useAuth();
   const owner = session?.role === 'operator' ? `${session.tenantId}:${session.userId}` : '';
   const [access, setAccess] = useState<VoiceStatus & { owner: string }>();
+  const [activePhone, setActivePhone] = useState<string>();
   const [target, setTarget] = useState<{ owner: string; number: string }>();
   useEffect(() => {
     setAccess(undefined);
+    setActivePhone(undefined);
     setTarget(undefined);
     if (!owner) return;
     return watchBridge<VoiceStatus>(async signal => {
@@ -74,6 +76,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         setAccess(previous => previous && !previous.ready ? { ...previous, reason: 'status_unavailable' } : previous);
         return;
       }
+      if (!status.enabled || status.reason === 'disabled') setActivePhone(undefined);
       if (!status.enabled) setTarget(undefined);
       setAccess(status.enabled ? { ...status, owner } : undefined);
     }, 15000, false);
@@ -81,20 +84,23 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (access?.ready) void loadPhone().catch(() => undefined);
   }, [access?.ready]);
+  const phoneKey = `${owner}:${access?.extension}`;
+  // A transient readiness poll must not tear down a live WebRTC session.
+  const keepPhone = access?.ready || (activePhone === phoneKey && access?.reason !== 'disabled');
   const open = access?.owner === owner ? (number: string) => setTarget({ owner, number }) : null;
   return <Dial.Provider value={open}>
     {children}
-    {access && <div dir="rtl" className="voice-dock pointer-events-none fixed inset-x-0 z-40 flex justify-start px-4 [&>*]:pointer-events-auto">
+    {access && access.owner === owner && <div dir="rtl" className="voice-dock pointer-events-none fixed inset-x-0 z-40 flex justify-start px-4 [&>*]:pointer-events-auto">
       {target?.owner !== owner && (
         <button type="button" aria-label="تماس با تلفن سازمان" title="تماس با تلفن سازمان" onClick={() => setTarget({ owner, number: '' })}
           className="voice-launcher inline-flex h-12 w-12 items-center justify-center shadow-lg ring-4 ring-canvas transition-transform hover:scale-105 active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent motion-reduce:transition-none">
           <Icon icon={phone} width={24} aria-hidden="true" />
         </button>
       )}
-      {access.ready && <VoicePhone key={`${owner}:${access.extension}`} target={target ?? { number: '' }} lockKey={owner}
+      {keepPhone && <VoicePhone key={phoneKey} onActive={active => setActivePhone(active ? phoneKey : undefined)} target={target ?? { number: '' }} lockKey={owner}
         collapsed={target?.owner !== owner} onIncoming={() => setTarget({ owner, number: '' })}
         close={() => setTarget(undefined)} />}
-      {target?.owner === owner && !access.ready && <div className="flex max-w-sm items-center gap-3 rounded-2xl border border-accent/30 bg-canvas p-4 text-sm leading-6 text-ink shadow-xl">
+      {target?.owner === owner && !keepPhone && <div className="flex max-w-sm items-center gap-3 rounded-2xl border border-accent/30 bg-canvas p-4 text-sm leading-6 text-ink shadow-xl">
         <span role="status">{readinessMessage(access?.reason)}</span>
         <button type="button" className="p-2 underline underline-offset-4" onClick={() => setTarget(undefined)}>بستن</button>
       </div>}
