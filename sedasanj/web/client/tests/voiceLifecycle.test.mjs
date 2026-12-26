@@ -123,6 +123,8 @@ test('pending ICE locks destination; cancelled INVITE cannot change or hang up n
   const render = renderComponent('Softphone.tsx', 'default', {
     './incomingNotification': load('incomingNotification.ts'),
     './ContactSummary': { ContactSummary: () => null },
+    './VoiceContacts': { default: () => null },
+    'react-router-dom': { useSearchParams: () => [new URLSearchParams(), () => {}] },
     '../ProcessingIndicator': { default: () => null },
     './phone': { ...load('phone.ts'), callTone: () => null },
     './sessionManager': {

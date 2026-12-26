@@ -1,5 +1,7 @@
 ## 2026-12-26 — AMINAZADI
 
+- Added a searchable, paginated phonebook tab to the browser phone with contact selection for dialing.
+
 - Fixed tenant database contention in temporary assistant chats, queued provider usage for idempotent retry during temporary database outages, and made assistant dispatch and meeting billing resume on the next sweep.
 
 - Fixed ASR-TINYASR-0001 by building a dedicated call worker with the local inference package, pinned CPU decoder and verified Persian-English model and Silero VAD, with an offline load check before deployment.

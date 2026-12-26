@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import VoiceContacts from './VoiceContacts';
 import { Invitation, Web, type Session } from 'sip.js';
 import { Icon } from '@iconify/react';
 import closeIcon from '@iconify-icons/lucide/x';
@@ -72,6 +74,13 @@ type SoftphoneProps = {
 
 export default function Softphone({ target, close, collapsed = false, onIncoming, lockKey = 'default' }: SoftphoneProps) {
   const [number, setNumber] = useState(target.number);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const contactsTab = searchParams.get('voice_tab') === 'contacts';
+  function setContactsTab(contacts: boolean) {
+    const next = new URLSearchParams(searchParams);
+    if (contacts) next.set('voice_tab', 'contacts'); else next.delete('voice_tab');
+    setSearchParams(next, { replace: true });
+  }
   const [phase, setPhase] = useState<Phase>('idle');
   const [connection, setConnection] = useState<Connection>('off');
   const [waitingLock, setWaitingLock] = useState(false);
@@ -495,6 +504,11 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
       </header>
 
       <div className="grid gap-3 p-4">
+        {!active && <div role="tablist" aria-label="بخش‌های تلفن" className="grid grid-cols-2 border-b border-ink/10">
+          <button type="button" role="tab" id="voice-dial-tab" aria-controls="voice-dial-panel" aria-selected={!contactsTab} onClick={() => setContactsTab(false)} className={`border-b-2 py-2 text-sm ${!contactsTab ? 'border-[var(--color-primary)] text-[var(--color-primary)]' : 'border-transparent text-ink-soft'}`}>شماره‌گیری</button>
+          <button type="button" role="tab" id="voice-contacts-tab" aria-controls="voice-contacts-panel" aria-selected={contactsTab} onClick={() => setContactsTab(true)} className={`border-b-2 py-2 text-sm ${contactsTab ? 'border-[var(--color-primary)] text-[var(--color-primary)]' : 'border-transparent text-ink-soft'}`}>مخاطبین</button>
+        </div>}
+        {!active && contactsTab ? <VoiceContacts onSelect={value => { setNumber(value); setContactsTab(false); }} /> : <div id="voice-dial-panel" role={!active ? 'tabpanel' : undefined} aria-labelledby={!active ? 'voice-dial-tab' : undefined} className="grid gap-3">
         <div className="px-2 pt-1">
           <input
             className="w-full bg-transparent text-center text-3xl font-semibold tracking-[0.04em] text-ink caret-[var(--color-primary)] outline-none placeholder:text-base placeholder:font-normal placeholder:tracking-normal placeholder:text-ink-soft/50"
@@ -596,6 +610,7 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
           </div>
         )}
 
+        </div>}
         {error && <p role="alert" className="rounded-lg border border-[var(--color-danger)] px-3 py-2 text-xs leading-5 text-[var(--color-danger)]">{error}</p>}
       </div>
       </section>}
