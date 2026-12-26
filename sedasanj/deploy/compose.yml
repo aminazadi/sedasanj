@@ -365,8 +365,12 @@ services:
     logging: *logging
 
   worker-asr:
-    build: *api-build
-    image: sedasanj/api-base:${API_TAG:-dev}
+    build:
+      <<: *api-build
+      target: asr
+      additional_contexts:
+        asr_source: ../../aiservice
+    image: sedasanj/asr:${ASR_TAG:-dev}
     restart: unless-stopped
     command: ["arq", "worker_asr.main.WorkerSettings"]
     environment:

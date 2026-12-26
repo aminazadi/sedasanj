@@ -157,3 +157,30 @@ def test_build_only_does_not_start(tmp_path) -> None:
 
     assert any(call.startswith("compose build ") for call in calls)
     assert not any(call.startswith("compose up") for call in calls)
+
+
+def test_asr_image_tracks_sibling_service_and_provisioner(tmp_path: Path) -> None:
+    root = _fake_tree(tmp_path)
+    for name in ("asr_service/services/tinyasr.py", "docker/provision-tinyasr-en-fa.py"):
+        source = root.parent / "aiservice" / name
+        source.parent.mkdir(parents=True)
+        source.write_text("# changed\n")
+        calls = _deploy(root, tmp_path, "--build-only")
+        assert any(c.startswith("compose build ") and "worker-asr" in c.split() for c in calls)
+    assert len({c for c in calls if c.startswith("image inspect sedasanj/asr:")}) == 2
+    assert len({c for c in calls if c.startswith("image inspect sedasanj/api-base:")}) == 1
+
+
+def test_tinyasr_check_rejects_missing_package(monkeypatch) -> None:
+    import runpy
+
+    import pytest
+
+    from worker_asr import engine
+
+    def missing() -> None:
+        raise ImportError("missing package")
+
+    monkeypatch.setattr(engine, "_import_asr_service", missing)
+    with pytest.raises(RuntimeError, match="ASR-TINYASR-0001"):
+        runpy.run_path(str(REPO / "scripts" / "check_tinyasr.py"), run_name="__main__")

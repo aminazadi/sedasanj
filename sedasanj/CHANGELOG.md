@@ -1,5 +1,9 @@
 ## 2026-12-26 — AMINAZADI
 
+- Fixed ASR-TINYASR-0001 by building a dedicated call worker with the local inference package, pinned CPU decoder and verified Persian-English model and Silero VAD, with an offline load check before deployment.
+
+- Updated Jalase-Negar live captions to animate only corrected words and late sound labels while keeping the caret steady across revisions.
+
 - Requested notification permission when the operator phone loads and added the incoming number and matching organization phonebook name to desktop alerts.
 
 - Made Jalase-Negar's live transcript panel stop flickering on in-place corrections: `LiveTranscriptState` is now value-equal, preview revisions no longer re-type the whole line (only the changed tail morphs with a spring/fade), and delayed sound marks morph in place instead of re-rendering the whole line.

@@ -40,6 +40,29 @@ FROM dependencies AS base
 COPY apps ./apps
 COPY scripts ./scripts
 
+# Fetch the decoder and its matching model files together, once per pinned revision.
+FROM rust:1.97.1-slim-bookworm@sha256:2775a09d208ff0d7c1f50490c45b62db929e87ba1dcbc3f2132ac71a704bcdd3 AS tinyasr-build
+WORKDIR /src
+ADD https://github.com/dkaraush/tinyasr.git#5144cc9dc6251fc6f451d59f3431e1664ab07fc3 /src/
+RUN --network=none sed -i 's/^crate-type = .*/crate-type = ["cdylib"]/' Cargo.toml \
+    && cargo build --release --offline --features c-api
+
+FROM dependencies AS asr
+RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
+    python scripts/install_project_dependencies.py \
+      --requirement numpy==2.2.6 --requirement soundfile==0.13.1
+ENV ASR_MODELS_DIR=/opt/tinyasr/models \
+    ASR_TINYASR_EN_FA_LIBRARY=/usr/local/lib/libtinyasr-en-fa.so
+COPY --from=tinyasr-build /src/target/release/libtinyasr.so /usr/local/lib/libtinyasr-en-fa.so
+COPY --from=asr_source asr_service/ /srv/aiservice/asr_service/
+COPY --from=asr_source docker/provision-tinyasr-en-fa.py /srv/aiservice/docker/
+RUN --network=none --mount=from=tinyasr-build,source=/src/models,target=/artifacts \
+    mkdir -p "$ASR_MODELS_DIR" \
+    && python -I /srv/aiservice/docker/provision-tinyasr-en-fa.py /artifacts "$ASR_MODELS_DIR"
+COPY apps ./apps
+COPY scripts ./scripts
+RUN --network=none python scripts/check_tinyasr.py
+
 FROM dependencies AS api
 # Only the API inspects uploaded Jalase-Negar releases.
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
