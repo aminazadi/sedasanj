@@ -1,3 +1,7 @@
+## 1.8.1 — 2026-12-26 — AMINAZADI
+
+- Updated the private voice tunnel to forward media datagrams unchanged and disabled strict RTP source validation in the isolated Asterisk agent.
+
 ## 1.8.0 — 2026-12-23 — AMINAZADI
 
 - Added browser-softphone calling to the Issabel module: the optional loopback Asterisk agent (`sedasanj-voice-agent.service`), the managed local SIP peer with the `sedasanj-agent-in` context, and the browser ring leg in `macro-dial-one`.

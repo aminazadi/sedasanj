@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.24 — 2026-12-26 — AMINAZADI
+
+- Updated the private voice tunnel to forward media datagrams unchanged and disabled strict RTP source validation in the isolated Asterisk agent.
+
 ## 1.5.23 — 2026-12-24
 
 - Fix browser calls dropping as soon as they connect by advertising the loopback media address (`127.0.0.1`) on the private agent trunk, so `voice-tunnel` accepts the SDP and rewrites it to the tunnel address for the gateway.
