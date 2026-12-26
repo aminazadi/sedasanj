@@ -428,6 +428,184 @@ class FixtureEngine(AsrEngine):
         ]
 
 
+_VERB_STEMS = [
+    "آ",
+    "آمد",
+    "آی",
+    "ارز",
+    "افت",
+    "اندیش",
+    "ایست",
+    "بایست",
+    "بر",
+    "بین",
+    "پرس",
+    "پوش",
+    "چرخ",
+    "توان",
+    "خوان",
+    "خوا",
+    "خور",
+    "دار",
+    "دان",
+    "ده",
+    "دید",
+    "رفت",
+    "رس",
+    "رو",
+    "زن",
+    "ساز",
+    "سنج",
+    "شو",
+    "شنو",
+    "فهم",
+    "کش",
+    "کن",
+    "گو",
+    "لرز",
+    "مان",
+    "نویس",
+    "یاب",
+]
+
+
+def _auto_correct_persian_text(text: str) -> str:
+    """Python port of Jalase Negar's autoCorrectPersianText (no lexicon)."""
+    import re
+
+    # Reuse the aiservice normalizer when available; otherwise fall back to a
+    # minimal clean-up that keeps the two implementations from diverging.
+    try:
+        from asr_service.services.vad_segment_decoder import (  # type: ignore[import-not-found]
+            normalize_persian_asr_text,
+        )
+
+        text = normalize_persian_asr_text(text)
+    except Exception:
+        text = " ".join(text.split())
+
+    def _mi_replacer(match: re.Match[str]) -> str:
+        prefix = match.group(2)
+        nxt = match.group(3)
+        is_verb = any(nxt.startswith(stem) and len(nxt) > len(stem) for stem in _VERB_STEMS)
+        if is_verb:
+            return f"{match.group(1)}{prefix}\u200c{nxt}"
+        return match.group(0)
+
+    text = re.sub(
+        r"(^|[\s،؛.!?؟:«»()\[\]'\"])(ن?می) ([\u0600-\u06FF]+)",
+        _mi_replacer,
+        text,
+    )
+
+    def _ha_replacer(match: re.Match[str]) -> str:
+        host = match.group(1)
+        # Without a dictionary we always join, matching the no-lexicon branch.
+        return f"{host}\u200cها"
+
+    text = re.sub(
+        r"([\u0600-\u06FF]{2,}) +ها(?=(ی|یی|یم|یت|یش|یمان|یتان|یشان|ست|م|ت|ش)?([\s،؛.!?؟:]|$))",
+        _ha_replacer,
+        text,
+    )
+    return text
+
+
+def _import_asr_service() -> None:
+    """Locate the aiservice package (repo checkout or deployed image)."""
+    import os
+    import sys
+    from pathlib import Path
+
+    candidates = []
+    env_root = os.getenv("AISERVICE_ROOT")
+    if env_root:
+        candidates.append(Path(env_root))
+    # Repo checkout: sedasanj/apps/worker_asr/worker_asr -> repo root/aiservice
+    candidates.append(Path(__file__).resolve().parents[4] / "aiservice")
+    # Deployed image convention.
+    candidates.append(Path("/srv/aiservice"))
+    candidates.append(Path("/opt/aiservice"))
+    for candidate in candidates:
+        if candidate.is_dir() and (candidate / "asr_service").is_dir():
+            if str(candidate) not in sys.path:
+                sys.path.insert(0, str(candidate))
+            return
+    raise RuntimeError(
+        "ASR-TINYASR-0001: aiservice package is not available; install or mount it "
+        "next to worker_asr to enable the local TinyASR path"
+    )
+
+
+class TinyAsrEngine(AsrEngine):
+    """Local CPU TinyASR path (Silero VAD segmentation + TinyASR decoder).
+
+    Runs in-process through the aiservice bindings so call recordings get the
+    same pipeline as Jalase Negar without any network dependency.
+    """
+
+    def __init__(self, settings: Settings) -> None:
+        self._settings = settings
+        self.model_name = settings.asr_model_name or "tinyasr-en-fa-v1"
+        self.model_version = "tinyasr-local"
+
+    async def transcribe(self, path: Path, *, diarize: bool = False) -> list[AsrSegment]:
+        import asyncio
+
+        loop = asyncio.get_event_loop()
+        return await loop.run_in_executor(None, self._transcribe_sync, Path(path))
+
+    def _transcribe_sync(self, path: Path) -> list[AsrSegment]:
+        _import_asr_service()
+        from asr_service.services import inference  # type: ignore[import-not-found]
+
+        settings = self._settings
+        model = self.model_name
+        threshold = None
+        if settings.call_asr_profile == "telephony":
+            threshold = settings.call_asr_telephony_threshold
+        text, segments, _duration, _speech = inference.transcribe(
+            path,
+            model,
+            beam=5,
+            vad=True,
+            prompt=None,
+            segmenter="silero_vad",
+            silero_threshold=threshold,
+        )
+        rows: list[AsrSegment] = []
+        for segment in segments or []:
+            seg_text = _auto_correct_persian_text(str(segment.get("text") or "").strip())
+            if not seg_text:
+                continue
+            start_ms = int(round(float(segment.get("start") or 0) * 1000))
+            end_raw = segment.get("end")
+            end_ms = int(round(float(end_raw) * 1000)) if end_raw is not None else start_ms
+            if end_ms <= start_ms:
+                end_ms = start_ms + 1
+            rows.append(
+                AsrSegment(
+                    t_start_ms=start_ms,
+                    t_end_ms=end_ms,
+                    text=seg_text,
+                    metadata={"asr_model": model, "timestamp_source": "silero_vad"},
+                )
+            )
+        if not rows and text:
+            duration_ms = int(round(_duration * 1000)) if _duration else 0
+            rows.append(
+                AsrSegment(
+                    t_start_ms=0,
+                    t_end_ms=duration_ms,
+                    text=_auto_correct_persian_text(text),
+                )
+            )
+        if not rows:
+            raise RuntimeError("ASR-TINYASR-0003: tinyasr returned empty text")
+        self.model_name = model
+        return rows
+
+
 def build_engine(settings: Settings) -> AsrEngine:
     if settings.asr_engine == "fixture":
         return FixtureEngine()
@@ -435,4 +613,6 @@ def build_engine(settings: Settings) -> AsrEngine:
         return WhisperEngine(settings)
     if settings.asr_engine == "voicesanj":
         return VoiceSanjEngine(settings)
+    if settings.asr_engine == "tinyasr":
+        return TinyAsrEngine(settings)
     return ShenavaEngine(settings)

@@ -2,6 +2,8 @@
 
 - Enabled TinyASR provisioning by default in the jalase-negar-models-init service (JALASE_NEGAR_PROVISION_TINYASR defaults to 1), so all catalog language packs are downloaded and placed on the SedaSanj mirror like the retired Shenava model; downloads keep preferring sedasanj.ir.
 
+- Added a fully local, CPU-only call-transcription path to the ASR worker: `asr_engine = \"tinyasr\"` runs the same Silero-VAD-segmented TinyASR pipeline as Jalase Negar in-process via the aiservice bindings, applies the Persian auto-correction pass, and needs no network; selected through the existing `asr_engine`/`asr_model_name` settings while the Shenava/Whisper/VoiceSanj paths remain unchanged. Tests: `tests/test_asr_engine.py`.
+
 ## 2026-12-25 — AMINAZADI
 
 - Preloaded ICE/TURN servers before incoming calls so SIP.js has them when the INVITE arrives, and normalized Iranian mobile caller IDs missing a leading zero.

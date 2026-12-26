@@ -104,7 +104,7 @@ class Settings(BaseSettings):
     api_key_pepper: str = "change-me-change-me-change-me-32"
 
     shenava_model_path: str = "/models/shenava-koochik-int8.bin"
-    asr_engine: Literal["shenava", "whisper", "voicesanj", "fixture"] = "shenava"
+    asr_engine: Literal["shenava", "whisper", "voicesanj", "fixture", "tinyasr"] = "shenava"
     asr_model_name: str = "shenava-koochik"
     asr_model_version: str = "int8-v1"
     whisper_model: str = "whisper-1"

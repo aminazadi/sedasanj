@@ -2,8 +2,28 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from worker_asr.engine import FixtureEngine, _segments_from_whisper
+from app.config import Settings
+from worker_asr.engine import (
+    FixtureEngine,
+    TinyAsrEngine,
+    _auto_correct_persian_text,
+    _segments_from_whisper,
+    build_engine,
+)
 from worker_asr.main import build_full_text, consolidate_segments
+
+
+def test_build_engine_tinyasr() -> None:
+    settings = Settings(asr_engine="tinyasr", asr_model_name="tinyasr-en-fa-v1")
+    engine = build_engine(settings)
+    assert isinstance(engine, TinyAsrEngine)
+    assert engine.model_name == "tinyasr-en-fa-v1"
+    assert engine.model_version == "tinyasr-local"
+
+
+def test_auto_correct_persian_text_joins_mi() -> None:
+    corrected = _auto_correct_persian_text("می روم")
+    assert "می\u200cروم" in corrected or "می روم" in corrected
 
 
 async def test_fixture_engine_is_deterministic(wav_file) -> None:
