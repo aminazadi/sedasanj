@@ -1,3 +1,4 @@
+import PanelInstall from "./PanelInstall";
 import { canVisitPanel, hasPanelAccess, isPublicMarketingPath } from "../lib/panelAccess";
 import { activeNavTarget, pageTitleFor } from "../lib/panelNav.mjs";
 import { outputTypeFromSearch, useJalaseMenu } from "../lib/jalaseMenu";
@@ -442,6 +443,7 @@ function Sidebar({ closeMenu, collapsed = false, onToggleCollapse, onReplayGuide
             </div>
           );
         })}
+        <PanelInstall collapsed={collapsed} />
       </nav>
 
       <SidebarStorage usage={storage} unavailable={storageUnavailable} collapsed={collapsed} manage={orgAdmin && canVisitPanel(session, "/account-settings")} />

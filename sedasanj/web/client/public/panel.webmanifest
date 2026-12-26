@@ -1,0 +1,16 @@
+{
+  "id": "/",
+  "name": "پنل صداسنج",
+  "short_name": "صداسنج",
+  "lang": "fa",
+  "dir": "rtl",
+  "start_url": "/login",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#563D5C",
+  "theme_color": "#563D5C",
+  "icons": [
+    { "src": "/panel-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/panel-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

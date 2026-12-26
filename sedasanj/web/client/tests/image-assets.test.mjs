@@ -6,6 +6,8 @@ const repository = new URL("../../../../", import.meta.url);
 const manifest = JSON.parse(await readFile(new URL("../../image-assets.json", import.meta.url), "utf8"));
 const registeredSvgUrls = new Set(manifest.filter(({ path }) => path.endsWith(".svg")).map(({ path }) => new URL(path, repository).href));
 
+const installIcons = new Set([180, 192, 512].map(size => new URL(`../public/panel-${size}.png`, import.meta.url).href));
+
 function webpDimensions(buffer) {
   assert.equal(buffer.toString("ascii", 0, 4), "RIFF");
   assert.equal(buffer.toString("ascii", 8, 12), "WEBP");
@@ -31,6 +33,12 @@ test("image inventory validates SVG artwork and responsive WebP dimensions", asy
   assert.ok(manifest.length > 40, "inventory must cover both panels and public images");
   for (const asset of manifest) {
     const buffer = await readFile(new URL(asset.path, repository));
+    if (installIcons.has(new URL(asset.path, repository).href)) {
+      assert.equal(buffer.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+      assert.deepEqual([buffer.readUInt32BE(16), buffer.readUInt32BE(20)], [asset.width, asset.height]);
+      assert.equal(buffer.length, asset.bytes, asset.path);
+      continue;
+    }
     if (asset.path.endsWith(".svg")) {
       const svg = buffer.toString("utf8");
       assert.match(svg, /^<svg\b/, asset.path);
@@ -56,11 +64,15 @@ test("image inventory validates SVG artwork and responsive WebP dimensions", asy
   }
 });
 
-test("served images are WebP or registered SVG artwork", async () => {
+test("served images are WebP, registered SVG artwork or installation icons", async () => {
   for (const relative of ["../src/assets/", "../../admin/src/assets/", "../../shared/assets/", "../public/"]) {
     for (const url of await files(new URL(relative, import.meta.url))) {
       // Vector geometry is source code for the animated logo, never an image URL.
       if (url.pathname.endsWith("/sedasanj-refined-master.svg")) continue;
+      if (installIcons.has(url.href)) {
+        assert.ok(manifest.some(asset => new URL(asset.path, repository).href === url.href));
+        continue;
+      }
       if (url.pathname.endsWith(".svg")) {
         assert.ok(registeredSvgUrls.has(url.href), `${url.pathname} is missing from the image inventory`);
         continue;

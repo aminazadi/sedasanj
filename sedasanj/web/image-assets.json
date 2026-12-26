@@ -1,5 +1,26 @@
 [
   {
+    "path": "sedasanj/web/client/public/panel-180.png",
+    "width": 180,
+    "height": 180,
+    "bytes": 651,
+    "variants": []
+  },
+  {
+    "path": "sedasanj/web/client/public/panel-192.png",
+    "width": 192,
+    "height": 192,
+    "bytes": 788,
+    "variants": []
+  },
+  {
+    "path": "sedasanj/web/client/public/panel-512.png",
+    "width": 512,
+    "height": 512,
+    "bytes": 4580,
+    "variants": []
+  },
+  {
     "path": "sedasanj/web/client/src/assets/add-user.svg",
     "width": 480,
     "height": 300,
