@@ -40,6 +40,28 @@ class LiveTranscriptState {
     this.lastSpeaker,
   });
 
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    if (other is! LiveTranscriptState) return false;
+    return phase == other.phase &&
+        speaking == other.speaking &&
+        note == other.note &&
+        skipped == other.skipped &&
+        lastSpeaker == other.lastSpeaker &&
+        listEquals(lines, other.lines);
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    phase,
+    speaking,
+    note,
+    skipped,
+    lastSpeaker,
+    Object.hashAll(lines),
+  );
+
   final LivePhase phase;
 
   /// Finished utterances in time order (the latest [LiveTranscriptSession.maxLines]).

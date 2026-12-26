@@ -43,6 +43,10 @@ class _LiveTranscriptPanelState extends State<LiveTranscriptPanel> {
   int _pending = 0;
   int _typedChars = 0;
   List<String> _lastLines = const [];
+  /// Snapshot of the lines before the latest update, so every line (not only
+  /// the one being typed) can diff against its previous version and morph only
+  /// the changed tail instead of re-rendering the whole line.
+  List<String> _previousLines = const [];
   Timer? _typer;
 
   @override
@@ -62,6 +66,7 @@ class _LiveTranscriptPanelState extends State<LiveTranscriptPanel> {
   /// found after the last line seen before, compared by identity.
   void _noteLines(List<String> lines) {
     final old = _lastLines;
+    _previousLines = List<String>.of(old);
     _lastLines = lines;
     if (identical(old, lines)) return;
     var added = 0;
@@ -79,6 +84,25 @@ class _LiveTranscriptPanelState extends State<LiveTranscriptPanel> {
       _startTyping();
     } else {
       _pending = math.min(_pending, lines.length);
+      // In-place revision of the line currently being typed (e.g. a revised
+      // live preview): keep the common prefix already typed and continue from
+      // there, so only the changed tail is re-typed and highlighted instead of
+      // the whole line flickering.
+      if (old.isNotEmpty && lines.isNotEmpty && !identical(old.last, lines.last)) {
+        final oldText = old.last;
+        final newText = lines.last;
+        var common = 0;
+        final maxCommon = math.min(oldText.length, newText.length);
+        while (common < maxCommon &&
+            oldText.codeUnitAt(common) == newText.codeUnitAt(common)) {
+          common++;
+        }
+        if (_typedChars > common) _typedChars = common;
+        if (_typedChars < newText.length) {
+          _pending = math.max(_pending, 1);
+          _startTyping();
+        }
+      }
     }
   }
 
@@ -218,6 +242,10 @@ class _LiveTranscriptPanelState extends State<LiveTranscriptPanel> {
                                             math.min(_typedChars, line.length),
                                           )
                                         : line,
+                                    fullText: line,
+                                    previousText: (index < _previousLines.length)
+                                        ? _previousLines[index]
+                                        : null,
                                     typing: typing && index == visible - 1,
                                     style:
                                         (widget.bare
@@ -285,11 +313,15 @@ class _Entrance extends StatelessWidget {
 class _FadingLine extends StatefulWidget {
   const _FadingLine({
     required this.text,
+    this.fullText,
+    this.previousText,
     required this.typing,
     required this.style,
   });
 
   final String text;
+  final String? fullText;
+  final String? previousText;
   final bool typing;
   final TextStyle? style;
 
@@ -331,40 +363,110 @@ class _FadingLineState extends State<_FadingLine>
   Widget build(BuildContext context) {
     final base = widget.style ?? const TextStyle();
     final color = base.color ?? SsColors.of(context).ink;
-    final spans = <InlineSpan>[];
-    if (widget.typing) {
-      final words = widget.text.split(' ');
-      const fading = 4;
-      for (var i = 0; i < words.length; i++) {
-        final fromEnd = words.length - 1 - i;
-        final alpha = fromEnd >= fading
-            ? 1.0
-            : 0.35 + 0.65 * (1 - fromEnd / fading);
+    final full = widget.fullText ?? widget.text;
+    final prev = widget.previousText;
+    // Common prefix between the new full text and the previous revision: only
+    // the tail beyond it is considered "changed" and gets the highlight.
+    final common = (prev == null || prev == full)
+        ? full.length
+        : _commonPrefix(full, prev);
+
+    Widget buildFor(double highlight) {
+      final spans = <InlineSpan>[];
+      if (widget.typing) {
+        final words = widget.text.split(' ');
+        const fading = 4;
+        // Track character offset to decide whether a word is in the changed tail.
+        var offset = 0;
+        for (var i = 0; i < words.length; i++) {
+          final wordStart = offset;
+          final fromEnd = words.length - 1 - i;
+          final alpha = fromEnd >= fading
+              ? 1.0
+              : 0.35 + 0.65 * (1 - fromEnd / fading);
+          final changed = wordStart >= common && prev != null;
+          final wordColor = changed
+              ? Color.lerp(color, SsColors.of(context).primary, highlight)
+              : color;
+          spans.add(
+            TextSpan(
+              text: i == 0 ? words[i] : ' ${words[i]}',
+              style: TextStyle(color: wordColor?.withValues(alpha: alpha)),
+            ),
+          );
+          offset += (i == 0 ? words[i].length : words[i].length + 1);
+        }
         spans.add(
-          TextSpan(
-            text: i == 0 ? words[i] : ' ${words[i]}',
-            style: TextStyle(color: color.withValues(alpha: alpha)),
-          ),
-        );
-      }
-      spans.add(
-        WidgetSpan(
-          alignment: PlaceholderAlignment.middle,
-          child: FadeTransition(
-            opacity: _blink,
-            child: Container(
-              width: 2,
-              height: 16,
-              margin: const EdgeInsetsDirectional.only(start: 3),
-              color: SsColors.of(context).primary,
+          WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: FadeTransition(
+              opacity: _blink,
+              child: Container(
+                width: 2,
+                height: 16,
+                margin: const EdgeInsetsDirectional.only(start: 3),
+                color: SsColors.of(context).primary,
+              ),
             ),
           ),
-        ),
-      );
-    } else {
-      spans.add(TextSpan(text: widget.text));
+        );
+      } else if (prev != null) {
+        final splitAt = math.min(common, widget.text.length);
+        if (splitAt > 0) {
+          spans.add(TextSpan(text: widget.text.substring(0, splitAt)));
+        }
+        final tail = widget.text.substring(splitAt);
+        if (tail.isNotEmpty) {
+          spans.add(
+            WidgetSpan(
+              alignment: PlaceholderAlignment.baseline,
+              baseline: TextBaseline.alphabetic,
+              child: TweenAnimationBuilder<double>(
+                key: ValueKey(tail),
+                tween: Tween(begin: 0.0, end: 1.0),
+                duration: const Duration(milliseconds: 420),
+                curve: Curves.easeOutBack,
+                builder: (context, t, _) {
+                  final clamped = t.clamp(0.0, 1.0);
+                  return Opacity(
+                    opacity: clamped,
+                    child: Transform.translate(
+                      offset: Offset(0, (1 - clamped) * 10),
+                      child: Text(
+                        tail,
+                        style: base.copyWith(
+                          color: Color.lerp(
+                            SsColors.of(context).primary,
+                            color,
+                            clamped,
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          );
+        }
+      } else {
+        spans.add(TextSpan(text: widget.text));
+      }
+      return Text.rich(TextSpan(style: base, children: spans));
     }
-    return Text.rich(TextSpan(style: base, children: spans));
+
+    // Only animate when there actually is a revision to highlight.
+    final hasRevision = prev != null && prev != full && common < full.length;
+    if (!hasRevision) {
+      return buildFor(0.0);
+    }
+    return TweenAnimationBuilder<double>(
+      key: ValueKey(full),
+      tween: Tween(begin: 1.0, end: 0.0),
+      duration: const Duration(milliseconds: 900),
+      curve: Curves.easeOutCubic,
+      builder: (context, t, _) => buildFor(t),
+    );
   }
 }
 
@@ -624,4 +726,15 @@ class _AudioOnlyArt extends StatelessWidget {
       ),
     ),
   );
+}
+
+
+/// Length of the common character prefix of [a] and [b].
+int _commonPrefix(String a, String b) {
+  final max = a.length < b.length ? a.length : b.length;
+  var i = 0;
+  while (i < max && a.codeUnitAt(i) == b.codeUnitAt(i)) {
+    i++;
+  }
+  return i;
 }

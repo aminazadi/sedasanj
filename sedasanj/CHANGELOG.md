@@ -1,5 +1,11 @@
 ## 2026-12-26 — AMINAZADI
 
+- Removed manual OAuth code transfer across customer and staff sign-in and account linking, using one-time POST credentials and a same-tab fallback for blocked popups.
+
+- Fixed hybrid search tests to use the application principal and kept the panel access audit focused on HTTP routes, including incoming contact summaries.
+
+- Added server-gated local TinyASR selection with catalog models and isolated CPU execution, made incoming-call summary settings accessible under call processing with persisted provider fallbacks, and fixed summary readability and loading across call phases in both themes.
+
 - Enabled TinyASR provisioning by default in the jalase-negar-models-init service (JALASE_NEGAR_PROVISION_TINYASR defaults to 1), so all catalog language packs are downloaded and placed on the SedaSanj mirror like the retired Shenava model; downloads keep preferring sedasanj.ir.
 
 - Added a fully local, CPU-only call-transcription path to the ASR worker: `asr_engine = \"tinyasr\"` runs the same Silero-VAD-segmented TinyASR pipeline as Jalase Negar in-process via the aiservice bindings, applies the Persian auto-correction pass, and needs no network; selected through the existing `asr_engine`/`asr_model_name` settings while the Shenava/Whisper/VoiceSanj paths remain unchanged. Tests: `tests/test_asr_engine.py`.
