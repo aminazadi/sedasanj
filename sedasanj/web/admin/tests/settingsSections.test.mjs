@@ -44,3 +44,14 @@ test("a save preserves edits in another section and edits made while the request
     correction_prompt: "Edited during save", assistant_instructions: "Unsaved", jalase_invite_tokens: 40,
   });
 });
+
+test("local ASR and incoming summary have independent URL and PATCH state", () => {
+  const step = { provider: "openai_direct", model: "example" };
+  const asr = { asr_ai_provider: "local", asr_model: "tinyasr-en-fa-v1" };
+  const draft = { ...asr, contact_summary_include_notes: false, contact_summary_chain: JSON.stringify([step]) };
+  assert.equal(resolveSettingsSection(new URLSearchParams("tab=contact_summary")), "contact_summary");
+  assert.deepEqual(settingsPatch("asr", draft, {}), asr);
+  assert.deepEqual(settingsPatch("contact_summary", draft, {}), {
+    contact_summary_include_notes: false, contact_summary_chain: [step],
+  });
+});

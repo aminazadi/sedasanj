@@ -346,6 +346,8 @@ async def _step_engine(
 
 def _engine_for_runtime(ctx: dict[str, Any], runtime: Settings) -> AsrEngine:
     """Remote engines are built per resolution; the local engine is shared from startup."""
+    if runtime.active_ai_provider == "local":
+        return build_engine(runtime)
     if runtime.asr_engine in {"voicesanj", "whisper"}:
         return build_engine(runtime)
     local_engine = ctx.get("engine")
@@ -371,7 +373,10 @@ async def _engine_for_job(
     """
     tenant = await session.get(Tenant, tenant_id) if tenant_id is not None else None
     pinned = provider_override if provider_override and is_direct(provider_override) else None
-    steps = await _asr_chain_steps(session, pinned)
+    if provider_override == "local":
+        steps = [ChainStep("local", model_override or "")]
+    else:
+        steps = await _asr_chain_steps(session, pinned)
     for index, step in enumerate(steps):
         try:
             runtime = await resolve_provider_settings(

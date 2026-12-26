@@ -13,6 +13,7 @@ from app.models import Call, CallInsight, Contact, CrmOutcome, User
 from app.services import tenant_ai_instructions
 from app.services.ai_usage import set_ai_feature
 from app.services.contacts import phone_key
+from app.services.llm_chain import capability_chain, should_fallback
 from app.services.organization_memory import append_untrusted_context
 from app.services.platform import (
     effective_contact_summary_prompt,
@@ -134,7 +135,7 @@ async def generate(
                 insights[insight.call_id] = insight
 
         crm_by_call: dict[UUID, CrmOutcome] = {}
-        if call_ids:
+        if call_ids and models.get("contact_summary_include_crm", "true").lower() == "true":
             for outcome in (
                 (await session.execute(select(CrmOutcome).where(CrmOutcome.call_id.in_(call_ids))))
                 .scalars()
@@ -153,13 +154,14 @@ async def generate(
             db_user = await session.get(User, user_id)
             if db_user is not None and db_user.tenant_id == tenant_id:
                 resolved_operator_instructions = db_user.profile_context
-        if resolved_operator_instructions is not None and str(
-            resolved_operator_instructions
-        ).strip():
+        if (
+            resolved_operator_instructions is not None
+            and str(resolved_operator_instructions).strip()
+        ):
             instructions = str(resolved_operator_instructions).strip()
         else:
             instructions = org_instructions
-        runtime = await resolve_provider_settings(session, capability="contact_summary")
+        context_limit = int(models.get("contact_summary_context_chars", CONTEXT_CHAR_LIMIT))
 
         # Build caller context.
         parts: list[str] = [f"شمارهٔ تماس‌گیرنده: {key}"]
@@ -167,7 +169,10 @@ async def generate(
             parts.append(f"نام: {contact.name}")
             if contact.company:
                 parts.append(f"شرکت: {contact.company}")
-            if contact.notes:
+            if (
+                contact.notes
+                and models.get("contact_summary_include_notes", "true").lower() == "true"
+            ):
                 parts.append(f"یادداشت‌های مخاطب: {contact.notes}")
         else:
             parts.append("نام مخاطب در دفتر تلفن یافت نشد.")
@@ -182,8 +187,9 @@ async def generate(
             parts.append("هیچ تماس قبلی برای این شماره یافت نشد.")
 
         user_message = "\n".join(parts)
-        if len(user_message) > CONTEXT_CHAR_LIMIT:
-            user_message = user_message[:CONTEXT_CHAR_LIMIT] + "\n…(کوتاه‌شده)"
+        if len(user_message) > context_limit:
+            marker = "\n…(کوتاه‌شده)"
+            user_message = user_message[: context_limit - len(marker)] + marker
 
         output_contract = (
             "## OUTPUT CONTRACT (fixed by the platform; not editable)\n"
@@ -196,15 +202,29 @@ async def generate(
         system = append_untrusted_context(system, user_message, "caller_history")
 
         set_ai_feature("contact_summary")
-        client = build_client(
-            runtime, request_namespace=f"contact_summary:{tenant_id}", purpose="chat"
-        )
-        try:
-            result = await client.complete(
-                system,
-                "بر اساس داده‌های بالا، خلاصهٔ مخاطب تماس ورودی را تولید کن.",
-                json_object=False,
-            )
-        finally:
-            await client.close()
-        return str(result).strip()
+        steps = capability_chain(models, "contact_summary")
+        for index, step in enumerate(steps):
+            try:
+                runtime = await resolve_provider_settings(
+                    session,
+                    capability="contact_summary",
+                    provider_override=step.provider,
+                    model_override=step.model or None,
+                )
+                client = build_client(
+                    runtime, request_namespace=f"contact_summary:{tenant_id}", purpose="chat"
+                )
+                try:
+                    result = await client.complete(
+                        system,
+                        "بر اساس داده‌های بالا، خلاصهٔ مخاطب تماس ورودی را تولید کن.",
+                        json_object=False,
+                    )
+                finally:
+                    await client.close()
+                if result and str(result).strip():
+                    return str(result).strip()
+            except Exception as exc:
+                if index == len(steps) - 1 or not should_fallback(exc):
+                    raise
+        raise ApiError("contact_summary_failed", "خلاصه‌ای دریافت نشد؛ مسیر مدل را بررسی کنید.")

@@ -63,6 +63,7 @@ function modelOptionLabel(model: ProviderModel): string {
   return bits.join(" — ");
 }
 
+const PINNED_TINYASR = "tinyasr-en-fa-v1";
 const CUSTOM_MODEL_OPTION = "__custom__";
 
 function ModelSelect({
@@ -303,6 +304,7 @@ function directPatch(
 }
 
 const routeCheckLabels: Record<string, string> = {
+  contact_summary: "خلاصهٔ مخاطب تماس ورودی",
   asr: "تبدیل صوت",
   analysis: "تحلیل مکالمات",
   assistant: "دستیار سازمانی",
@@ -332,7 +334,7 @@ const PROVIDER_OPTIONS: Array<[PlatformSettings["analysis_provider"], string]> =
   ["deepseek_direct", "DeepSeek مستقیم"],
 ];
 
-const CHAIN_CAPABILITIES = ["asr", "analysis"] as const;
+const CHAIN_CAPABILITIES = ["asr", "analysis", "contact_summary"] as const;
 type ChainCapability = (typeof CHAIN_CAPABILITIES)[number];
 
 // ASR stores its provider under a different key than the chat capabilities.
@@ -635,6 +637,14 @@ export default function Settings() {
     () => models.filter((model) => model.kind === "asr"),
     [models],
   );
+  const localAsrModels = useMemo(() => {
+    // The remote catalog's installation status says nothing about the CPU worker.
+    const catalog = new Map(asrModels
+      .filter(model => model.id.toLowerCase().includes("tinyasr"))
+      .map(model => [model.id, model.display_name || model.id] as const));
+    if (!catalog.has(PINNED_TINYASR)) catalog.set(PINNED_TINYASR, PINNED_TINYASR);
+    return catalog;
+  }, [asrModels]);
   const llmModels = useMemo(
     () => models.filter((model) => LLM_KINDS.has(model.kind)),
     [models],
@@ -712,7 +722,7 @@ export default function Settings() {
         notify("برای ذخیره پرامپت ویرایش‌شده، نسخه extract-fa-v3 را انتخاب کنید یا متن را به مقدار ذخیره‌شده برگردانید.", "error");
         return;
       }
-      const chainKey = activeTab === "asr" ? "asr_chain" : activeTab === "analysis" ? "analysis_chain" : null;
+      const chainKey = activeTab === "asr" ? "asr_chain" : activeTab === "analysis" ? "analysis_chain" : activeTab === "contact_summary" ? "contact_summary_chain" : null;
       if (chainKey && Object.hasOwn(body, chainKey)) {
         const steps = parseChain(settings[chainKey]);
         const unique = new Set(steps.map(({ provider, model }) => JSON.stringify([provider, model.trim()])));
@@ -1068,6 +1078,32 @@ export default function Settings() {
             ارائه‌دهنده ASR مستقل از سرویس تحلیل متن انتخاب می‌شود.
           </p>
         </div>
+        <div>
+          <label className="label" htmlFor="asr-provider">مسیر اجرای ASR</label>
+          <select id="asr-provider" className="input" value={settings.asr_ai_provider}
+            onChange={(event) => {
+              const provider = event.target.value as PlatformSettings["asr_ai_provider"];
+              setSettings({ ...settings, asr_ai_provider: provider,
+                asr_model: provider === "local" && !settings.asr_model.toLowerCase().includes("tinyasr")
+                  ? PINNED_TINYASR : settings.asr_model });
+            }}>
+            <option value="local" disabled={!settings.local_asr_available}
+              title={settings.local_asr_available ? undefined : "اجرای محلی روی این سرور در دسترس نیست"}>محلی (TinyASR)</option>
+            {PROVIDER_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </div>
+        {settings.asr_ai_provider === "local" ? (
+          <div className="space-y-2 border-s-2 border-current ps-4">
+            <label htmlFor="local-asr-model" className="label">مدل محلی TinyASR</label>
+            <select id="local-asr-model" className="input" dir="ltr" required value={settings.asr_model}
+              onChange={event => setSettings({ ...settings, asr_model: event.target.value })}>
+              {!localAsrModels.has(settings.asr_model) && <option value={settings.asr_model}>{settings.asr_model}</option>}
+              {Array.from(localAsrModels, ([id, label]) => <option key={id} value={id}>{label}</option>)}
+            </select>
+            <p className="text-xs leading-6">تبدیل گفتار روی CPU محلی با نسخهٔ تثبیت‌شدهٔ مدل TinyASR اجرا می‌شود. مدل باید روی پردازشگر نصب باشد. مسیرهای جایگزین شبکه در این حالت غیرفعال‌اند.</p>
+            {!settings.local_asr_available && <p role="alert">اجرای محلی در دسترس نیست. موتور محلی را روی سرور فعال کنید یا مسیر دیگری انتخاب کنید.</p>}
+          </div>
+        ) : <>
         <div className="grid gap-4 md:grid-cols-2">
           <div>
             <label className="label" htmlFor="call-asr-mode">حالت تبدیل صدای تماس</label>
@@ -1109,13 +1145,6 @@ export default function Settings() {
         <ModelPriorityList id="call-asr-fallback-models" label="مدل‌های جایگزین تبدیل صدای تماس"
           value={settings.call_asr_fallback_models} models={asrModels} min={0} max={4}
           onChange={(call_asr_fallback_models) => setSettings({ ...settings, call_asr_fallback_models })} />
-        <div>
-          <label className="label" htmlFor="asr-provider">مسیر اجرای ASR</label>
-          <select id="asr-provider" className="input" value={settings.asr_ai_provider}
-            onChange={(event) => setSettings({ ...settings, asr_ai_provider: event.target.value as PlatformSettings["asr_ai_provider"] })}>
-            {PROVIDER_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select>
-        </div>
         <ModelSelect
           id="asr-model"
           label={isDirectProvider(settings.asr_ai_provider) ? "مدل تبدیل صوت روی این پروایدر" : "مدل پیاده‌سازی صوت (ASR)"}
@@ -1135,6 +1164,7 @@ export default function Settings() {
               : "روی سرویس هوش مصنوعی (AISERVICE) اجرا می‌شود."}
           </span>
         </div>
+        </>}
       </section>
 
       <section className={`${activeTab === "audio" ? "" : "hidden"} space-y-4 rounded-none border border-slate-200 bg-slate-50 p-4`}>
@@ -1360,7 +1390,7 @@ export default function Settings() {
         ) : null}
       </section>
 
-      <details className={(activeTab === "asr" || activeTab === "analysis") ? "card space-y-4" : "hidden"}><summary className="cursor-pointer font-bold">پیشرفته: مسیرهای جایگزین</summary>
+      <details className={((activeTab === "asr" && settings.asr_ai_provider !== "local") || activeTab === "analysis" || activeTab === "contact_summary") ? "card space-y-4" : "hidden"}><summary className="cursor-pointer font-bold">پیشرفته: مسیرهای جایگزین</summary>
         <div>
           <p className="mt-1 text-xs leading-6 text-slate-500">
             با تعریف زنجیره، ردیف اول مسیر اصلی می‌شود. در خطاهای قابل انتقال مانند قطعی شبکه یا محدودیت سرویس، ردیف بعدی اجرا می‌شود. درخواست نامعتبر (400/422) به مسیر بعدی نمی‌رود. حداکثر سه ردیف.
@@ -1373,6 +1403,8 @@ export default function Settings() {
           const configuredModel = (provider: ChainStep["provider"]) => provider === "aiservice" ? "" :
             capability === "asr"
               ? directValue(provider, settings.bifrost_asr_model, settings.ninerouter_asr_model, settings.openai_asr_model, settings.deepseek_asr_model, "")
+              : capability === "contact_summary"
+                ? directValue(provider, settings.bifrost_contact_summary_model, settings.ninerouter_contact_summary_model, settings.openai_contact_summary_model, settings.deepseek_contact_summary_model, "")
               : directValue(provider, settings.bifrost_analysis_model, settings.ninerouter_analysis_model, settings.openai_analysis_model, settings.deepseek_analysis_model, "");
           function moveStep(from: number, to: number) {
             const next = [...steps];
@@ -1746,7 +1778,16 @@ export default function Settings() {
         <div>
           <label className="label" htmlFor="contact-summary-history-limit">تعداد تماس‌های اخیر برای خلاصه</label>
           <input id="contact-summary-history-limit" className="input" type="number" min="0" max="100" value={settings.contact_summary_history_limit} onChange={(event) => setSettings({ ...settings, contact_summary_history_limit: Number(event.target.value) })} />
+          <p className="mt-1 text-xs leading-6">حداکثر ۱۰۰ تماس اخیر بررسی می‌شود. مقدار صفر به معنی استفاده از پیش‌فرض ۲۰ تماس است.</p>
+          <label className="label mt-3" htmlFor="contact-summary-context">سقف نویسه‌های اطلاعات ارسالی به مدل</label>
+          <input className="input" id="contact-summary-context" type="number" min={500} max={50000} value={settings.contact_summary_context_chars}
+            onChange={event => setSettings({ ...settings, contact_summary_context_chars: Number(event.target.value) })} />
         </div>
+        <ToggleSwitch label="استفاده از یادداشت‌های دفتر تلفن" checked={settings.contact_summary_include_notes}
+          onChange={contact_summary_include_notes => setSettings({ ...settings, contact_summary_include_notes })} />
+        <ToggleSwitch label="استفاده از وضعیت و نتیجهٔ پیگیری‌های CRM" checked={settings.contact_summary_include_crm}
+          onChange={contact_summary_include_crm => setSettings({ ...settings, contact_summary_include_crm })} />
+        <p className="text-xs leading-6">اطلاعات انتخابی همراه نام، شرکت، شماره و تحلیل تماس‌ها به مدل فرستاده می‌شود. دستور شخصی اپراتور بر دستور سازمان اولویت دارد.</p>
       </section>
 
       <section className={`${activeTab === "contact_summary" ? "" : "hidden"} space-y-3 rounded-none border border-slate-200 bg-slate-50 p-4`}>

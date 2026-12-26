@@ -184,7 +184,10 @@ export interface PlatformSettings {
   voice_sentiment_model: string;
   voice_sentiment_timeout_seconds: number;
   voice_sentiment_max_concurrent_jobs: number;
-  asr_ai_provider: "aiservice" | "ninerouter_direct" | "bifrost_direct" | "openai_direct" | "deepseek_direct";
+  contact_summary_include_notes: boolean;
+  contact_summary_include_crm: boolean;
+  contact_summary_context_chars: number;
+  asr_ai_provider: "local" | "aiservice" | "ninerouter_direct" | "bifrost_direct" | "openai_direct" | "deepseek_direct";
   analysis_provider: "aiservice" | "ninerouter_direct" | "bifrost_direct" | "openai_direct" | "deepseek_direct";
   assistant_provider: "aiservice" | "ninerouter_direct" | "bifrost_direct" | "openai_direct" | "deepseek_direct";
   coach_provider: "aiservice" | "ninerouter_direct" | "bifrost_direct" | "openai_direct" | "deepseek_direct";

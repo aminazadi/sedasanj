@@ -103,7 +103,15 @@ class RefreshRequest(BaseModel):
 ArchiveFormat = Literal["wav", "gzip", "zip"]
 
 
-ApiKeyScope = Literal["ingest:write", "crm:write", "module:sync", "calls:read", "contacts:read", "calls:audio:read", "calls:transcript:read"]
+ApiKeyScope = Literal[
+    "ingest:write",
+    "crm:write",
+    "module:sync",
+    "calls:read",
+    "contacts:read",
+    "calls:audio:read",
+    "calls:transcript:read",
+]
 
 
 def _validated_cidrs(values: list[str]) -> list[str]:
@@ -1529,7 +1537,10 @@ class SettingsUpdate(BaseModel):
     correction_timeout_seconds: int | None = Field(default=None, ge=60, le=3600)
     correction_max_retries: int | None = Field(default=None, ge=1, le=5)
     correction_failure_policy: Literal["stop", "continue_with_source"] | None = None
-    asr_ai_provider: AI_PROVIDER | None = None
+    asr_ai_provider: AI_PROVIDER | Literal["local"] | None = None
+    contact_summary_include_notes: bool | None = None
+    contact_summary_include_crm: bool | None = None
+    contact_summary_context_chars: int | None = Field(default=None, ge=500, le=50000)
     analysis_provider: AI_PROVIDER | None = None
     assistant_provider: AI_PROVIDER | None = None
     correction_provider: AI_PROVIDER | None = None
@@ -1571,7 +1582,6 @@ class SettingsUpdate(BaseModel):
     jalase_invite_tokens: int | None = Field(default=None, ge=0, le=1_000_000)
     meeting_model: str | None = Field(default=None, max_length=200)
     meeting_block_chars: int | None = Field(default=None, ge=2000, le=60_000)
-    # contact_summary has no block_chars; history_limit covers volume.
     ninerouter_meeting_model: str | None = Field(default=None, max_length=200)
     ninerouter_direct_meeting_prompt: str | None = Field(default=None, max_length=20_000)
     bifrost_base_url: str | None = None

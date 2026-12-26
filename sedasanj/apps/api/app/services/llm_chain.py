@@ -29,6 +29,7 @@ DIRECT_MODEL_KEYS = {
     "assistant": "assistant_model",
     "coach": "coach_model",
     "meeting": "meeting_model",
+    "contact_summary": "contact_summary_model",
     "correction": "correction_models",
     "decision": "decision_model",
     "embedding": "embedding_model",
@@ -46,7 +47,7 @@ PROVIDERS = (
 # capabilities (assistant, coach, meeting, correction, decision) still run one provider, so a
 # chain there would be a silent no-op; they stay out until their call sites learn to fail over.
 # Embedding is excluded on purpose: vectors from two different models are not comparable.
-CHAIN_CAPABILITIES = ("asr", "analysis")
+CHAIN_CAPABILITIES = ("asr", "analysis", "contact_summary")
 CHAIN_KEYS = tuple(f"{capability}_chain" for capability in CHAIN_CAPABILITIES)
 
 # Persian names used in operator-facing messages.
@@ -56,6 +57,7 @@ CAPABILITY_LABELS = {
     "assistant": "دستیار سازمانی",
     "coach": "مربی",
     "meeting": "صورت‌جلسه",
+    "contact_summary": "خلاصهٔ مخاطب تماس ورودی",
     "correction": "تصحیح متن",
     "decision": "تصمیم‌گیری",
     "embedding": "Embedding",
@@ -73,10 +75,12 @@ class ChainStep:
     @property
     def mode(self) -> str:
         """``sync`` for gateways, ``durable`` for the local engine's queue."""
-        return "sync" if is_direct(self.provider) else "durable"
+        return "sync" if self.provider == "local" or is_direct(self.provider) else "durable"
 
     @property
     def label(self) -> str:
+        if self.provider == "local":
+            return "اجرای محلی"
         if self.provider == BIFROST.provider:
             return BIFROST.label
         if self.provider == OPENAI.provider:
@@ -185,6 +189,9 @@ def fallback_step(values: Mapping[str, Any], capability: str) -> ChainStep:
 
 def capability_chain(values: Mapping[str, Any], capability: str) -> list[ChainStep]:
     """Stored chain, or the implicit single-provider chain when none is configured."""
+    if capability == "asr" and values.get("asr_ai_provider") == "local":
+        # Never send local recordings to a previously saved remote fallback.
+        return [ChainStep("local", values["asr_model"])]
     steps = parse_chain(values.get(f"{capability}_chain"))
     if steps:
         return steps

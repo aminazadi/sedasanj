@@ -129,6 +129,7 @@ from app.services.ninerouter import (
 from app.services.platform import (
     COACH_PROMPT_KEY,
     CONTACT_SUMMARY_PROMPT_KEY,
+    DEFAULT_TINYASR_MODEL,
     EXTRACT_PROMPT_KEY,
     MEETING_PROMPT_KEY,
     PUBLIC_ASSISTANT_INSTRUCTIONS_KEY,
@@ -137,6 +138,7 @@ from app.services.platform import (
     normalize_provider_base_url,
     resolve_provider_settings,
     settings_public_view,
+    validate_local_asr,
 )
 from app.services.platform_secrets import decrypt_secret, encrypt_secret
 from app.services.provider_errors import ProviderError
@@ -1984,12 +1986,29 @@ async def update_platform_settings(
             valid = isinstance(selected, str) and bool(selected.strip())
         if not valid:
             raise ApiError("invalid_request", f"{model_key} is required")
+    # A modern provider selection takes precedence over a stale legacy field.
+    if "asr_ai_provider" in changes:
+        changes.pop("asr_provider", None)
     selected_asr_provider = changes.get("asr_provider")
-    if selected_asr_provider == "local" and get_settings().asr_engine in {
-        "voicesanj",
-        "whisper",
-    }:
-        raise ApiError("invalid_request", "local ASR is not configured on this server")
+    if selected_asr_provider == "local":
+        changes["asr_ai_provider"] = "local"
+    if "asr_ai_provider" in changes or "asr_model" in changes:
+        selected = changes.get("asr_ai_provider")
+        if selected is None:
+            saved = await session.get(PlatformSetting, "asr_ai_provider")
+            selected = saved.value if saved else "aiservice"
+        if selected == "local":
+            if "asr_model" not in changes:
+                previous = await session.get(PlatformSetting, "asr_model")
+                changes["asr_model"] = (
+                    previous.value
+                    if previous and "tinyasr" in previous.value.lower()
+                    else DEFAULT_TINYASR_MODEL
+                )
+            try:
+                validate_local_asr(get_settings(), changes["asr_model"].strip())
+            except ProviderError as exc:
+                raise ApiError(exc.code, exc.detail) from exc
     if selected_asr_provider in {"voicesanj", "openai_compatible"}:
         saved_asr_key = await session.get(PlatformSetting, "asr_api_key")
         effective_asr_key = normalize_api_key(
@@ -2580,6 +2599,7 @@ _KIND_BY_CAPABILITY: dict[str, str] = {
     "correction": "chat",
     "coach": "chat",
     "meeting": "chat",
+    "contact_summary": "chat",
     "decision": "chat",
     "embedding": "embedding",
     # Speaker diarization has no gateway catalogue kind of its own yet: both gateways
@@ -2594,6 +2614,7 @@ _ROUTE_CHECK_CAPABILITIES: tuple[str, ...] = (
     "correction",
     "coach",
     "meeting",
+    "contact_summary",
     "decision",
     "embedding",
     "diarization",
@@ -2624,8 +2645,14 @@ def _step_report(
         "code": None,
         "message": "",
     }
+    if step.provider == "local":
+        item.update(
+            status="unknown",
+            message="اجرای محلی؛ نصب مدل را با یک تماس آزمایشی روی پردازشگر بررسی کنید.",
+        )
+        return item
     if not is_direct(step.provider):
-        item.update({"status": "local", "message": "اجرای محلی از AISERVICE"})
+        item.update({"status": "local", "message": "اجرا روی AISERVICE"})
         return item
     gateway = gateways.get(step.provider)
     if not step.model:

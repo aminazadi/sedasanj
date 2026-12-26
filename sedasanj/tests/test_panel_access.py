@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
-from fastapi.routing import APIRoute
+from fastapi.routing import APIRoute, iter_route_contexts
 from pydantic import ValidationError
 from starlette.requests import Request
 
@@ -37,22 +37,25 @@ def request(path="/v1/calls", method="GET"):
 
 def test_every_panel_route_is_classified():
     missed = []
-    for route in create_app().routes:
-        contexts = (
-            [route] if isinstance(route, APIRoute) else list(route.effective_route_contexts())
-        )
-        for ctx in contexts:
-            names = set()
-            stack = [ctx.dependant]
-            while stack:
-                node = stack.pop()
-                names.add(getattr(node.call, "__name__", ""))
-                stack.extend(node.dependencies)
-            if not names.intersection({"current_user", "current_meeting_actor"}):
-                continue
-            for method in ctx.methods:
-                if access.request_sections(ctx.path, method) is None:
-                    missed.append((method, ctx.path))
+    checked = set()
+    for ctx in iter_route_contexts(create_app().routes):
+        # WebSocket relays have no HTTP method or panel dependency tree.
+        if not isinstance(ctx.original_route, APIRoute):
+            continue
+        assert ctx.dependant is not None and ctx.path and ctx.methods
+        names = set()
+        stack = [ctx.dependant]
+        while stack:
+            node = stack.pop()
+            names.add(getattr(node.call, "__name__", ""))
+            stack.extend(node.dependencies)
+        if not names.intersection({"current_user", "current_meeting_actor"}):
+            continue
+        for method in ctx.methods:
+            checked.add((method, ctx.path))
+            if access.request_sections(ctx.path, method) is None:
+                missed.append((method, ctx.path))
+    assert ("POST", "/v1/contacts/summary") in checked
     assert missed == []
 
 

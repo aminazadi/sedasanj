@@ -91,6 +91,9 @@ OVERRIDE_KEYS = (
     "correction_timeout_seconds",
     "correction_max_retries",
     "correction_failure_policy",
+    "contact_summary_include_notes",
+    "contact_summary_include_crm",
+    "contact_summary_context_chars",
     "asr_ai_provider",
     "asr_chain",
     "analysis_provider",
@@ -402,7 +405,31 @@ async def effective_contact_summary_prompt(session: AsyncSession) -> str:
     return load_prompt(CONTACT_SUMMARY_PROMPT_VERSION)
 
 
+DEFAULT_TINYASR_MODEL = "tinyasr-en-fa-v1"
+
+
+def local_asr_available(settings: Settings) -> bool:
+    return settings.asr_engine not in {"voicesanj", "whisper"}
+
+
+def validate_local_asr(settings: Settings, model: str) -> None:
+    if not local_asr_available(settings):
+        raise ProviderError(
+            "call_asr_settings_invalid",
+            "اجرای محلی در دسترس نیست. ابتدا موتور محلی را روی سرور فعال کنید.",
+            retryable=False,
+        )
+    if "tinyasr" not in model.lower() or not re.fullmatch(r"[a-zA-Z0-9_.-]+", model):
+        raise ProviderError(
+            "call_asr_settings_invalid",
+            "مدل TinyASR نصب‌شده روی پردازشگر را انتخاب کنید.",
+            retryable=False,
+        )
+
+
 def _default_asr_model(settings: Settings) -> str:
+    if settings.asr_engine == "tinyasr" and "tinyasr" not in settings.asr_model_name.lower():
+        return DEFAULT_TINYASR_MODEL
     if settings.asr_engine == "voicesanj":
         return settings.voicesanj_asr_model
     if settings.asr_engine == "whisper":
@@ -588,6 +615,9 @@ async def effective_models(session: AsyncSession) -> dict[str, str]:
         "correction_max_retries": "3",
         "correction_failure_policy": "continue_with_source",
         "asr_ai_provider": "aiservice",
+        "contact_summary_include_notes": "true",
+        "contact_summary_include_crm": "true",
+        "contact_summary_context_chars": "12000",
         "asr_chain": "",
         "analysis_provider": "aiservice",
         "assistant_provider": "aiservice",
@@ -732,7 +762,9 @@ async def effective_models(session: AsyncSession) -> dict[str, str]:
             )
     shared_key = normalize_api_key(values["api_key"])
     values["llm_provider"] = "voicesanj"
-    values["asr_provider"] = "voicesanj"
+    values["asr_provider"] = "local" if values["asr_ai_provider"] == "local" else "voicesanj"
+    if values["asr_provider"] == "local" and "asr_model" not in row_keys:
+        values["asr_model"] = DEFAULT_TINYASR_MODEL
     values["asr_api_key"] = shared_key
     values["decision_api_key"] = shared_key
     values["embedding_api_key"] = shared_key
@@ -782,7 +814,7 @@ async def settings_public_view(session: AsyncSession) -> dict[str, object]:
         "asr_base_url": values["asr_base_url"],
         "asr_api_key_configured": bool(asr_api_key.strip()),
         "asr_api_key_hint": mask_api_key(asr_api_key),
-        "local_asr_available": get_settings().asr_engine not in {"voicesanj", "whisper"},
+        "local_asr_available": local_asr_available(get_settings()),
         "call_asr_mode": values["call_asr_mode"],
         "call_asr_profile": values["call_asr_profile"],
         "call_asr_telephony_threshold": (
@@ -839,6 +871,9 @@ async def settings_public_view(session: AsyncSession) -> dict[str, object]:
         "correction_failure_policy": values["correction_failure_policy"],
         "audio_denoiser_models": _audio_catalog(DENOISER_MODELS),
         "audio_enhancement_models": _audio_catalog(ENHANCEMENT_MODELS),
+        "contact_summary_include_notes": _as_bool(values["contact_summary_include_notes"]),
+        "contact_summary_include_crm": _as_bool(values["contact_summary_include_crm"]),
+        "contact_summary_context_chars": int(values["contact_summary_context_chars"]),
         "asr_ai_provider": values["asr_ai_provider"],
         "asr_chain": values["asr_chain"],
         "analysis_provider": values["analysis_provider"],
@@ -977,13 +1012,19 @@ async def resolve_provider_settings(
     embedding_api_key = normalize_api_key(overrides.get("embedding_api_key")) or None
     correction_audio_models = _string_list(overrides["correction_audio_models"])
     correction_text_models = _string_list(overrides["correction_text_models"])
-    asr_engine = "voicesanj"
+    provider_key = "asr_ai_provider" if capability == "asr" else f"{capability}_provider"
+    provider = provider_override or overrides.get(provider_key, "aiservice")
+    local = capability == "asr" and provider == "local"
+    asr_model = overrides["asr_model"]
+    if local:
+        asr_model = (model_override or "").strip() or asr_model
+        validate_local_asr(base, asr_model)
     runtime = base.model_copy(
         update={
-            "asr_engine": asr_engine,
-            "asr_model_name": overrides["asr_model"],
-            "whisper_model": overrides["asr_model"],
-            "voicesanj_asr_model": overrides["asr_model"],
+            "asr_engine": "tinyasr" if local else "voicesanj",
+            "asr_model_name": asr_model,
+            "whisper_model": asr_model,
+            "voicesanj_asr_model": asr_model,
             "call_asr_mode": call_mode,
             "call_asr_profile": call_profile,
             "call_asr_telephony_threshold": (
@@ -1075,8 +1116,17 @@ async def resolve_provider_settings(
         )
     if capability is None:
         return runtime
-    provider_key = "asr_ai_provider" if capability == "asr" else f"{capability}_provider"
-    provider = provider_override or overrides.get(provider_key, "aiservice")
+    if local:
+        return runtime.model_copy(
+            update={
+                "active_ai_provider": "local",
+                "call_asr_mode": "legacy",
+                "call_asr_model": asr_model,
+                "call_asr_fallback_models": [],
+                "asr_provider_base_url": "",
+                "asr_provider_api_key": None,
+            }
+        )
     if not is_direct(provider):
         return runtime.model_copy(update={"active_ai_provider": "aiservice"})
     if provider == BIFROST.provider:

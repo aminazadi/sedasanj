@@ -5,6 +5,7 @@ from uuid import uuid4
 
 import pytest
 
+from app.deps import Principal
 from app.routers import assistant
 from app.services import assistant_tools, knowledge
 
@@ -151,7 +152,7 @@ async def test_hybrid_search_shares_embedding_and_keeps_successful_sources(
         knowledge, "vector_transcript_context", retrieval("transcript", transcript_id)
     )
     monkeypatch.setattr(knowledge, "vector_call_context", retrieval("summary", summary_id))
-    principal = SimpleNamespace(id=operator_id, tenant_id=tenant_id, kind="user", role="operator")
+    principal = Principal(id=operator_id, tenant_id=tenant_id, kind="user", role="operator")
     result = await assistant_tools._search_transcripts(
         assistant_tools.ToolContext(_HybridSession(), principal, bound_call_id),
         assistant_tools.SearchTranscriptsArguments(query="عبارت", from_date=started_at, limit=3),

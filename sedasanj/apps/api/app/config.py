@@ -242,7 +242,7 @@ class Settings(BaseSettings):
     outbox_dispatch_interval_seconds: float = Field(default=1.0, ge=0.25, le=30.0)
     # Runtime carrier only — set from admin Settings via resolve_provider_settings.
     openai_api_key: str | None = None
-    active_ai_provider: AI_PROVIDER = "aiservice"
+    active_ai_provider: AI_PROVIDER | Literal["local"] = "aiservice"
     analysis_provider: AI_PROVIDER = "aiservice"
     assistant_provider: AI_PROVIDER = "aiservice"
     coach_provider: AI_PROVIDER = "aiservice"

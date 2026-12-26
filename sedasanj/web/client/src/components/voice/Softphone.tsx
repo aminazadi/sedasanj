@@ -8,7 +8,7 @@ import micOffIcon from '@iconify-icons/lucide/mic-off';
 import pauseIcon from '@iconify-icons/lucide/pause';
 import phoneIcon from '@iconify-icons/lucide/phone';
 import phoneIncomingIcon from '@iconify-icons/lucide/phone-incoming';
-import sparklesIcon from '@iconify-icons/lucide/sparkles';
+import { ContactSummary } from './ContactSummary';
 import phoneOffIcon from '@iconify-icons/lucide/phone-off';
 import playIcon from '@iconify-icons/lucide/play';
 import { ApiError, fmt, request } from '../../api';
@@ -81,9 +81,7 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
   const [muted, setMuted] = useState(false);
   const [error, setError] = useState('');
   const [audioReady, setAudioReady] = useState(false);
-  const [contactSummary, setContactSummary] = useState('');
-  const [contactSummaryLoading, setContactSummaryLoading] = useState(false);
-  const [contactSummaryError, setContactSummaryError] = useState('');
+  const [caller, setCaller] = useState<{ phone: string }>();
   const audio = useRef<HTMLAudioElement>(null);
   const context = useRef<AudioContext>();
   const collapsedRef = useRef(collapsed);
@@ -186,40 +184,6 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
       window.removeEventListener('keydown', unlock, true);
     };
   }, [audioReady]);
-  useEffect(() => {
-    if (phase === 'idle' || phase === 'ended' || phase === 'failed' || phase === 'rejected' || phase === 'busy' || phase === 'unavailable') {
-      setContactSummary('');
-      setContactSummaryError('');
-      setContactSummaryLoading(false);
-      return;
-    }
-    if (phase !== 'incoming' || !number) {
-      return;
-    }
-    let cancelled = false;
-    setContactSummary('');
-    setContactSummaryError('');
-    setContactSummaryLoading(true);
-    void request<{ summary: string }>('/v1/contacts/summary', {
-      method: 'POST',
-      body: { phone: number },
-    })
-      .then((res) => {
-        if (cancelled) return;
-        setContactSummary(res.summary);
-      })
-      .catch((err: unknown) => {
-        if (cancelled) return;
-        setContactSummaryError(err instanceof Error ? err.message : 'خطا در تولید خلاصه');
-      })
-      .finally(() => {
-        if (!cancelled) setContactSummaryLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [phase, number]);
-
   const active = ['incoming', 'answering', 'dialing', 'ringing', 'earlyMedia', 'connected', 'held', 'ending'].includes(phase);
   const answered = phase === 'connected' || phase === 'held';
   const [elapsed, setElapsed] = useState(0);
@@ -356,6 +320,7 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
             queueMicrotask(() => {
               if (call.delegate) call.delegate.onRefer = referral => { void referral.reject().catch(() => undefined); };
             });
+            setCaller(undefined);
             setMuted(false);
             setError('');
           },
@@ -374,6 +339,7 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
             // leading 0; restore it for display so the operator sees the full number.
             const normalized = /^9\d{9}$/.test(rawNumber) ? `0${rawNumber}` : rawNumber;
             setNumber(normalized);
+            setCaller({ phone: normalized });
             setPhase('incoming');
             if (collapsedRef.current) incomingRef.current?.();
           },
@@ -555,32 +521,9 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
         {!active && connection === 'retry' && (
           <p className="text-center text-[11px] leading-4 text-ink-soft">تلاش خودکار {attempt} در جریان است؛ اتصال را دوباره برقرار می‌کنم.</p>
         )}
+        {active && caller && <ContactSummary caller={caller} />}
         {phase === 'incoming' ? (
           <div className="space-y-3 py-1">
-            {(contactSummaryLoading || contactSummary || contactSummaryError) && (
-              <div className="overflow-hidden rounded-2xl border border-[var(--color-primary)]/15 bg-gradient-to-br from-white to-[var(--color-primary)]/5 shadow-sm">
-                <div className="flex items-center gap-2 border-b border-[var(--color-primary)]/10 px-3 py-2">
-                  <span className="grid h-7 w-7 place-items-center rounded-full bg-[var(--color-primary)]/10 text-[var(--color-primary)]">
-                    <Icon icon={sparklesIcon} className="text-sm" />
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold text-ink">خلاصهٔ هوشمند مخاطب</p>
-                    <p className="text-[10px] leading-4 text-ink-soft">بر پایهٔ تاریخچهٔ تماس‌ها</p>
-                  </div>
-                </div>
-                <div className="max-h-44 overflow-y-auto px-3 py-2 text-xs leading-6 text-slate-700">
-                  {contactSummaryLoading && (
-                    <div className="space-y-2" aria-live="polite">
-                      <div className="h-3 w-5/6 animate-pulse rounded bg-slate-200" />
-                      <div className="h-3 w-4/6 animate-pulse rounded bg-slate-200" />
-                      <div className="h-3 w-3/6 animate-pulse rounded bg-slate-200" />
-                    </div>
-                  )}
-                  {contactSummaryError && <p className="text-red-600">{contactSummaryError}</p>}
-                  {contactSummary && <p className="whitespace-pre-wrap">{contactSummary}</p>}
-                </div>
-              </div>
-            )}
             <div className="flex items-center justify-center gap-4">
             <button type="button" onClick={() => action('answer')} aria-label="پاسخ" className="grid h-14 w-14 place-items-center rounded-full bg-[var(--color-success)] text-xl text-white shadow-md transition hover:opacity-90 active:scale-95">
               <Icon icon={phoneIncomingIcon} />
@@ -592,29 +535,6 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
         </div>
         ) : active ? (
           <div className="space-y-3 py-1">
-            {(contactSummary || contactSummaryLoading || contactSummaryError) && (
-              <div className="overflow-hidden rounded-2xl border border-[var(--color-primary)]/15 bg-gradient-to-br from-white to-[var(--color-primary)]/5 shadow-sm">
-                <div className="flex items-center gap-2 border-b border-[var(--color-primary)]/10 px-3 py-2">
-                  <span className="grid h-7 w-7 place-items-center rounded-full bg-[var(--color-primary)]/10 text-[var(--color-primary)]">
-                    <Icon icon={sparklesIcon} className="text-sm" />
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold text-ink">خلاصهٔ هوشمند مخاطب</p>
-                    <p className="text-[10px] leading-4 text-ink-soft">در طول مکالمه در دسترس است</p>
-                  </div>
-                </div>
-                <div className="max-h-36 overflow-y-auto px-3 py-2 text-xs leading-6 text-slate-700">
-                  {contactSummaryLoading && (
-                    <div className="space-y-2" aria-live="polite">
-                      <div className="h-3 w-5/6 animate-pulse rounded bg-slate-200" />
-                      <div className="h-3 w-4/6 animate-pulse rounded bg-slate-200" />
-                    </div>
-                  )}
-                  {contactSummaryError && <p className="text-red-600">{contactSummaryError}</p>}
-                  {contactSummary && <p className="whitespace-pre-wrap">{contactSummary}</p>}
-                </div>
-              </div>
-            )}
             <div className="flex items-center justify-center gap-3 py-1">
             {answered && (
               <button type="button" aria-pressed={muted} onClick={() => action('mute')} className="flex h-12 w-12 flex-col items-center justify-center gap-0.5 rounded-full bg-ink/[0.06] text-ink transition hover:bg-ink/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/40">

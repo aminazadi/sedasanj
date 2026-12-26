@@ -2,7 +2,7 @@ import type { PlatformSettings } from "../../types";
 
 export const SETTINGS_GROUPS = [
   { label: "پردازش صوت و تماس", sections: [
-    ["asr", "تبدیل صوت"], ["audio", "آماده‌سازی صوت"], ["diarization", "تشخیص گویندگان"],
+    ["asr", "تبدیل صوت"], ["contact_summary", "خلاصهٔ مخاطب تماس ورودی"], ["audio", "آماده‌سازی صوت"], ["diarization", "تشخیص گویندگان"],
     ["correction", "تصحیح متن"], ["analysis", "تحلیل مکالمه"], ["sentiment", "تحلیل لحن"],
     ["coach", "مربی ارتباط با مشتری"],
   ] },
@@ -11,7 +11,7 @@ export const SETTINGS_GROUPS = [
     ["embedding", "بازیابی برداری"],
   ] },
   { label: "جلسه‌نگار", sections: [
-    ["meeting", "صورت‌جلسه"], ["contact_summary", "خلاصهٔ مخاطب تماس"], ["jalase", "ثبت‌نام و اعتبار"],
+    ["meeting", "صورت‌جلسه"], ["jalase", "ثبت‌نام و اعتبار"],
   ] },
   { label: "سرویس‌های هوش مصنوعی", sections: [
     ["connection", "AISERVICE"], ["ninerouter", "9Router"], ["bifrost", "Bifrost"],
@@ -75,6 +75,7 @@ const FIELDS: Partial<Record<SettingsSection, readonly (keyof PlatformSettings)[
     "ninerouter_direct_meeting_prompt", "meeting_route", "meeting_block_chars", "meeting_prompt",
   ],
   contact_summary: [
+    "contact_summary_context_chars", "contact_summary_include_notes", "contact_summary_include_crm",
     "contact_summary_enabled", "contact_summary_provider", "contact_summary_model",
     "ninerouter_contact_summary_model", "bifrost_contact_summary_model",
     "openai_contact_summary_model", "deepseek_contact_summary_model",
@@ -95,7 +96,7 @@ const FIELDS: Partial<Record<SettingsSection, readonly (keyof PlatformSettings)[
 
 const sectionIds = new Set<string>(SETTINGS_GROUPS.flatMap((group) => group.sections.map(([id]) => id)));
 const legacyModelSections = new Set([
-  "asr", "diarization", "analysis", "assistant", "coach", "meeting", "decision", "embedding", "sentiment", "capacity",
+  "asr", "contact_summary", "diarization", "analysis", "assistant", "coach", "meeting", "decision", "embedding", "sentiment", "capacity",
 ]);
 
 export function resolveSettingsSection(params: URLSearchParams): SettingsSection {
@@ -124,7 +125,7 @@ function chainValue(value: unknown): unknown[] {
 
 function settingsValue(settings: PlatformSettings | null, key: keyof PlatformSettings) {
   const value = settings?.[key];
-  return key === "asr_chain" || key === "analysis_chain" ? chainValue(value) : value;
+  return key === "asr_chain" || key === "analysis_chain" || key === "contact_summary_chain" ? chainValue(value) : value;
 }
 
 function sameValue(a: unknown, b: unknown) {
