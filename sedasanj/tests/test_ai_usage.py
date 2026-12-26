@@ -9,7 +9,7 @@ import pytest
 from arq import Retry
 from meeting_helpers import drop_workspace, make_workspace
 from plan_helpers import requires_postgres, scratch  # noqa: F401  (scratch is a fixture)
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app.db import TenantDatabaseUnavailable, session_scope
 from app.models import AiUsageEvent
@@ -177,6 +177,10 @@ async def test_redelivered_usage_is_inserted_once_without_a_provider_task_id(scr
             ).all()
         assert [str(event.id) for event in events] == [payload["id"]]
     finally:
+        async with session_scope(workspace.tenant_id) as session:
+            await session.execute(
+                delete(AiUsageEvent).where(AiUsageEvent.tenant_id == workspace.tenant_id)
+            )
         await drop_workspace(workspace)
 
 
