@@ -1,3 +1,7 @@
+## 2026-12-26 — AMINAZADI
+
+- Made Jalase-Negar's live transcript panel stop flickering on in-place corrections: `LiveTranscriptState` is now value-equal so repeated/unchanged events no longer rebuild the panel, preview revisions keep the already-typed common prefix and continue typing from there, and only the changed tail of a revised line is highlighted with a fade instead of the whole line re-rendering.
+- Extended the same morph to every line, including finished ones that later receive a delayed sound mark: each line diffs against its previous version and only the changed tail springs in (slide-up + fade from primary to ink) instead of the whole line re-rendering.
 ## 2026-12-25 — AMINAZADI
 
 - Stopped Asterisk from dropping tunnelled voice RTP by disabling strict RTP source validation (`strictrtp=no`) on both the local voice agent and the voice gateway, and made the private voice agent forward every media datagram unchanged so Asterisk validates RTP/RTCP and handles NAT traversal natively.
