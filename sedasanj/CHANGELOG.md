@@ -1,5 +1,7 @@
 ## 2026-12-26 — AMINAZADI
 
+- Fixed caller-first transcript ordering and bubble alignment for inbound, outbound and internal calls across revisions and text downloads.
+
 - Refined browser phone tabs and added contact loading placeholders and full-name hover labels.
 
 - Added a searchable, paginated phonebook tab to the browser phone with contact selection for dialing.

@@ -1,3 +1,4 @@
+import { presentTranscript } from "../lib/callTranscript";
 import { useToast } from "@cbi/web-shared/components/Toast";
 import { buildConversationTurns, CallMetrics, SectionTitle } from "../components/CallAnalysis";
 import TaskCreateDialog from "../components/TaskCreateDialog";
@@ -627,10 +628,11 @@ export default function CallDetailPage() {
       ? selectedRevision.corrected_utterances
       : selectedRevision.utterances
     : transcriptView === "raw" ? call.raw_utterances : call.utterances;
-  const speakerLabels = (selectedRevision?.speaker_mode ?? call.speaker_mode)?.startsWith("mono")
-    ? { 0: "گوینده ۱", 1: "گوینده ۲" }
-    : call.speaker_labels;
-  const conversationTurns = buildConversationTurns(visibleUtterances);
+  const { conversationTurns, speakerLabels, rightChannel } = presentTranscript(
+    buildConversationTurns(visibleUtterances),
+    call,
+    selectedRevision ? selectedRevision.speaker_mode : call.speaker_mode,
+  );
   const callerDuration = conversationTurns
     .filter((turn) => turn.channel === 0)
     .reduce((total, turn) => total + Math.max(0, turn.t_end_ms - turn.t_start_ms), 0);
@@ -1138,7 +1140,7 @@ export default function CallDetailPage() {
           ) : (
             <div className="max-h-[680px] space-y-5 overflow-y-auto rounded-xl border border-slate-100 bg-slate-50/70 p-3 sm:p-4 lg:min-h-0 lg:max-h-none lg:flex-1">
               {conversationTurns.map((utterance, index) => {
-                const caller = speakerLabels[utterance.channel] === "مشتری" || speakerLabels[utterance.channel] === "گوینده ۱" || speakerLabels[utterance.channel] === "همکار تماس‌گیرنده";
+                const onRight = utterance.channel === rightChannel;
                 const speaker = speakerLabels[utterance.channel] ?? `کانال ${fmt.int(utterance.channel + 1)}`;
                 const turnId = `${utterance.channel}-${utterance.t_start_ms}-${index}`;
                 const messageDate = new Date(Date.parse(call.started_at) + utterance.t_start_ms).toISOString();
@@ -1146,7 +1148,7 @@ export default function CallDetailPage() {
                   <ConversationBubble
                     transcript
                     key={turnId}
-                    side={caller ? "user" : "assistant"}
+                    side={onRight ? "user" : "assistant"}
                     ariaLabel={speaker}
                     actions={<>
                       <button
@@ -1163,8 +1165,8 @@ export default function CallDetailPage() {
                       </time>
                     </>}
                     header={
-                      <div className={`mb-1.5 flex items-center justify-between gap-6 text-[11px] ${caller ? "text-white/75" : "text-[var(--color-neutral)]"}`}>
-                        <span className={`font-bold ${caller ? "text-white" : "text-[var(--color-primary)]"}`}>{speaker}{utterance.uncertain ? " — نیازمند بررسی" : ""}</span>
+                      <div className={`mb-1.5 flex items-center justify-between gap-6 text-[11px] ${onRight ? "text-white/75" : "text-[var(--color-neutral)]"}`}>
+                        <span className={`font-bold ${onRight ? "text-white" : "text-[var(--color-primary)]"}`}>{speaker}{utterance.uncertain ? " — نیازمند بررسی" : ""}</span>
                         <span className="tabular-nums" dir="ltr">{fmt.duration(utterance.t_start_ms)} — {fmt.duration(utterance.t_end_ms)}</span>
                       </div>
                     }
