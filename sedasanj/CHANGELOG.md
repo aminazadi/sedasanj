@@ -1,5 +1,7 @@
 ## 2026-12-26 — AMINAZADI
 
+- Added chronological transcript display and export with estimated phrase boundaries around interruptions while preserving caller alignment and original speech metrics.
+
 - Fixed caller-first transcript ordering and bubble alignment for inbound, outbound and internal calls across revisions and text downloads.
 
 - Refined browser phone tabs and added contact loading placeholders and full-name hover labels.

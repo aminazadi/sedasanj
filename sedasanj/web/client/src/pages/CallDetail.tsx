@@ -628,15 +628,16 @@ export default function CallDetailPage() {
       ? selectedRevision.corrected_utterances
       : selectedRevision.utterances
     : transcriptView === "raw" ? call.raw_utterances : call.utterances;
+  const originalTurns = buildConversationTurns(visibleUtterances);
   const { conversationTurns, speakerLabels, rightChannel } = presentTranscript(
-    buildConversationTurns(visibleUtterances),
+    visibleUtterances,
     call,
     selectedRevision ? selectedRevision.speaker_mode : call.speaker_mode,
   );
-  const callerDuration = conversationTurns
+  const callerDuration = originalTurns
     .filter((turn) => turn.channel === 0)
     .reduce((total, turn) => total + Math.max(0, turn.t_end_ms - turn.t_start_ms), 0);
-  const agentDuration = conversationTurns
+  const agentDuration = originalTurns
     .filter((turn) => turn.channel !== 0)
     .reduce((total, turn) => total + Math.max(0, turn.t_end_ms - turn.t_start_ms), 0);
   const totalSpeechDuration = callerDuration + agentDuration;
@@ -664,7 +665,7 @@ export default function CallDetailPage() {
     if (!conversationTurns.length) return;
     const transcript = conversationTurns.map((turn) => {
       const speaker = speakerLabels[turn.channel] ?? `کانال ${fmt.int(turn.channel + 1)}`;
-      return `${speaker} (${fmt.duration(turn.t_start_ms)} تا ${fmt.duration(turn.t_end_ms)})\n${turn.text}`;
+      return `${speaker} (${turn.estimated ? "تقریبی، " : ""}${fmt.duration(turn.t_start_ms)} تا ${fmt.duration(turn.t_end_ms)})\n${turn.text}`;
     }).join("\n\n--------------------\n\n");
     const heading = [
       "متن مکالمه تماس",
@@ -875,7 +876,7 @@ export default function CallDetailPage() {
 
       {showProcessingDetails ? <ProcessingTimeline events={call.processing_events ?? []} /> : null}
 
-      <CallMetrics call={call} conversationTurns={conversationTurns} callerDuration={callerDuration} agentDuration={agentDuration} operatorScore={operatorScore} />
+      <CallMetrics call={call} conversationTurns={originalTurns} callerDuration={callerDuration} agentDuration={agentDuration} operatorScore={operatorScore} />
 
       <div className={call.direction !== "internal" && hasAudioAnalysis ? "grid items-stretch gap-4 xl:grid-cols-2" : "grid gap-4"}>
       {hasAudioAnalysis ? (
@@ -1166,7 +1167,7 @@ export default function CallDetailPage() {
                     </>}
                     header={
                       <div className={`mb-1.5 flex items-center justify-between gap-6 text-[11px] ${onRight ? "text-white/75" : "text-[var(--color-neutral)]"}`}>
-                        <span className={`font-bold ${onRight ? "text-white" : "text-[var(--color-primary)]"}`}>{speaker}{utterance.uncertain ? " — نیازمند بررسی" : ""}</span>
+                        <span className={`font-bold ${onRight ? "text-white" : "text-[var(--color-primary)]"}`}>{speaker}{utterance.estimated ? " — زمان تقریبی" : ""}{utterance.uncertain ? " — نیازمند بررسی" : ""}</span>
                         <span className="tabular-nums" dir="ltr">{fmt.duration(utterance.t_start_ms)} — {fmt.duration(utterance.t_end_ms)}</span>
                       </div>
                     }

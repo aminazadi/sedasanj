@@ -9,45 +9,7 @@ import { Skeleton, SkeletonRegion } from "@cbi/web-shared/components/Skeleton";
 import { fmt, INTENT_LABELS } from "../api";
 import type { CallDetail, OperatorScore, Utterance } from "../types";
 
-const TURN_MERGE_GAP_MS = 1200;
-
-function cleanTranscriptText(value: string): string {
-  return value.replace(/\s+/g, " ").trim();
-}
-
-export function buildConversationTurns(utterances: Utterance[]): Utterance[] {
-  const ordered = [...utterances].sort(
-    (left, right) => left.t_start_ms - right.t_start_ms || left.channel - right.channel,
-  );
-  const turns: Utterance[] = [];
-  for (const utterance of ordered) {
-    const text = cleanTranscriptText(utterance.text);
-    if (!text) continue;
-    const current = { ...utterance, text };
-    const previous = turns.at(-1);
-    if (
-      previous &&
-      previous.channel === current.channel &&
-      current.t_start_ms <= previous.t_end_ms + TURN_MERGE_GAP_MS
-    ) {
-      const overlaps = current.t_start_ms <= previous.t_end_ms;
-      const mergedText =
-        overlaps && (current.text === previous.text || previous.text.endsWith(current.text))
-          ? previous.text
-          : overlaps && current.text.startsWith(previous.text)
-            ? current.text
-            : `${previous.text} ${current.text}`;
-      turns[turns.length - 1] = {
-        ...previous,
-        t_end_ms: Math.max(previous.t_end_ms, current.t_end_ms),
-        text: mergedText,
-      };
-    } else {
-      turns.push(current);
-    }
-  }
-  return turns;
-}
+export { buildConversationTurns } from "../lib/callTranscript";
 
 export function intervalUnionDuration(utterances: Utterance[]): number {
   const intervals = utterances
