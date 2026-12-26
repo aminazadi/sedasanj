@@ -115,6 +115,7 @@ class LiveTranscriptSession {
     this.persistDelay = const Duration(seconds: 6),
     this.ownership,
     this.lexicon,
+    this.language = 'fa',
   });
 
   /// Microphone owners. When it names someone for a line, that person is the
@@ -124,6 +125,10 @@ class LiveTranscriptSession {
   /// Persian spelling data for the autocorrect layer; null keeps the
   /// dictionary-free rules.
   final PersianLexicon? lexicon;
+  final String language;
+
+  String _correct(String text) =>
+      language == 'fa' ? autoCorrectPersianText(text, lexicon: lexicon) : text;
 
   final LiveAsrEngine engine;
   final TranscriptStore store;
@@ -151,7 +156,7 @@ class LiveTranscriptSession {
   /// not make the line flicker, so the newest corrected text is applied at
   /// most once per [_previewThrottle] (the first caption still shows at once).
   void _showPreview(String text) {
-    _previewPending = autoCorrectPersianText(text, lexicon: lexicon);
+    _previewPending = _correct(text);
     if (_previewTimer == null) _flushPreview();
   }
 
@@ -422,7 +427,7 @@ class LiveTranscriptSession {
     channel: 0,
     startMs: u.startMs,
     endMs: u.endMs,
-    text: autoCorrectPersianText(text, lexicon: lexicon),
+    text: _correct(text),
     timestampSource: u.nativeTimestamps
         ? TimestampSource.native
         : TimestampSource.sileroVad,
@@ -451,10 +456,7 @@ class LiveTranscriptSession {
       ));
     }
     for (final loose in placement.loose) {
-      rows.add((
-        loose.startMs,
-        autoCorrectPersianText(loose.text, lexicon: lexicon),
-      ));
+      rows.add((loose.startMs, _correct(loose.text)));
     }
     rows.sort((a, b) => a.$1.compareTo(b.$1));
     final lines = [
@@ -477,7 +479,7 @@ class LiveTranscriptSession {
           channel: 0,
           startMs: _utterances[i].startMs,
           endMs: _utterances[i].endMs,
-          text: autoCorrectPersianText(placement.texts[i], lexicon: lexicon),
+          text: _correct(placement.texts[i]),
           timestampSource: _utterances[i].nativeTimestamps
               ? TimestampSource.native
               : TimestampSource.sileroVad,
@@ -494,7 +496,7 @@ class LiveTranscriptSession {
           channel: 0,
           startMs: loose.startMs,
           endMs: loose.endMs,
-          text: autoCorrectPersianText(loose.text, lexicon: lexicon),
+          text: _correct(loose.text),
           timestampSource: TimestampSource.sileroVad,
         ),
     ];

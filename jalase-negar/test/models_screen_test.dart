@@ -3,15 +3,23 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jalase_negar/app/theme.dart';
 import 'package:jalase_negar/core/models/model_catalog.dart';
+import 'package:jalase_negar/core/models/model_spec.dart';
 import 'package:jalase_negar/features/models/application/models_controller.dart';
 import 'package:jalase_negar/features/models/presentation/models_screen.dart';
 
 class _Models extends ModelsController {
-  _Models(this._ready, {this.tinyAsrInstalled = false});
+  _Models(this._ready, {this.tinyAsrInstalled = false, this.pack});
+  final ModelSpec? pack;
   final bool _ready;
   final bool tinyAsrInstalled;
   @override
   Future<void> refresh() async {}
+
+  String? chosen;
+  @override
+  Future<void> selectLanguage(String modelId, String language) async {
+    chosen = language;
+  }
 
   var installs = 0;
   final selects = <String>[];
@@ -22,7 +30,10 @@ class _Models extends ModelsController {
     engineAvailable: _ready,
     items: [
       for (final spec in ModelCatalog.requiredFor(
-        tinyAsrInstalled ? ModelCatalog.tinyAsrAr : ModelCatalog.tinyAsrEnFa,
+        pack ??
+            (tinyAsrInstalled
+                ? ModelCatalog.tinyAsrAr
+                : ModelCatalog.tinyAsrEnFa),
       ))
         ModelItemState(spec: spec, installed: _ready, selected: _ready),
       if (tinyAsrInstalled)
@@ -45,8 +56,9 @@ Future<_Models> _open(
   WidgetTester tester, {
   required bool ready,
   bool tinyAsrInstalled = false,
+  ModelSpec? pack,
 }) async {
-  final fake = _Models(ready, tinyAsrInstalled: tinyAsrInstalled);
+  final fake = _Models(ready, tinyAsrInstalled: tinyAsrInstalled, pack: pack);
   await tester.pumpWidget(
     ProviderScope(
       overrides: [modelsControllerProvider.overrideWith(() => fake)],
@@ -63,6 +75,23 @@ Future<_Models> _open(
 }
 
 void main() {
+  for (final spec in ModelCatalog.tinyAsrModels) {
+    testWidgets('offers every language for ${spec.id}', (tester) async {
+      final fake = await _open(tester, ready: true, pack: spec);
+      final dropdown = tester.widget<DropdownButton<String>>(
+        find.byType(DropdownButton<String>),
+      );
+      expect(dropdown.value, spec.defaultLanguage);
+      expect(dropdown.items!.map((item) => item.value), spec.languages);
+      for (final item in dropdown.items!) {
+        expect((item.child as Text).data, matches(RegExp(r'[آ-ی]')));
+        dropdown.onChanged!(item.value);
+        expect(fake.chosen, item.value);
+      }
+      expect(fake.installs, 0);
+    });
+  }
+
   final pack = ModelCatalog.tinyAsrAr;
   for (final missing in ModelCatalog.requiredFor(pack)) {
     test('requires ${missing.id} even with the active pack selected', () {
@@ -104,12 +133,36 @@ void main() {
     expect(find.text('دانلود مدل‌ها'), findsNothing);
   });
 
+  testWidgets('selects the last Arabic dialect on a narrow phone', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final fake = await _open(tester, ready: true, tinyAsrInstalled: true);
+    final menu = find.byType(DropdownButton<String>);
+    await tester.ensureVisible(menu);
+    await tester.pumpAndSettle();
+    expect(tester.widget<DropdownButton<String>>(menu).items, hasLength(12));
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    final choice = find.text('عربی موریتانیایی').last;
+    await tester.ensureVisible(choice);
+    await tester.pumpAndSettle();
+    await tester.tap(choice);
+    await tester.pumpAndSettle();
+    expect(fake.chosen, 'ar-MR');
+    expect(fake.installs, 0);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('selects an installed model from the active-model list', (
     tester,
   ) async {
     final fake = await _open(tester, ready: true, tinyAsrInstalled: true);
-    await tester.ensureVisible(find.text('فارسی، انگلیسی'));
-    await tester.tap(find.text('فارسی، انگلیسی'));
+    await tester.ensureVisible(find.text('فارسی و انگلیسی'));
+    await tester.tap(find.text('فارسی و انگلیسی'));
     await tester.pump();
     expect(fake.selects, [ModelCatalog.tinyAsrEnFa.id]);
   });

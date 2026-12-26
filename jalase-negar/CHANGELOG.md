@@ -1,5 +1,7 @@
 ## 2026-12-26 — AMINAZADI
 
+- Exposed all native language codes across the 11 offline packs, including Arabic dialects and Uzbek, Chinese, Hindi and Marathi script options.
+- Remembered the selection per pack, resolved legacy Uzbek and Chinese settings and restricted Persian live autocorrection to Persian.
 - Prepared Android Direct 1.1.22+31 for testing with the updated sign-in flow and live transcript corrections.
 - Opened social sign-in automatically without copying a browser code and resumed linked-account sign-in on return while preserving second-factor checks.
 

@@ -460,6 +460,18 @@ class AppDatabase {
     'value': value,
   }, conflictAlgorithm: ConflictAlgorithm.replace);
 
+  /// Commit related preferences together, so an interrupted switch keeps a valid pair.
+  Future<void> setSettings(Map<String, String> values) async {
+    final batch = db.batch();
+    for (final entry in values.entries) {
+      batch.insert('settings', {
+        'key': entry.key,
+        'value': entry.value,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+    }
+    await batch.commit(noResult: true);
+  }
+
   Future<void> deleteSetting(String key) =>
       db.delete('settings', where: 'key = ?', whereArgs: [key]);
 }

@@ -4,10 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/asr/live_asr_engine.dart';
 import '../../../core/asr/tinyasr_live_engine_stub.dart'
     if (dart.library.ffi) '../../../core/asr/tinyasr_live_engine.dart';
-import '../../../core/asr/vad_segment_engine.dart';
 import '../../../core/models/model_catalog.dart';
 import '../../../core/db/app_database.dart';
-import '../../../core/models/model_spec.dart';
 import '../../../core/models/model_store.dart';
 import '../../../core/platform/cpu_budget.dart';
 import '../../../core/providers.dart';
@@ -36,15 +34,20 @@ const String kSoundEventsSettingKey = 'sound_events_enabled';
 
 /// What a recording needs to start live transcription, or why it cannot.
 class LiveEngineSetup {
-  const LiveEngineSetup.ready({required this.engine, required this.modelId})
-    : unavailableReason = null;
+  const LiveEngineSetup.ready({
+    required this.engine,
+    required this.modelId,
+    this.language = 'fa',
+  }) : unavailableReason = null;
 
   const LiveEngineSetup.unavailable([this.unavailableReason])
     : engine = null,
-      modelId = '';
+      modelId = '',
+      language = '';
 
   final LiveAsrEngine? engine;
   final String modelId;
+  final String language;
 
   /// Persian hint shown on the recording screen; null when the user simply
   /// turned live transcription off.
@@ -81,10 +84,7 @@ final liveEngineBuilderProvider = Provider<LiveEngineBuilder>((ref) {
       if (!hasBundledTinyAsr || !await store.isInstalled(tinySpec)) {
         return const LiveEngineSetup.unavailable(tinyAsrLiveFailure);
       }
-      final storedLanguage = await db.getSetting(kAsrLanguageSettingKey);
-      final language = tinySpec.languages.contains(storedLanguage)
-          ? storedLanguage
-          : tinySpec.defaultLanguage;
+      final language = await readPackLanguage(db, tinySpec);
       final budget = await ref.read(cpuBudgetProvider.future);
       final engine = buildInstalledTinyAsr(
         store,
@@ -101,7 +101,11 @@ final liveEngineBuilderProvider = Provider<LiveEngineBuilder>((ref) {
       );
       return engine == null
           ? const LiveEngineSetup.unavailable(tinyAsrLiveFailure)
-          : LiveEngineSetup.ready(engine: engine, modelId: tinySpec.id);
+          : LiveEngineSetup.ready(
+              engine: engine,
+              modelId: tinySpec.id,
+              language: language,
+            );
     }
     // Shenava is retired; only TinyASR models are supported now.
     return const LiveEngineSetup.unavailable(
@@ -109,34 +113,6 @@ final liveEngineBuilderProvider = Provider<LiveEngineBuilder>((ref) {
     );
   };
 });
-
-class _SoundEventSetup {
-  const _SoundEventSetup({this.modelPath = '', this.labelsPath = ''});
-
-  final String modelPath;
-  final String labelsPath;
-}
-
-/// Files of the sound-event model, or nothing when the switch is off or the
-/// model is not installed. Never throws.
-Future<_SoundEventSetup> _soundEventSetup(
-  AppDatabase db,
-  ModelStore store,
-) async {
-  try {
-    if (await db.getSetting(kSoundEventsSettingKey) == '0') {
-      return const _SoundEventSetup();
-    }
-    const spec = ModelCatalog.soundEvents;
-    if (!await store.isInstalled(spec)) return const _SoundEventSetup();
-    return _SoundEventSetup(
-      modelPath: store.filePath(spec, spec.files[0]),
-      labelsPath: store.filePath(spec, spec.files[1]),
-    );
-  } catch (_) {
-    return const _SoundEventSetup();
-  }
-}
 
 Future<LiveSpeakerConfig?> _speakerSetup(
   Ref ref,

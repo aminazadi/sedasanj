@@ -229,8 +229,7 @@ abstract final class ModelCatalog {
       id: id,
       kind: ModelKind.asr,
       nameFa: nameFa,
-      descriptionFa:
-          'تبدیل صوت به متن به‌صورت آفلاین',
+      descriptionFa: 'تبدیل صوت به متن به‌صورت آفلاین',
       repoUrl: 'https://github.com/dkaraush/tinyasr',
       license: 'GPL-3.0-or-later',
       verifyDownload: true,
@@ -277,7 +276,20 @@ abstract final class ModelCatalog {
     id: 'tinyasr-ar-v1',
     pack: 'ar',
     nameFa: 'رونویسی عربی',
-    languages: ['ar'],
+    languages: [
+      'ar',
+      'ar-EG',
+      'ar-Levantine',
+      'ar-Gulf',
+      'ar-IQ',
+      'ar-MA',
+      'ar-DZ',
+      'ar-TN',
+      'ar-LY',
+      'ar-SD',
+      'ar-YE',
+      'ar-MR',
+    ],
     sizeBytes: 31288207,
     sha256: '5fe1ead077de58c3ad899b9ca8f25bf64797872ca8f8a380d41a8ed927e8cbb4',
     payloadSizeBytes: 47732701,
@@ -312,8 +324,8 @@ abstract final class ModelCatalog {
   static final ModelSpec tinyAsrUz = _tinyAsr(
     id: 'tinyasr-uz-v1',
     pack: 'uz',
-    nameFa: 'رونویسی ازبکی',
-    languages: ['uz'],
+    nameFa: 'رونویسی ازبکی و انگلیسی',
+    languages: ['uz-Latn', 'uz-Latin-Russian', 'uz-Cyrl', 'en'],
     sizeBytes: 34192850,
     sha256: '525696fb30a35ca5adb5615faec55553f451b9c2aa5401b33fa15bec2ae833b6',
     payloadSizeBytes: 39151265,
@@ -349,7 +361,7 @@ abstract final class ModelCatalog {
     id: 'tinyasr-hi-mr-ur-v1',
     pack: 'hi-mr-ur',
     nameFa: 'رونویسی هندی، مراتی و اردو',
-    languages: ['hi', 'mr', 'ur'],
+    languages: ['hi', 'hi-Deva', 'mr', 'mr-Deva', 'ur'],
     sizeBytes: 31845599,
     sha256: '5f537351717b1770462a9d5b5c073e02a8f861b7610afcf517f7b7127cff3840',
     payloadSizeBytes: 42916681,
@@ -373,7 +385,7 @@ abstract final class ModelCatalog {
     id: 'tinyasr-zh-v1',
     pack: 'zh',
     nameFa: 'رونویسی چینی',
-    languages: ['zh'],
+    languages: ['zh-Hans', 'zh-Hant'],
     sizeBytes: 37248441,
     sha256: '5c381dab6ed388ac485c957835e3fe0d67edaebf00c98163b0666dabab478eea',
     payloadSizeBytes: 49852403,
@@ -393,8 +405,7 @@ abstract final class ModelCatalog {
         '5ab914b9d8e694ebfbb97483e732b0988ba2921baf4d36ce65f75182ca8d92d1',
   );
 
-  /// Every TinyASR language pack, the Persian one first. They stay outside
-  /// [all] because they are only offered where the native engine is bundled.
+  /// Downloadable language packs, Persian first.
   static final List<ModelSpec> tinyAsrModels = [
     tinyAsrEnFa,
     tinyAsrAr,
@@ -435,8 +446,11 @@ abstract final class ModelCatalog {
     speakerSegmentation,
   ];
 
-  static List<ModelSpec> requiredFor(ModelSpec pack) =>
-      [pack, sileroVad, ...speakerModels];
+  static List<ModelSpec> requiredFor(ModelSpec pack) => [
+    pack,
+    sileroVad,
+    ...speakerModels,
+  ];
 
   static final List<ModelSpec> all = [
     sileroVad,

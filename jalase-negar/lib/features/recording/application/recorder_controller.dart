@@ -1092,7 +1092,9 @@ class RecorderController extends Notifier<RecorderState> {
       }
       PersianLexicon? lexicon;
       try {
-        lexicon = await ref.read(persianLexiconProvider.future);
+        if (setup.language == 'fa') {
+          lexicon = await ref.read(persianLexiconProvider.future);
+        }
       } catch (_) {
         // The dictionary only refines the autocorrect; live text works without it.
       }
@@ -1101,6 +1103,7 @@ class RecorderController extends Notifier<RecorderState> {
         store: repo,
         meetingId: meetingId,
         modelId: setup.modelId,
+        language: setup.language,
         lexicon: lexicon,
         ownership: ChannelOwnership(
           assignments: _assignments,

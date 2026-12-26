@@ -12,9 +12,35 @@ import '../../../core/providers.dart';
 
 const String kAsrModelSettingKey = 'selected_asr_model';
 
-/// Language chosen inside a multilingual TinyASR pack. A missing or unknown
-/// value falls back to the pack's first language.
 const String kAsrLanguageSettingKey = 'selected_asr_language';
+
+String _languageKey(ModelSpec pack) => '$kAsrLanguageSettingKey:${pack.id}';
+
+Future<String> readPackLanguage(AppDatabase db, ModelSpec pack) async {
+  var stored = await db.getSetting(_languageKey(pack));
+  if (stored == null && await db.getSetting(kAsrModelSettingKey) == pack.id) {
+    stored = await db.getSetting(kAsrLanguageSettingKey);
+  }
+  return pack.resolveLanguage(stored)!;
+}
+
+Future<void> savePackLanguage(
+  AppDatabase db,
+  ModelSpec pack,
+  String code, {
+  ModelItemState? previous,
+}) async {
+  if (!pack.languages.contains(code)) throw ArgumentError.value(code, 'code');
+  await db.setSettings({
+    if (previous != null &&
+        previous.spec.id != pack.id &&
+        previous.language != null)
+      _languageKey(previous.spec): previous.language!,
+    _languageKey(pack): code,
+    kAsrLanguageSettingKey: code,
+    kAsrModelSettingKey: pack.id,
+  });
+}
 
 const tinyAsrInstallFailure =
     'مدل رونویسی بارگذاری نشد (JN-ASR-0004). دوباره تلاش کنید.';
@@ -139,7 +165,10 @@ class ModelsController extends Notifier<ModelsState> {
       selectedAsr = '';
       await db.setSetting(kAsrModelSettingKey, selectedAsr);
     }
-    final selectedLanguage = await db.getSetting(kAsrLanguageSettingKey);
+    final active = ModelCatalog.tinyAsrById(selectedAsr);
+    final selectedLanguage = active == null
+        ? null
+        : await readPackLanguage(db, active);
     final items = <ModelItemState>[];
     for (final spec in [...ModelCatalog.all, ...ModelCatalog.tinyAsrModels]) {
       final installed = await store.isInstalled(spec);
@@ -157,10 +186,8 @@ class ModelsController extends Notifier<ModelsState> {
           installed: installed,
           selected: selected,
           download: _downloads[spec.id],
-          language: selected && spec.languages.contains(selectedLanguage)
-              ? selectedLanguage
-              : spec.languages.isEmpty
-              ? null
+          language: selected
+              ? spec.resolveLanguage(selectedLanguage)
               : spec.defaultLanguage,
         ),
       );
@@ -244,15 +271,6 @@ class ModelsController extends Notifier<ModelsState> {
     await _load();
   }
 
-  /// Language a session of [spec] starts in: the stored choice when the pack
-  /// has it, else the pack's first language.
-  Future<String> _packLanguage(AppDatabase db, ModelSpec spec) async {
-    final stored = await db.getSetting(kAsrLanguageSettingKey);
-    return spec.languages.contains(stored)
-        ? stored!
-        : (spec.defaultLanguage ?? '');
-  }
-
   /// Install the selected pipeline without touching the previous model files.
   Future<void> installAll({String? packId}) async {
     if (state.installingAll || state.loading) return;
@@ -289,7 +307,7 @@ class ModelsController extends Notifier<ModelsState> {
         _downloads.remove(spec.id);
       }
       if (_cancelInstall) return;
-      final language = await _packLanguage(db, asr);
+      final language = await readPackLanguage(db, asr);
       if (!hasBundledTinyAsr ||
           !await canLoadInstalledTinyAsr(
             store,
@@ -303,10 +321,7 @@ class ModelsController extends Notifier<ModelsState> {
         return;
       }
       if (_cancelInstall) return;
-      await db.setSetting(kAsrModelSettingKey, asr.id);
-      if (asr.languages.isNotEmpty) {
-        await db.setSetting(kAsrLanguageSettingKey, language);
-      }
+      await savePackLanguage(db, asr, language, previous: state.selectedAsr);
       _downloads.remove(asr.id);
     } catch (_) {
       _downloads[asr.id] = const DownloadState(
@@ -373,10 +388,40 @@ class ModelsController extends Notifier<ModelsState> {
   /// Switch the language of the active multilingual TinyASR pack.
   Future<void> selectLanguage(String modelId, String language) async {
     final spec = ModelCatalog.tinyAsrById(modelId);
-    if (spec == null || !spec.languages.contains(language)) return;
+    if (state.installingAll ||
+        state.selectedAsr?.spec.id != modelId ||
+        spec == null ||
+        !spec.languages.contains(language)) {
+      return;
+    }
     final db = await ref.read(appDatabaseProvider.future);
-    await db.setSetting(kAsrLanguageSettingKey, language);
-    await _load();
+    if (state.installingAll || state.selectedAsr?.spec.id != modelId) return;
+    await savePackLanguage(db, spec, language);
+    if (!ref.mounted ||
+        state.installingAll ||
+        state.selectedAsr?.spec.id != modelId) {
+      return;
+    }
+    // Changing a decoder does not change any files. Avoid rehashing every pack.
+    ++_revision;
+    state = ModelsState(
+      loading: false,
+      engineAvailable: state.engineAvailable,
+      installTarget: state.installTarget,
+      items: [
+        for (final item in state.items)
+          if (item.spec.id == modelId)
+            ModelItemState(
+              spec: item.spec,
+              installed: item.installed,
+              selected: item.selected,
+              download: item.download,
+              language: language,
+            )
+          else
+            item,
+      ],
+    );
   }
 
   Future<void> refresh() async {

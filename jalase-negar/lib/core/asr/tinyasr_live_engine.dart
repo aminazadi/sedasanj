@@ -89,7 +89,7 @@ TinyAsrLiveEngine? buildInstalledTinyAsr(
     threads: threads,
     speakers: speakers,
     packId: spec.id,
-    language: language ?? spec.defaultLanguage ?? '',
+    language: spec.resolveLanguage(language)!,
   );
 }
 
@@ -171,7 +171,9 @@ Future<List<LiveUtterance>> recoverTinyAsrWav(
       await engine.feedFileChunk(pcm.buffer.asUint8List());
     }
     await engine.stop();
-    if (!completed || failed) throw StateError('Offline transcription recovery failed');
+    if (!completed || failed) {
+      throw StateError('Offline transcription recovery failed');
+    }
     return utterances;
   } finally {
     await engine.dispose();
@@ -305,7 +307,9 @@ class TinyAsrLiveEngine implements LiveAsrEngine, SpeakerReconcilingEngine {
     final ack = _fileChunk = Completer<void>();
     feed(pcm16);
     await ack.future.timeout(const Duration(seconds: 45));
-    if (_closing != null) throw StateError('Offline transcription file session closed');
+    if (_closing != null) {
+      throw StateError('Offline transcription file session closed');
+    }
   }
 
   @override
@@ -463,7 +467,9 @@ Future<void> _run(
     final v = arena<Uint8>(vad.length)..asTypedList(vad.length).setAll(0, vad);
     return load(a, asr.length, v, vad.length, nullptr, 0);
   });
-  if (model == nullptr) throw const FormatException('Offline transcription load');
+  if (model == nullptr) {
+    throw const FormatException('Offline transcription load');
+  }
   final commands = ReceivePort();
   Pointer<Void> session = nullptr;
   var samples = 0;
@@ -471,6 +477,24 @@ Future<void> _run(
   final models = speakers?.open();
   final window = models == null ? null : TimedSpeakerWindow(models.labeler);
   try {
+    // An unknown code silently enables all decoders, including unrelated languages.
+    final count = lib
+        .lookupFunction<
+          Uint32 Function(Pointer<Void>),
+          int Function(Pointer<Void>)
+        >('tinyasr_lang_count');
+    final codeAt = lib
+        .lookupFunction<
+          Pointer<Utf8> Function(Pointer<Void>, Uint32),
+          Pointer<Utf8> Function(Pointer<Void>, int)
+        >('tinyasr_lang');
+    final available = {
+      for (var i = 0, n = count(model); i < n; i++)
+        codeAt(model, i).toDartString(),
+    };
+    if (language.isNotEmpty && !available.containsAll(language.split(','))) {
+      throw const FormatException('Unsupported offline transcription language');
+    }
     setThreads(model, threads.clamp(1, 4));
     output.send(commands.sendPort);
     output.send(const LiveReady());
@@ -539,7 +563,9 @@ void _publish(
   int samples,
   TimedSpeakerWindow? window,
 ) {
-  if (json == nullptr) throw const FormatException('Offline transcription output');
+  if (json == nullptr) {
+    throw const FormatException('Offline transcription output');
+  }
   // The next native call invalidates this string.
   final events = (jsonDecode(json.toDartString()) as List)
       .cast<Map<String, dynamic>>();

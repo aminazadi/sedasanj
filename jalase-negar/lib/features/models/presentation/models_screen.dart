@@ -84,6 +84,7 @@ class _InstallAllCard extends ConsumerWidget {
               ? 'رونویسی آفلاین در این نسخه در دسترس نیست (JN-ASR-0003). برنامه را به‌روزرسانی کنید.'
               : tinyAsrInstallFailure
         : 'دانلود کامل نشد. اینترنت را بررسی و دوباره بزنید.';
+    final active = state.selectedAsr;
     final asrItems = [
       for (final item in state.items)
         if (item.spec.kind == ModelKind.asr) item,
@@ -181,6 +182,40 @@ class _InstallAllCard extends ConsumerWidget {
                     textAlign: TextAlign.center,
                     style: theme.textTheme.bodySmall,
                   ),
+                  if (active != null &&
+                      active.installed &&
+                      active.spec.languages.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      child: InputDecorator(
+                        decoration: const InputDecoration(
+                          labelText: 'زبان، گویش یا خط رونویسی',
+                        ),
+                        child: DropdownButtonHideUnderline(
+                          child: DropdownButton<String>(
+                            isExpanded: true,
+                            isDense: true,
+                            value: active.spec.resolveLanguage(active.language),
+                            items: [
+                              for (final code in active.spec.languages)
+                                DropdownMenuItem(
+                                  value: code,
+                                  child: Text(
+                                    _languageNamesFa[code]!,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                            ],
+                            onChanged: (code) {
+                              if (code != null) {
+                                controller.selectLanguage(active.spec.id, code);
+                              }
+                            },
+                          ),
+                        ),
+                      ),
+                    ),
                   for (final item in asrItems)
                     ListTile(
                       enabled: !item.selected || !item.installed,
@@ -215,30 +250,43 @@ class _InstallAllCard extends ConsumerWidget {
 const _languageNamesFa = {
   'fa': 'فارسی',
   'en': 'انگلیسی',
-  'ar': 'عربی',
+  'ar': 'عربی معیار',
+  'ar-EG': 'عربی مصری',
+  'ar-Levantine': 'عربی شامی',
+  'ar-Gulf': 'عربی خلیجی',
+  'ar-IQ': 'عربی عراقی',
+  'ar-MA': 'عربی مراکشی',
+  'ar-DZ': 'عربی الجزایری',
+  'ar-TN': 'عربی تونسی',
+  'ar-LY': 'عربی لیبیایی',
+  'ar-SD': 'عربی سودانی',
+  'ar-YE': 'عربی یمنی',
+  'ar-MR': 'عربی موریتانیایی',
   'tr': 'ترکی',
   'az': 'آذری',
   'ru': 'روسی',
   'uk': 'اوکراینی',
-  'uz': 'ازبکی',
+  'uz-Latn': 'ازبکی (لاتین)',
+  'uz-Latin-Russian': 'ازبکی (لاتین و روسی)',
+  'uz-Cyrl': 'ازبکی (سیریلیک)',
   'fr': 'فرانسوی',
   'de': 'آلمانی',
   'es': 'اسپانیایی',
   'it': 'ایتالیایی',
   'pt': 'پرتغالی',
-  'hi': 'هندی',
-  'mr': 'مراتی',
+  'hi': 'هندی با انگلیسی',
+  'hi-Deva': 'هندی (دِواناگری)',
+  'mr': 'مراتی با انگلیسی',
+  'mr-Deva': 'مراتی (دِواناگری)',
   'ur': 'اردو',
   'id': 'اندونزیایی',
   'ms': 'مالایی',
-  'zh': 'چینی',
+  'zh-Hans': 'چینی ساده‌شده',
+  'zh-Hant': 'چینی سنتی',
   'km': 'خمری',
 };
 
-String _languageNameFa(String code) => _languageNamesFa[code] ?? code;
-
-String _asrTitle(ModelSpec spec) =>
-    spec.languages.map(_languageNameFa).join('، ');
+String _asrTitle(ModelSpec spec) => spec.nameFa.replaceFirst('رونویسی ', '');
 
 String _asrStatus(ModelItemState item, ModelsState state) {
   final download = item.download;
@@ -250,9 +298,7 @@ String _asrStatus(ModelItemState item, ModelsState state) {
   }
   if (item.installed) {
     if (!item.selected || !state.ready) return 'نصب شده';
-    return item.spec.languages.length > 1
-        ? 'فعال؛ زبان را از کنار انتخاب کنید'
-        : 'فعال';
+    return 'فعال';
   }
   return 'برای دانلود و نصب ضربه بزنید';
 }
@@ -269,24 +315,6 @@ Widget? _asrAction(
       onPressed: state.installingAll
           ? null
           : () => controller.installAll(packId: item.spec.id),
-    );
-  }
-  if (item.selected && item.spec.languages.length > 1) {
-    return DropdownButton<String>(
-      value: item.language ?? item.spec.defaultLanguage,
-      isDense: true,
-      underline: const SizedBox.shrink(),
-      items: [
-        for (final code in item.spec.languages)
-          DropdownMenuItem(value: code, child: Text(_languageNameFa(code))),
-      ],
-      onChanged: state.installingAll
-          ? null
-          : (code) {
-              if (code != null) {
-                controller.selectLanguage(item.spec.id, code);
-              }
-            },
     );
   }
   return null;

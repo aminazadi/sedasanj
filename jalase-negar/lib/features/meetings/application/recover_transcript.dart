@@ -38,10 +38,7 @@ class RecoveringMeeting extends Notifier<String?> {
           !await store.isInstalled(spec)) {
         return recoveryFailure;
       }
-      final storedLanguage = await db.getSetting(kAsrLanguageSettingKey);
-      final language = spec.languages.contains(storedLanguage)
-          ? storedLanguage!
-          : (spec.defaultLanguage ?? '');
+      final language = await readPackLanguage(db, spec);
       final repo = await ref.read(meetingRepositoryProvider.future);
       final current = await repo.byId(meeting.id);
       if (current != meeting ||
@@ -66,8 +63,9 @@ class RecoveringMeeting extends Notifier<String?> {
         pack: spec,
         language: language,
       );
-      if (utterances.isEmpty)
+      if (utterances.isEmpty) {
         return 'گفتاری پیدا نشد؛ فایل صوتی را پخش و بررسی کنید.';
+      }
       final saved = await repo.saveRecoveredTranscript(meeting, [
         for (final item in utterances)
           Segment(

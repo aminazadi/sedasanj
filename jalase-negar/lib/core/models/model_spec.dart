@@ -92,5 +92,15 @@ class ModelSpec {
   /// leave it to the model.
   String? get defaultLanguage => languages.isEmpty ? null : languages.first;
 
+  /// Older settings stored generic language codes instead of writing systems.
+  String? resolveLanguage(String? stored) {
+    final code = switch (stored) {
+      'uz' => 'uz-Latn',
+      'zh' => 'zh-Hans',
+      _ => stored,
+    };
+    return languages.contains(code) ? code : defaultLanguage;
+  }
+
   int get totalSizeBytes => files.fold(0, (sum, f) => sum + f.sizeBytes);
 }

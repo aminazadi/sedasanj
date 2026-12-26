@@ -46,7 +46,8 @@ class GuideScreen extends StatelessWidget {
         _GuideTile(
           icon: Icons.download_outlined,
           title: 'دانلود مدل‌ها',
-          subtitle: 'اگر دانلود ناقص ماند، دوباره «دانلود مدل‌ها» را بزنید. فایل‌های سالم دوباره دانلود نمی‌شوند.',
+          subtitle:
+              'پس از فعال‌سازی مدل، زبان، گویش یا خط را پیش از ضبط انتخاب کنید. تغییر گزینه‌های همان بسته دانلود تازه نمی‌خواهد. برای تکمیل دانلود ناقص، دوباره «دانلود مدل‌ها» را بزنید.',
           onTap: () => context.push('/models'),
         ),
         const SizedBox(height: 8),
