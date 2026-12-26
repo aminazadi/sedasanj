@@ -1,5 +1,6 @@
 ## 2026-12-26 — AMINAZADI
 
+- Prepared Android Direct 1.1.22+31 for testing with the updated sign-in flow and live transcript corrections.
 - Opened social sign-in automatically without copying a browser code and resumed linked-account sign-in on return while preserving second-factor checks.
 
 - Prepared Android Direct 1.1.21+30 with the ARM64 offline transcription engine and model repair fixes for testing.
