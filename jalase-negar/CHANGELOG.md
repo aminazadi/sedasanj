@@ -1,5 +1,6 @@
 ## 2026-12-26 — AMINAZADI
 
+- Prepared Android Direct 1.1.21+30 with the ARM64 offline transcription engine and model repair fixes for testing.
 - Fixed offline model repair and progress for the chosen language and required speech and speaker files, including builds without a working native engine.
 - Replaced engine branding with Persian offline transcription instructions across setup, language selection and errors.
 - Removed the Shenava (Sherpa-ONNX RNNT) ASR path: Jalase Negar now uses only the Telegram TinyASR models for live transcription. The Shenava model is retired and its files are cleaned up on load.
