@@ -4,6 +4,8 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/platform/api_client.dart';
+import 'social_launch_io.dart'
+    if (dart.library.js_interop) 'social_launch_web.dart';
 
 const _labels = {
   'google': 'گوگل',
@@ -12,6 +14,8 @@ const _labels = {
   'bale': 'بله',
   'bazaar': 'بازار',
 };
+
+typedef SocialLauncher = Future<bool> Function(Uri target, String token);
 
 typedef SocialConfirmation = Future<bool> Function(Map<String, dynamic> proof);
 
@@ -22,8 +26,10 @@ class SocialSignIn extends StatefulWidget {
     this.onConfirm,
     this.onSignedIn,
     this.manage = false,
+    this.launcher = launchSocial,
   });
 
+  final SocialLauncher launcher;
   final ApiClient client;
   final SocialConfirmation? onConfirm;
   final VoidCallback? onSignedIn;
@@ -69,6 +75,7 @@ class _SocialSignInState extends State<SocialSignIn> {
       barrierDismissible: false,
       builder: (context) => _SocialDialog(
         api: widget.client,
+        launcher: widget.launcher,
         provider: provider,
         manage: widget.manage,
         disconnect: _linked.contains(provider),
@@ -188,12 +195,14 @@ enum _Stage { browser, mobile, sms, account, email, details, finish }
 class _SocialDialog extends StatefulWidget {
   const _SocialDialog({
     required this.api,
+    required this.launcher,
     required this.provider,
     required this.manage,
     required this.disconnect,
     required this.confirm,
   });
 
+  final SocialLauncher launcher;
   final ApiClient api;
   final String provider;
   final bool manage;
@@ -204,7 +213,8 @@ class _SocialDialog extends StatefulWidget {
   State<_SocialDialog> createState() => _SocialDialogState();
 }
 
-class _SocialDialogState extends State<_SocialDialog> {
+class _SocialDialogState extends State<_SocialDialog>
+    with WidgetsBindingObserver {
   final _form = GlobalKey<FormState>();
   final _bale = TextEditingController();
   final _mobile = TextEditingController();
@@ -228,6 +238,7 @@ class _SocialDialogState extends State<_SocialDialog> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     if (widget.disconnect) {
       _stage = _Stage.mobile;
     } else {
@@ -238,7 +249,19 @@ class _SocialDialogState extends State<_SocialDialog> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        !_busy &&
+        _flow != null &&
+        widget.provider != 'bale' &&
+        _stage == _Stage.browser) {
+      _run(_verifyProvider);
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     for (final field in [
       _bale,
       _mobile,
@@ -274,8 +297,9 @@ class _SocialDialogState extends State<_SocialDialog> {
     } on ApiException catch (error) {
       if (mounted) setState(() => _error = error.message);
     } on Object {
-      if (mounted)
+      if (mounted) {
         setState(() => _error = 'ارتباط برقرار نشد. دوباره تلاش کنید.');
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -285,14 +309,28 @@ class _SocialDialogState extends State<_SocialDialog> {
     final flow = await widget.api.social('start', {
       'provider': widget.provider,
       'surface': 'jalase',
+      'automatic': true,
     });
     if (!mounted) return;
+    if (widget.provider != 'bale' && flow['launch_token'] == null) {
+      throw const ApiException(
+        message: 'ورود اجتماعی در دسترس نیست. روش دیگری را انتخاب کنید.',
+      );
+    }
     setState(() => _flow = flow);
+    if (widget.provider != 'bale') await _openBrowser();
   }
 
   Future<void> _openBrowser() async {
+    if (widget.provider != 'bale' && _flow!['launch_token'] == null) {
+      return _start();
+    }
     final url = Uri.parse(_flow!['url'] as String);
-    if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
+    final opened = widget.provider == 'bale'
+        ? await launchUrl(url, mode: LaunchMode.externalApplication)
+        : await widget.launcher(url, _flow!['launch_token'] as String);
+    if (opened) _flow!.remove('launch_token');
+    if (!opened) {
       throw const ApiException(message: 'مرورگر باز نشد. دوباره تلاش کنید.');
     }
   }
@@ -326,6 +364,9 @@ class _SocialDialogState extends State<_SocialDialog> {
           ? _Stage.finish
           : _Stage.mobile;
     });
+    if (_stage == _Stage.finish && !_twoFactor && widget.provider != 'bale') {
+      await _finish();
+    }
   }
 
   Future<void> _sendSms() async {
@@ -461,19 +502,7 @@ class _SocialDialogState extends State<_SocialDialog> {
             sixDigits: true,
           ),
         ] else ...[
-          const Text(
-            'این کد را در مرورگر وارد کنید و پس از تأیید به برنامه برگردید.',
-          ),
-          SelectableText(
-            _flow!['browser_code'] as String,
-            textDirection: TextDirection.ltr,
-          ),
-          TextButton(
-            onPressed: () => Clipboard.setData(
-              ClipboardData(text: _flow!['browser_code'] as String),
-            ),
-            child: const Text('کپی کد ورود'),
-          ),
+          const Text('پس از تأیید در مرورگر به جلسه‌نگار برگردید.'),
         ],
       ],
       if (_stage == _Stage.mobile)

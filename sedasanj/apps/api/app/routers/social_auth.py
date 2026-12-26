@@ -54,6 +54,7 @@ _CACHED_ASSET = {"Cache-Control": "public, max-age=86400"}
 
 class Start(BaseModel):
     provider: providers.Provider
+    automatic: bool = False
     surface: providers.Surface
     plan: str = Field(default="demo", min_length=1, max_length=32)
     return_to: str | None = Field(default=None, max_length=2048)
@@ -163,18 +164,19 @@ async def start(payload: Start, request: Request, session: PublicSession) -> dic
     await _limit(request, "start")
     if payload.surface == "jalase":
         await jalase_negar_app._require_open(session)
-    flow, proof, url, browser_code = await flow_service.start(
+    flow, proof, url, launch_secret = await flow_service.start(
         session,
         payload.provider,
         payload.surface,
         payload.plan,
+        automatic=payload.automatic,
         return_to=_return_to(request, payload.return_to),
     )
     return {
         "flow_id": flow.id,
         "proof": proof,
         "url": url,
-        "browser_code": browser_code,
+        ("launch_token" if payload.automatic else "browser_code"): launch_secret,
         "bale_command": f"/login {flow.state}" if flow.provider == "bale" else None,
     }
 
@@ -339,7 +341,7 @@ def _browser_page(success: bool, redirect: str | None = None) -> HTMLResponse:
         return _page(
             f'<div class="icon ok">{_CHECK}</div>'
             "<h1>تأیید انجام شد</h1>"
-            "<p>به پنجره یا برنامهٔ صداسنج برگردید و «ادامه» را بزنید.</p>",
+            "<p>به صداسنج یا جلسه‌نگار برگردید. اگر ورود ادامه پیدا نکرد، «ادامه» را بزنید.</p>",
             title="تأیید ورود",
         )
     login = get_settings().public_app_url.rstrip("/") + "/login"
@@ -352,9 +354,48 @@ def _browser_page(success: bool, redirect: str | None = None) -> HTMLResponse:
     )
 
 
+@router.post("/social-auth/relay", response_model=None)
+async def relay(
+    request: Request,
+    state: Annotated[str, Form(pattern=r"^[a-zA-Z0-9_-]{43}$")],
+    launch_token: Annotated[str, Form(pattern=r"^[a-zA-Z0-9_-]{43}$")],
+) -> Response:
+    """Keep the admin panel's self-only form policy and post from the API page."""
+    await _limit(request, "relay", 40)
+    if request.headers.get("sec-fetch-site") != "same-origin":
+        return _browser_page(False)
+    base = get_settings().public_base_url.rstrip("/")
+    action = html.escape(f"{base}/v1/social-auth/launch/{state}", quote=True)
+    nonce = secrets.token_urlsafe(24)
+    return HTMLResponse(
+        '<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8">'
+        f'<form method="post" action="{action}">'
+        f'<input type="hidden" name="launch_token" value="{launch_token}">'
+        "<noscript>جاوااسکریپت را فعال و دوباره تلاش کنید.</noscript></form>"
+        f'<script nonce="{nonce}">document.forms[0].submit()</script></html>',
+        headers={
+            **SECURE_PAGE,
+            "Referrer-Policy": "strict-origin",
+            "Content-Security-Policy": (
+                "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; "
+                f"script-src 'nonce-{nonce}'"
+            ),
+        },
+    )
+
+
 @router.get("/social-auth/launch/{state}", response_model=None)
-async def browser_prompt(state: str) -> Response:
+async def browser_prompt(state: str, request: Request, session: PublicSession) -> Response:
+    """Only pre-upgrade clients still need the legacy GET handoff."""
+    await _limit(request, "legacy-launch", 40)
     if not re.fullmatch(r"[a-zA-Z0-9_-]{43}", state):
+        return _browser_page(False)
+    flow = await session.scalar(
+        select(SocialAuthFlow).where(
+            SocialAuthFlow.state == state, SocialAuthFlow.expires_at > flow_service.now()
+        )
+    )
+    if not flow or flow.data.get("automatic") or not flow.data.get("launch_hash"):
         return _browser_page(False)
     return _page(
         "<h1>تأیید ورود</h1>"
@@ -373,7 +414,8 @@ async def launch(
     state: str,
     request: Request,
     session: PublicSession,
-    browser_code: Annotated[str, Form(min_length=8, max_length=8)],
+    browser_code: Annotated[str | None, Form(max_length=8)] = None,
+    launch_token: Annotated[str | None, Form(max_length=43)] = None,
 ) -> Response:
     await _limit(request, "browser-launch", 40)
     flow = await session.scalar(
@@ -393,8 +435,26 @@ async def launch(
     attempts = flow.data.get("launch_attempts", 0)
     if attempts >= 5:
         return _browser_page(False)
-    if not hmac.compare_digest(
-        flow.data.get("launch_hash", ""), flow_service.code_hash(flow, browser_code)
+    automatic = flow.data.get("automatic")
+    if automatic:
+        origin = request.headers.get("origin", "")
+        settings = get_settings()
+        allowed = {
+            _origin(url)
+            for url in [
+                *settings.cors_origin_list,
+                settings.public_app_url,
+                settings.public_base_url,
+            ]
+        } - {""}
+        native = flow.surface == "jalase" and re.fullmatch(
+            r"http://127[.]0[.]0[.]1:[0-9]{1,5}", origin
+        )
+        if origin not in allowed and not native:
+            return _browser_page(False)
+    secret = launch_token if automatic else browser_code
+    if not secret or not hmac.compare_digest(
+        flow.data.get("launch_hash", ""), flow_service.code_hash(flow, secret)
     ):
         flow.data = {**flow.data, "launch_attempts": attempts + 1}
         return _browser_page(False)

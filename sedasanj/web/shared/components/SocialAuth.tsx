@@ -9,7 +9,7 @@ import socialStartArt from "../assets/auth/social-start.svg";
 import socialVerifyArt from "../assets/auth/social-verify.svg";
 import { cssUrl } from "../lib/cssUrl";
 import {
-  canAutoComplete, clearPending, launchStep, readPending, savePending,
+  canAutoComplete, clearPending, submitSocialLaunch, readPending, savePending,
 } from "../lib/socialFlow";
 import DialogShell from "./DialogShell";
 import "./social-auth.css";
@@ -36,7 +36,7 @@ interface Flow {
   flow_id: string;
   proof: string;
   url: string;
-  browser_code?: string;
+  launch_token?: string;
   bale_command?: string;
 }
 interface Verified {
@@ -110,7 +110,6 @@ export default function SocialAuth({
   const [connected, setConnected] = useState<Provider[]>([]);
   const [active, setActive] = useState<Provider | null>(null);
   const [flow, setFlow] = useState<Flow | null>(null);
-  const [launched, setLaunched] = useState(false);
   const [verified, setVerified] = useState<Verified | null>(null);
   const [disconnect, setDisconnect] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -192,7 +191,6 @@ export default function SocialAuth({
   function close() {
     setActive(null);
     setFlow(null);
-    setLaunched(false);
     setVerified(null);
     setDisconnect(false);
     setError("");
@@ -239,7 +237,7 @@ export default function SocialAuth({
       setDisconnect(true);
       return;
     }
-    const popup = provider === "bale" || surface === "staff" ? null : window.open("about:blank", "_blank");
+    const popup = provider === "bale" ? null : window.open("about:blank", "_blank");
     if (popup) popup.opener = null;
     const returnTo = new URL(location.href);
     returnTo.searchParams.delete("social");
@@ -247,23 +245,17 @@ export default function SocialAuth({
     void run(async () => {
       try {
         const current = await post<Flow>("start", {
-          provider, surface, plan, return_to: returnTo.toString(),
+          provider, surface, plan, automatic: true, return_to: returnTo.toString(),
         });
-        setFlow(current);
-        savePending(storage(), storageKey, { flow: current, provider });
-        if (popup && !popup.closed && current.browser_code) {
-          const form = popup.document.createElement("form");
-          form.method = "post";
-          form.action = current.url;
-          const input = popup.document.createElement("input");
-          input.type = "hidden";
-          input.name = "browser_code";
-          input.value = current.browser_code;
-          form.append(input);
-          popup.document.body.append(form);
-          form.submit();
-          setLaunched(true);
+        const { launch_token, ...pending } = current;
+        setFlow(pending);
+        savePending(storage(), storageKey, { flow: pending, provider });
+        if (provider === "bale") return;
+        const target = popup && !popup.closed ? popup : window;
+        if (!launch_token || (target === window && !readPending(storage(), storageKey))) {
+          throw new Error("ذخیره‌سازی مرورگر و پنجرهٔ جدید را فعال کنید و دوباره تلاش کنید.");
         }
+        submitSocialLaunch(target.document, current.url, launch_token, surface === "staff");
       } catch (reason) {
         popup?.close();
         throw reason;
@@ -401,7 +393,7 @@ export default function SocialAuth({
     else void run(finish);
   }
 
-  const launch = launchStep(Boolean(flow), launched);
+  const waiting = flow && !flow.bale_command && !verified && !disconnect;
   const actions = providers.filter(provider => !connected.includes(provider));
   const visible = accountPath ? [...actions, ...connected] : providers;
   const artwork = signingIn ? undefined
@@ -435,7 +427,7 @@ export default function SocialAuth({
       onClose={close}
       actions={signingIn ? undefined : <>
         <button type="button" className="social-secondary" disabled={busy} onClick={close}>بازگشت</button>
-        {((flow && launch !== "waiting") || disconnect) &&
+        {((flow && !waiting) || disconnect) &&
           !(surface === "staff" && !accountPath && verified && !verified.linked) &&
           <button type="submit" className="social-primary demo-button" disabled={busy}>
             {busy ? "در حال بررسی…" : disconnect ? "قطع اتصال" :
@@ -449,34 +441,25 @@ export default function SocialAuth({
         <span className="social-loading-mark" aria-hidden="true"><span /><span /><span /><span /></span>
         <p>در حال ورود به حساب ، لطفا منتظر باشید ...</p>
       </div> : <>
-        {!verified && !disconnect && launch === "waiting" && <div className="social-waiting" role="status" aria-live="polite">
+        {waiting && !error && <div className="social-waiting" role="status" aria-live="polite">
           <span className="social-loading-mark" aria-hidden="true"><span /><span /><span /><span /></span>
           <p className="social-hint">در حال انتظار برای تأیید در {active && socialLabels[active]}… پس از تأیید، خودکار ادامه می‌دهیم.</p>
         </div>}
-        {!verified && !disconnect && launch === "fallback" && flow && <div className="social-step">
+        {!verified && !disconnect && flow?.bale_command && <div className="social-step">
           <a className="social-launch" href={flow.url} target="_blank" rel="noreferrer">باز کردن {active && socialLabels[active]}</a>
-          {flow.bale_command ? <>
-            <p className="social-hint">این دستور را در گفت‌وگوی خصوصی بازو بفرستید و کد دریافتی را وارد کنید.</p>
-            <div className="social-command">
-              <code dir="ltr">{flow.bale_command}</code>
-              <button type="button" className="social-copy" onClick={() => void run(async () => navigator.clipboard.writeText(flow.bale_command!))}>کپی</button>
-            </div>
-            <button type="button" className="social-open" disabled={busy} onClick={() => void run(async () => {
-              const result = await post<{ sent: boolean }>("bale/check", payload());
-              if (!result.sent) throw new Error("پیام بازو دریافت نشده است. ابتدا دستور بالا را در بله بفرستید.");
-              setBaleSent(true);
-            })}>بررسی پیام و ارسال کد</button>
-            {baleSent && <p role="status" className="social-status">کد در گفت‌وگوی بازو ارسال شد.</p>}
-            <Field label="کد بله"><input dir="ltr" autoComplete="one-time-code" inputMode="numeric"
-              pattern="[0-9]{6}" required value={baleCode} onChange={event => setBaleCode(normalize(event.target.value))} /></Field>
-          </> : <>
-            <p className="social-hint">پس از تأیید در سرویس برگردید. اگر مرورگر کد خواست، کد زیر را وارد کنید.</p>
-            <div className="social-command">
-              <code dir="ltr">{flow.browser_code}</code>
-              <button type="button" className="social-copy" disabled={busy}
-                onClick={() => void run(async () => navigator.clipboard.writeText(flow.browser_code || ""))}>کپی</button>
-            </div>
-          </>}
+          <p className="social-hint">این دستور را در گفت‌وگوی خصوصی بازو بفرستید و کد دریافتی را وارد کنید.</p>
+          <div className="social-command">
+            <code dir="ltr">{flow.bale_command}</code>
+            <button type="button" className="social-copy" onClick={() => void run(async () => navigator.clipboard.writeText(flow.bale_command!))}>کپی</button>
+          </div>
+          <button type="button" className="social-open" disabled={busy} onClick={() => void run(async () => {
+            const result = await post<{ sent: boolean }>("bale/check", payload());
+            if (!result.sent) throw new Error("پیام بازو دریافت نشده است. ابتدا دستور بالا را در بله بفرستید.");
+            setBaleSent(true);
+          })}>بررسی پیام و ارسال کد</button>
+          {baleSent && <p role="status" className="social-status">کد در گفت‌وگوی بازو ارسال شد.</p>}
+          <Field label="کد بله"><input dir="ltr" autoComplete="one-time-code" inputMode="numeric"
+            pattern="[0-9]{6}" required value={baleCode} onChange={event => setBaleCode(normalize(event.target.value))} /></Field>
         </div>}
         {(verified || disconnect) && <>
           {surface === "staff" && !accountPath && !verified?.linked &&

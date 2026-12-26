@@ -4,7 +4,7 @@ import {
   SOCIAL_FLOW_TTL_MS,
   canAutoComplete,
   clearPending,
-  launchStep,
+  submitSocialLaunch,
   readPending,
   savePending,
 } from "../../shared/lib/socialFlow.ts";
@@ -82,8 +82,21 @@ test("profile links and disconnect never complete on their own", () => {
   assert.equal(canAutoComplete(verified, { disconnect: true }), false);
 });
 
-test("the dialog only waits once the provider window carries the browser code", () => {
-  assert.equal(launchStep(false, false), "hidden");
-  assert.equal(launchStep(true, false), "fallback", "a blocked popup still needs the link and code");
-  assert.equal(launchStep(true, true), "waiting");
-});
+for (const staff of [true, false]) {
+  test(`social launch posts once without exposing a credential in the URL (staff=${staff})`, () => {
+    const fields = {};
+    let submitted = 0;
+    const form = {
+      append(input) { fields[input.name] = input.value; },
+      submit() { submitted++; },
+      remove() {},
+    };
+    const doc = { createElement: tag => tag === "form" ? form : {}, body: { append() {} } };
+    const url = "https://api.example/v1/social-auth/launch/state";
+    submitSocialLaunch(doc, url, "credential", staff);
+    assert.equal(form.method, "post");
+    assert.equal(form.action, staff ? "/v1/social-auth/relay" : url);
+    assert.equal(submitted, 1);
+    assert.deepEqual(fields, { launch_token: "credential", ...(staff ? {state: "state"} : {}) });
+  });
+}

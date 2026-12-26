@@ -1,5 +1,7 @@
 ## 2026-12-26 — AMINAZADI
 
+- Opened social sign-in automatically without copying a browser code and resumed linked-account sign-in on return while preserving second-factor checks.
+
 - Prepared Android Direct 1.1.21+30 with the ARM64 offline transcription engine and model repair fixes for testing.
 - Fixed offline model repair and progress for the chosen language and required speech and speaker files, including builds without a working native engine.
 - Replaced engine branding with Persian offline transcription instructions across setup, language selection and errors.

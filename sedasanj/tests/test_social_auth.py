@@ -65,10 +65,11 @@ def _pages_client():
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
 
 
-async def test_sign_in_pages_use_the_brand_logo_and_panel_font():
+async def test_sign_in_pages_use_the_brand_logo_and_panel_font(monkeypatch):
+    monkeypatch.setattr(get_settings(), "queue_backend", "memory")
     async with _pages_client() as client:
-        prompt = await client.get(f"/v1/social-auth/launch/{'a' * 43}")
-        failed = await client.get("/v1/social-auth/launch/short")
+        prompt = await client.get("/v1/social-auth/callback/google")
+        failed = await client.get("/v1/social-auth/callback/github")
     assert prompt.status_code == 200 and failed.status_code == 200
     for response in (prompt, failed):
         assert "/v1/social-auth/assets/logo.svg" in response.text
@@ -153,19 +154,37 @@ async def authorize(env, surface, identity, *, plan="demo", reject_wrong_browser
             "provider": "google",
             "surface": surface,
             "plan": plan,
+            "automatic": True,
         },
     )
     assert response.status_code == 200, response.text
     flow = response.json()
     launch = urlsplit(flow["url"]).path
-    assert flow["browser_code"] not in flow["url"]
+    assert "browser_code" not in flow
+    assert len(flow["launch_token"]) == 43
+    assert flow["launch_token"] not in flow["url"]
     assert flow["proof"] not in flow["url"]
     if reject_wrong_browser:
         untrusted = await env.client.get(launch)
-        assert untrusted.status_code == 200 and "browser_code" in untrusted.text
-        bad = await env.client.post(launch, data={"browser_code": "xxxxxxxx"})
+        assert untrusted.status_code == 200 and "<form" not in untrusted.text
+        blocked = await env.client.post(
+            launch,
+            data={"launch_token": flow["launch_token"]},
+            headers={"Origin": "https://external.invalid"},
+        )
+        assert "انجام نشد" in blocked.text
+        bad = await env.client.post(
+            launch,
+            data={"launch_token": "x" * 43},
+            headers={"Origin": get_settings().public_app_url},
+        )
         assert bad.status_code == 200 and "انجام نشد" in bad.text
-    response = await env.client.post(launch, data={"browser_code": flow["browser_code"]})
+    form = {"launch_token": flow["launch_token"]}
+    origin = "http://127.0.0.1:54321" if surface == "jalase" else get_settings().public_app_url
+    response = await env.client.post(launch, data=form, headers={"Origin": origin})
+    assert "httponly" in response.headers.get("set-cookie", "").lower()
+    replay = await env.client.post(launch, data=form, headers={"Origin": origin})
+    assert "انجام نشد" in replay.text and "set-cookie" not in replay.headers
     assert response.status_code == 303, response.text
     state = parse_qs(urlsplit(response.headers["location"]).query)["state"][0]
     params = {"state": state, "code": code}
@@ -178,6 +197,33 @@ async def authorize(env, surface, identity, *, plan="demo", reject_wrong_browser
     response = await env.client.get("/v1/social-auth/callback/google", params=params)
     assert "تأیید انجام شد" in response.text
     return {"flow_id": flow["flow_id"], "proof": flow["proof"]}
+
+
+async def test_automatic_launch_rejects_missing_origin_and_legacy_form(social):
+    started = await social.client.post(
+        "/v1/social-auth/start",
+        json={"provider": "google", "surface": "customer", "automatic": True},
+    )
+    flow = started.json()
+    path = urlsplit(flow["url"]).path
+    for form, origin in (
+        ({"launch_token": flow["launch_token"]}, ""),
+        ({"launch_token": flow["launch_token"]}, "null"),
+        ({"launch_token": flow["launch_token"]}, "http://127.0.0.1:8080"),
+        ({"browser_code": "12345678"}, get_settings().public_app_url),
+    ):
+        result = await social.client.post(path, data=form, headers={"Origin": origin})
+        assert "انجام نشد" in result.text and "set-cookie" not in result.headers
+
+
+async def test_admin_relay_rejects_cross_site_submission(social):
+    body = {"state": "s" * 43, "launch_token": "t" * 43}
+    for site in ("cross-site", "same-origin"):
+        result = await social.client.post(
+            "/v1/social-auth/relay", data=body, headers={"Sec-Fetch-Site": site}
+        )
+        assert ("document.forms[0].submit()" in result.text) == (site == "same-origin")
+        assert "no-store" in result.headers["cache-control"]
 
 
 async def oauth_callback(env, identity, *, return_to=None, browser=True):

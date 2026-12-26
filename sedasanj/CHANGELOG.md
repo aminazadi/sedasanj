@@ -1,6 +1,6 @@
 ## 2026-12-26 — AMINAZADI
 
-- Removed manual OAuth code transfer across customer and staff sign-in and account linking, using one-time POST credentials and a same-tab fallback for blocked popups.
+- Removed manual OAuth code transfer across customer and staff sign-in and account linking, using one-time POST credentials and a same-tab fallback for blocked popups. Kept the legacy handoff available to older clients during rollout.
 
 - Fixed hybrid search tests to use the application principal and kept the panel access audit focused on HTTP routes, including incoming contact summaries.
 

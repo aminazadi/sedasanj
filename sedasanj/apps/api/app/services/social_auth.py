@@ -80,6 +80,7 @@ async def start(
     plan: str,
     *,
     return_to: str | None = None,
+    automatic: bool = True,
 ) -> tuple[SocialAuthFlow, str, str, str | None]:
     config = await providers.setting(session, provider)
     if not providers.configured(config):
@@ -117,9 +118,11 @@ async def start(
     if provider == "bale":
         return flow, proof, f"https://ble.ir/{config['client_id']}", None
     url = f"{get_settings().public_base_url.rstrip('/')}/v1/social-auth/launch/{flow.state}"
-    browser_code = f"{secrets.randbelow(100_000_000):08d}"
-    flow.data = {**flow.data, "launch_hash": code_hash(flow, browser_code)}
-    return flow, proof, url, browser_code
+    launch_secret = (
+        secrets.token_urlsafe(32) if automatic else f"{secrets.randbelow(100_000_000):08d}"
+    )
+    flow.data = {**flow.data, "launch_hash": code_hash(flow, launch_secret), "automatic": automatic}
+    return flow, proof, url, launch_secret
 
 
 def subject(flow: SocialAuthFlow, config: dict[str, Any], value: str) -> str:

@@ -70,16 +70,24 @@ export interface SocialVerification {
   requires_totp: boolean;
 }
 
-export type LaunchStep = "hidden" | "waiting" | "fallback";
-
-/**
- * What the dialog shows while a provider flow is pending. Once the provider
- * window opened, it already carries the browser code, so only a waiting state
- * remains; the launch link and the code are the fallback for blocked popups.
- */
-export function launchStep(hasFlow: boolean, launched: boolean): LaunchStep {
-  if (!hasFlow) return "hidden";
-  return launched ? "waiting" : "fallback";
+/** The launch credential travels only in the POST body, never in a link. */
+export function submitSocialLaunch(
+  doc: Document, url: string, token: string, staff: boolean,
+) {
+  const form = doc.createElement("form");
+  form.method = "post";
+  form.action = staff ? "/v1/social-auth/relay" : url;
+  const add = (name: string, value: string) => {
+    const input = doc.createElement("input");
+    input.type = "hidden";
+    input.name = name;
+    input.value = value;
+    form.append(input);
+  };
+  if (staff) add("state", new URL(url).pathname.split("/").pop()!);
+  add("launch_token", token);
+  doc.body.append(form);
+  try { form.submit(); } finally { form.remove(); }
 }
 
 /**
