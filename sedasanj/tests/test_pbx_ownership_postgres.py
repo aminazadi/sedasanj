@@ -66,6 +66,7 @@ async def test_pbx_owner_snapshot_and_review() -> None:
                 User(
                     id=user_id,
                     tenant_id=tenant,
+                    identity_product="sedasanj",
                     role="operator",
                     email=email,
                     extension=extension,

@@ -150,7 +150,14 @@ export function CallMetrics({
               <Skeleton className="h-8 w-12" />
             </SkeletonRegion>
           ) : operatorScore?.total_score == null ? "—" : fmt.decimal(operatorScore.total_score)}
-          hint={operatorScoreLoading ? <Skeleton className="h-5 w-20" /> : operatorScore?.status === "succeeded" ? operatorScore.operator_label : "در حال ارزیابی"}
+          hint={operatorScoreLoading ? <Skeleton className="h-5 w-20" /> : (
+            call.direction === "internal" ? "تماس داخلی امتیاز ندارد"
+              : operatorScore?.status === "succeeded" ? operatorScore.operator_label
+              : operatorScore?.status === "ineligible" ? "داخلی، انتساب اپراتور و متن تماس را بررسی کنید"
+              : operatorScore?.status === "needs_review" ? "شواهد کافی نیست؛ متن و معیارها را بررسی کنید"
+              : operatorScore?.status === "failed" ? "ارزیابی ناموفق؛ تحلیل را دوباره اجرا کنید"
+              : operatorScore || call.processing ? "در حال ارزیابی" : "هنوز امتیازی ثبت نشده"
+          )}
           icon={<Icon icon={starIcon} className="h-9 w-9 text-[var(--color-primary)]" />}
         />
       </section> : isVoicemail ? <section className={voicemailMetricsClass}>

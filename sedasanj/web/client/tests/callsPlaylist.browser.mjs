@@ -8,6 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
+let scorePending = true;
 const client = fileURLToPath(new URL("..", import.meta.url));
 const { outputFiles } = await build({
   stdin: {
@@ -25,13 +26,14 @@ const { outputFiles } = await build({
     resolveDir: client, loader: "tsx",
   },
   bundle: true, write: false, jsx: "automatic", nodePaths: [join(client, "node_modules")],
-  loader: { ".webp": "empty", ".svg": "empty", ".css": "empty" },
+  loader: { ".webp": "empty", ".svg": "text", ".css": "empty" },
   plugins: [{ name: "playlist-auth", setup(builder) {
     builder.onResolve({ filter: /^\.\.\/auth$/ }, () => ({ path: "auth", namespace: "fixture" }));
     builder.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({ contents: `
       export const useAuth = () => ({ session: { role: "org_admin" } });
       export const isOrgAdmin = () => true;
       export const isOperator = () => false;
+      export const ROLE_LABELS = { org_admin: "Admin" };
       export const CAN_HEAR_AUDIO = ["org_admin"];
       export const CAN_UPLOAD_CALLS = [];
     ` }));
@@ -80,6 +82,11 @@ const server = createServer(async (req, res) => {
     return res.writeHead(204).end();
   }
   if (pathname.endsWith("/operator-score")) {
+    if (scorePending) {
+      scorePending = false;
+      await delay(1300);
+      return json({ status: "running", total_score: null });
+    }
     await delay(1300);
     return json({ status: "succeeded", total_score: 81, operator_label: "امتیاز آزمایشی" });
   }
@@ -154,8 +161,8 @@ try {
     assert.ok(!result.exceptionDetails, JSON.stringify(result.exceptionDetails));
     return result.result.value;
   }
-  async function until(expression) {
-    for (let attempt = 0; attempt < 100; attempt++) {
+  async function until(expression, attempts = 100) {
+    for (let attempt = 0; attempt < attempts; attempt++) {
       if (await evaluate(`Boolean(${expression})`)) return;
       await delay(50);
     }
@@ -196,7 +203,7 @@ try {
   await until("document.querySelectorAll('aside li.playlist-status-row').length === 26");
   assert.equal(await evaluate("scrollY"), 0);
   assert.equal(await evaluate("document.documentElement.scrollHeight"), 1000);
-  await until("document.body.innerText.includes('امتیاز آزمایشی') && document.querySelector('aside summary[aria-label]')");
+  await until("document.body.innerText.includes('امتیاز آزمایشی') && document.querySelector('aside summary[aria-label]')", 200);
   assert.equal(await evaluate("document.querySelector('audio').paused"), true);
   assert.equal(await evaluate("document.querySelector('audio').currentTime"), 0);
   assert.equal(await evaluate(`(() => {

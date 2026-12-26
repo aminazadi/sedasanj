@@ -15,9 +15,23 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.deps import MeteredSession, CallAudioKeyDep, CallTranscriptKeyDep, CallsReadKeyDep, ContactsReadKeyDep
+from app.deps import (
+    CallAudioKeyDep,
+    CallsReadKeyDep,
+    CallTranscriptKeyDep,
+    ContactsReadKeyDep,
+    MeteredSession,
+)
 from app.errors import ApiError
-from app.models import Call, CallInsight, Contact, CrmOutcome, OperatorCallScore, SalesInsight, Transcript
+from app.models import (
+    Call,
+    CallInsight,
+    Contact,
+    CrmOutcome,
+    OperatorCallScore,
+    SalesInsight,
+    Transcript,
+)
 from app.routers.calls import _decode_cursor, _encode_cursor, _parse_date_boundary
 from app.services.contacts import phone_key
 from app.services.phone_numbers import normalize_call_number
@@ -122,6 +136,7 @@ async def _build_calls(
                 .where(
                     OperatorCallScore.tenant_id == tenant_id,
                     OperatorCallScore.call_id.in_(ids),
+                    OperatorCallScore.status == "succeeded",
                     OperatorCallScore.total_score.is_not(None),
                 )
                 .order_by(OperatorCallScore.created_at)
@@ -330,9 +345,8 @@ async def lookup_contact(
 async def stream_integration_call_audio(
     call_id: UUID, request: Request, principal: CallAudioKeyDep,
 ) -> Response:
-    from app.routers.calls import get_call_audio_content
-
     from app.db import session_scope
+    from app.routers.calls import get_call_audio_content
     from app.services.api_pricing import charge, rate
 
     response = await get_call_audio_content(call_id, request, principal)

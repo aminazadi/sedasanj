@@ -1,5 +1,8 @@
 ## 2026-12-26 — AMINAZADI
 
+- Fixed scoring for answered calls with a known extension but no assigned operator, kept extension-only scores out of personal rankings, and added a tenant-scoped recovery tool.
+- Retried unresolved criteria once and refreshed pending scores in call details and the playlist.
+
 - Added chronological transcript display and export with estimated phrase boundaries around interruptions while preserving caller alignment and original speech metrics.
 
 - Fixed caller-first transcript ordering and bubble alignment for inbound, outbound and internal calls across revisions and text downloads.

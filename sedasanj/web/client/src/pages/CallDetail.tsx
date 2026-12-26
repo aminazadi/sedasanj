@@ -43,7 +43,8 @@ import {
   StatusBadge,
   TrajectoryBadge,
 } from "../components/Widgets";
-import type { AsrTranscriptRevision, CallDetail, CorrectionStatus, DualPartySentiment, FollowUpTask, OperatorScore } from "../types";
+import type { AsrTranscriptRevision, CallDetail, CorrectionStatus, DualPartySentiment, FollowUpTask } from "../types";
+import { useOperatorScore } from "../lib/useOperatorScore";
 import { downloadTextFile } from "../utils/download";
 import { CallStateArt, type CallStateKind, type CallStateSection } from "../components/CallStateArt";
 
@@ -371,7 +372,7 @@ export default function CallDetailPage() {
   const [creatingTask, setCreatingTask] = useState(false);
   useEffect(() => setCreatingTask(false), [callId]);
   const [transcriptVersions, setTranscriptVersions] = useState<AsrTranscriptRevision[]>([]);
-  const [operatorScore, setOperatorScore] = useState<OperatorScore | null>(null);
+  const { data: operatorScore } = useOperatorScore(call?.id === callId ? call : null);
   const [error, setError] = useState<string | null>(null);
   const notify = useToast();
   const [reload, setReload] = useState(0);
@@ -419,13 +420,6 @@ export default function CallDetailPage() {
           setTranscriptVersions(versions);
         }
         if (!hasAudioAnalysis) setTranscriptVersions([]);
-        if (data.call_type !== "answered") {
-          setOperatorScore(null);
-        } else if (statusChanged && !data.processing) {
-          void request<OperatorScore | null>(`/v1/calls/${callId}/operator-score`, options)
-            .then((score) => { if (!controller.signal.aborted) setOperatorScore(score); })
-            .catch(() => { if (!controller.signal.aborted) setOperatorScore(null); });
-        }
         setError(null);
         processing = hasAudioAnalysis && (data.processing
           || ["queued", "running", "validating"].includes(data.correction?.status ?? "")

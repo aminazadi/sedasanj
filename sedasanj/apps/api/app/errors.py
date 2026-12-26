@@ -158,6 +158,7 @@ ERROR_STATUS: dict[str, int] = {
     "assistant_tool_plan_invalid": 422,
     "assistant_model_no_tools": 422,
     "assistant_export_unavailable": 503,
+    "operator_score_unavailable": status.HTTP_409_CONFLICT,
     "coach_unavailable": status.HTTP_409_CONFLICT,
     "export_expired": 410,
     "export_too_large": 422,

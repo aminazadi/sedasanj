@@ -472,7 +472,7 @@ async def operator_scores(
     items: list[OperatorScoreSummary] = []
     rank = 0
     for operator_id, label, average, count in rows:
-        eligible = count >= 5
+        eligible = operator_id is not None and count >= 5
         if eligible:
             rank += 1
         items.append(

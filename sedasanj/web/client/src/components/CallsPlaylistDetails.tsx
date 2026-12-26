@@ -5,13 +5,13 @@ import calendarClockIcon from "@iconify-icons/lucide/calendar-clock";
 import timerIcon from "@iconify-icons/lucide/timer";
 import { Link } from "react-router-dom";
 import { Skeleton } from "@cbi/web-shared/components/Skeleton";
-import { useResource } from "@cbi/web-shared/lib/useResource";
+import { useOperatorScore } from "../lib/useOperatorScore";
 import { buildConversationTurns, CallMetrics, CallMetricsSkeleton, MetricCard, SectionTitle } from "./CallAnalysis";
 import FollowUpTaskCard from "./FollowUpTaskCard";
 import OperatorCoachSection, { OperatorCoachSkeleton } from "./OperatorCoachSection";
 import { CallStateArt } from "./CallStateArt";
-import { fmt, INTENT_LABELS, request } from "../api";
-import type { CallDetail, CallSummary, OperatorScore } from "../types";
+import { fmt, INTENT_LABELS } from "../api";
+import type { CallDetail, CallSummary } from "../types";
 import { SENTIMENT_EMOJI, SentimentBadge, StatusBadge, TrajectoryBadge } from "./Widgets";
 
 export const playlistButtonClass = "inline-flex min-h-10 items-center justify-center gap-2 border border-[color:var(--line)] bg-canvas px-3 text-sm text-ink hover:bg-[var(--color-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-primary)] disabled:cursor-not-allowed disabled:opacity-40";
@@ -73,10 +73,7 @@ export default function CallsPlaylistDetails({
   const answeredId = detail?.call_type === "answered" ? detail.id : undefined;
   const voicemail = call ? call.call_type === "voicemail" : voicemailOnly;
   const hasAnalysis = !call || answered || voicemail;
-  const score = useResource<OperatorScore | null | undefined>(
-    (signal) => answeredId ? request<OperatorScore | null>(`/v1/calls/${answeredId}/operator-score`, { signal }) : Promise.resolve(undefined),
-    [answeredId, detail?.updated_at],
-  );
+  const score = useOperatorScore(detail);
   const callerSentiment = insights?.sentiment_profile?.voice?.caller.overall.label
     ?? insights?.sentiment_profile?.text?.caller.overall.label ?? call?.sentiment ?? null;
 
@@ -156,7 +153,7 @@ export default function CallsPlaylistDetails({
             call={detail}
             conversationTurns={buildConversationTurns(detail.utterances ?? [])}
             operatorScore={score.data ?? null}
-            operatorScoreLoading={score.loading && score.data === undefined}
+            operatorScoreLoading={score.loading}
             className={metricsClass}
             sentimentLabel="احساس کاربر"
             sentimentEmoji={callerSentiment ? SENTIMENT_EMOJI[callerSentiment] : undefined}
