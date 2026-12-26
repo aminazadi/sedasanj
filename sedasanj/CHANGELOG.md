@@ -1,5 +1,7 @@
 ## 2026-12-26 — AMINAZADI
 
+- Made Jalase-Negar's live transcript panel stop flickering on in-place corrections: `LiveTranscriptState` is now value-equal, preview revisions no longer re-type the whole line (only the changed tail morphs with a spring/fade), and delayed sound marks morph in place instead of re-rendering the whole line.
+
 - Added opt-in system notifications for incoming browser calls that focus the original ringing tab and dismiss when ringing stops.
 
 - Removed manual OAuth code transfer across customer and staff sign-in and account linking, using one-time POST credentials and a same-tab fallback for blocked popups. Kept the legacy handoff available to older clients during rollout.
