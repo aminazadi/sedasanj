@@ -394,3 +394,57 @@ async def test_caller_name_matches_only_normalized_tenant_number() -> None:
     assert await caller_name("1001", principal, session) == {"name": None}
     assert await caller_name("anonymous", principal, session) == {"name": None}
     assert session.scalar.await_count == 2
+
+
+@pytest.mark.parametrize("role", ["org_admin", "operator", "viewer"])
+async def test_phonebook_creation_permissions(role: str) -> None:
+    from datetime import UTC, datetime
+    from unittest.mock import AsyncMock, Mock
+
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+
+    from app.deps import Principal, current_user, tenant_session
+    from app.errors import install_error_handlers
+    from app.routers.contacts import router
+
+    app = FastAPI()
+    install_error_handlers(app)
+    app.include_router(router)
+    user = Principal(kind="user", id=uuid4(), tenant_id=uuid4(), role=role)
+    session = Mock()
+    result = Mock()
+    result.first.return_value = None
+    session.execute = AsyncMock(return_value=result)
+    session.flush = AsyncMock()
+
+    def assign_defaults(contact: Contact) -> None:
+        contact.id = uuid4()
+        contact.created_at = contact.updated_at = datetime.now(UTC)
+
+    session.refresh = AsyncMock(side_effect=assign_defaults)
+    app.dependency_overrides[current_user] = lambda: user
+    app.dependency_overrides[tenant_session] = lambda: session
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        path = "/v1/contacts"
+        data = {"name": "نمونه", "phone_number": "+989121234567"}
+        response = await client.post(path, json=data)
+        if role == "viewer":
+            assert response.status_code == 403
+            session.add.assert_not_called()
+            return
+        assert response.status_code == 201
+        assert response.json()["phone_number"] == "09121234567"
+        contact = session.add.call_args_list[0].args[0]
+        assert (contact.tenant_id, contact.created_by) == (user.tenant_id, user.id)
+        assert session.add.call_args.args[0].action == "contacts.create"
+        result.first.return_value = (contact.id,)
+        duplicate = await client.post(path, json=data)
+        assert duplicate.status_code == 409
+        assert "conflict" in duplicate.text
+        if role == "operator":
+            item = f"{path}/{contact.id}"
+            assert (await client.patch(item, json=data)).status_code == 403
+            assert (await client.delete(item)).status_code == 403
+            assert (await client.get(f"{path}/export")).status_code == 403
+            assert (await client.post(f"{path}/import", files={"file": b"x"})).status_code == 403

@@ -10,7 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
-from app.deps import OrgAdminDep, TenantSession, UserDep, client_ip
+from app.deps import OperatorDep, OrgAdminDep, TenantSession, UserDep, client_ip
 from app.errors import ApiError
 from app.models import Contact
 from app.schemas import (
@@ -26,7 +26,7 @@ from app.services import audit, contacts, iran_geo, ratelimit
 router = APIRouter(prefix="/v1/contacts", tags=["contacts"])
 
 CSV_MEDIA_TYPE = "text/csv; charset=utf-8"
-_DUPLICATE_HELP = "این شماره قبلاً در دفترچه تلفن ثبت شده؛ مخاطب موجود را ویرایش کنید"
+_DUPLICATE_HELP = "این شماره قبلاً ثبت شده است. آن را در دفترچه تلفن جست‌وجو کنید."
 
 
 def _invalid(reason: str | None) -> ApiError:
@@ -222,7 +222,7 @@ async def import_contacts(
 
 @router.post("", response_model=ContactOut, status_code=status.HTTP_201_CREATED)
 async def create_contact(
-    payload: ContactIn, principal: OrgAdminDep, session: TenantSession
+    payload: ContactIn, principal: OperatorDep, session: TenantSession
 ) -> ContactOut:
     assert principal.tenant_id is not None
     fields, reason = contacts.validate_fields(
@@ -254,6 +254,14 @@ async def create_contact(
         await session.flush()
     except IntegrityError as exc:
         raise ApiError("conflict", _DUPLICATE_HELP) from exc
+    await audit.record(
+        session,
+        actor_type="user",
+        actor_id=principal.id,
+        tenant_id=principal.tenant_id,
+        action="contacts.create",
+        payload={"contact_id": str(contact.id)},
+    )
     await session.refresh(contact)
     return ContactOut.model_validate(contact)
 

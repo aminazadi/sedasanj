@@ -1,3 +1,5 @@
+import { phoneKey } from "../lib/contactImport.mjs";
+import { useCallContact } from "./useCallContact";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Skeleton } from "@cbi/web-shared/components/Skeleton";
@@ -188,14 +190,22 @@ export default function CallsPlaylist({
   const pending = useRef<AbortController | null>(null);
   const list = useRef<HTMLUListElement>(null);
   const sentinel = useRef<HTMLLIElement>(null);
+  const [names, setNames] = useState(new Map<string, string>());
+  const contact = useCallContact(saved => {
+    setNames(previous => new Map(previous).set(saved.phone_number, saved.name));
+  });
   const nextCursor = extra ? extra.cursor : cursor;
   const items = useMemo(() => {
     const calls = new Map(initialItems.map((item) => [item.id, item]));
     for (const item of extra?.items ?? []) {
       if (!calls.has(item.id)) calls.set(item.id, item);
     }
-    return Array.from(calls.values());
-  }, [initialItems, extra]);
+    return Array.from(calls.values(), item => names.size ? {
+      ...item,
+      caller_name: item.caller_name || names.get(phoneKey(item.caller_number ?? "") ?? ""),
+      dialed_name: item.dialed_name || names.get(phoneKey(item.dialed_number ?? "") ?? ""),
+    } : item);
+  }, [initialItems, extra, names]);
 
   const loadMore = useCallback(async () => {
     if (!nextCursor || pending.current || loading) return;
@@ -352,6 +362,7 @@ export default function CallsPlaylist({
           <span id="playlist-auto-next-tooltip" role="tooltip" className="pointer-events-none absolute end-0 top-full z-30 mt-2 w-max max-w-48 border border-[color:var(--line)] bg-canvas px-2 py-1 text-xs leading-5 text-ink opacity-0 shadow-sm transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">پخش خودکار بعدی</span>
           </span>}
         </header>
+        {contact.dialog}
         {loading && <span className="sr-only" role="status">در حال دریافت فهرست پخش…</span>}
         <ul ref={list} aria-busy={loading} className={`relative min-h-0 flex-1 divide-y divide-[color:var(--line)] overflow-y-auto overscroll-contain ${!items.length && !loading ? "flex flex-col" : ""}`}>
           {!items.length && (loading ? <PlaylistRowsSkeleton count={6} canHear={canHear} /> : (
@@ -404,6 +415,7 @@ export default function CallsPlaylist({
                     {item.sentiment && <SentimentBadge sentiment={item.sentiment} />}
                   </span>
                 </button>
+                {contact.button(item)}
                 <VoiceCallButton number={item.direction === "outbound" ? item.dialed_number : item.caller_number} />
                 {hasAudio && (
                   <button type="button" className={`${rowButtonClass} ${playing ? "text-[var(--color-primary)]" : "text-[var(--color-neutral)] hover:text-ink"}`} disabled={loading} onClick={() => choose(item, true)} aria-label={`${playing ? "مکث" : "پخش"} · ${title}`}>

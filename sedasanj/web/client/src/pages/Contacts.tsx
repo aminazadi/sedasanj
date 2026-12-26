@@ -17,37 +17,10 @@ import ConfirmDialog from "../components/ConfirmDialog";
 import FormDialog from "../components/FormDialog";
 import { PageHeader } from "../components/PageHeader";
 import { Empty, ErrorBox, Pagination } from "../components/Widgets";
-import addUserArt from "../assets/add-user.svg";
+import ContactDialog, { canCreateContact } from "../components/ContactDialog";
 import importArt from "../assets/assign-operator.svg";
 import { importContacts } from "../lib/contactImport.mjs";
-import type { Contact, ContactImportReport, ContactPage, IranGeo } from "../types";
-
-interface ContactForm {
-  name: string;
-  phone_number: string;
-  company: string;
-  email: string;
-  province: string;
-  city: string;
-  notes: string;
-}
-
-const EMPTY_FORM: ContactForm = { name: "", phone_number: "", company: "", email: "", province: "", city: "", notes: "" };
-
-let geoCache: Promise<IranGeo> | null = null;
-
-/** Provinces and cities come from the API once per page load (about 30 KB). */
-function useIranGeo(enabled: boolean): IranGeo | null {
-  const [geo, setGeo] = useState<IranGeo | null>(null);
-  useEffect(() => {
-    if (!enabled) return;
-    geoCache ??= request<IranGeo>("/v1/contacts/geo");
-    let active = true;
-    geoCache.then((value) => active && setGeo(value)).catch(() => { geoCache = null; });
-    return () => { active = false; };
-  }, [enabled]);
-  return geo;
-}
+import type { Contact, ContactImportReport, ContactPage } from "../types";
 
 function columns(canEdit: boolean): SkeletonColumn[] {
   return [
@@ -230,9 +203,6 @@ export default function Contacts() {
   const [reloadKey, setReloadKey] = useState(0);
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Contact | null>(null);
-  const [form, setForm] = useState<ContactForm>(EMPTY_FORM);
-  const [formBusy, setFormBusy] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [deleteCandidate, setDeleteCandidate] = useState<Contact | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -247,45 +217,12 @@ export default function Contacts() {
     return response;
   }, [PAGE_SIZE, debounced, pageIndex, reloadKey]);
 
-  const geo = useIranGeo(canEdit);
-  const cities = geo?.provinces.find((province) => province.name === form.province)?.cities ?? [];
   const items = contacts.data?.items ?? [];
   const pages = contacts.data?.pages ?? 1;
 
   function openForm(contact: Contact | null) {
     setEditing(contact);
-    setForm(
-      contact
-        ? { name: contact.name, phone_number: contact.phone_number, company: contact.company ?? "", email: contact.email ?? "", province: contact.province ?? "", city: contact.city ?? "", notes: contact.notes ?? "" }
-        : EMPTY_FORM,
-    );
-    setFormError(null);
     setFormOpen(true);
-  }
-
-  async function save() {
-    setFormBusy(true);
-    setFormError(null);
-    try {
-      const body = {
-        name: form.name,
-        phone_number: fmt.latinDigits(form.phone_number),
-        company: form.company.trim() || null,
-        email: form.email.trim() || null,
-        province: form.province || null,
-        city: form.province ? form.city || null : null,
-        notes: form.notes.trim() || null,
-      };
-      if (editing) await request<Contact>(`/v1/contacts/${editing.id}`, { method: "PATCH", body });
-      else await request<Contact>("/v1/contacts", { method: "POST", body });
-      notify(editing ? "مخاطب به‌روزرسانی شد." : "مخاطب اضافه شد.");
-      setFormOpen(false);
-      setReloadKey((key) => key + 1);
-    } catch (err) {
-      setFormError((err as Error).message);
-    } finally {
-      setFormBusy(false);
-    }
   }
 
   async function remove(contact: Contact) {
@@ -305,26 +242,28 @@ export default function Contacts() {
     }
   }
 
-  const actions = canEdit ? (
+  const actions = canCreateContact(session) ? (
     <div className="flex flex-wrap items-end justify-end gap-2">
       <button type="button" className="btn" aria-label="افزودن مخاطب" title="افزودن مخاطب" onClick={() => openForm(null)}>
         <Icon icon={plusIcon} className="h-4 w-4" aria-hidden="true" />
         <span className="hidden sm:inline">افزودن مخاطب</span>
       </button>
-      <button type="button" className="btn-ghost" aria-label="ایمپورت CSV" title="ایمپورت CSV" onClick={() => setImportOpen(true)}>
-        <Icon icon={uploadIcon} className="h-4 w-4" aria-hidden="true" />
-        <span className="hidden sm:inline">ایمپورت CSV</span>
-      </button>
-      <button
-        type="button"
-        className="btn-ghost"
-        aria-label="خروجی CSV"
-        title="خروجی CSV"
-        onClick={() => void downloadFile("/v1/contacts/export", "contacts.csv").catch((err: Error) => setActionError(err.message))}
-      >
-        <Icon icon={downloadIcon} className="h-4 w-4" aria-hidden="true" />
-        <span className="hidden sm:inline">خروجی CSV</span>
-      </button>
+      {canEdit && <>
+        <button type="button" className="btn-ghost" aria-label="ایمپورت CSV" title="ایمپورت CSV" onClick={() => setImportOpen(true)}>
+          <Icon icon={uploadIcon} className="h-4 w-4" aria-hidden="true" />
+          <span className="hidden sm:inline">ایمپورت CSV</span>
+        </button>
+        <button
+          type="button"
+          className="btn-ghost"
+          aria-label="خروجی CSV"
+          title="خروجی CSV"
+          onClick={() => void downloadFile("/v1/contacts/export", "contacts.csv").catch((err: Error) => setActionError(err.message))}
+        >
+          <Icon icon={downloadIcon} className="h-4 w-4" aria-hidden="true" />
+          <span className="hidden sm:inline">خروجی CSV</span>
+        </button>
+      </>}
     </div>
   ) : undefined;
 
@@ -399,42 +338,11 @@ export default function Contacts() {
         />
       </div>
 
-      <FormDialog
-        open={formOpen}
-        title={editing ? "ویرایش مخاطب" : "افزودن مخاطب"}
-        description="شماره به شکل 09121234567، +989121234567 یا با ارقام فارسی پذیرفته می‌شود."
-        art={addUserArt}
-        submitLabel={editing ? "ذخیره تغییرات" : "افزودن"}
-        busy={formBusy}
-        error={formError}
+      {formOpen && <ContactDialog
+        editing={editing}
         onClose={() => setFormOpen(false)}
-        onSubmit={() => void save()}
-      >
-        <label><span>نام یا عنوان</span><input className="input" value={form.name} maxLength={200} onChange={(event) => setForm({ ...form, name: event.target.value })} required autoFocus /></label>
-        <label><span>شماره تلفن</span><input className="input" dir="ltr" inputMode="tel" value={form.phone_number} maxLength={30} onChange={(event) => setForm({ ...form, phone_number: fmt.latinDigits(event.target.value) })} required /></label>
-        <div className="grid gap-[18px] sm:grid-cols-2">
-          <label><span>شرکت</span><input className="input" value={form.company} maxLength={200} onChange={(event) => setForm({ ...form, company: event.target.value })} /></label>
-          <label><span>ایمیل</span><input className="input" dir="ltr" type="email" value={form.email} maxLength={254} onChange={(event) => setForm({ ...form, email: event.target.value })} /></label>
-        </div>
-        <div className="grid gap-[18px] sm:grid-cols-2">
-          <label>
-            <span>استان</span>
-            <select className="input" value={form.province} onChange={(event) => setForm({ ...form, province: event.target.value, city: "" })} disabled={!geo}>
-              <option value="">{geo ? "انتخاب استان" : "در حال بارگذاری…"}</option>
-              {geo?.provinces.map((province) => <option key={province.name} value={province.name}>{province.name}</option>)}
-            </select>
-          </label>
-          <label>
-            <span>شهر</span>
-            <select className="input" value={form.city} onChange={(event) => setForm({ ...form, city: event.target.value })} disabled={!form.province}>
-              <option value="">{form.province ? "انتخاب شهر" : "ابتدا استان را انتخاب کنید"}</option>
-              {cities.map((city) => <option key={city} value={city}>{city}</option>)}
-            </select>
-          </label>
-        </div>
-        <label><span>توضیحات</span><textarea className="input" rows={3} value={form.notes} maxLength={2000} onChange={(event) => setForm({ ...form, notes: event.target.value })} /></label>
-      </FormDialog>
-
+        onSaved={() => setReloadKey((key) => key + 1)}
+      />}
       <ImportDialog open={importOpen} onClose={() => setImportOpen(false)} onImported={() => setReloadKey((key) => key + 1)} />
 
       <ConfirmDialog

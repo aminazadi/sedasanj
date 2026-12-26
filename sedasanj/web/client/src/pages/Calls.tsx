@@ -1,3 +1,4 @@
+import { useCallContact } from "../components/useCallContact";
 import { useToast } from "@cbi/web-shared/components/Toast";
 import BulkActions, { SelectionCheckbox, useBulkSelection } from "../components/BulkActions";
 import { useTablePageSize } from "../lib/useTablePagination";
@@ -221,8 +222,11 @@ const CallsTableSection = memo(function CallsTableSection({
     }
   }
 
+  const contact = useCallContact(() => calls.reload({ silent: true }));
+
   return (
     <>
+      {contact.dialog}
       {refreshTarget ? createPortal(
         <RefreshButton label="بروزرسانی تماس‌ها" loading={calls.loading} disabled={bulkBusy} onClick={() => calls.reload()} />,
         refreshTarget,
@@ -279,6 +283,7 @@ const CallsTableSection = memo(function CallsTableSection({
                   <td>
                     <span className="inline-flex items-center gap-2">
                       <Link to={`/calls/${call.id}`}>{fmt.dateTime(call.started_at)}</Link>
+                      {contact.button(call)}
                       <VoiceCallButton number={call.direction === "outbound" ? call.dialed_number : call.caller_number} />
                     </span>
                   </td>

@@ -8,9 +8,9 @@ the calls table and in the call detail header (`caller_name` / `dialed_name` on 
 - Table `contacts` (migration `0057_contacts`): one row per phone number, unique per tenant, RLS like
   every tenant table. Numbers are stored normalised (`normalize_call_number`), so `+98912…`,
   `0098912…`, `0912…` and Persian digits all match the same contact.
-- API (`routers/contacts.py`): `GET /v1/contacts` (all signed-in users, read-only for operators),
-  `POST/PATCH/DELETE` and `POST /v1/contacts/import`, `GET /v1/contacts/export|template`
-  (organisation admins only; import/export/delete are audited).
+- API (`routers/contacts.py`): users with phonebook access can read contacts. Organisation
+  admins and operators can create individual contacts (`POST /v1/contacts`, audited as
+  `contacts.create`). Editing, deletion, CSV import, export and template downloads require an admin.
 - CSV import: UTF-8 (with or without BOM), UTF-16 or Windows-1256; comma, semicolon or tab; first row
   is the header (Persian or English names, see `_HEADER_ALIASES`); required columns: name and phone.
   Files are streamed in sequential browser batches of at most 250 rows or about 256 KiB, without
@@ -29,6 +29,18 @@ the calls table and in the call detail header (`caller_name` / `dialed_name` on 
   order). `GET /v1/contacts/geo` serves it to the form drop-downs.
 - Only listed names are accepted (form and import). The upstream list does not contain every small town;
   to add one, edit the JSON (or the source package) and rebuild.
+
+## افزودن مخاطب به دفترچه تلفن سازمان
+
+مدیر سازمان و اپراتور با دسترسی به دفترچه تلفن می‌توانند مخاطب ثبت کنند.
+
+1. در «دفترچه تلفن» روی «افزودن مخاطب» بزنید یا در جدول، فهرست پخش یا جزئیات تماس، نماد افزودن مخاطب را انتخاب کنید.
+2. نام را وارد و شماره را بررسی کنید. در تماس ورودی شمارهٔ تماس‌گیرنده و در تماس خروجی شمارهٔ مقصد از قبل وارد می‌شود.
+3. «افزودن» را بزنید و نام را کنار شماره در تماس‌ها یا با جست‌وجوی شماره در دفترچه بررسی کنید.
+
+برای شمارهٔ شناخته‌شده، تماس داخلی، تست سریع یا شمارهٔ نامعتبر دکمهٔ افزودن نمایش داده نمی‌شود.
+در صورت خطای `conflict` شماره در سازمان ثبت شده است. آن را جست‌وجو کنید و برای اصلاح اطلاعات از مدیر سازمان کمک بگیرید.
+در صورت خطای `panel_access_denied` از مدیر بخواهید دسترسی دفترچه تلفن را بررسی کند.
 
 ## Help-center article (Persian, to publish from the admin panel)
 

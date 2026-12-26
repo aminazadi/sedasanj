@@ -1,3 +1,4 @@
+import { useCallContact } from "../components/useCallContact";
 import { presentTranscript } from "../lib/callTranscript";
 import { useToast } from "@cbi/web-shared/components/Toast";
 import { buildConversationTurns, CallMetrics, SectionTitle } from "../components/CallAnalysis";
@@ -376,6 +377,7 @@ export default function CallDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const notify = useToast();
   const [reload, setReload] = useState(0);
+  const contact = useCallContact(() => setReload(value => value + 1));
   const [sentimentSource, setSentimentSource] = useState<"text" | "voice">("voice");
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [audioLoading, setAudioLoading] = useState(false);
@@ -674,6 +676,7 @@ export default function CallDetailPage() {
   return (
     <div className="space-y-5">
       <ErrorBox message={error} transient />
+      {contact.dialog}
       {isMobile && mobileHeaderActionsEl ? createPortal(
         <>
           {session && CAN_HEAR_AUDIO.includes(session.role) && call.audio_available ? (
@@ -740,6 +743,7 @@ export default function CallDetailPage() {
                   <CallParty number={call.caller_number} name={call.caller_name} />
                   <span className="text-[var(--color-accent)]" aria-hidden="true">←</span>
                   <CallParty number={call.dialed_number} name={call.dialed_name} />
+                  {contact.button(call, CALL_ACTION_CLASS)}
                 </h1>
                 <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--color-neutral)]">
                   <span>{fmt.dateTime(call.started_at)}</span>
