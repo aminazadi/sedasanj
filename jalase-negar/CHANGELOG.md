@@ -1,5 +1,6 @@
 ## 2026-12-26 — AMINAZADI
 
+- Checked Android release APKs for the ARM64 offline engine and manifest components before copying them into the distribution folder.
 - Exposed all native language codes across the 11 offline packs, including Arabic dialects and Uzbek, Chinese, Hindi and Marathi script options.
 - Remembered the selection per pack, resolved legacy Uzbek and Chinese settings and restricted Persian live autocorrection to Persian.
 - Prepared Android Direct 1.1.22+31 for testing with the updated sign-in flow and live transcript corrections.

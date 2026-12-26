@@ -10,7 +10,7 @@
 # alignment were all identical to a working build.
 #
 # Usage: scripts/check-jalase-negar-android-release.sh <apk> [<apk> ...]
-# Exit code 0 = every manifest-declared component is present in the dex.
+# Check both the offline engine and manifest-declared components.
 set -euo pipefail
 
 [ "$#" -ge 1 ] || { echo "Usage: $0 <apk> [<apk> ...]" >&2; exit 2; }
@@ -29,6 +29,12 @@ for apk in "$@"; do
   [ -f "$apk" ] || { echo "Missing APK: $apk" >&2; exit 1; }
   name="$(basename "$apk")"
   echo "== $name"
+  if ! unzip -p "$apk" lib/arm64-v8a/libtinyasr.so > "$work/engine.so" 2>/dev/null ||
+      [ ! -s "$work/engine.so" ]; then
+    echo "   JN-ASR-0003: Missing ARM64 offline engine. Set TINYASR_ANDROID_JNI_DIR and rebuild." >&2
+    status=1
+    continue
+  fi
 
   "$aapt2" dump xmltree --file AndroidManifest.xml "$apk" > "$work/manifest.txt" 2>/dev/null
 

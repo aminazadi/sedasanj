@@ -16,6 +16,7 @@ export JALASE_KEY_PROPERTIES="${JALASE_KEY_PROPERTIES:-$HOME/.sedasanj-secrets/j
 MYKET_KEY_FILE="${MYKET_RSA_KEY_FILE:-$HOME/.sedasanj-secrets/jalase-negar/myket-rsa-key.txt}"
 
 android() {
+  [ -f "${TINYASR_ANDROID_JNI_DIR:-}/arm64-v8a/libtinyasr.so" ] || { echo "Set TINYASR_ANDROID_JNI_DIR to a directory containing arm64-v8a/libtinyasr.so (TinyASR ABI 7)." >&2; exit 1; }
   [ -f "$JALASE_KEY_PROPERTIES" ] || { echo "Missing release signing file: $JALASE_KEY_PROPERTIES (set JALASE_KEY_PROPERTIES)." >&2; exit 1; }
   local -a build_args=(--target-platform android-arm64)
   if [ -n "${JALASE_PUSH_CONFIG:-}" ]; then
@@ -35,11 +36,14 @@ android() {
     fi
     flutter build apk --release --flavor "$store" --dart-define=STORE="$store" \
       "${build_args[@]}" ${store_args[@]+"${store_args[@]}"}
+    unzip -Z1 "build/app/outputs/flutter-apk/app-$store-release.apk" | grep -Fx 'lib/arm64-v8a/libtinyasr.so' >/dev/null || { echo "TinyASR is missing from the $store APK." >&2; exit 1; }
+    bash "$script_dir/check-jalase-negar-android-release.sh" "build/app/outputs/flutter-apk/app-$store-release.apk"
     cp "build/app/outputs/flutter-apk/app-$store-release.apk" "$out/JalaseNegar-$store-v$version.apk"
   done
 }
 
 ios() {
+  [ -f "${TINYASR_IOS_FRAMEWORK:-}/TinyASR" ] || { echo "Set TINYASR_IOS_FRAMEWORK to the TinyASR ABI 7 device framework." >&2; exit 1; }
   # Unsigned archive: SibApp Export / the store panel re-signs it. No Apple certificate is used.
   # `flutter build ipa --no-codesign` stops at "requires a Development Team", so Flutter only
   # prepares the project (pods + --dart-define) and xcodebuild makes the archive with signing off.
@@ -56,6 +60,7 @@ ios() {
 }
 
 macos() {
+  [ -f "${TINYASR_MACOS_DYLIB:-}" ] || { echo "Set TINYASR_MACOS_DYLIB to the TinyASR ABI 7 library." >&2; exit 1; }
   flutter build macos --release --dart-define=STORE=desktop
   # Xcode signs with the developer's own Apple Development cert + a device-bound provisioning profile,
   # which another Mac refuses to run. Drop the profile and ad-hoc re-sign with the real entitlements.
