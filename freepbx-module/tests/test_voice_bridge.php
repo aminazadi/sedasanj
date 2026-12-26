@@ -78,6 +78,7 @@ if (strpos($agent, 'bind=127.0.0.1:15062') === false || strpos($agent, 'protocol
     || substr_count($agent, 'sip:127.0.0.1:15063\;transport=tcp') !== 3 || strpos($agent, ':5061') !== false
     || strpos($agent, 'media_address=127.0.0.1') === false || strpos($agent, 'bind_rtp_to_media_address=yes') === false
     || strpos($agent, '10.203.2.3') !== false
+    || strpos($agent, "\nretry_interval=10\nforbidden_retry_interval=60\nmax_retries=30") === false
     || strpos($agent, 'media_encryption=sdes') === false || strpos($agent, 'media_encryption_optimistic=no') === false
     || strpos($local, 'bind=127.0.0.1:15060') === false || strpos($local, 'contact=sip:127.0.0.1:5160') === false
     || strpos($local, 'media_encryption=sdes') === false || strpos($local, 'outbound_auth=sedasanj-local-auth') === false

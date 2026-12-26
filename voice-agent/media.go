@@ -22,9 +22,12 @@ type relay struct {
 }
 
 type call struct {
-	ports [2]uint16
-	pairs [2]relay
-	last  atomic.Int64
+	established bool
+	cancelled   bool
+	pending     [2]uint16
+	ports       [2]uint16
+	pairs       [2]relay
+	last        atomic.Int64
 }
 
 func (c *call) close() {
@@ -88,33 +91,86 @@ func (m *media) reap(before int64) {
 	}
 }
 
-func (m *media) update(id string, side int, port uint16, end, rejected bool) error {
+type mediaSignal struct {
+	method string
+	status int
+	port   uint16
+	end    bool
+}
+
+func (m *media) update(id string, side int, msg mediaSignal) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if msg.port != 0 && !validPort(side, msg.port) {
+		return errMedia
+	}
 	c := m.calls[id]
-	if end || (rejected && c != nil && c.pairs[0].local == nil) {
+	if msg.end {
 		m.remove(id)
 		return nil
 	}
-	if port == 0 {
-		return nil
-	}
-	if !validPort(side, port) {
-		return errMedia
-	}
 	if c == nil {
+		if msg.port == 0 {
+			return nil
+		}
 		if len(m.calls) >= 100 {
 			return errMedia
 		}
 		c = &call{}
 		m.calls[id] = c
 	}
+	if msg.method == "CANCEL" && msg.status == 0 && !c.established {
+		// Free early RTP immediately. A crossing 2xx may still accept the
+		// INVITE, so retain the negotiated ports until its final response.
+		c.cancelled = true
+		c.close()
+		return nil
+	}
+	ports := c.ports
+	if msg.method == "INVITE" {
+		switch {
+		case msg.status >= 300:
+			if !c.established {
+				m.remove(id)
+			} else {
+				c.pending = [2]uint16{}
+			}
+			return nil
+		case msg.status >= 200:
+			c.established = true
+			c.cancelled = false
+			if c.pending != [2]uint16{} {
+				ports = c.pending
+				c.pending = [2]uint16{}
+			}
+		case c.established:
+			// A rejected re-INVITE must not replace the live media path.
+			if msg.status == 0 {
+				c.pending = ports
+			}
+			if msg.port != 0 {
+				c.pending[side] = msg.port
+			}
+			return nil
+		case c.cancelled:
+			return nil
+		}
+	} else if msg.port == 0 || c.cancelled {
+		return nil
+	}
+	if msg.port != 0 {
+		ports[side] = msg.port
+	}
+	return m.bind(id, c, ports)
+}
+
+func (m *media) bind(id string, c *call, ports [2]uint16) error {
 	c.last.Store(time.Now().Unix())
-	if c.ports[side] == port {
+	if c.ports == ports && c.pairs[0].local != nil {
 		return nil
 	}
 	c.close()
-	c.ports[side] = port
+	c.ports = ports
 	if c.ports[0] == 0 || c.ports[1] == 0 {
 		return nil
 	}

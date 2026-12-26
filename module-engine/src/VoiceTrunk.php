@@ -104,9 +104,9 @@ contact_user={$user}
 line=yes
 endpoint=sedasanj-voice
 expiration=180
-retry_interval=30
-forbidden_retry_interval=300
-max_retries=10
+retry_interval=10
+forbidden_retry_interval=60
+max_retries=30
 
 CONF;
     }

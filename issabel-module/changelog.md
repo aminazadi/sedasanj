@@ -1,3 +1,7 @@
+## 1.8.2 — 2026-12-26 — AMINAZADI
+
+- Released RTP and RTCP sockets after canceled or rejected early calls, preserved active audio on rejected re-INVITEs and shortened private trunk registration retries.
+
 ## 1.8.1 — 2026-12-26 — AMINAZADI
 
 - Updated the private voice tunnel to forward media datagrams unchanged and disabled strict RTP source validation in the isolated Asterisk agent.

@@ -1,4 +1,4 @@
-# Seda Sanj FreePBX Module 1.5.24
+# Seda Sanj FreePBX Module 1.5.25
 
 Voice transport requires outbound HTTPS and WebSocket upgrade on TCP 443 to `sedasanj.ir`. The module prefers direct UDP to `voice.sedasanj.ir:51820` when available. Otherwise it carries encrypted WireGuard packets over WSS using a short-lived grant obtained with the existing module key. No inbound customer port, static IP, DNS override or public SIP service is required. Deploy the relay API before upgrading the module.
 

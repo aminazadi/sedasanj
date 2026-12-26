@@ -119,7 +119,7 @@ func TestConnectedMedia(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer remote.Close()
-	if m.update("a", 1, 11996, false, false) != nil || m.update("a", 0, 32196, false, false) != nil {
+	if m.update("a", 1, mediaSignal{method: "INVITE", port: 11996}) != nil || m.update("a", 0, mediaSignal{method: "INVITE", status: 200, port: 32196}) != nil {
 		t.Fatal("cannot pair media")
 	}
 	for _, path := range [][2]net.Conn{{local, remote}, {remote, local}} {

@@ -161,7 +161,6 @@ func (m *media) frame(r *bufio.Reader, side int) (string, error) {
 	payload := string(body)
 	var port uint16
 	end := !response && method == "BYE"
-	rejected := method == "INVITE" && status >= 300
 	if length > 0 {
 		switch kind {
 		case "application/sdp":
@@ -181,7 +180,7 @@ func (m *media) frame(r *bufio.Reader, side int) (string, error) {
 			return "", errSIP
 		}
 	}
-	if err := m.update(id, side, port, end, rejected); err != nil {
+	if err := m.update(id, side, mediaSignal{method: method, status: status, port: port, end: end}); err != nil {
 		return "", err
 	}
 	return strings.Join(lines, "\r\n") + "\r\n\r\n" + payload, nil

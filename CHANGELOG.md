@@ -1,5 +1,6 @@
 ## 2026-12-26 — AMINAZADI
 
+- Fixed blocked redial after canceled or rejected early media in FreePBX 1.5.25 and Issabel 1.8.2 beta. Preserved active audio after rejected re-INVITEs and reduced private trunk registration retry delays.
 - Packaged FreePBX 1.5.24 and Issabel 1.8.1 beta with rebuilt Linux x86_64 and ARM64 voice tunnels and the updated private Asterisk RTP configuration.
 - Required the TinyASR native engine in Jalase-Negar release builds and checked Android packages for the library to prevent offline transcription from being shipped without its engine.
 - Made Jalase-Negar's live transcript panel stop flickering on in-place corrections: `LiveTranscriptState` is now value-equal so repeated/unchanged events no longer rebuild the panel, preview revisions keep the already-typed common prefix and continue typing from there, and only the changed tail of a revised line is highlighted with a fade instead of the whole line re-rendering.
