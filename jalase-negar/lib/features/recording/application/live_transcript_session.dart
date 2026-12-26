@@ -142,6 +142,7 @@ class LiveTranscriptSession {
     const LiveTranscriptState(phase: LivePhase.preparing),
   );
 
+  bool _voiceDetected = false;
   String _preview = '';
   String _previewPending = '';
   Timer? _previewTimer;
@@ -158,7 +159,11 @@ class LiveTranscriptSession {
     _previewTimer = null;
     if (_preview == _previewPending) return;
     _preview = _previewPending;
-    state.value = state.value.copyWith(lines: _renderLines());
+    // Streaming recognizers can emit previews without separate VAD events.
+    state.value = state.value.copyWith(
+      lines: _renderLines(),
+      speaking: _voiceDetected || _preview.isNotEmpty,
+    );
     _previewTimer = Timer(_previewThrottle, _flushPreview);
   }
 
@@ -272,6 +277,7 @@ class LiveTranscriptSession {
         _unsaved.add((_utterances.length - 1, DateTime.now()));
         state.value = current.copyWith(
           lines: _renderLines(),
+          speaking: _voiceDetected,
           lastSpeaker: _utterances.last.speaker?.name ?? '',
         );
       case LiveSoundEvent():
@@ -311,7 +317,10 @@ class LiveTranscriptSession {
               (current.note?.contains(kIncompleteLiveTranscriptCode) ?? false),
         );
       case LiveSpeechState():
-        state.value = current.copyWith(speaking: event.speaking);
+        _voiceDetected = event.speaking;
+        state.value = current.copyWith(
+          speaking: _voiceDetected || _preview.isNotEmpty,
+        );
       case LiveLagState():
         if (current.phase == LivePhase.failed) return;
         state.value = current.copyWith(
@@ -333,7 +342,11 @@ class LiveTranscriptSession {
             note: 'ضبط ادامه دارد. $note',
           );
         } else {
-          state.value = current.copyWith(note: note);
+          state.value = current.copyWith(
+            note: note,
+            speaking: _voiceDetected,
+            lines: _renderLines(),
+          );
         }
       case LiveDone():
         break;

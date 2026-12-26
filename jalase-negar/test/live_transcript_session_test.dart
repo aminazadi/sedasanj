@@ -112,6 +112,16 @@ void main() {
     expect(session.state.value.phase, LivePhase.listening);
   });
 
+  test('a streaming preview signals speech until it is committed', () async {
+    await session.start();
+    engine.emit(const LivePreview('سلام'));
+    await settle();
+    expect(session.state.value.speaking, isTrue);
+    engine.emit(const LiveUtterance(startMs: 0, endMs: 500, text: 'سلام'));
+    await settle();
+    expect(session.state.value.speaking, isFalse);
+  });
+
   test('replaces preview without writing it and saves native timing', () async {
     await session.start();
     engine.emit(const LivePreview('پیش‌نمایش اول'));

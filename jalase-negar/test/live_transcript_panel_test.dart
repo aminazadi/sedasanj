@@ -14,6 +14,106 @@ Widget host(ValueNotifier<LiveTranscriptState> state) => MaterialApp(
 );
 
 void main() {
+  final entering = find.byWidgetPredicate(
+    (w) => w is TweenAnimationBuilder<double> && w.key is ObjectKey,
+  );
+
+  testWidgets('revises only changed words and retains the running caret', (
+    tester,
+  ) async {
+    final state = ValueNotifier(
+      const LiveTranscriptState(
+        phase: LivePhase.listening,
+        speaking: true,
+        lines: ['من امروز به خانه رفتم'],
+      ),
+    );
+    await tester.pumpWidget(host(state));
+    final caret = find.byKey(const ValueKey('caption-caret'));
+    final caretElement = tester.element(caret);
+    state.value = state.value.copyWith(lines: ['من فردا به خانه رفتم']);
+    await tester.pump();
+    expect(find.text('من فردا به خانه رفتم'), findsOneWidget);
+    expect(entering, findsOneWidget);
+    final first = tester.element(entering);
+    await tester.pump(const Duration(milliseconds: 200));
+    state.value = state.value.copyWith(lines: ['من فردا به خانه می‌روم']);
+    await tester.pump();
+    expect(entering, findsNWidgets(2));
+    expect(tester.element(entering.first), same(first));
+    expect(tester.element(caret), same(caretElement));
+    await tester.pump(const Duration(milliseconds: 220));
+    await tester.pump();
+    expect(entering, findsOneWidget);
+    state.value = state.value.copyWith(speaking: false);
+    await tester.pumpAndSettle();
+    expect(caret, findsNothing);
+    expect(entering, findsNothing);
+  });
+
+  testWidgets('retains shifted rows and springs only the late sound', (
+    tester,
+  ) async {
+    final state = ValueNotifier(
+      const LiveTranscriptState(
+        phase: LivePhase.listening,
+        lines: ['۰', '۱', '۲', 'من من گفتم', '۴', '۵'],
+      ),
+    );
+    await tester.pumpWidget(host(state));
+    final retained = tester.element(find.text('من من گفتم'));
+    state.value = state.value.copyWith(
+      lines: ['۱', '۲', 'من [صدای خنده] من گفتم', '۴', '۵', '۶'],
+    );
+    await tester.pump();
+    expect(tester.element(find.text('من [صدای خنده] من گفتم')), same(retained));
+    expect(entering, findsNWidgets(2));
+    await tester.pumpAndSettle();
+    expect(entering, findsNothing);
+  });
+
+  testWidgets('keeps a wrapped RTL sound label together as one edit', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(210, 420));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final state = ValueNotifier(
+      const LiveTranscriptState(
+        phase: LivePhase.listening,
+        lines: ['اینجا جلسه تمام شد'],
+      ),
+    );
+    await tester.pumpWidget(host(state));
+    const marked = 'اینجا [صدای دست زدن حضار] جلسه تمام شد';
+    state.value = state.value.copyWith(lines: [marked]);
+    await tester.pump();
+    expect(entering, findsOneWidget);
+    final size = tester.getSize(find.text(marked));
+    await tester.pumpAndSettle();
+    expect(tester.getSize(find.text(marked)), size);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('shows all preview words immediately even on first speech', (
+    tester,
+  ) async {
+    final state = ValueNotifier(
+      const LiveTranscriptState(phase: LivePhase.listening),
+    );
+    await tester.pumpWidget(host(state));
+    const phrase = 'این نخستین جمله برای آزمایش است';
+    state.value = state.value.copyWith(lines: [phrase], speaking: true);
+    await tester.pump();
+    expect(find.text(phrase), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 120));
+    state.value = state.value.copyWith(lines: ['این جمله برای آزمایش است']);
+    await tester.pump();
+    expect(entering, findsNWidgets(5));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+    expect(entering, findsNothing);
+  });
+
   testWidgets('says the model is loading while preparing', (tester) async {
     final state = ValueNotifier(
       const LiveTranscriptState(phase: LivePhase.preparing),

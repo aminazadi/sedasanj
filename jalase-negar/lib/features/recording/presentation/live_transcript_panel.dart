@@ -3,18 +3,13 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 
 import '../../../app/widgets/brand_illustration.dart';
 import '../../../app/theme.dart';
 import '../application/live_transcript_session.dart';
 
 /// Live transcript of what is being said during recording.
-///
-/// Only what is being typed right now is on screen: the last few lines scroll
-/// up smoothly, older ones fade away at the top, and the newest words fade in
-/// behind a blinking caret. The whole text is still saved with the meeting.
-/// Typing is fast and speeds up further when lines wait, so the screen never
-/// falls behind the recognizer.
 class LiveTranscriptPanel extends StatefulWidget {
   const LiveTranscriptPanel({
     super.key,
@@ -38,104 +33,62 @@ class _LiveTranscriptPanelState extends State<LiveTranscriptPanel> {
   /// Lines kept on screen; older ones are not built at all.
   static const int _shownLines = 6;
 
-  /// Lines at the end of the list that are not fully typed yet; the first of
-  /// them is shown up to [_typedChars] characters.
-  int _pending = 0;
-  int _typedChars = 0;
-  List<String> _lastLines = const [];
-  /// Snapshot of the lines before the latest update, so every line (not only
-  /// the one being typed) can diff against its previous version and morph only
-  /// the changed tail instead of re-rendering the whole line.
-  List<String> _previousLines = const [];
-  Timer? _typer;
-
-  @override
-  void initState() {
-    super.initState();
-  }
+  List<({Key key, String text, bool fresh})> _rows = [];
+  bool _opened = false;
+  static final _mark = RegExp(r'\s*\[[^\]]+\]\s*');
 
   @override
   void dispose() {
-    _typer?.cancel();
     _scroll.dispose();
     super.dispose();
   }
 
-  /// Works out how many lines are new since the last build. The lines list is
-  /// rebuilt (and trimmed at its cap) on every update, so the new ones are
-  /// found after the last line seen before, compared by identity.
   void _noteLines(List<String> lines) {
-    final old = _lastLines;
-    _previousLines = List<String>.of(old);
-    _lastLines = lines;
-    if (identical(old, lines)) return;
-    var added = 0;
-    if (old.isEmpty) {
-      // First build with existing text (screen reopened): show it as it is.
-      added = 0;
-    } else {
-      final at = lines.lastIndexWhere((l) => identical(l, old.last));
-      added = at < 0 ? 0 : lines.length - 1 - at;
-    }
-    if (_lastSeenOnce && old.isEmpty) added = lines.length;
-    _lastSeenOnce = true;
-    if (added > 0) {
-      _pending = math.min(lines.length, _pending + added);
-      _startTyping();
-    } else {
-      _pending = math.min(_pending, lines.length);
-      // In-place revision of the line currently being typed (e.g. a revised
-      // live preview): keep the common prefix already typed and continue from
-      // there, so only the changed tail is re-typed and highlighted instead of
-      // the whole line flickering.
-      if (old.isNotEmpty && lines.isNotEmpty && !identical(old.last, lines.last)) {
-        final newText = lines.last;
-        // Never re-type an in-place revision: keep the whole (updated) text
-        // visible and let the morph (spring/fade on the changed tail) convey
-        // the change. Re-typing the line made the app look like it was
-        // stuttering.
-        _typedChars = newText.length;
-        _pending = math.min(_pending, lines.length);
-      }
-    }
-  }
-
-  bool _lastSeenOnce = false;
-
-  void _startTyping() {
-    _typer ??= Timer.periodic(const Duration(milliseconds: 16), (_) => _tick());
-  }
-
-  void _tick() {
-    if (!mounted) return;
-    if (_pending == 0) {
-      _typer?.cancel();
-      _typer = null;
+    final visible = lines
+        .skip(math.max(0, lines.length - _shownLines))
+        .toList();
+    if (_opened && listEquals(visible, _rows.map((r) => r.text).toList())) {
       return;
     }
-    final lines = _lastLines;
-    var waiting = 0;
-    for (var i = lines.length - _pending; i < lines.length; i++) {
-      waiting += lines[i].length;
-    }
-    waiting -= _typedChars;
-    // About 250 characters a second, much more when text is queued.
-    var step = 4 + waiting ~/ 12;
-    setState(() {
-      while (step > 0 && _pending > 0) {
-        final line = lines[lines.length - _pending];
-        final room = line.length - _typedChars;
-        if (step < room) {
-          _typedChars += step;
-          step = 0;
-        } else {
-          step -= room;
-          _typedChars = 0;
-          _pending--;
-        }
+
+    // Match retained rows before assigning revisions. A loose sound can
+    // insert a row anywhere, and the oldest row may drop off simultaneously.
+    final remaining = _rows.toList();
+    final keys = List<Key?>.filled(visible.length, null);
+    String speech(String text) => text.replaceAll(_mark, ' ').trim();
+    for (final exact in [true, false]) {
+      for (var i = 0; i < visible.length; i++) {
+        if (keys[i] != null) continue;
+        final at = remaining.indexWhere(
+          (r) => exact
+              ? r.text == visible[i]
+              : speech(r.text) == speech(visible[i]),
+        );
+        if (at >= 0) keys[i] = remaining.removeAt(at).key;
       }
-    });
-    _followEnd();
+    }
+    // Align unmatched revisions with the nearest surviving neighbour.
+    for (final row in remaining) {
+      final old = _rows.indexOf(row);
+      var target = old;
+      for (var j = old - 1; j >= 0; j--) {
+        final anchor = keys.indexOf(_rows[j].key);
+        if (anchor < 0) continue;
+        target = anchor + old - j;
+        break;
+      }
+      if (target < keys.length && keys[target] == null) keys[target] = row.key;
+    }
+    _rows = [
+      for (var i = 0; i < visible.length; i++)
+        (
+          key: keys[i] ?? UniqueKey(),
+          text: visible[i],
+          fresh: _opened && keys[i] == null,
+        ),
+    ];
+    _opened = true;
+    if (visible.isNotEmpty) _followEnd();
   }
 
   void _followEnd() {
@@ -158,10 +111,6 @@ class _LiveTranscriptPanelState extends State<LiveTranscriptPanel> {
       valueListenable: widget.state,
       builder: (context, live, _) {
         _noteLines(live.lines);
-        final shownCount = live.lines.length - _pending;
-        final visible = _pending == 0 ? live.lines.length : shownCount + 1;
-        final first = math.max(0, visible - _shownLines);
-        if (_pending > 0) _followEnd();
         return Semantics(
           container: true,
           label: 'متن زنده‌ی جلسه',
@@ -202,7 +151,7 @@ class _LiveTranscriptPanelState extends State<LiveTranscriptPanel> {
                               stops: [0, end],
                             ).createShader(rect);
                           },
-                          child: ListView.separated(
+                          child: SingleChildScrollView(
                             controller: _scroll,
                             physics: const NeverScrollableScrollPhysics(),
                             padding: EdgeInsets.fromLTRB(
@@ -211,45 +160,37 @@ class _LiveTranscriptPanelState extends State<LiveTranscriptPanel> {
                               widget.bare ? 4 : 12,
                               widget.bare ? 4 : 12,
                             ),
-                            itemCount: visible - first,
-                            separatorBuilder: (_, _) =>
-                                const SizedBox(height: 10),
-                            itemBuilder: (context, i) {
-                              final index = first + i;
-                              final line = live.lines[index];
-                              final typing = index >= shownCount;
-                              final fromEnd = visible - 1 - index;
-                              return _Entrance(
-                                key: ValueKey(index),
-                                child: AnimatedOpacity(
-                                  duration: const Duration(milliseconds: 350),
-                                  opacity: switch (fromEnd) {
-                                    0 => 1.0,
-                                    1 => 0.82,
-                                    2 => 0.68,
-                                    _ => 0.55,
-                                  },
-                                  child: _FadingLine(
-                                    text: typing
-                                        ? line.substring(
-                                            0,
-                                            math.min(_typedChars, line.length),
-                                          )
-                                        : line,
-                                    fullText: line,
-                                    previousText: (index < _previousLines.length)
-                                        ? _previousLines[index]
-                                        : null,
-                                    typing: typing && index == visible - 1,
-                                    style:
-                                        (widget.bare
-                                                ? textTheme.bodyLarge
-                                                : textTheme.bodyMedium)
-                                            ?.copyWith(height: 1.8),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              spacing: 10,
+                              children: [
+                                for (final (i, row) in _rows.indexed)
+                                  AnimatedOpacity(
+                                    key: row.key,
+                                    duration: const Duration(milliseconds: 350),
+                                    opacity: switch (_rows.length - i - 1) {
+                                      0 => 1.0,
+                                      1 => 0.82,
+                                      2 => 0.68,
+                                      _ => 0.55,
+                                    },
+                                    child: _CaptionLine(
+                                      text: row.text,
+                                      fresh: row.fresh,
+                                      interim:
+                                          live.speaking &&
+                                          i == _rows.length - 1,
+                                      onReveal: _followEnd,
+                                      style:
+                                          (widget.bare
+                                                  ? textTheme.bodyLarge
+                                                  : textTheme.bodyMedium)
+                                              ?.copyWith(height: 1.8) ??
+                                          const TextStyle(),
+                                    ),
                                   ),
-                                ),
-                              );
-                            },
+                              ],
+                            ),
                           ),
                         ),
                 ),
@@ -274,194 +215,312 @@ class _LiveTranscriptPanelState extends State<LiveTranscriptPanel> {
   }
 }
 
-/// A new line slides up a few pixels while it fades in, so text arrives
-/// instead of jumping onto the screen. Plays once, when the line is first
-/// built.
-class _Entrance extends StatelessWidget {
-  const _Entrance({super.key, required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    if (MediaQuery.disableAnimationsOf(context)) return child;
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0, end: 1),
-      duration: const Duration(milliseconds: 420),
-      curve: Curves.easeOutCubic,
-      builder: (context, t, child) => Opacity(
-        opacity: t,
-        child: Transform.translate(
-          offset: Offset(0, (1 - t) * 14),
-          child: child,
-        ),
-      ),
-      child: child,
-    );
-  }
-}
-
-/// One line whose newest words fade in, followed by a blinking caret while it
-/// is being typed. Fading is per word (never inside a word) so Persian letters
-/// keep joining.
-class _FadingLine extends StatefulWidget {
-  const _FadingLine({
+class _CaptionLine extends StatefulWidget {
+  const _CaptionLine({
     required this.text,
-    this.fullText,
-    this.previousText,
-    required this.typing,
+    required this.fresh,
+    required this.interim,
     required this.style,
+    required this.onReveal,
   });
-
   final String text;
-  final String? fullText;
-  final String? previousText;
-  final bool typing;
-  final TextStyle? style;
+  final bool fresh;
+  final bool interim;
+  final TextStyle style;
+  final VoidCallback onReveal;
 
   @override
-  State<_FadingLine> createState() => _FadingLineState();
+  State<_CaptionLine> createState() => _CaptionLineState();
 }
 
-class _FadingLineState extends State<_FadingLine>
+class _Word {
+  _Word(this.text, this.entering);
+  final String text;
+  bool entering;
+}
+
+final _tokens = RegExp(r'\[[^\]]+\]|\S+');
+
+/// Preserve the longest common subsequence, including repeated words and
+/// unchanged islands between corrections. Trim the common ends first.
+List<_Word> _revise(List<_Word> old, List<String> next, bool animate) {
+  final words = [for (final text in next) _Word(text, animate)];
+  var start = 0;
+  var a = old.length;
+  var b = next.length;
+  while (start < a && start < b && old[start].text == next[start]) {
+    words[start] = old[start];
+    start++;
+  }
+  while (a > start && b > start && old[a - 1].text == next[b - 1]) {
+    words[--b] = old[--a];
+  }
+  if (a == start || b == start) return words;
+  final lengths = List.generate(
+    a - start + 1,
+    (_) => List<int>.filled(b - start + 1, 0),
+  );
+  for (var i = a - start - 1; i >= 0; i--) {
+    for (var j = b - start - 1; j >= 0; j--) {
+      lengths[i][j] = old[start + i].text == next[start + j]
+          ? lengths[i + 1][j + 1] + 1
+          : math.max(lengths[i + 1][j], lengths[i][j + 1]);
+    }
+  }
+  var i = 0;
+  var j = 0;
+  while (i + start < a && j + start < b) {
+    if (old[start + i].text == next[start + j]) {
+      words[start + j++] = old[start + i++];
+    } else if (lengths[i + 1][j] >= lengths[i][j + 1]) {
+      i++;
+    } else {
+      j++;
+    }
+  }
+  return words;
+}
+
+class _CaptionLineState extends State<_CaptionLine>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _blink;
+  final _paragraph = GlobalKey();
+  late final _blink = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 700),
+  );
+  List<_Word> _words = [];
+  List<RegExpMatch> _matches = [];
+  Timer? _reveal;
+  int _shown = 0;
+  bool _initialized = false;
 
   @override
-  void initState() {
-    super.initState();
-    _blink = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 700),
-    );
-    if (widget.typing) _blink.repeat(reverse: true);
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_initialized) {
+      _update(first: true);
+      _initialized = true;
+    }
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _reveal?.cancel();
+      _shown = _words.length;
+      for (final word in _words) {
+        word.entering = false;
+      }
+    }
+    _syncCaret();
   }
 
   @override
-  void didUpdateWidget(_FadingLine old) {
+  void didUpdateWidget(_CaptionLine old) {
     super.didUpdateWidget(old);
-    if (widget.typing && !_blink.isAnimating) {
-      _blink.repeat(reverse: true);
-    } else if (!widget.typing && _blink.isAnimating) {
+    if (old.text != widget.text) _update(first: false);
+    if (widget.interim) {
+      _reveal?.cancel();
+      _shown = _words.length;
+    }
+    _syncCaret();
+  }
+
+  void _syncCaret() {
+    if (widget.interim && !MediaQuery.disableAnimationsOf(context)) {
+      if (!_blink.isAnimating) _blink.repeat(reverse: true);
+    } else if (_blink.isAnimating) {
       _blink.stop();
+    }
+  }
+
+  void _update({required bool first}) {
+    _reveal?.cancel();
+    _matches = _tokens.allMatches(widget.text).toList();
+    final animate =
+        !MediaQuery.disableAnimationsOf(context) && (!first || widget.fresh);
+    _words = _revise(_words, [for (final m in _matches) m[0]!], animate);
+    _shown = _words.length;
+    // Only a newly appended final sentence gets a brief, whole-word reveal.
+    if (first && animate && !widget.interim && _shown > 3) {
+      final step = (_shown / 12).ceil();
+      _shown = step;
+      _reveal = Timer.periodic(const Duration(milliseconds: 32), (timer) {
+        setState(() => _shown = math.min(_shown + step, _words.length));
+        if (_shown == _words.length) timer.cancel();
+        widget.onReveal();
+      });
     }
   }
 
   @override
   void dispose() {
+    _reveal?.cancel();
     _blink.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final base = widget.style ?? const TextStyle();
-    final color = base.color ?? SsColors.of(context).ink;
-    final full = widget.fullText ?? widget.text;
-    final prev = widget.previousText;
-    // Common prefix between the new full text and the previous revision: only
-    // the tail beyond it is considered "changed" and gets the highlight.
-    final common = (prev == null || prev == full)
-        ? full.length
-        : _commonPrefix(full, prev);
-
-    Widget buildFor(double highlight) {
-      final spans = <InlineSpan>[];
-      if (widget.typing) {
-        final words = widget.text.split(' ');
-        const fading = 4;
-        // Track character offset to decide whether a word is in the changed tail.
-        var offset = 0;
-        for (var i = 0; i < words.length; i++) {
-          final wordStart = offset;
-          final fromEnd = words.length - 1 - i;
-          final alpha = fromEnd >= fading
-              ? 1.0
-              : 0.35 + 0.65 * (1 - fromEnd / fading);
-          final changed = wordStart >= common && prev != null;
-          final wordColor = changed
-              ? Color.lerp(color, SsColors.of(context).primary, highlight)
-              : color;
-          spans.add(
-            TextSpan(
-              text: i == 0 ? words[i] : ' ${words[i]}',
-              style: TextStyle(color: wordColor?.withValues(alpha: alpha)),
-            ),
-          );
-          offset += (i == 0 ? words[i].length : words[i].length + 1);
-        }
-        spans.add(
-          WidgetSpan(
-            alignment: PlaceholderAlignment.middle,
-            child: FadeTransition(
-              opacity: _blink,
-              child: Container(
-                width: 2,
-                height: 16,
-                margin: const EdgeInsetsDirectional.only(start: 3),
-                color: SsColors.of(context).primary,
-              ),
+    final palette = SsColors.of(context);
+    final style = DefaultTextStyle.of(context).style.merge(widget.style);
+    final spans = <InlineSpan>[];
+    final overlays = <Widget>[];
+    var offset = 0;
+    for (var i = 0; i < _shown; i++) {
+      final word = _words[i];
+      if (!word.entering) continue;
+      final match = _matches[i];
+      spans.add(TextSpan(text: widget.text.substring(offset, match.start)));
+      spans.add(
+        TextSpan(
+          text: word.text,
+          style: const TextStyle(color: Colors.transparent),
+        ),
+      );
+      offset = match.end;
+      overlays.add(
+        TweenAnimationBuilder<double>(
+          key: ObjectKey(word),
+          duration: const Duration(milliseconds: 400),
+          tween: Tween(begin: 0, end: 1),
+          onEnd: () => setState(() => word.entering = false),
+          builder: (context, t, _) => CustomPaint(
+            painter: _CaptionPainter(
+              paragraph: _paragraph,
+              color: Color.lerp(
+                palette.primary,
+                style.color ?? palette.ink,
+                t,
+              )!.withValues(alpha: 0.4 + 0.6 * t),
+              match: match,
+              style: style,
+              dy: 8 * (1 - Curves.easeOutBack.transform(t)),
             ),
           ),
-        );
-      } else if (prev != null) {
-        final splitAt = math.min(common, widget.text.length);
-        if (splitAt > 0) {
-          spans.add(TextSpan(text: widget.text.substring(0, splitAt)));
-        }
-        final tail = widget.text.substring(splitAt);
-        if (tail.isNotEmpty) {
-          spans.add(
-            WidgetSpan(
-              alignment: PlaceholderAlignment.baseline,
-              baseline: TextBaseline.alphabetic,
-              child: TweenAnimationBuilder<double>(
-                key: ValueKey(tail),
-                tween: Tween(begin: 0.0, end: 1.0),
-                duration: const Duration(milliseconds: 420),
-                curve: Curves.easeOutBack,
-                builder: (context, t, _) {
-                  final clamped = t.clamp(0.0, 1.0);
-                  return Opacity(
-                    opacity: clamped,
-                    child: Transform.translate(
-                      offset: Offset(0, (1 - clamped) * 10),
-                      child: Text(
-                        tail,
-                        style: base.copyWith(
-                          color: Color.lerp(
-                            SsColors.of(context).primary,
-                            color,
-                            clamped,
-                          ),
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-          );
-        }
-      } else {
-        spans.add(TextSpan(text: widget.text));
-      }
-      return Text.rich(TextSpan(style: base, children: spans));
+        ),
+      );
     }
-
-    // Only animate when there actually is a revision to highlight.
-    final hasRevision = prev != null && prev != full && common < full.length;
-    if (!hasRevision) {
-      return buildFor(0.0);
-    }
-    return TweenAnimationBuilder<double>(
-      key: ValueKey(full),
-      tween: Tween(begin: 1.0, end: 0.0),
-      duration: const Duration(milliseconds: 900),
-      curve: Curves.easeOutCubic,
-      builder: (context, t, _) => buildFor(t),
+    final end = _shown == _words.length
+        ? widget.text.length
+        : _matches[_shown - 1].end;
+    spans.add(TextSpan(text: widget.text.substring(offset, end)));
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        RepaintBoundary(
+          child: Text.rich(
+            TextSpan(children: spans),
+            key: _paragraph,
+            style: style,
+          ),
+        ),
+        Positioned.fill(
+          child: Stack(
+            fit: StackFit.expand,
+            clipBehavior: Clip.none,
+            children: [
+              ...overlays,
+              if (widget.interim)
+                CustomPaint(
+                  key: const ValueKey('caption-caret'),
+                  painter: _CaptionPainter(
+                    paragraph: _paragraph,
+                    color: palette.primary,
+                    blink: MediaQuery.disableAnimationsOf(context)
+                        ? null
+                        : _blink,
+                    end: end,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
     );
   }
+}
+
+/// The paragraph owns shaping, wrapping and accessibility. Paint entering
+/// words at its actual glyph positions without relaying out text on each tick.
+class _CaptionPainter extends CustomPainter {
+  _CaptionPainter({
+    required this.paragraph,
+    required this.color,
+    this.match,
+    this.style,
+    this.dy = 0,
+    this.blink,
+    this.end = 0,
+  }) : super(repaint: blink);
+  final GlobalKey paragraph;
+  final Color color;
+  final RegExpMatch? match;
+  final TextStyle? style;
+  final double dy;
+  final Animation<double>? blink;
+  final int end;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final render =
+        paragraph.currentContext?.findRenderObject() as RenderParagraph?;
+    if (render == null) return;
+    final token = match;
+    if (token == null) {
+      final position = TextPosition(offset: end);
+      final height = render.getFullHeightForCaret(position);
+      final point = render.getOffsetForCaret(position, Rect.zero);
+      canvas.drawRect(
+        Rect.fromLTWH(
+          (point.dx - 2).clamp(0, math.max(0.0, size.width - 2)),
+          point.dy + height * 0.15,
+          2,
+          height * 0.7,
+        ),
+        Paint()..color = color.withValues(alpha: blink?.value ?? 1),
+      );
+      return;
+    }
+    final boxes = render.getBoxesForSelection(
+      TextSelection(baseOffset: token.start, extentOffset: token.end),
+    );
+    if (boxes.isEmpty) return;
+    // A wrapped marker or mixed-direction token needs the surrounding
+    // layout to preserve its line breaks and bidirectional runs.
+    final split = boxes.length > 1;
+    final word = TextSpan(
+      text: token[0],
+      style: style!.copyWith(color: color),
+    );
+    final painter = TextPainter(
+      text: split
+          ? TextSpan(
+              style: style!.copyWith(color: Colors.transparent),
+              children: [
+                TextSpan(text: token.input.substring(0, token.start)),
+                word,
+                TextSpan(text: token.input.substring(token.end)),
+              ],
+            )
+          : word,
+      textDirection: render.textDirection,
+      textScaler: render.textScaler,
+      locale: render.locale,
+      textHeightBehavior: render.textHeightBehavior,
+    )..layout(minWidth: split ? size.width : 0, maxWidth: size.width);
+    var origin = Offset.zero;
+    if (!split) {
+      // Tight selection boxes exclude part of the line's leading.
+      final local = painter.getBoxesForSelection(
+        TextSelection(baseOffset: 0, extentOffset: token.end - token.start),
+      );
+      if (local.isNotEmpty) {
+        origin = boxes.first.toRect().topLeft - local.first.toRect().topLeft;
+      }
+    }
+    painter.paint(canvas, origin.translate(0, dy));
+    painter.dispose();
+  }
+
+  @override
+  bool shouldRepaint(_CaptionPainter oldDelegate) => true;
 }
 
 class _Header extends StatelessWidget {
@@ -495,8 +554,13 @@ class _Header extends StatelessWidget {
             color: SsColors.of(context).ink,
           ),
           const SizedBox(width: 8),
-          Text('متن زنده', style: Theme.of(context).textTheme.titleSmall),
-          const Spacer(),
+          Expanded(
+            child: Text(
+              'متن زنده',
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+          ),
+          const SizedBox(width: 6),
           Container(
             width: 8,
             height: 8,
@@ -720,15 +784,4 @@ class _AudioOnlyArt extends StatelessWidget {
       ),
     ),
   );
-}
-
-
-/// Length of the common character prefix of [a] and [b].
-int _commonPrefix(String a, String b) {
-  final max = a.length < b.length ? a.length : b.length;
-  var i = 0;
-  while (i < max && a.codeUnitAt(i) == b.codeUnitAt(i)) {
-    i++;
-  }
-  return i;
 }
