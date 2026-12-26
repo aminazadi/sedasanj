@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import asyncio
 from uuid import UUID
 
 import pytest
 from pydantic import ValidationError
 
+from app import db
 from app.config import Settings, get_settings
 from app.models import TenantProvisioningJob
 from app.services.assistant_policy import PRIVACY_REFUSAL, must_refuse
@@ -23,6 +25,19 @@ def test_database_identifiers_are_deterministic_and_safe() -> None:
 
 def test_tenant_schema_head_matches_latest_migration() -> None:
     assert _schema_head() == SCHEMA_HEAD
+
+
+async def test_nonblocking_slot_admission_accepts_free_capacity_and_recovers() -> None:
+    tenant_id = UUID(int=1)
+    slots = asyncio.Semaphore(1)
+    await db._acquire_slot(tenant_id, slots, 0)
+    with pytest.raises(db.TenantDatabaseUnavailable) as exc_info:
+        await db._acquire_slot(tenant_id, slots, 0)
+    assert exc_info.value.reason == "capacity"
+    assert exc_info.value.code == db.DATABASE_UNAVAILABLE_CODE
+    slots.release()
+    await db._acquire_slot(tenant_id, slots, 0)
+    assert slots.locked()
 
 
 def test_new_provisioning_job_attempt_can_be_incremented_before_flush() -> None:

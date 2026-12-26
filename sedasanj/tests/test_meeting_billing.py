@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -12,7 +14,7 @@ from sqlalchemy import func, select
 from app import db
 from app.errors import ApiError
 from app.models import CreditReservation, LedgerEntry, Meeting, Tenant
-from app.services import billing
+from app.services import billing, maintenance, meeting_ingest
 from app.services.billing import billable_seconds
 
 
@@ -62,6 +64,46 @@ async def _new_meeting(workspace) -> tuple[Meeting, Tenant]:
 
 async def _balance(session, tenant_id) -> int:
     return (await billing.get_balance(session, tenant_id)).seconds
+
+
+async def test_billing_sweep_returns_to_tenant_after_maintenance(monkeypatch) -> None:
+    busy, ready = uuid4(), uuid4()
+    pending = {busy, ready}
+    in_maintenance = True
+
+    async def routable():
+        return [busy, ready]
+
+    @asynccontextmanager
+    async def transaction():
+        yield
+
+    @asynccontextmanager
+    async def session_scope(tenant_id):
+        if tenant_id == busy and in_maintenance:
+            raise db.TenantDatabaseUnavailable(tenant_id, "maintenance")
+
+        async def execute(_statement):
+            meetings = (
+                [SimpleNamespace(status="complete", tenant_id=tenant_id)]
+                if tenant_id in pending
+                else []
+            )
+            return SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: meetings))
+
+        yield SimpleNamespace(execute=execute, begin_nested=transaction)
+
+    async def settle(_session, meeting):
+        pending.remove(meeting.tenant_id)
+
+    monkeypatch.setattr(maintenance, "routable_tenant_ids", routable)
+    monkeypatch.setattr(maintenance, "session_scope", session_scope)
+    monkeypatch.setattr(meeting_ingest, "settle_meeting", settle)
+    assert await maintenance.settle_stuck_meetings() == 1
+    assert pending == {busy}
+    in_maintenance = False
+    assert await maintenance.settle_stuck_meetings() == 1
+    assert await maintenance.settle_stuck_meetings() == 0
 
 
 @requires_postgres

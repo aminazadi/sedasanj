@@ -4,8 +4,11 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from starlette.requests import Request
 
+from app.db import TenantDatabaseUnavailable
 from app.routers import assistant
+from app.schemas import EphemeralChatMessageCreate
 from app.services import assistant_socket, queue
 
 
@@ -184,6 +187,93 @@ async def test_dispatch_cleanup_visits_every_tenant_after_one_fails(monkeypatch)
     assert [tenant_id for tenant_id, _cutoff in visited] == tenant_ids
     assert visited[0][1] is not None
     assert all(cutoff == visited[0][1] for _tenant_id, cutoff in visited)
+
+
+async def test_dispatch_retries_busy_tenant_without_repeating_other_cleanup(monkeypatch) -> None:
+    busy, ready = uuid4(), uuid4()
+    visited = []
+
+    @asynccontextmanager
+    async def session_scope(_tenant_id, *, staff):
+        async def execute(_statement):
+            return SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: [busy, ready]))
+
+        assert staff
+        yield SimpleNamespace(execute=execute)
+
+    async def dispatch(tenant_id, cutoff):
+        visited.append((tenant_id, cutoff is not None))
+        if len(visited) == 1:
+            raise TenantDatabaseUnavailable(tenant_id, "capacity")
+
+    async def stop(_seconds):
+        if len(visited) == 4:
+            raise asyncio.CancelledError()
+
+    monkeypatch.setattr(assistant_socket, "session_scope", session_scope)
+    monkeypatch.setattr(assistant_socket, "_dispatch_tenant_pending", dispatch)
+    monkeypatch.setattr(assistant_socket.asyncio, "sleep", stop)
+    with pytest.raises(asyncio.CancelledError):
+        await assistant_socket._dispatch_pending()
+
+    assert visited == [(busy, True), (ready, True), (busy, True), (ready, False)]
+
+
+async def test_ephemeral_provider_runs_without_a_tenant_session(monkeypatch) -> None:
+    principal = SimpleNamespace(tenant_id=uuid4(), id=uuid4(), role="operator")
+    usage = SimpleNamespace(id=uuid4(), status="reserved")
+    session_open = False
+
+    async def get(_model, usage_id):
+        assert usage_id == usage.id
+        return usage
+
+    @asynccontextmanager
+    async def session_scope(tenant_id):
+        nonlocal session_open
+        assert tenant_id == principal.tenant_id
+        assert not session_open
+        session_open = True
+        try:
+            yield SimpleNamespace(get=get)
+        finally:
+            session_open = False
+
+    async def plan(*_args, **_kwargs):
+        assert not session_open
+        return assistant.assistant_agent.AgentPlan("پاسخ", [])
+
+    async def settings(*_args, **_kwargs):
+        return {"assistant_provider": "openai", "assistant_model": "model"}
+
+    async def reserve(*_args):
+        assert session_open
+        return SimpleNamespace(assistant_model="model"), usage
+
+    async def no_op(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(assistant, "session_scope", session_scope)
+    monkeypatch.setattr(assistant.ratelimit, "enforce", no_op)
+    monkeypatch.setattr(assistant, "_assistant_system_prompt", no_op)
+    monkeypatch.setattr(assistant, "_attachment_context", no_op)
+    monkeypatch.setattr(assistant, "effective_models", settings)
+    monkeypatch.setattr(assistant, "resolve_provider_settings", settings)
+    monkeypatch.setattr(assistant.assistant_quota, "reserve_message", reserve)
+    monkeypatch.setattr(assistant.assistant_agent, "plan", plan)
+    monkeypatch.setattr(assistant.audit, "record", no_op)
+    monkeypatch.setattr(
+        assistant, "build_client", lambda *_args, **_kwargs: SimpleNamespace(close=no_op)
+    )
+    response = await assistant.stream_ephemeral_message(
+        EphemeralChatMessageCreate(content="سلام"),
+        Request({"type": "http", "headers": []}),
+        principal,
+    )
+    frames = [chunk async for chunk in response.body_iterator]
+    assert any(b"event: done" in frame for frame in frames)
+    assert usage.status == "succeeded"
+    assert not session_open
 
 
 async def test_deltas_flush_while_provider_is_waiting_and_close_cleanly() -> None:

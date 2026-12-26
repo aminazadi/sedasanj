@@ -1448,23 +1448,31 @@ async def stream_ephemeral_message(
     payload: EphemeralChatMessageCreate,
     request: Request,
     principal: OperatorDep,
-    session: TenantSession,
 ) -> StreamingResponse:
     set_ai_feature("assistant")
-    assert principal.tenant_id is not None
+    tenant_id = principal.tenant_id
+    assert tenant_id is not None
     await ratelimit.enforce(f"assistant:{principal.id}", 20)
-    entitlement, usage = await _reserve_assistant_usage(session, principal.tenant_id, principal.id)
-    if payload.call_id is not None:
-        call = await session.get(Call, payload.call_id)
-        if call is None or call.tenant_id != principal.tenant_id:
-            raise ApiError("not_found", "call not found")
-        await operator_scope.assert_call_visible_canonical(session, call, principal)
     refused = assistant_policy.must_refuse(payload.content, principal.role)
-    system_prompt = await _assistant_system_prompt(session, principal)
+    async with session_scope(tenant_id) as session:
+        if payload.call_id is not None:
+            call = await session.get(Call, payload.call_id)
+            if call is None or call.tenant_id != tenant_id:
+                raise ApiError("not_found", "call not found")
+            await operator_scope.assert_call_visible_canonical(session, call, principal)
+        system_prompt = await _assistant_system_prompt(session, principal)
+        attachment_context = await _attachment_context(
+            session, tenant_id, principal.id, principal, payload.attachments
+        )
+        models = await effective_models(session) if not refused else {}
+        runtime = (
+            await resolve_provider_settings(session, capability="assistant")
+            if not refused
+            else None
+        )
+        entitlement, usage = await assistant_quota.reserve_message(session, tenant_id, principal.id)
+        usage_id = usage.id
     history = _ephemeral_history(payload)
-    attachment_context = await _attachment_context(
-        session, principal.tenant_id, principal.id, principal, payload.attachments
-    )
     if attachment_context:
         history = f"{history}\n\n{attachment_context}"
 
@@ -1481,8 +1489,7 @@ async def stream_ephemeral_message(
                 status_value = "insufficient_evidence"
                 yield _sse("delta", {"content": answer})
             else:
-                models = await effective_models(session)
-                runtime = await resolve_provider_settings(session, capability="assistant")
+                assert runtime is not None
                 model = (
                     capability_model(models, "assistant")
                     if is_direct(models["assistant_provider"])
@@ -1490,7 +1497,7 @@ async def stream_ephemeral_message(
                 )
                 client = build_client(
                     runtime,
-                    request_namespace=f"ephemeral:{usage.id}",
+                    request_namespace=f"ephemeral:{usage_id}",
                     purpose="chat",
                 )
                 try:
@@ -1582,13 +1589,14 @@ async def stream_ephemeral_message(
                         answer, selected_call_ids = assistant_agent.final_response(
                             answer, assistant_agent.result_call_ids(results), results
                         )
-                        sources = await _tool_sources(
-                            session,
-                            principal,
-                            results,
-                            selected_call_ids,
-                            entitlement.assistant_source_limit,
-                        )
+                        async with session_scope(tenant_id) as session:
+                            sources = await _tool_sources(
+                                session,
+                                principal,
+                                results,
+                                selected_call_ids,
+                                entitlement.assistant_source_limit,
+                            )
                         yield _sse("replace", {"content": answer})
                     else:
                         answer = plan.answer or ""
@@ -1604,19 +1612,21 @@ async def stream_ephemeral_message(
             answer = assistant_agent.export_links(_assistant_error(exc), results)
             status_value = "failed"
             yield _sse("replace", {"content": answer})
-        usage.status = "failed" if status_value == "failed" else "succeeded"
-        await audit.record(
-            session,
-            actor_type="user",
-            actor_id=principal.id,
-            tenant_id=principal.tenant_id,
-            action="assistant.ephemeral_message",
-            payload={"sources": len(sources), "status": status_value},
-            ip=client_ip(request),
-        )
-        await session.flush()
+        async with session_scope(tenant_id) as session:
+            usage = await session.get(AssistantUsage, usage_id)
+            assert usage is not None
+            usage.status = "failed" if status_value == "failed" else "succeeded"
+            await audit.record(
+                session,
+                actor_type="user",
+                actor_id=principal.id,
+                tenant_id=tenant_id,
+                action="assistant.ephemeral_message",
+                payload={"sources": len(sources), "status": status_value},
+                ip=client_ip(request),
+            )
         message = ChatMessageOut(
-            id=usage.id,
+            id=usage_id,
             role="assistant",
             content=answer.strip(),
             status=status_value,

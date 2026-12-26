@@ -11,12 +11,14 @@ from uuid import UUID
 import jwt
 import socketio
 from sqlalchemy import delete, select, text, tuple_
+from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import Request
 
 from app.config import get_settings
-from app.db import session_scope
+from app.db import TenantDatabaseUnavailable, session_scope
 from app.deps import _assert_tenant_active
 from app.errors import ApiError
+from app.logging import log_context
 from app.metrics import assistant_socket_connections_total, assistant_socket_events_total
 from app.models import AssistantRun, AssistantRunEvent, ChatConversation, ChatMessage, Tenant, User
 from app.security import decode_access_token
@@ -565,40 +567,40 @@ async def send_ephemeral(sid: str, data: dict[str, Any]) -> dict[str, Any]:
 
     async def run() -> None:
         sequence = 0
+        log_context(
+            tenant_id=str(identity["tenant_id"]), request_id=str(ephemeral_id), call_id=None
+        )
         try:
-            async with session_scope(identity["tenant_id"]) as session:
-                response = await stream_ephemeral_message(payload, request, principal, session)
-                buffer = ""
-                async for chunk in response.body_iterator:
-                    buffer += chunk.decode() if isinstance(chunk, bytes) else str(chunk)
-                    frames = buffer.split("\n\n")
-                    buffer = frames.pop()
-                    for frame in frames:
-                        event = next(
-                            (
-                                line[6:].strip()
-                                for line in frame.splitlines()
-                                if line.startswith("event:")
-                            ),
-                            None,
-                        )
-                        raw = "\n".join(
-                            line[5:].lstrip()
+            response = await stream_ephemeral_message(payload, request, principal)
+            buffer = ""
+            async for chunk in response.body_iterator:
+                buffer += chunk.decode() if isinstance(chunk, bytes) else str(chunk)
+                frames = buffer.split("\n\n")
+                buffer = frames.pop()
+                for frame in frames:
+                    event = next(
+                        (
+                            line[6:].strip()
                             for line in frame.splitlines()
-                            if line.startswith("data:")
-                        )
-                        if not event or not raw:
-                            continue
-                        sequence += 1
-                        envelope = {
-                            "conversation_id": None,
-                            "run_id": str(ephemeral_id),
-                            "message_id": None,
-                            "sequence": sequence,
-                            "event": event,
-                            "payload": json.loads(raw),
-                        }
-                        await sio.emit(f"assistant:{event}", envelope, to=sid)
+                            if line.startswith("event:")
+                        ),
+                        None,
+                    )
+                    raw = "\n".join(
+                        line[5:].lstrip() for line in frame.splitlines() if line.startswith("data:")
+                    )
+                    if not event or not raw:
+                        continue
+                    sequence += 1
+                    envelope = {
+                        "conversation_id": None,
+                        "run_id": str(ephemeral_id),
+                        "message_id": None,
+                        "sequence": sequence,
+                        "event": event,
+                        "payload": json.loads(raw),
+                    }
+                    await sio.emit(f"assistant:{event}", envelope, to=sid)
         except asyncio.CancelledError:
             sequence += 1
             await sio.emit(
@@ -613,6 +615,18 @@ async def send_ephemeral(sid: str, data: dict[str, Any]) -> dict[str, Any]:
                 to=sid,
             )
             raise
+        except TenantDatabaseUnavailable as exc:
+            await sio.emit(
+                "assistant:error",
+                {
+                    "run_id": str(ephemeral_id),
+                    "code": exc.code,
+                    "message": (
+                        "دیتابیس سازمان موقتاً در دسترس نیست. پس از چند لحظه دوباره تلاش کنید."
+                    ),
+                },
+                to=sid,
+            )
         except Exception:
             logger.exception("ephemeral assistant socket run failed")
             await sio.emit(
@@ -632,56 +646,58 @@ async def start() -> None:
         _dispatcher_task = asyncio.create_task(_dispatch_pending(), name="assistant-run-dispatcher")
 
 
-async def _recover_stale_runs(tenant_id: UUID) -> list[tuple[UUID, dict[str, Any]]]:
+async def _recover_stale_runs(
+    session: AsyncSession, tenant_id: UUID
+) -> list[tuple[UUID, dict[str, Any]]]:
     from app.schemas import ChatMessageOut
 
     recovered: list[tuple[UUID, dict[str, Any]]] = []
     cutoff = datetime.now(UTC) - timedelta(minutes=40)
-    async with session_scope(tenant_id) as session:
-        runs = (
-            (
-                await session.execute(
-                    select(AssistantRun)
-                    .where(AssistantRun.status == "running", AssistantRun.updated_at < cutoff)
-                    .order_by(AssistantRun.updated_at)
-                    .limit(100)
-                    .with_for_update(skip_locked=True)
-                )
+    runs = (
+        (
+            await session.execute(
+                select(AssistantRun)
+                .where(AssistantRun.status == "running", AssistantRun.updated_at < cutoff)
+                .order_by(AssistantRun.updated_at)
+                .limit(100)
+                .with_for_update(skip_locked=True)
             )
-            .scalars()
-            .all()
         )
-        for run in runs:
-            message = ChatMessage(
-                conversation_id=run.conversation_id,
-                tenant_id=tenant_id,
-                role="assistant",
-                content="اجرای پاسخ به‌دلیل پایان زمان پردازش متوقف شد. لطفاً دوباره تلاش کنید.",
-                status="failed",
-                sources=[],
+        .scalars()
+        .all()
+    )
+    for run in runs:
+        message = ChatMessage(
+            conversation_id=run.conversation_id,
+            tenant_id=tenant_id,
+            role="assistant",
+            content="اجرای پاسخ به‌دلیل پایان زمان پردازش متوقف شد. لطفاً دوباره تلاش کنید.",
+            status="failed",
+            sources=[],
+        )
+        session.add(message)
+        await session.flush()
+        run.assistant_message_id = message.id
+        run.status = "failed"
+        run.updated_at = datetime.now(UTC)
+        conversation = await session.get(ChatConversation, run.conversation_id)
+        if conversation is not None:
+            conversation.updated_at = datetime.now(UTC)
+        recovered.append(
+            (
+                run.id,
+                {
+                    "message": ChatMessageOut.model_validate(message).model_dump(mode="json"),
+                    "conversation_title": conversation.title if conversation else None,
+                },
             )
-            session.add(message)
-            await session.flush()
-            run.assistant_message_id = message.id
-            run.status = "failed"
-            run.updated_at = datetime.now(UTC)
-            conversation = await session.get(ChatConversation, run.conversation_id)
-            if conversation is not None:
-                conversation.updated_at = datetime.now(UTC)
-            recovered.append(
-                (
-                    run.id,
-                    {
-                        "message": ChatMessageOut.model_validate(message).model_dump(mode="json"),
-                        "conversation_title": conversation.title if conversation else None,
-                    },
-                )
-            )
+        )
     return recovered
 
 
 async def _dispatch_pending() -> None:
-    next_event_cleanup = 0.0
+    next_event_cleanup: dict[UUID, float] = {}
+    deferred: dict[UUID, str] = {}
     while True:
         try:
             async with session_scope(None, staff=True) as session:
@@ -690,17 +706,43 @@ async def _dispatch_pending() -> None:
                     .scalars()
                     .all()
                 )
-            cleanup_cutoff = None
-            if time.monotonic() >= next_event_cleanup:
-                next_event_cleanup = time.monotonic() + 300
-                cleanup_cutoff = datetime.now(UTC) - timedelta(
-                    days=get_settings().assistant_event_retention_days
-                )
+            next_event_cleanup = {
+                tenant_id: next_event_cleanup[tenant_id]
+                for tenant_id in tenant_ids
+                if tenant_id in next_event_cleanup
+            }
+            now = time.monotonic()
+            cutoff = datetime.now(UTC) - timedelta(
+                days=get_settings().assistant_event_retention_days
+            )
             for tenant_id in tenant_ids:
+                cleanup_cutoff = None
+                if now >= next_event_cleanup.get(tenant_id, 0):
+                    cleanup_cutoff = cutoff
                 try:
                     await _dispatch_tenant_pending(tenant_id, cleanup_cutoff)
+                except TenantDatabaseUnavailable as exc:
+                    if deferred.get(tenant_id) != exc.reason:
+                        logger.warning(
+                            "assistant tenant dispatch deferred to the next cycle",
+                            extra={
+                                "extra_fields": {
+                                    "tenant_id": str(tenant_id),
+                                    "reason": exc.reason,
+                                    "error_code": exc.code,
+                                }
+                            },
+                        )
+                    deferred[tenant_id] = exc.reason
                 except Exception:
-                    logger.exception("assistant tenant dispatch failed")
+                    logger.exception(
+                        "assistant tenant dispatch failed",
+                        extra={"extra_fields": {"tenant_id": str(tenant_id)}},
+                    )
+                else:
+                    deferred.pop(tenant_id, None)
+                    if cleanup_cutoff is not None:
+                        next_event_cleanup[tenant_id] = now + 300
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -709,8 +751,8 @@ async def _dispatch_pending() -> None:
 
 
 async def _dispatch_tenant_pending(tenant_id: UUID, cleanup_cutoff: datetime | None) -> None:
-    recovered = await _recover_stale_runs(tenant_id)
-    async with session_scope(tenant_id) as session:
+    async with session_scope(tenant_id, slot_timeout=0) as session:
+        recovered = await _recover_stale_runs(session, tenant_id)
         run_ids = (
             await session.scalars(
                 select(AssistantRun.id)
@@ -724,7 +766,7 @@ async def _dispatch_tenant_pending(tenant_id: UUID, cleanup_cutoff: datetime | N
     for run_id in run_ids:
         await enqueue_assistant(tenant_id, run_id)
     if cleanup_cutoff is not None:
-        async with session_scope(tenant_id) as session:
+        async with session_scope(tenant_id, slot_timeout=0) as session:
             expired = (
                 select(AssistantRunEvent.run_id, AssistantRunEvent.sequence)
                 .join(AssistantRun, AssistantRun.id == AssistantRunEvent.run_id)

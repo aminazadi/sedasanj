@@ -7,7 +7,7 @@ from typing import Any
 from uuid import UUID
 
 import httpx
-from arq import cron
+from arq import cron, func
 from arq.connections import RedisSettings
 from sqlalchemy import select, text, update
 
@@ -35,6 +35,7 @@ from app.services import (
     usage_alerts,
     webhook_delivery,
 )
+from app.services.ai_usage import USAGE_WRITE_MAX_TRIES, persist_ai_usage
 from app.services.maintenance import (
     expire_abandoned_receivings,
     expire_commerce_state,
@@ -681,7 +682,12 @@ async def shutdown(ctx: dict[str, Any]) -> None:
 class WorkerSettings:
     job_serializer = queue.job_serializer
     job_deserializer = queue.job_deserializer
-    functions = [deliver_event, deliver_report_message, deliver_report_sms]
+    functions = [
+        deliver_event,
+        deliver_report_message,
+        deliver_report_sms,
+        func(persist_ai_usage, name=queue.JOB_AI_USAGE, max_tries=USAGE_WRITE_MAX_TRIES),
+    ]
     cron_jobs = [
         cron(jalase_push_cron, second={10, 40}),
         cron(retention_cron, hour=2, minute=15),

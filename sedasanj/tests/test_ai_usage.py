@@ -6,7 +6,13 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
+from arq import Retry
+from meeting_helpers import drop_workspace, make_workspace
+from plan_helpers import requires_postgres, scratch  # noqa: F401  (scratch is a fixture)
+from sqlalchemy import select
 
+from app.db import TenantDatabaseUnavailable, session_scope
+from app.models import AiUsageEvent
 from app.services import ai_usage
 from app.services.ai_usage import ai_feature, extract_usage, record_usage, usage_dict
 
@@ -116,6 +122,62 @@ async def test_write_failure_never_raises(monkeypatch: pytest.MonkeyPatch) -> No
 
     monkeypatch.setattr(ai_usage, "session_scope", boom)
     await record_usage(None, provider="p", model=None, tenant_id=uuid4())
+
+
+async def test_capacity_defers_usage_and_preserves_its_id_on_retry(monkeypatch) -> None:
+    tenant_id = uuid4()
+    events = []
+    queued = ai_usage.queue.MemoryQueue()
+    monkeypatch.setattr(ai_usage.queue, "get_queue", lambda: queued)
+
+    @asynccontextmanager
+    async def busy(tenant, *, slot_timeout):
+        assert slot_timeout == 0
+        raise TenantDatabaseUnavailable(tenant, "capacity")
+        yield
+
+    monkeypatch.setattr(ai_usage, "session_scope", busy)
+    await record_usage(
+        {"prompt_tokens": 2, "completion_tokens": 3}, provider="p", model="m", tenant_id=tenant_id
+    )
+    [(queue_name, job_name, values)] = queued.jobs
+    assert (queue_name, job_name) == (ai_usage.queue.QUEUE_NOTIFY, ai_usage.queue.JOB_AI_USAGE)
+    payload = ai_usage.queue.job_deserializer(ai_usage.queue.job_serializer(values))
+    with pytest.raises(Retry):
+        await ai_usage.persist_ai_usage({"job_try": 1}, payload)
+
+    _patch_scope(monkeypatch, events)
+    await ai_usage.persist_ai_usage({"job_try": 2}, payload)
+    [event] = events
+    assert event.compile().params == values
+    assert "ON CONFLICT DO NOTHING" in str(event)
+
+
+@requires_postgres
+async def test_redelivered_usage_is_inserted_once_without_a_provider_task_id(scratch) -> None:  # noqa: F811
+    workspace = await make_workspace(minutes=60)
+    try:
+        payload = {
+            "id": str(uuid4()),
+            "tenant_id": str(workspace.tenant_id),
+            "call_id": None,
+            "provider": "test",
+            "feature": "assistant",
+            "total_tokens": None,
+            "usage_source": "unavailable",
+        }
+        await ai_usage.persist_ai_usage({"job_try": 1}, payload)
+        await ai_usage.persist_ai_usage({"job_try": 2}, payload)
+
+        async with session_scope(workspace.tenant_id) as session:
+            events = (
+                await session.scalars(
+                    select(AiUsageEvent).where(AiUsageEvent.tenant_id == workspace.tenant_id)
+                )
+            ).all()
+        assert [str(event.id) for event in events] == [payload["id"]]
+    finally:
+        await drop_workspace(workspace)
 
 
 async def test_set_ai_feature_labels_the_current_task(monkeypatch: pytest.MonkeyPatch) -> None:

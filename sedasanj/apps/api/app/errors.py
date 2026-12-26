@@ -351,9 +351,7 @@ def install_error_handlers(app: FastAPI) -> None:
         return JSONResponse(
             status_code=503,
             content=error_body(
-                "tenant_database_maintenance"
-                if exc.reason == "maintenance"
-                else "database_unavailable",
+                exc.code,
                 "دیتابیس سازمان موقتاً در دسترس نیست. پس از چند لحظه دوباره تلاش کنید.",
                 True,
                 _request_id(request),

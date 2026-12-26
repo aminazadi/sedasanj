@@ -184,6 +184,7 @@ async def settle_stuck_meetings() -> int:
     fixed = 0
     now = datetime.now(UTC)
     for tenant_id in await routable_tenant_ids():
+        tenant_fixed = 0
         try:
             async with session_scope(tenant_id) as session:
                 meetings = (
@@ -224,12 +225,25 @@ async def settle_stuck_meetings() -> int:
                             extra={"extra_fields": {"meeting_id": str(meeting.id)}},
                         )
                         continue
-                    fixed += 1
+                    tenant_fixed += 1
+        except TenantDatabaseUnavailable as exc:
+            logger.warning(
+                "stuck meeting billing sweep deferred to the next cycle",
+                extra={
+                    "extra_fields": {
+                        "tenant_id": str(tenant_id),
+                        "reason": exc.reason,
+                        "error_code": exc.code,
+                    }
+                },
+            )
         except Exception:  # noqa: BLE001 - one tenant must not stop the sweep
             logger.exception(
                 "stuck meeting billing sweep failed",
                 extra={"extra_fields": {"tenant_id": str(tenant_id)}},
             )
+        else:
+            fixed += tenant_fixed
     return fixed
 
 

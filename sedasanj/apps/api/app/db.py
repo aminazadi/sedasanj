@@ -26,6 +26,9 @@ from app.services.tenant_secrets import decrypt_dsn
 
 logger = logging.getLogger(__name__)
 
+DATABASE_UNAVAILABLE_CODE = "database_unavailable"
+DATABASE_MAINTENANCE_CODE = "tenant_database_maintenance"
+
 
 class TenantDatabaseUnavailable(RuntimeError):
     """The tenant's own database cannot serve this request right now.
@@ -33,14 +36,19 @@ class TenantDatabaseUnavailable(RuntimeError):
     Raised instead of a bare `RuntimeError` so a fleet-wide loop can tell "this
     tenant is between migrations or its database is down" from a bug in the
     sweep itself: the first is skipped and named in one log line, the second
-    must still fail loudly. `reason` is one of `not_ready`, `identity_mismatch`,
-    `schema_revision_mismatch`.
+    must still fail loudly.
     """
 
     def __init__(self, tenant_id: Any, reason: str) -> None:
         super().__init__(f"tenant database unavailable ({reason})")
         self.tenant_id = tenant_id
         self.reason = reason
+
+    @property
+    def code(self) -> str:
+        return (
+            DATABASE_MAINTENANCE_CODE if self.reason == "maintenance" else DATABASE_UNAVAILABLE_CODE
+        )
 
 
 _engine: AsyncEngine | None = None
@@ -355,11 +363,12 @@ async def _transaction(
 async def _acquire_slot(tenant_id: UUID, slots: asyncio.Semaphore, seconds: float) -> None:
     started = time.perf_counter()
     try:
-        await asyncio.wait_for(slots.acquire(), seconds)
+        async with asyncio.timeout(seconds):
+            await slots.acquire()
     except TimeoutError:
-        db_stage_seconds.labels(stage="tenant_slot_wait").observe(time.perf_counter() - started)
         raise TenantDatabaseUnavailable(tenant_id, "capacity") from None
-    db_stage_seconds.labels(stage="tenant_slot_wait").observe(time.perf_counter() - started)
+    finally:
+        db_stage_seconds.labels(stage="tenant_slot_wait").observe(time.perf_counter() - started)
 
 
 @asynccontextmanager
@@ -369,6 +378,7 @@ async def session_scope(
     staff: bool = False,
     repeatable_read: bool = False,
     closed_personal_media: bool = False,
+    slot_timeout: float | None = None,
 ) -> AsyncIterator[AsyncSession]:
     """Route and fence tenant transactions through the control database."""
     global _tenant_connection_slots
@@ -391,13 +401,16 @@ async def session_scope(
 
     # Per-tenant slot first: one tenant can never hold more than its own pool of
     # the global slots, so a busy tenant cannot starve the rest of the fleet.
+    admission_timeout = (
+        settings.tenant_database_pool_timeout_seconds if slot_timeout is None else slot_timeout
+    )
     local_slots = _tenant_slots(tenant_id)
-    await _acquire_slot(tenant_id, local_slots, settings.tenant_database_pool_timeout_seconds)
+    await _acquire_slot(tenant_id, local_slots, admission_timeout)
     if _tenant_connection_slots is None:
         _tenant_connection_slots = asyncio.Semaphore(settings.tenant_database_pool_size)
     slots = _tenant_connection_slots
     try:
-        await _acquire_slot(tenant_id, slots, settings.tenant_database_pool_timeout_seconds)
+        await _acquire_slot(tenant_id, slots, admission_timeout)
     except BaseException:
         local_slots.release()
         raise

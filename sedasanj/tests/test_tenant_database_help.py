@@ -9,6 +9,7 @@ from types import ModuleType
 
 import pytest
 
+from app.db import DATABASE_UNAVAILABLE_CODE
 from app.services import tenant_db_metrics
 from app.services.help_content import sanitize_help_html
 from app.services.tenant_backups import BACKUP_ERRORS
@@ -55,6 +56,14 @@ def test_articles_name_the_code_an_action_and_survive_the_sanitizer(migration: M
         cleaned, _plain = sanitize_help_html(body)
         assert cleaned.count("<li>") == len(steps)
         assert re.search(r"[؀-ۿ]", cleaned)
+
+
+def test_tenant_capacity_article_matches_api_error() -> None:
+    article = _load(MIGRATION.with_name("0230_tenant_db_capacity_help.py"))
+    assert article._VALUES["code"] == DATABASE_UNAVAILABLE_CODE
+    cleaned, _plain = sanitize_help_html(article._VALUES["body"])
+    assert DATABASE_UNAVAILABLE_CODE in cleaned
+    assert cleaned.count("<li>") == 2
 
 
 def test_help_quick_action_matches_the_admin_message_action(migration: ModuleType) -> None:
