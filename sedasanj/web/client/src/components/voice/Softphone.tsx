@@ -8,6 +8,7 @@ import micOffIcon from '@iconify-icons/lucide/mic-off';
 import pauseIcon from '@iconify-icons/lucide/pause';
 import phoneIcon from '@iconify-icons/lucide/phone';
 import phoneIncomingIcon from '@iconify-icons/lucide/phone-incoming';
+import { enableNotifications, notificationPermission, notifyIncoming } from './incomingNotification';
 import { ContactSummary } from './ContactSummary';
 import phoneOffIcon from '@iconify-icons/lucide/phone-off';
 import playIcon from '@iconify-icons/lucide/play';
@@ -82,6 +83,20 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
   const [error, setError] = useState('');
   const [audioReady, setAudioReady] = useState(false);
   const [caller, setCaller] = useState<{ phone: string }>();
+  const [permission, setPermission] = useState(notificationPermission);
+  const answerButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const refresh = () => setPermission(notificationPermission());
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, []);
+  useEffect(() => {
+    if (phase !== 'incoming' || !caller || permission !== 'granted') return;
+    return notifyIncoming(() => {
+      if (collapsedRef.current) incomingRef.current?.();
+      answerButton.current?.focus();
+    }, () => setPermission('unsupported'));
+  }, [phase, caller, permission]);
   const audio = useRef<HTMLAudioElement>(null);
   const context = useRef<AudioContext>();
   const collapsedRef = useRef(collapsed);
@@ -512,6 +527,18 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
           </div>
         )}
 
+        {!active && !waitingLock && permission === 'default' && (
+          <button type="button" className="text-xs text-accent underline underline-offset-4"
+            onClick={async () => setPermission(await enableNotifications())}>
+            فعال‌سازی اعلان تماس ورودی
+          </button>
+        )}
+        {!active && !waitingLock && permission === 'denied' && (
+          <p className="text-xs leading-5">برای دریافت اعلان تماس، در تنظیمات سایت اجازهٔ اعلان‌ها را بدهید.</p>
+        )}
+        {!active && !waitingLock && permission === 'unsupported' && (
+          <p className="text-xs leading-5">برای دریافت اعلان تماس، پنل را با HTTPS در مرورگر دسکتاپ باز کنید. <bdi dir="ltr">voice_notification_unavailable</bdi></p>
+        )}
         {!active && waitingLock && (
           <p role="status" className="text-xs leading-5">برای جلوگیری از قطع ثبت تلفن، فقط یک برگه در این مرورگر مالک تماس است. با بستن برگهٔ مالک، این برگه به‌طور خودکار وصل می‌شود.</p>
         )}
@@ -525,7 +552,7 @@ export default function Softphone({ target, close, collapsed = false, onIncoming
         {phase === 'incoming' ? (
           <div className="space-y-3 py-1">
             <div className="flex items-center justify-center gap-4">
-            <button type="button" onClick={() => action('answer')} aria-label="پاسخ" className="grid h-14 w-14 place-items-center rounded-full bg-[var(--color-success)] text-xl text-white shadow-md transition hover:opacity-90 active:scale-95">
+            <button ref={answerButton} type="button" onClick={() => action('answer')} aria-label="پاسخ" className="grid h-14 w-14 place-items-center rounded-full bg-[var(--color-success)] text-xl text-white shadow-md transition hover:opacity-90 active:scale-95">
               <Icon icon={phoneIncomingIcon} />
             </button>
             <button type="button" onClick={() => action('end')} aria-label="رد تماس" className="grid h-14 w-14 place-items-center rounded-full bg-[var(--color-danger)] text-xl text-white shadow-md transition hover:opacity-90 active:scale-95">

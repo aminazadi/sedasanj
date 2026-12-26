@@ -39,7 +39,7 @@ function renderComponent(file, name, mocks) {
     ...require('react'),
     useState(initial) {
       const i = index++;
-      if (!(i in slots)) slots[i] = initial;
+      if (!(i in slots)) slots[i] = typeof initial === 'function' ? initial() : initial;
       return [slots[i], value => { slots[i] = typeof value === 'function' ? value(slots[i]) : value; }];
     },
     useRef(initial) { return slots[index++] ??= { current: initial }; },
@@ -101,6 +101,13 @@ test('pending ICE locks destination; cancelled INVITE cannot change or hang up n
   globalThis.AudioContext = class { state = 'running'; async resume() {} };
   globalThis.window = Object.assign(new EventTarget(), { setTimeout, clearTimeout });
   t.after(() => { delete globalThis.AudioContext; delete globalThis.window; });
+  const alerts = [];
+  window.isSecureContext = true;
+  window.Notification = class {
+    static permission = 'granted';
+    constructor() { alerts.push(this); }
+    close() { this.closed = true; }
+  };
   let delegate, resolveIce;
   const calls = [], hungUp = [];
   const phone = {
@@ -114,8 +121,10 @@ test('pending ICE locks destination; cancelled INVITE cannot change or hang up n
     async hangup(call) { hungUp.push(call); delegate.onCallHangup(call); },
   };
   const render = renderComponent('Softphone.tsx', 'default', {
+    './incomingNotification': load('incomingNotification.ts'),
+    './ContactSummary': { ContactSummary: () => null },
     '../ProcessingIndicator': { default: () => null },
-    './phone': { ...load('phone.ts'), tone: () => null },
+    './phone': { ...load('phone.ts'), callTone: () => null },
     './sessionManager': {
       acquireManagerLock(_, leader) { leader(); return () => {}; },
       createManager(_, options) { delegate = options.delegate; return { phone }; },
@@ -138,12 +147,18 @@ test('pending ICE locks destination; cancelled INVITE cannot change or hang up n
   await press('قطع تماس');
   const next = { remoteIdentity: { uri: { user: '303' } } };
   delegate.onCallCreated(next);
+  assert.equal(alerts.length, 0);
   delegate.onCallReceived(next);
+  ui();
   calls[0].requestDelegate.onReject({ message: { statusCode: 487 } });
   calls[0].reject(Error('cancelled'));
   await pending;
   assert.deepEqual(hungUp, [calls[0]]);
   assert.ok(ui().find(n => n.type === 'button' && n.props['aria-label'] === 'پاسخ'));
+  assert.equal(alerts.length, 1);
+  delegate.onCallHangup(next);
+  ui();
+  assert.equal(alerts[0].closed, true);
 });
 
 test('operator status recovers, retains call on network error and closes on denied permission', async () => {

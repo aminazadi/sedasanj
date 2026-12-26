@@ -1,5 +1,7 @@
 ## 2026-12-26 — AMINAZADI
 
+- Added opt-in system notifications for incoming browser calls that focus the original ringing tab and dismiss when ringing stops.
+
 - Removed manual OAuth code transfer across customer and staff sign-in and account linking, using one-time POST credentials and a same-tab fallback for blocked popups. Kept the legacy handoff available to older clients during rollout.
 
 - Fixed hybrid search tests to use the application principal and kept the panel access audit focused on HTTP routes, including incoming contact summaries.
